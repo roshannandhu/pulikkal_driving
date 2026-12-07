@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pural Kerala Motor Driving School — Management System</title>
+  <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Sidebar Backdrop (Tablet / Mobile Drawer) -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <img id="sidebarLogo" src="assets/logo.jpg" alt="School Logo" class="brand-logo" />
+        <div class="brand-text">
+          <span id="sidebarSchoolName" class="brand-title">Pural Kerala Motor</span>
+          <span class="brand-subtitle">Driving School OS</span>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only-flex" aria-label="Close navigation">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="sidebar-cta-wrap" id="sidebarQuickCta">
+        <button class="btn btn-primary btn-block" data-action="open-add-student">
+          <i data-lucide="user-plus"></i>
+          <span>Add New Student</span>
+        </button>
+      </div>
+
+      <nav id="sidebarNav" class="sidebar-nav" aria-label="Main Menu"></nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-role-card">
+          <div class="role-dot"></div>
+          <div class="role-card-info">
+            <span class="role-card-label">Active Role</span>
+            <strong id="sidebarRoleName">Admin / Owner</strong>
+          </div>
+          <button class="btn-ghost-xs" data-action="toggle-role-menu" title="Switch Role">
+            <i data-lucide="arrow-left-right"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-column">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menuToggleBtn" class="icon-btn" aria-label="Toggle navigation menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <div class="topbar-mobile-brand">
+            <img id="mobileHeaderLogo" src="assets/logo.jpg" alt="Logo" class="topbar-logo-sm" />
+            <span id="mobileHeaderTitle" class="topbar-title-sm">Pural Kerala Motor</span>
+          </div>
+          <div class="global-search-wrap">
+            <i data-lucide="search" class="search-icon"></i>
+            <input
+              type="search"
+              id="globalSearchInput"
+              class="global-search-input"
+              placeholder="Search students, phone, ID, licence app..."
+              autocomplete="off"
+            />
+            <div id="globalSearchDropdown" class="search-dropdown hidden"></div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <!-- Role Switcher Dropdown -->
+          <div class="dropdown-wrap" id="roleDropdownWrap">
+            <button id="roleSwitcherBtn" class="role-pill-btn" aria-haspopup="true" aria-expanded="false">
+              <span class="role-badge-dot"></span>
+              <span id="headerRoleLabel" class="role-pill-text">Admin / Owner</span>
+              <i data-lucide="chevron-down" class="chevron-xs"></i>
+            </button>
+            <div id="roleDropdownMenu" class="dropdown-menu hidden">
+              <div class="dropdown-header">Switch Demo Role</div>
+              <button class="dropdown-item" data-role="admin">
+                <i data-lucide="shield-check"></i>
+                <div>
+                  <strong>Admin / Owner</strong>
+                  <span>Full school &amp; analytics access</span>
+                </div>
+              </button>
+              <button class="dropdown-item" data-role="reception">
+                <i data-lucide="clipboard-list"></i>
+                <div>
+                  <strong>Reception / Staff</strong>
+                  <span>Enrollment, payments &amp; WhatsApp</span>
+                </div>
+              </button>
+              <button class="dropdown-item" data-role="instructor">
+                <i data-lucide="car"></i>
+                <div>
+                  <strong>Instructor</strong>
+                  <span>Assigned learners &amp; 25-class log</span>
+                </div>
+              </button>
+              <div id="instructorSelectorBlock" class="dropdown-subblock hidden">
+                <div class="dropdown-divider"></div>
+                <div class="dropdown-header">Active Instructor Profile</div>
+                <div id="instructorSwitchList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Notifications Button -->
+          <button id="notifBtn" class="icon-btn notif-btn" aria-label="Notifications">
+            <i data-lucide="bell"></i>
+            <span id="notifBadge" class="notif-badge hidden">0</span>
+          </button>
+
+          <!-- User Profile Chip -->
+          <div class="dropdown-wrap" id="profileDropdownWrap">
+            <button id="profileBtn" class="profile-chip" aria-haspopup="true" aria-expanded="false">
+              <div id="profileAvatar" class="avatar-circle">PK</div>
+              <div class="profile-meta">
+                <span id="profileName" class="profile-name">Rajesh Nair</span>
+                <span id="profileSub" class="profile-sub">Owner</span>
+              </div>
+            </button>
+            <div id="profileDropdownMenu" class="dropdown-menu dropdown-menu-right hidden">
+              <div class="dropdown-header">Account &amp; Demo</div>
+              <button class="dropdown-item" data-nav="settings">
+                <i data-lucide="settings"></i>
+                <div><strong>School Settings</strong><span>Branding, fees &amp; WhatsApp</span></div>
+              </button>
+              <button class="dropdown-item text-danger" data-action="confirm-reset-demo">
+                <i data-lucide="rotate-ccw"></i>
+                <div><strong>Reset Demo Data</strong><span>Restore sample records</span></div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Page View Container -->
+      <main id="mainContent" class="main-content" tabindex="-1"></main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile Navigation"></nav>
+  </div>
+
+  <!-- Notification Center Slide-Over Drawer -->
+  <div id="notifBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="notifDrawer" class="slide-drawer hidden" aria-label="Notification Centre">
+    <div class="drawer-header">
+      <div>
+        <h3>Notifications</h3>
+        <p id="notifCountText" class="text-muted text-xs">0 unread alerts</p>
+      </div>
+      <div class="drawer-header-actions">
+        <button id="markAllReadBtn" class="btn btn-ghost btn-sm">Mark all read</button>
+        <button id="closeNotifBtn" class="icon-btn" aria-label="Close notifications">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    </div>
+    <div id="notifList" class="drawer-body"></div>
+  </aside>
+
+  <!-- Generic Modal Root -->
+  <div id="modalRoot" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Secondary Confirmation Dialog Root -->
+  <div id="confirmRoot" class="modal-root modal-root-top hidden" role="alertdialog" aria-modal="true"></div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
