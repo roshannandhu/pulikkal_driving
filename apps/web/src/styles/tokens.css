@@ -1,0 +1,111 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Brand and core palette (docs/07 §2.1) */
+  --color-red: #d91e2a;
+  --color-red-hover: #b81621;
+  --color-red-pressed: #a3121c;
+  --color-red-soft: #fef2f2;
+  --color-red-border: #fecaca;
+  --color-black: #111318;
+  --color-black-hover: #262a34;
+  --color-charcoal: #1f242d;
+  --color-white: #ffffff;
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-subtle: #f9fafb;
+  --color-muted: #f3f4f6;
+  --color-row-hover: #fafafb;
+  --color-border: #e5e7eb;
+  --color-border-strong: #d1d5db;
+  --color-text: #111318;
+  --color-text-secondary: #374151;
+  --color-text-muted: #6b7280;
+  --color-text-subtle: #9ca3af;
+  --color-text-on-black: #d1d5db;
+
+  /* Status tokens (docs/07 §2.1) */
+  --color-danger-text: #b91c1c;
+  --color-success: #059669;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-success-text: #047857;
+  --color-warning: #d97706;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-text: #b45309;
+  --color-info: #1d4ed8;
+  --color-info-soft: #eff6ff;
+  --color-info-border: #bfdbfe;
+
+  /* WhatsApp tokens (docs/07 §2.1) */
+  --color-whatsapp: #16a34a;
+  --color-whatsapp-soft: #dcfce7;
+  --color-whatsapp-text: #15803d;
+  --color-whatsapp-hover: #166534;
+  --color-whatsapp-pressed: #14532d;
+  --color-whatsapp-dark: #075e54;
+  --color-whatsapp-chat: #efeae2;
+  --color-whatsapp-bubble: #d9fdd3;
+  --color-whatsapp-meta: #54656f;
+
+  /* Overlays, rings and spotlights (docs/07 §2.1) */
+  --color-backdrop: rgba(17, 19, 24, 0.52);
+  --color-backdrop-light: rgba(17, 19, 24, 0.4);
+  --color-focus-ring: rgba(17, 19, 24, 0.12);
+  --color-error-ring: rgba(217, 30, 42, 0.12);
+  --color-spotlight: rgba(217, 30, 42, 0.1);
+  --color-spotlight-on-dark: rgba(255, 255, 255, 0.08);
+
+  /* Fonts (docs/07 §2.2) */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Inter', sans-serif;
+  --font-ml: 'Noto Sans Malayalam', 'Inter', sans-serif;
+
+  /* Radii (docs/07 §2.3) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* Shadows (docs/07 §2.3) */
+  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.05);
+  --shadow-sm: 0 1px 3px rgba(17, 19, 24, 0.06), 0 1px 2px rgba(17, 19, 24, 0.04);
+  --shadow-md: 0 4px 12px rgba(17, 19, 24, 0.08);
+  --shadow-lg: 0 16px 36px rgba(17, 19, 24, 0.14);
+
+  /* Motion easings (docs/08 §2) */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+:root {
+  /* Motion durations (docs/08 §2) */
+  --duration-instant: 80ms;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --duration-emphasis: 450ms;
+
+  /* Layers (docs/07 §2.3) */
+  --z-topbar: 30;
+  --z-bottomnav: 35;
+  --z-sidebar-backdrop: 35;
+  --z-sidebar: 40;
+  --z-search: 50;
+  --z-dropdown: 60;
+  --z-drawer-backdrop: 70;
+  --z-drawer: 75;
+  --z-dialog: 80;
+  --z-confirm: 95;
+  --z-toast: 110;
+
+  /* Shell sizes (docs/07 §2.4) */
+  --sidebar-w: 256px;
+  --topbar-h: 64px;
+  --bottomnav-h: 64px;
+}

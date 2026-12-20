@@ -1,0 +1,70 @@
+.lane-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--color-black);
+}
+.lane-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 40% at 50% 0%, rgba(217, 30, 42, 0.14), transparent 70%);
+}
+.lane-road {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transform: perspective(600px) rotateX(55deg) scale(1.6);
+}
+.lane {
+  position: absolute;
+  top: -96px;
+  bottom: 0;
+  width: 6px;
+  margin-left: -3px;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.12) 0 48px,
+    transparent 48px 96px
+  );
+  animation: lane-move 8s linear infinite;
+  will-change: transform;
+}
+.lane:nth-child(1) {
+  left: 25%;
+}
+.lane:nth-child(2) {
+  left: 50%;
+}
+.lane:nth-child(3) {
+  left: 75%;
+}
+@keyframes lane-move {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(96px);
+  }
+}
+
+@media (max-width: 767px) {
+  .lane-road {
+    transform: none;
+  }
+  .lane:nth-child(1),
+  .lane:nth-child(3) {
+    display: none;
+  }
+}
+.lane-bg[data-paused='true'] .lane {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lane {
+    animation: none;
+  }
+}
+html[data-reduce-motion='true'] .lane {
+  animation: none;
+}

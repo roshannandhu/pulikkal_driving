@@ -80,6 +80,7 @@ Numbers are never reused. A decision that is replaced stays in the table and is 
 | D-063 | 2026-12-20 | Branch `code_prefix` allows 2 to 4 uppercase letters or digits starting with a capital letter (`/^[A-Z][A-Z0-9]{1,3}$/`) | Design: reconciles `05` §5 ("capital letters") with the `PM2` seed prefix in `03` §2 and `13` §2 | `03` §2 · `05` §5 |
 | D-064 | 2026-12-20 | Clarify `EP-STF-01` role wording: all staff endpoints (`05` §14) are `SA ST` only; instructors may not call any staff endpoint, including `EP-STF-01` | Design: removes contradictory wording discovered during Stage F01 review | `05` §14 |
 | D-065 | 2026-12-20 | Approve ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, and `@types/node` as workspace dev tooling for `P0-T02` and Vitest tests; note `env.ts` alongside `middleware/branch.ts` in `02` §4.1 | Design: records dev tooling required by `P0-T02` and aligns `02` §4.1 with `T-ISO-06` and `P0-T02` | `02` §2, §4.1 |
+| D-066 | 2026-12-20 | Approve shadcn/ui utility peers (`clsx`, `tailwind-merge`, `class-variance-authority`) and web font packages (`@fontsource/inter`, `@fontsource/barlow-condensed`, `@fontsource/noto-sans-malayalam`) in `apps/web`, plus `jsdom`, `@testing-library/react`, `@testing-library/jest-dom` for web component tests | Design: required by shadcn/ui Tailwind 4 primitives (`07` §5), self-hosted fonts (`07` §2.2), and Testing Library (`13` §1) | `02` §2 |
 
 ## 3. Superseded
 

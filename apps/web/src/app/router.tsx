@@ -1,4 +1,3 @@
-import { colors } from '@pulikkal/shared/tokens';
 import { useQuery } from '@tanstack/react-query';
 import { type RouteObject, createBrowserRouter } from 'react-router';
 import { api } from '../lib/api';
@@ -11,10 +10,7 @@ function PlaceholderPage() {
   });
 
   return (
-    <main
-      className="flex min-h-screen flex-col items-center justify-center p-8 text-center"
-      style={{ backgroundColor: colors.bg }}
-    >
+    <main className="flex min-h-screen flex-col items-center justify-center bg-bg p-8 text-center">
       <div className="mb-7 h-28 w-28 overflow-hidden rounded-full">
         <img
           src="/brand/logo-256.webp"
@@ -24,19 +20,16 @@ function PlaceholderPage() {
           className="h-full w-full object-cover"
         />
       </div>
-      <h1 className="text-2xl font-bold tracking-tight" style={{ color: colors.text }}>
+      <h1 className="font-display text-[28px] font-bold uppercase tracking-[0.02em] text-text">
         Pulikkal Motor Driving School
       </h1>
-      <p className="mt-2 text-sm" style={{ color: colors.textSecondary }}>
-        Since 2011
-      </p>
+      <p className="mt-2 text-sm text-text-secondary">Since 2011</p>
       <div
-        className="mt-6 rounded-lg border px-4 py-2 text-sm"
-        style={{
-          backgroundColor: colors.surface,
-          borderColor: healthQuery.isError ? colors.redBorder : colors.border,
-          color: healthQuery.isError ? colors.dangerText : colors.textSecondary,
-        }}
+        className={`mt-6 rounded-sm border bg-surface px-4 py-2 text-sm shadow-xs ${
+          healthQuery.isError
+            ? 'border-red-border text-danger-text'
+            : 'border-border text-text-secondary'
+        }`}
         role="status"
       >
         {healthQuery.isPending && 'Checking server connection…'}
@@ -57,6 +50,13 @@ const devRoutes: RouteObject[] = isDevOrMock
         lazy: async () => {
           const { DevPlaceholderPage } = await import('../dev/dev-placeholder.page');
           return { Component: DevPlaceholderPage };
+        },
+      },
+      {
+        path: '/dev/motion',
+        lazy: async () => {
+          const { MotionGalleryPage } = await import('../components/motion/gallery.page');
+          return { Component: MotionGalleryPage };
         },
       },
     ]
