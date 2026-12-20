@@ -102,6 +102,7 @@ export const MOTION_CONSTANTS = {
   rowHighlightHoldMs: 300,
   rowHighlightFadeMs: 1200,
   rowHighlightReducedMs: 2000,
+  receiptEnterDelayS: 0.1,
   pageRisePx: 4,
   listRisePx: 8,
   dialogRisePx: 12,

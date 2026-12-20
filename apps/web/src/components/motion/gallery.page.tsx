@@ -2,12 +2,16 @@ import { formatINR } from '@pulikkal/shared/money';
 import { TEMPLATE_DEFAULTS } from '@pulikkal/shared/template-defaults';
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { Link } from 'react-router';
 import '../../styles/malayalam-font.css';
+import { ClassTick } from './ClassTick';
 import { CountUp } from './CountUp';
+import { useChartAnimationActive, useDashboardAnimationKey } from './DashboardMotion';
 import { LaneBackground } from './LaneBackground';
 import { LoginIntro } from './LoginIntro';
 import { useReduceMotion } from './MotionProvider';
 import { PageTransition } from './PageTransition';
+import { PaymentSaved } from './PaymentSaved';
 import { RowHighlight } from './RowHighlight';
 import { ShinyText } from './ShinyText';
 import { SpotlightCard } from './SpotlightCard';
@@ -36,6 +40,22 @@ export function MotionGalleryPage() {
   const [countKey, setCountKey] = useState(0);
   const [loginKey, setLoginKey] = useState(0);
 
+  // Stage F06 interactive demos
+  const totalClasses = 25;
+  const [classesDone, setClassesDone] = useState(12);
+  const [classDir, setClassDir] = useState<'up' | 'down' | null>(null);
+  const [classNotice, setClassNotice] = useState<string>('');
+  const [classError, setClassError] = useState<string>('');
+  const [courseDoneFlag, setCourseDoneFlag] = useState(false);
+
+  const [paymentDone, setPaymentDone] = useState(false);
+
+  const [dashMonth, setDashMonth] = useState<'2026-12' | '2026-11'>('2026-12');
+  const [refetchBonus, setRefetchBonus] = useState(0);
+  const dashAnim = useDashboardAnimationKey(dashMonth);
+  const chartAnimActive = useChartAnimationActive();
+  const dashIncomePaise = (dashMonth === '2026-12' ? 12500000 : 9800000) + refetchBonus;
+
   return (
     <div className="min-h-screen bg-bg text-text">
       <header className="sticky top-0 z-(--z-topbar) border-b border-border bg-black text-white">
@@ -52,7 +72,12 @@ export function MotionGalleryPage() {
               <h1 className="font-display text-lg font-bold uppercase tracking-[0.02em] leading-none md:text-xl">
                 Motion gallery
               </h1>
-              <p className="text-xs text-text-on-black">Stage F03 · /dev/motion</p>
+              <p className="text-xs text-text-on-black">
+                Stages F03 &amp; F06 · /dev/motion ·{' '}
+                <Link to="/dev/components" className="underline hover:text-white">
+                  Component gallery
+                </Link>
+              </p>
             </div>
           </div>
 
@@ -241,6 +266,236 @@ export function MotionGalleryPage() {
             </div>
             <div className="rounded-md bg-black p-6 text-center">
               <ShinyText text="Since 2011" className="text-base font-semibold tracking-wide" />
+            </div>
+          </div>
+        </section>
+
+        {/* Stage F06 Signature Moments */}
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-md border border-border bg-surface p-5 shadow-xs">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-text">
+                  M-class-tick + M-course-complete
+                </h2>
+                <p className="text-xs text-text-muted">
+                  Segment draws in 300 ms, Counter rolls, COMPLETED stamp lands at 900 ms total
+                </p>
+              </div>
+              <ReplayButton
+                label="Reset 12/25"
+                onClick={() => {
+                  setClassesDone(12);
+                  setClassDir(null);
+                  setCourseDoneFlag(false);
+                  setClassNotice('');
+                  setClassError('');
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col items-center gap-4">
+              <ClassTick
+                completed={classesDone}
+                total={totalClasses}
+                size="lg"
+                lastDirection={classDir}
+                hoursLabel={`${classesDone * 2} h done`}
+                remainingLabel={
+                  classesDone >= totalClasses
+                    ? 'All classes completed'
+                    : `${totalClasses - classesDone} ${totalClasses - classesDone === 1 ? 'class' : 'classes'} left`
+                }
+                completedCourse={courseDoneFlag}
+                onCourseCompleteToast={() =>
+                  setClassNotice('Course completed! Congratulations toast fired.')
+                }
+              />
+
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={classesDone <= 0}
+                  onClick={() => {
+                    setClassError('');
+                    setCourseDoneFlag(false);
+                    setClassDir('down');
+                    setClassesDone((c) => Math.max(0, c - 1));
+                  }}
+                  className="min-h-[48px] min-w-[64px] rounded-sm border border-border-strong bg-surface px-4 text-[15px] font-semibold text-text hover:border-black disabled:opacity-50"
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  disabled={classesDone >= totalClasses}
+                  onClick={() => {
+                    const next = Math.min(totalClasses, classesDone + 1);
+                    setClassError('');
+                    setClassDir('up');
+                    setClassesDone(next);
+                    if (next >= totalClasses) setCourseDoneFlag(true);
+                  }}
+                  className="min-h-[48px] rounded-sm bg-red px-5 text-[15px] font-semibold text-white hover:bg-red-hover disabled:opacity-50"
+                >
+                  +1 class
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassNotice('');
+                    setClassError('Could not save class. Count did not move.');
+                  }}
+                  className="min-h-[48px] rounded-sm border border-red-border bg-surface px-4 text-[14px] font-semibold text-danger-text hover:bg-red-soft md:min-h-[40px]"
+                >
+                  Simulate failure
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassError('');
+                    setClassNotice('');
+                    setCourseDoneFlag(false);
+                    setClassDir('up');
+                    setClassesDone(24);
+                  }}
+                  className="min-h-[48px] rounded-sm bg-black px-4 text-[14px] font-semibold text-white hover:bg-black-hover md:min-h-[40px]"
+                >
+                  Jump to 24/25
+                </button>
+              </div>
+
+              {classError && (
+                <p
+                  role="alert"
+                  className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+                >
+                  {classError}
+                </p>
+              )}
+              {classNotice && (
+                <p
+                  role="status"
+                  className="rounded-sm border border-success-border bg-success-soft px-3 py-2 text-[13px] font-medium text-success-text"
+                >
+                  {classNotice}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-md border border-border bg-surface p-5 shadow-xs">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-text">M-payment-saved</h2>
+                  <p className="text-xs text-text-muted">
+                    Form fades out, receipt rises, number stamps in, Paid/Balance count &amp; bar grows
+                  </p>
+                </div>
+                <ReplayButton
+                  label={paymentDone ? 'Reset form' : 'Replay'}
+                  onClick={() => {
+                    if (paymentDone) {
+                      setPaymentDone(false);
+                    } else {
+                      setPaymentDone(true);
+                    }
+                  }}
+                />
+              </div>
+
+              <PaymentSaved
+                saved={paymentDone}
+                receiptNo="PLK-R-000142"
+                amountPaise={300000}
+                oldPaidPaise={500000}
+                newPaidPaise={800000}
+                oldBalancePaise={500000}
+                newBalancePaise={200000}
+                totalFeePaise={1000000}
+                messageLine="WhatsApp receipt queued for Ameer Khan."
+                actions={
+                  <button
+                    type="button"
+                    onClick={() => setPaymentDone(false)}
+                    className="min-h-[44px] rounded-sm border border-border-strong bg-surface px-4 text-[14px] font-semibold text-text hover:border-black md:min-h-[36px]"
+                  >
+                    Record another
+                  </button>
+                }
+                form={
+                  <div className="space-y-3 rounded-sm border border-border bg-subtle p-4">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="font-semibold text-text">Ameer Khan · PLK-001</span>
+                      <span className="tabular font-semibold text-danger-text">Balance ₹5,000</span>
+                    </div>
+                    <p className="tabular text-sm text-text-secondary">
+                      Amount: <strong>₹3,000</strong> · UPI
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentDone(true)}
+                      className="min-h-[48px] w-full rounded-sm bg-red px-5 text-[15px] font-semibold text-white hover:bg-red-hover md:min-h-[40px]"
+                    >
+                      Save payment
+                    </button>
+                  </div>
+                }
+              />
+            </div>
+
+            <div className="rounded-md border border-border bg-surface p-5 shadow-xs">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-text">
+                    Dashboard motion (P6-T14)
+                  </h2>
+                  <p className="text-xs text-text-muted">
+                    Counts up on first load &amp; month change, never on background refetch
+                  </p>
+                </div>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                  Recharts isAnimationActive: {chartAnimActive ? 'true' : 'false'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-black p-4 text-white">
+                <div>
+                  <p className="text-xs text-text-on-black">Fee income ({dashMonth})</p>
+                  <p className="mt-1 font-display text-[32px] font-bold leading-none tabular">
+                    <CountUp
+                      key={dashAnim.runKey}
+                      to={dashIncomePaise}
+                      animate={dashAnim.shouldAnimate}
+                      roundTo={100}
+                      formatter={(v) => formatINR(v)}
+                    />
+                  </p>
+                  <p className="mt-1 text-[11px] text-text-on-black tabular">
+                    runKey: {dashAnim.runKey} · shouldAnimate: {String(dashAnim.shouldAnimate)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefetchBonus(0);
+                      setDashMonth((m) => (m === '2026-12' ? '2026-11' : '2026-12'));
+                    }}
+                    className="min-h-[44px] rounded-sm bg-charcoal px-3 text-[13px] font-semibold text-white hover:bg-red md:min-h-[36px]"
+                  >
+                    Switch month
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRefetchBonus((b) => b + 100000)}
+                    className="min-h-[44px] rounded-sm border border-text-on-black/40 px-3 text-[13px] font-semibold text-white hover:bg-charcoal md:min-h-[36px]"
+                  >
+                    Simulate 60 s background refetch
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
