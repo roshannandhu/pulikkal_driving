@@ -59,6 +59,13 @@ const devRoutes: RouteObject[] = isDevOrMock
           return { Component: MotionGalleryPage };
         },
       },
+      {
+        path: '/dev/components',
+        lazy: async () => {
+          const { ComponentsGalleryPage } = await import('../components/ui/gallery.page');
+          return { Component: ComponentsGalleryPage };
+        },
+      },
     ]
   : [];
 

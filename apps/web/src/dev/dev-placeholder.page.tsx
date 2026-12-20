@@ -7,10 +7,14 @@ export function DevPlaceholderPage() {
         Developer pages
       </h1>
       <p className="mt-2 text-sm text-text-secondary">
-        Available only in development and mock mode. Component gallery and mock controls arrive in
-        stages F04 and F07.
+        Available only in development and mock mode. Mock controls arrive in stage F07.
       </p>
       <ul className="mt-4 space-y-2 text-sm">
+        <li>
+          <Link to="/dev/components" className="font-semibold text-red underline">
+            Open component gallery (/dev/components)
+          </Link>
+        </li>
         <li>
           <Link to="/dev/motion" className="font-semibold text-red underline">
             Open motion gallery (/dev/motion)
