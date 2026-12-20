@@ -1,0 +1,457 @@
+# 05 · API reference
+
+All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses are JSON unless stated. Names of fields match the columns in `03`. Behaviour is defined by the rule IDs in `04` and `06`.
+
+## 1. Conventions
+
+| Topic | Convention |
+|---|---|
+| Authentication | Web and `.exe`: cookie `sid` (`HttpOnly; Secure; SameSite=Lax; Path=/`). Android: `Authorization: Bearer <token>`. Gateway: `Authorization: Bearer <GATEWAY_SECRET>` on `/api/gateway/*` only |
+| Branch | Branch routes (sections 7 to 17) need a branch. The client sends `X-Branch: <slug>`. Resolution rules: `02`, section 4.2 |
+| Cross-site protection | A non-GET request authenticated by cookie must carry `X-Requested-With: pulikkal` and an `Origin` equal to `https://<APP_DOMAIN>`; otherwise `403 CSRF` |
+| Idempotency | Endpoints marked **Idem** require `Idempotency-Key: <uuid v4>`. A repeat with the same key returns the first result with header `Idempotent-Replay: true`. **Client rule, for every app:** make one key when the form opens or the action is first pressed; send the same key again only when the request got no answer (a network failure or a time-out) and for the automatic repeat after `IDEMPOTENCY_CONFLICT`; after any answer from the server, success or error, the next submission uses a new key |
+| Soft rules | BR-GEN-04. Body may contain `confirm: string[]`. Missing confirmations answer `409 CONFIRM_REQUIRED` |
+| Money | Integer paise in fields ending `_paise` |
+| Dates | Business dates `YYYY-MM-DD`; months `YYYY-MM`; moments UTC ISO with `Z`; times `HH:MM` |
+| Lists | `?limit=` (default 50, max 200; a larger value is `VALIDATION`) and `?cursor=`. Response `{ "items": [...], "next_cursor": string \| null }` |
+| Unknown fields | Rejected (`VALIDATION`). Schemas are strict |
+| Roles | `SA` = super_admin, `ST` = staff, `IN` = instructor. The roles on each endpoint here are the source for `packages/shared/src/permissions.ts` |
+| Client header | `X-Client: web \| desktop \| android`, stored in `audit_log.client` |
+
+### Error shape
+
+```json
+{ "error": { "code": "AMOUNT_EXCEEDS_BALANCE", "message": "The amount is more than the balance of ₹5,000.",
+             "fields": { "amount_paise": "Too high" }, "confirm": [ { "code": "DUPLICATE_PHONE", "message": "…", "data": {} } ] } }
+```
+
+`fields` appears with `VALIDATION`; `confirm` appears with `CONFIRM_REQUIRED`.
+
+## 2. Error codes
+
+| HTTP | Code | When |
+|---|---|---|
+| 400 | `VALIDATION` | Body, query or path failed the schema, including a date outside the range a rule allows |
+| 400 | `BRANCH_REQUIRED` | Super Admin called a branch route without a valid `X-Branch` |
+| 401 | `UNAUTHENTICATED` | No session, or it is expired or revoked |
+| 401 | `GOOGLE_TOKEN_INVALID` | Google ID token failed verification |
+| 403 | `FORBIDDEN` | The role may not use this endpoint, or the record is outside the user's reach (an instructor and another instructor's student) |
+| 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
+| 403 | `NOT_REGISTERED` | Google email is not in `users` |
+| 403 | `USER_INACTIVE` | The user is switched off |
+| 403 | `WRONG_BRANCH` | Signed in on another branch's login page |
+| 403 | `WRONG_LOGIN_PAGE` | A branch user used `/admin/login` |
+| 403 | `CSRF` | Cross-site protection failed |
+| 404 | `NOT_FOUND` | The record does not exist in this branch. `error.entity` names the table |
+| 409 | `CONFIRM_REQUIRED` | A soft rule needs confirmation |
+| 409 | `IDEMPOTENCY_CONFLICT` | The same key is being processed; retry |
+| 409 | `ALREADY_VOIDED` | Payment or transaction is already cancelled |
+| 409 | `STUDENT_ARCHIVED` | The action is not allowed for an archived student |
+| 409 | `GROUP_PERIOD_OVERLAP` | BR-GRP-01 |
+| 409 | `HAS_CLASSES` | BR-STU-09 |
+| 409 | `EXISTS` | Unique value already used (`error.fields` names it): user email, branch slug, category name |
+| 409 | `SENDER_IN_USE` | A sender assigned to a branch cannot be deleted |
+| 409 | `LAST_SUPER_ADMIN` | The only active Super Admin cannot be switched off or demoted |
+| 409 | `WRONG_STATUS` | The record's current status does not allow this action (for example retrying a message that is not `failed` or `expired`) |
+| 422 | `GROUP_NAME_LOCKED` | A group's name cannot change once its WhatsApp group exists (BR-GRP-09) |
+| 422 | `CATEGORY_NOT_ALLOWED` | A transaction cannot be moved to or from the salary category (BR-TXN-04) |
+| 422 | `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE` `FEE_BELOW_PAID` `BACKDATE_NOTE_REQUIRED` `NO_BALANCE` | Fee rules |
+| 422 | `CLASS_COUNT_OUT_OF_RANGE` `NOT_A_LEARNING_STUDENT` | Class rules |
+| 422 | `USE_SALARY_ENDPOINT` | BR-TXN-03 |
+| 422 | `WA_BLOCKED` `WA_INVALID` `WA_NO_SENDER` `TEMPLATE_DISABLED` `TEMPLATE_UNKNOWN_VARIABLE` `GROUP_NOT_READY` | WhatsApp rules |
+| 422 | `ATTENDANCE_TOO_EARLY` `CLASS_NOT_EDITABLE` `INVITEE_MARKED` | Road Safety Class rules |
+| 422 | `UNKNOWN_BINDING` | Branch creation named a binding the Worker does not have |
+| 422 | `FILE_TOO_LARGE` `FILE_TYPE` | Upload rules |
+| 422 | `HANDOFF_INVALID` | Desktop hand-off code wrong, used or expired |
+| 429 | `RATE_LIMITED` | Too many sign-in attempts |
+| 500 | `INTERNAL` | Unexpected. The response carries a `request_id` |
+| 503 | `SERVICE_LIMIT` | A platform daily limit was reached (02, section 10) |
+
+A database trigger that aborts with one of these codes as its message is mapped to the same code.
+
+## 3. Shared data shapes
+
+```ts
+type Role = 'super_admin' | 'staff' | 'instructor'
+type Method = 'cash' | 'upi' | 'bank' | 'other'
+type Ref = { id: number; name: string }
+type StudentRef = { id: number; code: string; name: string; whatsapp: string }
+
+type User = { id: number; email: string; name: string; role: Role; branch_slug: string | null;
+              staff_id: number | null; picture_url: string | null; active: boolean; last_login_at: string | null }
+type BranchRef = { id: number; slug: string; name: string; code_prefix: string }
+
+type StudentMoney = { total_fee_paise: number; paid_paise: number; balance_paise: number;
+                      payment_status: 'no_fee' | 'paid' | 'partial' | 'pending' }
+type ClassProgress = { total_classes: number; hours_per_class: number; completed_classes: number;
+                       class_status: 'not_started' | 'in_progress' | 'almost' | 'completed' }
+
+// Staff and Super Admin
+type Student = {
+  id: number; code: string; category: 'licence_only' | 'learning'; name: string; whatsapp: string;
+  alt_phone: string | null; gender: 'male' | 'female' | null; dob: string | null; address: string | null;
+  licence_class: string; licence_app_no: string | null; stage: string; enrol_date: string;
+  learners_passed_on: string | null; test_date: string | null; instructor: Ref | null;
+  money: StudentMoney; classes: ClassProgress | null;        // classes is null for licence_only
+  wa_blocked: boolean; wa_invalid: boolean; notes: string | null;
+  status: 'active' | 'archived'; archived_at: string | null; archived_reason: string | null;
+  group: Ref | null;
+  safety: { state: 'attended' | 'invited' | 'none'; date: string | null };   // BR-SAF-08
+  created_at: string; created_by_name: string }
+
+// Instructor (BR-STU-13). No money, notes, group or safety.
+type StudentLite = { id: number; code: string; name: string; whatsapp: string; alt_phone: string | null;
+                     gender: 'male' | 'female' | null; licence_class: string; stage: string;
+                     test_date: string | null; classes: ClassProgress }
+
+type StudentRow = Pick<Student, 'id'|'code'|'category'|'name'|'whatsapp'|'gender'|'licence_class'|'stage'|'test_date'
+                               |'instructor'|'money'|'classes'|'wa_invalid'|'wa_blocked'|'status'|'enrol_date'>
+
+type Payment = { id: number; kind: 'payment' | 'refund'; receipt_no: string; student: StudentRef;
+                 amount_paise: number; method: Method; reference: string | null; note: string | null;
+                 paid_on: string; opening: boolean; created_at: string; created_by_name: string;
+                 voided_at: string | null; voided_by_name: string | null; void_reason: string | null }
+
+type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'opening'; delta: number;
+                    class_date: string; instructor: Ref | null; note: string | null;
+                    created_at: string; created_by_name: string; count_after: number }
+
+type Group = { id: number; name: string; gender: 'male' | 'female'; start_date: string; end_date: string;
+               wa_status: 'pending' | 'creating' | 'ready' | 'failed' | 'manual'; invite_link: string | null;
+               wa_error: string | null; archived: boolean; member_count: number; invited_count: number }
+type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual'; added_at: string;
+                     added_by_name: string; invite_sent_at: string | null }
+
+type Reminder = { days_before: number; time: string }
+type SafetyClass = { id: number; name: string; class_date: string; start_time: string; place: string | null;
+                     note: string | null; reminders: Reminder[]; status: 'scheduled' | 'cancelled' | 'done';
+                     copied_from_id: number | null; counts: { invited: number; present: number; absent: number } }
+type Attendance = { student: StudentRef; status: 'invited' | 'present' | 'absent';
+                    marked_at: string | null; marked_by_name: string | null }
+
+type Category = { id: number; name: string; type: 'expense' | 'income'; system_key: 'salary' | 'petrol' | null;
+                  active: boolean; sort_order: number }
+type Transaction = { id: number; type: 'expense' | 'income'; category: Category; amount_paise: number;
+                     txn_date: string; method: Method; note: string | null; bill_key: string | null;
+                     staff: Ref | null; salary_kind: 'salary' | 'advance' | 'bonus' | null; salary_month: string | null;
+                     vehicle_no: string | null; litres_milli: number | null; odometer_km: number | null;
+                     station: string | null; created_at: string; created_by_name: string; updated_at: string | null;
+                     voided_at: string | null; voided_by_name: string | null; void_reason: string | null }
+
+type Staff = { id: number; name: string; phone: string; designation: string; is_instructor: boolean;
+               monthly_salary_paise: number; join_date: string | null; address: string | null; notes: string | null;
+               user_id: number | null; active: boolean }
+type SalaryMonth = { month: string; payable_paise: number; paid_paise: number; pending_paise: number;
+                     bonus_paise: number; note: string | null; payments: Transaction[] }
+
+type OutboxItem = { id: number; uid: string; template_kind: string; target_type: 'phone' | 'group'; target: string;
+                    student: StudentRef | null; body: string; priority: number;
+                    status: 'pending'|'leased'|'sent'|'sent_manual'|'failed'|'expired'|'cancelled'|'skipped';
+                    attempts: number; last_error: string | null; send_after: string; expires_at: string | null;
+                    sent_at: string | null; delivered_at: string | null; created_at: string;
+                    created_by_name: string | null; manual_link: string | null }   // manual_link = https://wa.me/91…?text=…
+type Estimate = { count: number; minutes: number; finishes_at: string; spills_to_next_day: boolean }   // BR-WA-38
+type SkipReason = 'already_today' | 'blocked' | 'invalid_number' | 'archived' | 'no_balance'
+type Queued = { queued: number; skipped: { student: StudentRef; reason: SkipReason }[]; estimate: Estimate }
+type MessageResult = 'queued' | 'off' | 'no_sender' | 'blocked' | 'invalid_number'
+
+type Sender = { id: number; label: string; phone: string | null; status: string; desired: string;
+                link_method: 'qr' | 'code' | null; qr_payload: string | null; pairing_code: string | null;
+                link_expires_at: string | null; last_seen_at: string | null; connected_at: string | null;
+                last_error: string | null; per_hour: number; per_day: number; gap_min_s: number; gap_max_s: number;
+                send_from_min: number; send_to_min: number; autopause_failures: number; consecutive_failures: number;
+                paused: boolean; paused_reason: string | null; sent_this_hour: number; sent_today: number;
+                branches: BranchRef[] }
+type Alert = { code: string; level: 'info' | 'warning' | 'danger'; count: number | null; message: string; link: string | null }
+type AuditEntry = { id: number; at: string; actor_name: string; actor_role: string; action: string; entity: string;
+                    entity_id: number | null; student: StudentRef | null; summary: string;
+                    before: object | null; after: object | null; client: string | null }
+```
+
+## 4. Public and sign-in (no branch)
+
+### EP-AUTH-01 · `POST /api/auth/google`
+Sign in. **Roles** public.
+**Body** `{ credential: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }` (`state` required for `desktop`, at least 43 characters).
+**200** web: `{ user: User, home: string }` + `Set-Cookie sid`. android: `{ user, token, home }`. desktop: `{ handoff_code: string }` and no cookie.
+**Errors** `GOOGLE_TOKEN_INVALID` `NOT_REGISTERED` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `RATE_LIMITED`.
+**Notes** `login_slug` `app` is accepted only with `client` `android` and admits any listed, active user (the phone has no branch choice). Verifies signature against Google's keys, `iss`, `aud` = `<GOOGLE_WEB_CLIENT_ID>`, expiry, `email_verified`. `home` is `/admin` for a Super Admin on the admin page, else `/b/<slug>`. Updates `last_login_at`. See `02`, section 6.
+
+### EP-AUTH-02 · `GET /api/auth/desktop/finish?code=&state=`
+Complete the `.exe` hand-off. **Roles** public.
+**302** to the user's home with `Set-Cookie sid` (session `client` = `desktop`). On failure `302` to `/admin/login?error=HANDOFF_INVALID`.
+**Notes** Code is single use, 120 seconds, and must match the stored hash of `state`.
+
+### Local test route (not a product endpoint)
+
+`POST /api/test/session` with `{ email, client?: "web" | "android" }` (`client` defaults to `web`) creates a session for an existing, active user without Google.
+**200** as `EP-AUTH-01` answers for that client: web `{ user, home }` + `Set-Cookie sid`; android `{ user, token, home }`. `home` is `/admin` for a Super Admin and `/b/<slug>` for everyone else.
+**Errors** `NOT_REGISTERED` `USER_INACTIVE`.
+**Notes** Registered only when the Worker variable `ENV` is `local`. In `staging` and `production` the route does not exist and answers `404 NOT_FOUND`. It is used by the end-to-end tests, the responsive check and the local sign-in panel (`17`). It has no endpoint ID and no row in `permissions.ts`. The mock API answers it in the same way (`17` section 2.6).
+
+### EP-AUTH-03 · `POST /api/auth/logout`
+**Roles** any signed-in. **204**. Revokes the current session and clears the cookie.
+
+### EP-AUTH-04 · `GET /api/me`
+**Roles** any signed-in. **200** `{ user: User, branches: BranchRef[] }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise.
+
+### EP-AUTH-05 · `GET /api/public/branches/:slug`
+Login page branding. **Roles** public. **200** `{ slug, name }`. **Errors** `NOT_FOUND`.
+
+### EP-AUTH-06 · `GET /api/health`
+**Roles** public. **200** `{ ok: true, time: string }`. Used by the `.exe` loader and by monitoring.
+
+## 5. Super Admin: central data (no branch)
+
+All **Roles** SA.
+
+| ID | Method and path | Body / query | 200 | Notes |
+|---|---|---|---|---|
+| EP-ADM-01 | `GET /api/admin/branches` | — | `{ items: (BranchRef & { active, wa_sender_id, db_binding, r2_binding })[] }` | |
+| EP-ADM-02 | `POST /api/admin/branches` | `{ slug, name, code_prefix, db_binding, r2_binding }` | the branch | Slug: 2 to 20 of a-z, 0-9 and hyphen. Prefix: 2 to 4 uppercase letters or digits starting with a capital letter (`/^[A-Z][A-Z0-9]{1,3}$/`, D-063). `UNKNOWN_BINDING` if the Worker has no such binding; `EXISTS` |
+| EP-ADM-03 | `PATCH /api/admin/branches/:id` | `{ name?, wa_sender_id?: number \| null, active? }` | the branch | Slug, prefix and bindings never change |
+| EP-ADM-04 | `GET /api/admin/users` | `?branch_id=&role=&active=` | `{ items: User[] }` | |
+| EP-ADM-05 | `POST /api/admin/users` | `{ email, name, role, branch_id?, staff_id? }` | `User` | Email lower-cased. `branch_id` required unless `super_admin`; `staff_id` required for `instructor` and must exist in that branch with `is_instructor` = 1; sets `staff.user_id`. `EXISTS` |
+| EP-ADM-06 | `PATCH /api/admin/users/:id` | `{ name?, role?, branch_id?, staff_id?, active? }` | `User` | Any change of role, branch or `active` revokes all the user's sessions. A Super Admin cannot switch off or demote the last active Super Admin (`LAST_SUPER_ADMIN`) |
+| EP-ADM-07 | `GET /api/admin/overview?month=YYYY-MM` | — | `{ month, branches: [{ branch: BranchRef, month: MonthFigures, now: NowFigures, alerts: Alert[] }], combined: { month: MonthFigures, now: NowFigures }, senders: Sender[], voids: { count, amount_paise } }` | BR-DSH-05. Reads each branch; writes nothing |
+| EP-ADM-08 | `GET /api/admin/audit` | `?from=&to=&action=&cursor=` | list of central audit rows | |
+| EP-ADM-10 | `GET /api/admin/wa/senders` | — | `{ items: Sender[], gateway: { last_pull_at, version, online: boolean } }` | |
+| EP-ADM-11 | `POST /api/admin/wa/senders` | `{ label }` | `Sender` | Status `unlinked` |
+| EP-ADM-12 | `GET /api/admin/wa/senders/:id` | — | `Sender` | Polled every 2 s while the link dialog is open |
+| EP-ADM-13 | `PATCH /api/admin/wa/senders/:id` | `{ label?, per_hour?, per_day?, gap_min_s?, gap_max_s?, send_from_min?, send_to_min?, autopause_failures?, paused? }` | `Sender` | BR-WA-30. Setting `paused` false clears `consecutive_failures` |
+| EP-ADM-14 | `POST /api/admin/wa/senders/:id/link` | `{ method: "qr" \| "code", phone?: string }` | `Sender` | BR-WA-02, BR-WA-03. Sets `desired` = `link` |
+| EP-ADM-15 | `POST /api/admin/wa/senders/:id/logout` | — | `Sender` | BR-WA-06. Sets `desired` = `logout` |
+| EP-ADM-16 | `POST /api/admin/wa/pause-all` | `{ paused: boolean }` | `{ items: Sender[] }` | BR-WA-37 |
+| EP-ADM-17 | `DELETE /api/admin/wa/senders/:id` | — | 204 | `SENDER_IN_USE` |
+
+```ts
+type MonthFigures = { fee_income_paise: number; other_income_paise: number; expenses_paise: number; net_paise: number;
+                      previous: { fee_income_paise: number; other_income_paise: number; expenses_paise: number; net_paise: number } }
+type NowFigures = { students_active: number; students_licence_only: number; students_learning: number;
+                    outstanding_paise: number; collection_ratio: number;      // 0 to 1
+                    classes_this_month: number; salary_pending_paise: number }
+```
+
+## 6. Gateway (VPS only)
+
+Authenticated by the gateway secret. Not reachable with a user session: a user session on these routes, or the gateway secret on any other route, answers `401 UNAUTHENTICATED`. Semantics: `06`, sections 3 and 4.
+
+### EP-GW-01 · `POST /api/gateway/pull`
+**Body**
+```ts
+{ version: string, max_jobs: number /* 1 to 10 */,
+  senders: { sender_id: number, state: 'idle'|'pairing'|'connected'|'disconnected'|'logged_out',
+             ready: boolean,                                       // true when its local queue is empty
+             phone?: string, qr?: string, pairing_code?: string, error?: string }[],
+  receipts?: { uid: string, branch: string, at: string }[] }      // delivery ticks
+```
+**200**
+```ts
+{ server_time: string, poll_after_s: number,                       // 15 normally, 2 while any sender is linking
+  senders: { sender_id: number, desired: 'idle'|'link'|'logout', link_method: 'qr'|'code'|null, link_phone: string|null,
+             gap_min_s: number, gap_max_s: number,
+             jobs: { uid: string, branch: string, lease_token: string, job: 'message'|'create_group',
+                     target_type: 'phone'|'group', target: string, body: string, expires_at: string|null }[] }[] }
+```
+The response lists every sender in the central database, including ones the gateway did not report.
+
+### EP-GW-02 · `POST /api/gateway/ack`
+**Body** `{ uid, branch, lease_token, result: "sent" | "failed", wa_message_id?, error_code?: "NOT_ON_WHATSAPP" | "DISCONNECTED" | "TIMEOUT" | "REJECTED" | "EXPIRED" | "UNKNOWN", error?, group?: { jid, invite_link } }`
+**200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200.
+
+## 7. Settings, dashboard, search (branch)
+
+| ID | Method and path | Roles | Body / query | 200 | Rules |
+|---|---|---|---|---|---|
+| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, safety_class, welcome, groups }`; an instructor receives only `profile` and `class_defaults` | 03 §3.1 |
+| EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after |
+| EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests_soon: StudentRow[], activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03 |
+| EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04 |
+| EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07 |
+| EP-DASH-04 | `GET /api/search?q=` | SA ST IN | `q` at least 2 characters | `{ items: { id, code, name, whatsapp, category, status }[] }` max 8 | Matches name (contains), code, phone digits, application number. Instructors: own students only |
+
+## 8. Students (branch)
+
+### EP-STU-01 · `GET /api/students`
+**Roles** SA ST IN (an instructor gets `StudentLite[]`, own students only, and may use only `q`).
+**Query** `category` · `status` (`active` default, `archived`, `all`) · `q` · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`).
+**200** list of `StudentRow`.
+
+### EP-STU-02 · `POST /api/students` · Idem
+**Roles** SA ST.
+**Body** `{ category, name, whatsapp, gender, licence_class, enrol_date, total_fee_paise, alt_phone?, dob?, address?, licence_app_no?, instructor_staff_id?, notes?, initial_payment?: { amount_paise, method, reference? }, confirm? }`
+**200** `{ student: Student, payment: Payment | null, message: MessageResult }`
+**Errors** `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`) `AMOUNT_EXCEEDS_BALANCE`.
+**Rules** BR-STU-01..06, BR-WA-40.
+
+### EP-STU-03 · `GET /api/students/:id`
+**Roles** SA ST IN (instructor: `StudentLite`, own students; otherwise `FORBIDDEN`). **200** `{ student }`.
+
+### EP-STU-04 · `PATCH /api/students/:id`
+**Roles** SA ST.
+**Body** any of `name, whatsapp, alt_phone, gender, dob, address, licence_class, licence_app_no, stage, instructor_staff_id, notes, wa_blocked, category, learners_passed_on (null to clear), total_fee_paise + fee_change_reason, total_classes + classes_change_reason, confirm`.
+**200** `{ student }`.
+**Errors** `FEE_BELOW_PAID` `HAS_CLASSES` `CLASS_COUNT_OUT_OF_RANGE` `STUDENT_ARCHIVED` `CONFIRM_REQUIRED`.
+**Rules** BR-STU-07..09, BR-STU-14, BR-CLS-06.
+
+| ID | Method and path | Roles | Body | 200 | Rules |
+|---|---|---|---|---|---|
+| EP-STU-05 | `POST /api/students/:id/archive` | SA ST | `{ reason }` | `{ student }` | BR-STU-10 |
+| EP-STU-06 | `POST /api/students/:id/restore` | SA ST | — | `{ student }` | BR-STU-10 |
+| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" }[], invites: Queued }` | BR-STU-11, BR-GRP-03..04, BR-WA-46 |
+| EP-STU-08 | `POST /api/students/test-date` · Idem | SA ST | `{ student_ids: number[] (1 to 200), test_date: string \| null, confirm? }` | `{ updated: number, skipped: { student: StudentRef, reason: string }[] }` | BR-STU-12 |
+| EP-STU-09 | `POST /api/students/bulk/validate` | SA ST | `{ category, opening: boolean, rows: ImportRow[] (max 200 per call) }` | `{ rows: { row_no, status: "valid"\|"warning"\|"duplicate"\|"invalid", messages: string[], normalised: ImportRow }[], summary: { valid, warning, duplicate, invalid } }` | BR-IMP-03..05. The time estimate for the welcome messages (BR-IMP-08) comes from EP-WA-12 |
+| EP-STU-10 | `POST /api/students/bulk/commit` | SA ST | `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows: ImportRow[] (max 50 per call) }` | `{ imported: number, skipped: { row_no, reason }[], queued: number }` | BR-IMP-06..09. Safe to repeat for the same `import_uid` and rows |
+| EP-STU-11 | `GET /api/students/:id/documents` | SA ST | — | `{ items: { id, kind, file_name, mime, size_bytes, key, created_at, created_by_name }[] }` | |
+| EP-STU-12 | `POST /api/students/:id/documents` | SA ST | `{ kind, key, file_name }` (`key` from EP-FILE-01) | the document | |
+| EP-STU-13 | `DELETE /api/students/:id/documents/:docId` | SA ST | — | 204 | Sets `deleted_at`; the file stays in storage |
+| EP-STU-14 | `GET /api/students/:id/history` | SA ST | `?cursor=` | list of `AuditEntry` | Rows with this `student_id` |
+| EP-STU-15 | `GET /api/students/:id/messages` | SA ST | `?cursor=` | list of `OutboxItem` | |
+
+```ts
+type ImportRow = { row_no: number; name: string; whatsapp: string; gender?: string; alt_phone?: string;
+                   licence_class?: string; enrol_date?: string; instructor?: string; total_fee?: string;
+                   licence_app_no?: string; address?: string; dob?: string; notes?: string;
+                   amount_paid?: string; classes_done?: string; learners_passed_on?: string; test_date?: string }
+```
+Import values arrive as the text found in the file. Money is typed in rupees there; the server converts to paise.
+
+## 9. Classes (branch)
+
+### EP-CLS-01 · `GET /api/students/:id/classes`
+**Roles** SA ST IN (own students). **200** `{ progress: ClassProgress, items: ClassEntry[] }` newest first.
+
+### EP-CLS-02 · `POST /api/students/:id/classes` · Idem
+**Roles** SA ST IN (own students; an instructor may use `complete` and `reduce` only).
+**Body** `{ action: "complete" | "reduce" | "correct", delta?: number /* correct only */, note?: string, class_date?: string, instructor_staff_id?: number /* staff only */, confirm? }`
+**200** `{ entry: ClassEntry, progress: ClassProgress, completed_course: boolean }`
+**Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` `CONFIRM_REQUIRED` (`SAME_DAY_CLASS`) `FORBIDDEN` `VALIDATION`.
+**Rules** BR-CLS-01..10.
+
+## 10. Payments and dues (branch)
+
+| ID | Method and path | Roles | Body / query | 200 | Rules |
+|---|---|---|---|---|---|
+| EP-PAY-01 | `GET /api/payments` | SA ST | `from, to, method, kind, voided (yes\|no\|all, default all), opening (yes\|no, default no), q, student_id` | list of `Payment` plus `totals: { received_paise, refunded_paise, voided_paise, count }` for the filter | Newest first |
+| EP-PAY-02 | `POST /api/students/:id/payments` · Idem | SA ST | `{ amount_paise, method, reference?, note?, paid_on? }` | `{ payment: Payment, money: StudentMoney, message: MessageResult }` | BR-FEE-02..05, BR-WA-41 |
+| EP-PAY-03 | `POST /api/students/:id/refunds` · Idem | SA ST | `{ amount_paise, method, reason, reference?, paid_on? }` | same as EP-PAY-02 | BR-FEE-07, BR-WA-43 |
+| EP-PAY-04 | `GET /api/payments/:id` | SA ST | — | `{ payment: Payment, money: StudentMoney, branch: { name, address, phone }, student: Pick<Student,'code'\|'name'\|'category'\|'licence_class'\|'whatsapp'> }` | Everything the receipt page needs |
+| EP-PAY-05 | `POST /api/payments/:id/void` | SA ST | `{ reason }` | `{ payment: Payment, money: StudentMoney, message: MessageResult \| "original_cancelled" \| "none" }` | BR-FEE-06, BR-WA-42 |
+| EP-PAY-06 | `GET /api/dues` | SA ST | `category, group_id, test_within_days, q` | list of `StudentRow & { test_soon: boolean, overdue: boolean, last_reminded_on: string \| null }` plus `totals: { students, outstanding_paise }` | BR-FEE-14 |
+| EP-PAY-07 | `POST /api/students/:id/remind` · Idem | SA ST | — | `{ message: MessageResult \| "already_today" }` | BR-FEE-11, BR-FEE-13, BR-WA-45. `NO_BALANCE` |
+| EP-PAY-08 | `POST /api/dues/remind` · Idem | SA ST | `{ scope: "all" \| "group" \| "students", group_id?, student_ids?, dry_run: boolean }` | `Queued` (with `queued` = 0 on a dry run and `estimate.count` = what would be queued) | BR-FEE-12, BR-FEE-13, BR-WA-45 |
+
+**Errors** for EP-PAY-02, 03, 05: `STUDENT_ARCHIVED` `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `BACKDATE_NOTE_REQUIRED` `ALREADY_VOIDED` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE`.
+
+## 11. Groups (branch)
+
+All **Roles** SA ST.
+
+| ID | Method and path | Body / query | 200 | Rules |
+|---|---|---|---|---|
+| EP-GRP-01 | `GET /api/groups` | `?archived=yes\|no (default no)` | `{ items: Group[], unplaced: number }` | Newest period first |
+| EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-50 |
+| EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | |
+| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual` and queues waiting invites. `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
+| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), send_invites: boolean, confirm? }` | `{ added: number, moved: number, invites: Queued }` | BR-GRP-04, BR-GRP-05 |
+| EP-GRP-06 | `DELETE /api/groups/:id/members/:studentId` | — | 204 | BR-GRP-05 |
+| EP-GRP-07 | `POST /api/groups/:id/wa-group` | — | `{ group }` | BR-GRP-02. Queues a new `create_group` job. `WA_NO_SENDER` |
+| EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids?: number[], resend: boolean, dry_run: boolean }` | `Queued` | BR-GRP-04, BR-GRP-06, BR-WA-46. Default audience: members with no `invite_sent_at`. `GROUP_NOT_READY` |
+
+## 12. Road Safety Class (branch)
+
+All **Roles** SA ST.
+
+| ID | Method and path | Body / query | 200 | Rules |
+|---|---|---|---|---|
+| EP-SAF-01 | `GET /api/safety-classes` | `?status=&from=&to=` | list of `SafetyClass` | Upcoming first, then past newest first |
+| EP-SAF-02 | `POST /api/safety-classes` · Idem | `{ name?, class_date, start_time, place?, note?, reminders?: Reminder[], group_ids?: number[], student_ids?: number[], include_attended?: boolean }` | `{ safety_class: SafetyClass, invited: number, left_out: { student: StudentRef, reason: "attended" \| "archived" }[], estimate: Estimate }` | BR-SAF-01..02 |
+| EP-SAF-03 | `GET /api/safety-classes/:id` | — | `{ safety_class: SafetyClass, attendance: Attendance[], reminders_sent: { index: number, queued: number, sent: number, failed: number, expired: number }[] }` | |
+| EP-SAF-04 | `PATCH /api/safety-classes/:id` | `{ name?, class_date?, start_time?, place?, note?, reminders?, notify?: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-06, BR-WA-48. `CLASS_NOT_EDITABLE` when cancelled or done |
+| EP-SAF-05 | `POST /api/safety-classes/:id/cancel` | `{ notify: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-07, BR-WA-48 |
+| EP-SAF-06 | `POST /api/safety-classes/:id/invitees` · Idem | `{ group_ids?, student_ids?, include_attended? }` | `{ invited: number, left_out: [...] }` | BR-SAF-02 |
+| EP-SAF-07 | `DELETE /api/safety-classes/:id/invitees/:studentId` | — | 204 | BR-SAF-09. `INVITEE_MARKED` |
+| EP-SAF-08 | `PUT /api/safety-classes/:id/attendance` | `{ marks: { student_id, status: "present" \| "absent" \| "invited" }[] }` | `{ safety_class, attendance: Attendance[] }` | BR-SAF-04. `ATTENDANCE_TOO_EARLY` |
+| EP-SAF-09 | `POST /api/safety-classes/:id/copy` · Idem | `{ class_date, start_time }` | `{ safety_class, invited: number }` | BR-SAF-05 |
+| EP-SAF-10 | `GET /api/safety-classes/candidates` | `?group_ids=1,2&q=` | `{ items: (StudentRef & { group: Ref \| null, attended_on: string \| null })[] }` | Students who can be invited; attended ones are marked |
+
+## 13. Money (branch)
+
+All **Roles** SA ST.
+
+| ID | Method and path | Body / query | 200 | Rules |
+|---|---|---|---|---|
+| EP-TXN-01 | `GET /api/transactions` | `type, category_id, from, to, staff_id, vehicle_no, voided (yes\|no\|all, default no), q` | list of `Transaction` plus `totals: { expense_paise, income_paise, count }` | |
+| EP-TXN-02 | `POST /api/transactions` · Idem | `{ type, category_id, amount_paise, txn_date, method, note?, bill_key?, vehicle_no?, litres_milli?, odometer_km?, station?, confirm? }` | `{ transaction }` | BR-TXN-01..03 |
+| EP-TXN-03 | `PATCH /api/transactions/:id` | any of the EP-TXN-02 fields except `type`; salary rows also `salary_month` | `{ transaction }` | BR-TXN-04. `ALREADY_VOIDED` `CATEGORY_NOT_ALLOWED` |
+| EP-TXN-04 | `POST /api/transactions/:id/void` | `{ reason }` | `{ transaction }` | BR-TXN-05 |
+| EP-TXN-05 | `GET /api/expense-categories` | `?active=` | `{ items: Category[] }` | |
+| EP-TXN-06 | `POST /api/expense-categories` | `{ name, type }` | `Category` | BR-TXN-07. `EXISTS` |
+| EP-TXN-07 | `PATCH /api/expense-categories/:id` | `{ name?, active?, sort_order? }` | `Category` | BR-TXN-07. System categories: `FORBIDDEN` |
+| EP-TXN-08 | `GET /api/vehicles` | — | `{ items: { vehicle_no, last_odometer_km, last_date }[] }` | Distinct petrol vehicles, for the picker |
+
+## 14. Staff and salary (branch)
+
+All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-STF-01` (D-064).
+
+| ID | Method and path | Body / query | 200 | Rules |
+|---|---|---|---|---|
+| EP-STF-01 | `GET /api/staff` | `?active=&instructors=1` | `{ items: (Staff & { students_assigned: number })[] }` | |
+| EP-STF-02 | `POST /api/staff` | `{ name, phone, designation, is_instructor, monthly_salary_paise, join_date?, address?, notes? }` | `Staff` | BR-STU-03 for the phone |
+| EP-STF-03 | `GET /api/staff/:id` | — | `{ staff: Staff, login: { email, role, active } \| null }` | `login` is looked up in the central database |
+| EP-STF-04 | `PATCH /api/staff/:id` | any EP-STF-02 field, `active` | `Staff` | BR-SAL-06 |
+| EP-STF-05 | `GET /api/staff/:id/salary?year=YYYY` | — | `{ staff: Staff, months: SalaryMonth[] }` | BR-SAL-01..03, months from joining to next month within the year |
+| EP-STF-06 | `PUT /api/staff/:id/salary/:month` | `{ payable_paise, note }` | `SalaryMonth` | BR-SAL-01. `note` required when payable differs from the monthly salary |
+| EP-STF-07 | `POST /api/staff/:id/salary-payments` · Idem | `{ salary_kind, salary_month, amount_paise, method, txn_date, note?, confirm? }` | `{ transaction: Transaction, month: SalaryMonth }` | BR-SAL-02..05 |
+| EP-STF-08 | `GET /api/salary?month=YYYY-MM` | — | `{ month, items: { staff: Staff, payable_paise, paid_paise, pending_paise, bonus_paise }[], totals: { payable_paise, paid_paise, pending_paise, bonus_paise } }` | Active staff, plus inactive ones with a payment in that month |
+
+## 15. Reports (branch)
+
+### EP-REP-01 · `GET /api/reports/:kind`
+**Roles** SA ST. **Query** `from`, `to` (business dates, both required except where noted), plus per-kind filters. **200** `{ kind, from, to, columns: { key, label, type: "text"|"money"|"number"|"date" }[], rows: object[], totals: object | null }`. The client renders the table, exports CSV and prints.
+
+| `kind` | Rows | Extra filters |
+|---|---|---|
+| `collections` | Payments and refunds in the period (not opening), with method | `method` |
+| `dues` | Active students with a balance (no dates needed) | `group_id`, `category` |
+| `income-statement` | One row per month in the period: fee income, other income, expenses, net | — |
+| `expenses` | Expense totals by category, with the entries | `category_id` |
+| `salary` | Per staff per month: payable, paid, pending, bonus | `staff_id` |
+| `petrol` | Per vehicle: entries, litres, amount, distance between first and last odometer reading, cost per km when both are known | `vehicle_no` |
+| `students` | Students enrolled in the period, with category, class, fee, paid, stage | `category` |
+| `classes` | Classes marked in the period per instructor, with counts per student | `instructor_id` |
+| `voids` | Cancelled payments, refunds and cancelled transactions in the period, with who and why | — |
+| `messages` | Outbox counts by template and status in the period | — |
+| `safety-attendance` | Road Safety Classes in the period with invited, present, absent | — |
+
+## 16. WhatsApp (branch)
+
+| ID | Method and path | Roles | Body / query | 200 | Rules |
+|---|---|---|---|---|---|
+| EP-WA-01 | `GET /api/wa/status` | SA ST | — | `{ sender: { label, phone, status, paused, paused_reason, per_hour, per_day, sent_this_hour, sent_today, send_from_min, send_to_min } \| null, gateway_online: boolean, queue: { pending, failed_24h, expired_24h } }` | |
+| EP-WA-02 | `GET /api/wa/templates` | SA ST | — | `{ items: { kind, body, enabled, variables: string[], updated_at, updated_by_name }[] }` | BR-WA-20, BR-WA-21 |
+| EP-WA-03 | `PUT /api/wa/templates/:kind` | SA | `{ body, enabled }` | the template | BR-WA-24, BR-WA-26. `TEMPLATE_UNKNOWN_VARIABLE` |
+| EP-WA-04 | `POST /api/wa/templates/:kind/preview` | SA ST | `{ body?: string, student_id?: number }` | `{ text: string }` | BR-WA-25. Sample values when no student is given |
+| EP-WA-06 | `GET /api/wa/outbox` | SA ST | `status, template_kind, student_id, related_type, related_id, from, to, q` | list of `OutboxItem` | Newest first. `related_type` with `related_id` lists the messages of one payment, group or Road Safety Class |
+| EP-WA-07 | `POST /api/wa/outbox/:id/retry` | SA ST | — | `OutboxItem` | BR-WA-15. Only `failed` or `expired`; otherwise `WRONG_STATUS` |
+| EP-WA-08 | `POST /api/wa/outbox/:id/cancel` | SA ST | — | `OutboxItem` | Only `pending`; otherwise `WRONG_STATUS` |
+| EP-WA-09 | `POST /api/wa/outbox/:id/mark-sent` | SA ST | — | `OutboxItem` | BR-WA-18. Sets `sent_manual`. Allowed from `pending`, `failed` and `expired`; otherwise `WRONG_STATUS` |
+| EP-WA-10 | `POST /api/wa/announce` · Idem | SA ST | `{ body, scope: "students" \| "group" \| "all_active", student_ids?, group_id?, to_group_chat?: boolean, dry_run: boolean }` | `Queued` | BR-WA-49 |
+| EP-WA-11 | `POST /api/wa/send-template` · Idem | SA ST | `{ kind: "welcome" \| "group_invite", student_ids?: number[], group_id?: number, dry_run: boolean }` | `Queued` | BR-WA-40, BR-WA-46. One per student per day |
+| EP-WA-12 | `GET /api/wa/estimate?count=` | SA ST | `count` 1 to 5000 | `Estimate` | BR-WA-38. How long that many new messages would take for this branch's sender now. `WA_NO_SENDER` |
+
+(`EP-WA-05` is not used. Copying templates between branches is done by the browser with EP-WA-02 and EP-WA-03.)
+
+## 17. Files and audit (branch)
+
+| ID | Method and path | Roles | Body / query | 200 | Notes |
+|---|---|---|---|---|---|
+| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill`) | `{ key, mime, size_bytes }` | Max 5 MB. Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`. Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. `FILE_TOO_LARGE` `FILE_TYPE` |
+| EP-FILE-02 | `GET /api/files/*key` | SA ST | — | the file, `Cache-Control: private, max-age=300` | Served only from the resolved branch's bucket. `NOT_FOUND` |
+| EP-AUD-01 | `GET /api/audit` | SA | `from, to, action, entity, actor_id, q` | list of `AuditEntry` | The branch's full audit log |
+
+## 18. Endpoint count and checks
+
+- 6 sign-in and public, 16 central admin, 2 gateway, 6 settings and dashboard, 15 students, 2 classes, 8 payments, 8 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 11 WhatsApp, 3 files and audit: **104 endpoints**.
+- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
+- Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

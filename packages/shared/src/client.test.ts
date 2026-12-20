@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, createApiClient } from './client';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('typed API client (P0-T08)', () => {
+  it('sends X-Branch, X-Client, X-Requested-With and Idempotency-Key when given', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({ ok: true, time: '2026-12-20T04:30:00Z' }),
+    );
+    const client = createApiClient({
+      client: 'web',
+      fetch: mockFetch,
+      validateResponses: true,
+    });
+
+    const data = await client.epAuth06({
+      branch: 'pulikkal',
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
+    });
+
+    expect(data).toEqual({ ok: true, time: '2026-12-20T04:30:00Z' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/health');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['X-Branch']).toBe('pulikkal');
+    expect(headers['X-Client']).toBe('web');
+    expect(headers['X-Requested-With']).toBe('pulikkal');
+    expect(headers['Idempotency-Key']).toBe('11111111-1111-4111-8111-111111111111');
+    expect(init.credentials).toBe('include');
+  });
+
+  it('parses answers with the shared schema in dev builds and throws on mismatch', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({ ok: true, time: '2026-12-20T04:30:00Z', unexpected: true }),
+    );
+    const client = createApiClient({
+      client: 'web',
+      fetch: mockFetch,
+      validateResponses: true,
+    });
+
+    await expect(client.epAuth06()).rejects.toThrow();
+  });
+
+  it('converts error responses into typed ApiError including CONFIRM_REQUIRED list', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 'CONFIRM_REQUIRED',
+            message: 'Please confirm before continuing.',
+            confirm: [
+              {
+                code: 'DUPLICATE_PHONE',
+                message: 'Another active student uses this number.',
+                data: { matches: [{ code: 'PLK-00001', name: 'Rahul' }] },
+              },
+            ],
+          },
+        },
+        409,
+      ),
+    );
+    const client = createApiClient({ client: 'web', fetch: mockFetch });
+
+    try {
+      await client.epAdm01();
+      expect.unreachable('Should have thrown ApiError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      const apiErr = err as ApiError;
+      expect(apiErr.status).toBe(409);
+      expect(apiErr.code).toBe('CONFIRM_REQUIRED');
+      expect(apiErr.confirm).toHaveLength(1);
+      expect(apiErr.confirm?.[0].code).toBe('DUPLICATE_PHONE');
+      expect(apiErr.confirm?.[0].data).toEqual({ matches: [{ code: 'PLK-00001', name: 'Rahul' }] });
+    }
+  });
+
+  it('uses Bearer token without credentials include for android client', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({ items: [] }),
+    );
+    const client = createApiClient({
+      client: 'android',
+      getToken: () => 'mock.staff.a@test',
+      fetch: mockFetch,
+    });
+
+    await client.epAdm01();
+    const [, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers['X-Client']).toBe('android');
+    expect(headers['X-Requested-With']).toBeUndefined();
+    expect(headers['Authorization']).toBe('Bearer mock.staff.a@test');
+    expect(init.credentials).toBeUndefined();
+  });
+
+  it('handles 204 logout cleanly', async () => {
+    const mockFetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = createApiClient({ client: 'web', fetch: mockFetch });
+    const result = await client.epAuth03();
+    expect(result).toBeUndefined();
+  });
+});

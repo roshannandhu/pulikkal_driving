@@ -1,0 +1,193 @@
+# 17 · Frontend-first track and the mock API
+
+The owner decided to build the interface before the backend (D-057): the web app of `09` (which the Windows `.exe` also shows) and the Android app of `10`. Until the API exists, both run on a **mock API** with sample data.
+
+This file owns three things: the mock API, mock mode in each app, and the `[m]` mark. The order of work is in `14` section 16. The prompts that run each stage in Antigravity are in `frontend-prompt.md` at the repository root.
+
+Outside development and mock mode, nothing here changes what a screen looks like or does. `07` to `10` still decide that.
+
+Items marked **(check)** rest on an outside tool and are listed in `00` section 7.
+
+## 1. Scope of the track
+
+| Built in this track | Not built in this track |
+|---|---|
+| Workspace, shared package, design tokens, permission table, typed client, schemas for every module | The API, databases, migrations |
+| The mock API | Real Google sign-in |
+| Design system (`07`) and motion (`08`) | The WhatsApp gateway and any real sending |
+| All 34 web screens (`09`) at every width | The `.exe` shell (`11`): it loads the live site. Its screens are the web screens, checked at its minimum window of 1024 × 700 |
+| All 18 Android screens (`10`) | Deploys, CI, the Android build service, backups |
+
+## 2. The mock API
+
+Folder `packages/mock-api`, package name `@pulikkal/mock-api`, owner `contracts-builder`. Its only dependencies are `@pulikkal/shared` and `zod`. No mocking library is used (D-058).
+
+```
+packages/mock-api/src/
+├── index.ts            exports installMockApi, handle, controls, and the marker string `__PULIKKAL_MOCK_API__` (T-MOCK-03)
+├── handle.ts           handle(request) → answer: the steps of section 2.2
+├── install.ts          installMockApi(options): answers every fetch whose path starts with /api/
+├── routes/<module>.ts  one entry per endpoint (section 2.1); modules as in 05
+├── store.ts            data in memory: central (branches, users, senders) and one data set per branch
+├── seed.ts             the data sets of section 2.5
+├── controls.ts         the switches of section 2.4
+└── *.test.ts           T-MOCK-01, T-MOCK-02, T-MOCK-04 (13, section 15)
+```
+
+```ts
+type MockRequest = { method: string; path: string; query: Record<string, string>;
+                     headers: Record<string, string>; body?: unknown }
+type MockAnswer  = { status: number; headers?: Record<string, string>; body?: unknown }
+
+handle(request: MockRequest): Promise<MockAnswer>            // pure: no fetch, no DOM, no storage
+installMockApi(options?: { remember?: { get(): string | null; set(email: string | null): void } }): void
+```
+
+`installMockApi` replaces `globalThis.fetch` with a function that passes every request whose path starts with `/api/` to `handle` and turns the answer into a `Response`; every other request goes to the real `fetch`. The apps therefore need no mock-specific code in their screens, hooks or client.
+
+### 2.1 Route entries
+
+Each endpoint the web or Android app calls has one entry:
+
+| Field | Meaning |
+|---|---|
+| `ep` | The endpoint ID from `05`, for example `EP-STU-01`. `null` only for the local test sign-in route |
+| `method`, `path` | As written in `05`, with `:name` for path parts |
+| `request` | The shared request schema (body or query), when the endpoint has one |
+| `response` | The shared response schema |
+| `run(context)` | Returns the answer body. `context` gives the validated request, the signed-in user, the branch's data set and the current time |
+
+Gateway endpoints (`EP-GW-01`, `EP-GW-02`) have no entry: no app calls them.
+
+### 2.2 What `handle` does for every request, in order
+
+1. **Controls.** Offline on → the request fails as a dropped connection does. Otherwise wait for the chosen speed. If "fail next" matches the request, answer with that error once and stop.
+2. **Route.** Match method and path. No match → `404 NOT_FOUND`.
+3. **Session.** Public routes (`EP-AUTH-01`, `EP-AUTH-02`, `EP-AUTH-05`, `EP-AUTH-06`, the test route) skip this. Otherwise the user comes from `Authorization: Bearer mock.<email>` (Android) or from the user remembered for this browser tab (web). No user, or a user switched off → `401 UNAUTHENTICATED`.
+4. **Role.** The user's role must be listed for `ep` in `packages/shared/src/permissions.ts`. If not → `403 FORBIDDEN`.
+5. **Branch.** On branch routes (`05` sections 7 to 17): Branch Staff and Instructors use their own branch, and an `X-Branch` naming another gives `403 BRANCH_FORBIDDEN`; a Super Admin without a valid `X-Branch` gets `400 BRANCH_REQUIRED`.
+6. **Request.** Parse with `request`. A failure → `400 VALIDATION` with `fields`.
+7. **Run** the entry and return its answer in the shape of `05`. An Instructor gets the instructor's shape (`12` section 3): no money field, no notes, no documents, own students only.
+
+### 2.3 Boundaries: the mock is not a second backend
+
+1. It enforces no rule of `04` or `06` beyond what the shared request schema already checks. Soft rules, rule errors and limits appear only through "fail next" (section 2.4).
+2. A write does the least that makes the screen's visible result right: it adds or changes the row, recalculates `paid_paise` and `completed_classes` by adding up, appends an activity entry, and, where the real endpoint would queue a message, appends a message row with status `pending` and returns the documented `message` result. That result is found by plain look-ups: `blocked` or `invalid_number` from the student's flags, `no_sender` when the branch has no sender, `off` when the template is switched off, `already_today` when a balance reminder for that student is already stored for today, otherwise `queued`.
+3. Reads are filters, sorts, pages and sums over the store. Dashboard, dues, salary, report and overview figures are sums, so they move when the user adds data. Import validation uses the shared row schema and a phone look-up. Alerts are returned for the kinds of `04` section 9 that are a plain filter over stored rows.
+4. Nothing happens by itself: no scheduler, no reminders, no sending. Two timed changes exist so that screens can be seen completing: a sender being linked goes to `connected` 8 seconds after the link request, and a group being created goes to `ready` 5 seconds after its batch period is saved.
+5. Estimates (`EP-WA-12` and every dry run) use 20 seconds per message from now. They say nothing about the real limits.
+6. Files: on the web, an uploaded file is kept in memory and returned by `EP-FILE-02`. On Android the mock does not read the uploaded picture: it answers with a key and returns a built-in placeholder picture.
+7. Data returns to the chosen data set when the app reloads. The signed-in user survives a reload: on the web through `options.remember` (session storage key `pm.mock.user`), on Android because the stored token `mock.<email>` still names the user.
+8. The mock never ships. A production web build and an Android release build contain none of it (T-MOCK-03).
+9. Every answer is typed with the shared response type, and the web client parses answers with the shared schema in development builds (`09` section 2). A mock answer that leaves the contract fails at once.
+
+If a screen cannot be shown properly within these limits, the builder reports it. The `architect` decides whether the mock grows or the check waits for the real API.
+
+### 2.4 Mock controls
+
+Exported as `controls` (`get()`, `set(values)`, `reset()`). On the web also available as `window.__mock` for the end-to-end tests.
+
+| Control | Values | Effect |
+|---|---|---|
+| Data | `demo` (default), `seed`, `empty` | Which data set of section 2.5 is loaded. Changing it reloads the store |
+| Speed | `normal` (default, 150 to 400 ms), `slow` (2,000 ms), `instant` (0 ms) | Delay before each answer |
+| Offline | off (default), on | On: every request fails as with no internet |
+| Fail next | off (default), or `{ on: "save" \| "load", code, soft? }` | The next request that changes data (`save`) or reads data (`load`) is answered with `code` from `05` section 2, using its status and its message from `errors.ts`. Once only. With `CONFIRM_REQUIRED`, `soft` lists the soft-rule codes returned in `confirm`; the repeat that carries those codes in `confirm` succeeds |
+| Reset data | action | Reloads the chosen data set |
+
+### 2.5 Data sets
+
+| Data set | Contents | Used for |
+|---|---|---|
+| `seed` | Exactly the seed of `13` section 2, with settings, categories and templates as `03` section 4 seeds them | End-to-end tests, so the same expectations hold later on the real API |
+| `demo` | `seed` plus the rows below | Looking at the app; the responsive check |
+| `empty` | Branches, users, staff with logins, settings, categories and templates only | Empty states |
+
+Rows added by `demo`, in each branch:
+
+| Area | Rows |
+|---|---|
+| Expenses, this month | One entry in each seeded expense category except Salary and Petrol; two Petrol entries for vehicle `KL10AB1234` with litres and rising odometer readings |
+| Other income, this month | One entry |
+| Salary | An advance to Arun in the current month; a full salary to Suresh for the previous month |
+| Messages | For students of the seed, one message in each status of `03` section 3.9, across at least four template kinds, with Malayalam bodies rendered from `template-defaults.ts` |
+| Dashboard trend | A fixed series for the five months before the current one. The current month is always added up from the store |
+| Senders (central) | A second sender, "Spare number", `unlinked`. A link request for it returns to `unlinked` after 10 seconds, so the "timed out" state can be seen |
+
+Dates written as "today + n" in `13` section 2 are worked out from the device's clock. The end-to-end tests fix the browser clock to the test clock of `13` section 1.
+
+### 2.6 Local test sign-in
+
+`POST /api/test/session` (`05` section 4) is answered by the mock exactly as the local API answers it. It is the only way to sign in during this track.
+
+## 3. Mock mode in the web app
+
+| Topic | Rule |
+|---|---|
+| Start | `pnpm dev:mock` at the root runs `vite --mode mock` in `apps/web`. `apps/web/.env.mock` holds `VITE_API_MODE=mock` and nothing else; it is committed (the ignore rule for `.env*` files gets an exception for it). To open the app from a phone on the same Wi-Fi: `pnpm --filter web dev:mock --host` |
+| Install | `apps/web/src/main.tsx`, before the first render: when `import.meta.env.VITE_API_MODE === 'mock'`, import `@pulikkal/mock-api` with a dynamic `import()` and call `installMockApi({ remember })` |
+| Imports | No other file in `apps/web` imports the mock package, except `src/dev/mock-controls.page.tsx` and test files |
+| Mark | In mock mode a CMP-Badge with tone `warning` and the text "Mock data" sits beside the logo in CMP-TopBar and on the login card, so a screenshot is never taken for real data |
+| Developer pages | Registered only when `import.meta.env.DEV` is true or the app is in mock mode; each is a lazy route; none is in the sidebar. In those modes the profile menu shows the item "Developer pages", which opens `/dev/mock` |
+
+| Path | Page file | Owner | Shows |
+|---|---|---|---|
+| `/dev/mock` | `apps/web/src/dev/mock-controls.page.tsx` | `web-builder` | The controls of section 2.4, the signed-in user, links to the two galleries |
+| `/dev/components` | `apps/web/src/components/ui/gallery.page.tsx` | `design-system-builder` | Every `CMP-` component in every variant, size and state |
+| `/dev/motion` | `apps/web/src/components/motion/gallery.page.tsx` | `motion-builder` | Every `M-` pattern with a replay button and a reduced-motion switch |
+
+**Local sign-in panel** on SCR-LOGIN, shown when `import.meta.env.DEV` is true or the app is in mock mode, under the heading "Local sign-in (not on the live site)":
+
+- CMP-Select "Sign in as" listing the users of `13` section 2 by name, role and branch, and a CMP-Input for any other email.
+- CMP-Button primary "Sign in". It calls the test route with `{ email, client: "web" }`. Success is handled exactly like a successful `EP-AUTH-01`. Errors use the text table of SCR-LOGIN.
+- In mock mode Google's script is not loaded and Google's button is not drawn; the panel takes its place. In local development against the real local API both are shown.
+
+**End-to-end tests on the mock.** `pnpm e2e:mock` runs the Playwright projects of `13` section 1 against `pnpm dev:mock` with data `seed`, speed `instant` and the browser clock fixed. The specs are the ones that later run against the real API with `pnpm e2e`; only the address they open differs. They sign in by calling the test route from the page.
+
+## 4. Mock mode in the Android app
+
+| Topic | Rule |
+|---|---|
+| Switch | The app is in mock mode when `EXPO_PUBLIC_API_MODE` is `mock`. During this track `apps/mobile/.env.development` sets it, so `pnpm --filter mobile start` opens in mock mode **(check)**. The file holds only that line and is committed |
+| Install | `apps/mobile/src/api.ts`, before the first request, under the same condition: load `@pulikkal/mock-api` and call `installMockApi()` |
+| Google library | `@react-native-google-signin/google-signin` is loaded inside the function that starts a real sign-in, never at the top of a file. Mock mode therefore runs in Expo Go, with no development build (D-059) **(check)** |
+| Local sign-in | MOB-LOGIN, in mock mode or when `__DEV__` is true: under the Google button, a list of the users of `13` section 2. In mock mode the Google button is shown but disabled. Tapping one calls the test route with `{ email, client: "android" }`; the returned `token` goes to secure storage and the app continues as in `10` section 4, step 5 |
+| Mark | "Mock data" badge in every tab header |
+| Controls | MOB-MORE shows a "Mock controls" group in mock mode: Data, Speed, Offline, Fail next (code from a list), Reset data |
+| Running it | Expo Go on a phone on the same Wi-Fi as the computer, or an Android emulator |
+| Screenshots for the checker | With the phone or emulator connected by USB debugging: `adb exec-out screencap -p > shot.png`. Screen size and font size are changed with `adb shell wm size`, `adb shell wm density` and `adb shell settings put system font_scale 1.3`, and put back afterwards **(check)** |
+| Not used in this track | Expo's build service, an Expo account, a local Gradle build. A local Android build can fail in a folder whose path contains spaces; if one is ever needed, build from a copy in a path without spaces |
+
+## 5. The `[m]` mark
+
+A task box in `14` has three states: `[ ]` open, `[m] date` done on the mock API, `[x] date` done.
+
+| Kind of task | Mark it gets in this track |
+|---|---|
+| Its acceptance line does not need the API: workspace, shared helpers, schemas, tokens, permission table, design system, motion, the mock itself | `[x]` when the acceptance line is met |
+| A web or Android screen task, or any task whose acceptance names the real API, staging or a device build | `[m]` when the evidence below is in the report |
+
+Evidence for `[m]`:
+
+1. The component tests named in the task pass. `pnpm lint`, `pnpm typecheck` and `pnpm test` pass for the workspace.
+2. Every row of the Actions table of each screen in the task was carried out on the mock API: the success feedback was seen, and each failure text in the screen's table was seen by using "fail next".
+3. The loading, empty and error states of each list were seen (Speed `slow`, Data `empty`, Fail next on `load`, Offline).
+4. Web: the screens were walked as every role that may open them at 360 and 1280 px. Android: on a small and a large screen size.
+5. The report lists what could not be seen on the mock and why.
+
+Rules:
+
+- Inside this track, a dependency on an API task counts as met when the mock routes for its endpoints exist, and a dependency on a phase gate is ignored. Dependencies on other tasks of the track count as met by `[m]` or `[x]`.
+- For a phase gate, `[m]` counts as open.
+- Stage reports are `docs/reports/frontend-F##.md` (written by the `orchestrator`); a checker's report for a stage is `docs/reports/frontend-F##-<agent>.md`.
+
+## 6. From `[m]` to `[x]`
+
+This happens in the backend track, phase by phase:
+
+1. When the API tasks a screen task depends on are ticked, its owner runs the app against the local API (`pnpm dev`) and repeats the task's acceptance line from `14`.
+2. A difference between mock and API is fixed in the screen or in the mock. The contract in `05` changes only through the `doc-change` skill.
+3. `qa-tester` runs the same end-to-end specs with `pnpm e2e`.
+4. The `orchestrator` changes `[m]` to `[x]` with the new date.
+
+The mock package stays in the repository afterwards as the data source for web component tests (`13` section 1).

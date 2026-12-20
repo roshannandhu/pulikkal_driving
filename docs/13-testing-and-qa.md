@@ -1,0 +1,606 @@
+# 13 · Testing and QA
+
+What is tested, with what, and the numbered cases that prove each rule. Rules are in `04` and `06`, endpoints in `05`, security controls in `12`. A task in `14` is finished only when the cases it names pass and the definition of done in section 13 holds.
+
+## 1. Strategy
+
+| Layer | Tool | Runs against | Proves |
+|---|---|---|---|
+| Shared helpers (`packages/shared`) | Vitest (Node) | Pure functions | Money, phone, dates, CSV parsing and header mapping, template rendering, error table, shape of `permissions.ts` |
+| API (`apps/api`) | Vitest in the Workers pool (`@cloudflare/vitest-pool-workers`; the version is confirmed when the API skeleton is built, `P0-T09`) | Local D1 created from the real migration files with triggers and seeds; local R2 | Every rule, every endpoint contract, isolation, roles, scheduler, limits |
+| Mock API (`packages/mock-api`) | Vitest (Node) | The request handler with its data sets | Every answer matches its schema; roles and branches are refused as the API refuses them (section 15) |
+| Web components (`apps/web`) | Vitest + Testing Library (jsdom) | Components with the mock API of `packages/mock-api` in place of the network (`17`) | Validation messages, loading / empty / error states, the soft-rule confirm flow, role-based hiding |
+| End to end | Playwright, three projects: 360 × 740, 768 × 1024, 1280 × 800 | `wrangler dev` serving the built web app and the API with the test seed (`pnpm e2e`). During the frontend-first track: mock mode with the `seed` data set (`pnpm e2e:mock`, `17` section 3) | The main flows work in a real browser at phone, tablet and desktop width |
+| Gateway (`apps/wa-gateway`) | Vitest (Node) with `fake-provider.ts` and fake timers | The puller against a local API | Journal, gaps, expiry, disconnect handling, logs |
+| Android | Manual device script (section 9) | APK on one small and one large phone against staging | Screens, camera, sign-in, haptics |
+| Responsive and accessibility | `responsive-checker` agent with the browser, plus axe | The running web app | Section 8 |
+| WhatsApp on real phones | Manual plan (section 7) | Staging with a spare number | Real delivery, limits, recovery |
+
+Rules for all automated tests:
+
+1. Database tests run the real SQL migrations. The database is never mocked.
+2. Time is injected. The default test clock is `2026-12-20T04:30:00Z` (10:00 IST, Sunday 20 December 2026). "Today" below means that date unless a case sets another clock.
+3. Google sign-in is tested with tokens signed by a test key and a mocked key set. End-to-end tests sign in through `POST /api/test/session` with `{ email }`, a route registered only when the Worker variable `ENV` is `local` (`T-AUTH-14`).
+4. Every test file starts from the seed in section 2 and does not depend on another file.
+5. A test names its case ID in its title: `it('T-FEE-02 refuses a payment above the balance')`.
+6. Amounts in this file are written in rupees; tests use paise.
+
+Commands: `pnpm test` (everything except end to end), `pnpm --filter <package> test`, `pnpm e2e`, `pnpm e2e:mock`.
+
+## 2. Test data (the seed)
+
+Two branches (`pulikkal`, prefix `PLK`; `branch2`, prefix `PM2`). Branch `branch2` holds the same twelve students with codes `PM2-00001` to `PM2-00012`, its own staff and no sender.
+
+| Users | Role | Branch |
+|---|---|---|
+| `owner@test` | super_admin | — |
+| `staff.a@test` (Priya, office staff) | staff | pulikkal |
+| `instructor.a@test` (Arun, instructor, salary ₹18,000) | instructor | pulikkal |
+| `staff.b@test`, `instructor.b@test` | staff, instructor | branch2 |
+| `inactive@test` | staff, `active` = 0 | pulikkal |
+
+Staff row without a login in each branch: Suresh, instructor, salary ₹16,000.
+
+| Ref | Code | Category | Gender | Fee | Paid | Classes | Instructor | Pass date | Test date | State |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A01 | `PLK-00001` | learning | male | 10,000 | 0 | 0/25 | Arun | — | — | New |
+| A02 | `PLK-00002` | learning | male | 10,000 | 5,000 (3,000 + 2,000) | 12/25 | Arun | 2026-12-05 | — | Member of "Pulikkal Boys Dec 2026", invite sent |
+| A03 | `PLK-00003` | learning | female | 9,500 | 9,500 | 24/25 | Arun | 2026-12-03 | today + 3 | Fully paid |
+| A04 | `PLK-00004` | learning | female | 9,500 | 4,000 | 25/25 | Arun | 2026-11-10 | today + 7 | Balance 5,500; attended Road Safety Class on 2026-12-13 |
+| A05 | `PLK-00005` | licence_only | male | 3,500 | 0 | — | — | 2026-11-12 | today + 1 | Balance 3,500 |
+| A06 | `PLK-00006` | licence_only | female | 3,500 | 3,500 | — | — | — | — | Paid |
+| A07 | `PLK-00007` | learning | male | 10,500 | 2,000 | 5/25 | Suresh | — | — | Another instructor's student |
+| A08 | `PLK-00008` | learning | empty | 9,500 | 0 | 0/25 | — | — | — | No gender, no instructor |
+| A09 | `PLK-00009` | licence_only | male | 3,500 | 2,000 | — | — | — | — | Archived, balance 1,500 |
+| A10 | `PLK-00010` | learning | female | 9,500 | 1,000 | 3/25 | Arun | — | today + 3 | `wa_blocked` = 1 |
+| A11 | `PLK-00011` | licence_only | male | 2,800 | 0 | — | — | — | — | `wa_invalid` = 1 |
+| A12 | `PLK-00012` | learning | male | 10,000 | 6,000 (payment 8,000, refund 2,000) | 0/25 | Arun | — | — | For the cancel guards |
+
+Other seed rows in `pulikkal`:
+
+- Sender 1 "Test number": `connected`, default limits, assigned to `pulikkal`.
+- Batch period 2026-12-01 to 2026-12-31: groups "Pulikkal Boys Dec 2026" (member A02) and "Pulikkal Girls Dec 2026" (members A03 and A04), both `ready` with invite links. A05 has passed and is in no group.
+- Road Safety Class on 2026-12-13 at 09:00, `done`: A04 `present`, A03 `absent`.
+- Road Safety Class on today + 1 at 09:00, `scheduled`, reminders `[{1,"18:00"},{0,"07:00"}]`: A02 and A03 `invited`.
+- Settings, categories and templates exactly as seeded by the migrations (`03`, section 4).
+
+## 3. Matrix tests generated from `permissions.ts`
+
+Both suites read `packages/shared/src/permissions.ts` and the list of routes registered in the Hono app. Routes under `/api/test/` are left out.
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-ISO-01 | NFR-1, `02` §4.2, S1 | A `staff.a@test` session | Every branch endpoint in `05` that staff may use is called with `X-Branch: branch2` | `403 BRANCH_FORBIDDEN`; row counts of every table in both branch databases are unchanged; one `branch.forbidden_attempt` row in `admin_audit_log` per call |
+| T-ISO-02 | Same | An `instructor.a@test` session | Every branch endpoint an instructor may use, with `X-Branch: branch2` | Same result |
+| T-ISO-03 | `02` §4.2 | An `owner@test` session | A branch endpoint is called with no `X-Branch`, and with an unknown slug | `400 BRANCH_REQUIRED` both times |
+| T-ISO-04 | `02` §4.2 | An `owner@test` session | `EP-STU-01` with `X-Branch: branch2` | Only `PM2-…` codes are returned |
+| T-ISO-05 | `02` §4.3, S1 | A file uploaded in `pulikkal` | `staff.b@test` requests the same key with `EP-FILE-02` | `404 NOT_FOUND` |
+| T-ISO-06 | `02` §4.1 | `apps/api/src` | Static scan for `DB_BRANCH_` and `FILES_` (the lint rule of `P0-T02`) | Found only in `middleware/branch.ts` and `env.ts`; a fixture file that names a branch binding fails `pnpm lint` |
+| T-ISO-07 | `02` §4.3 | Sender 1 serves `pulikkal` only; pending rows exist in both branches | `EP-GW-01`, then `EP-GW-02` with `branch: "pulikkal"` | Jobs come only from `pulikkal`; the ack changes only the `pulikkal` outbox |
+| T-ISO-08 | `02` §4.3, BR-DSH-05 | Both branches seeded | `EP-ADM-07` | No row is written in any database; every combined figure equals the sum of the two branches |
+| T-ISO-09 | `02` §4.3 | A reminder due in `pulikkal` only | `scheduled()` runs | The row appears only in the `pulikkal` outbox |
+| T-ISO-10 | `02` §4.4 | — | `EP-ADM-02` with a `db_binding` the Worker does not have | `422 UNKNOWN_BINDING` |
+| T-ROLE-01 | `05` roles, S2 | Sessions for all three roles | Every endpoint in `05` that needs a user session is called by each role | A role listed on the endpoint is not refused for its role; every other role gets `403 FORBIDDEN` |
+| T-ROLE-02 | `05` §18 | The route list and `permissions.ts` | Compare | Every route has exactly one row and every row has a route; a missing row fails the suite |
+| T-ROLE-03 | BR-STU-13, S6 | `instructor.a@test` | `EP-STU-03` and `EP-CLS-01` for A07 | `403 FORBIDDEN` |
+| T-ROLE-04 | BR-STU-13, `12` §3 | `instructor.a@test` | `EP-STU-01` | Only Arun's active Learning students; each item has exactly the `StudentLite` keys; no `money`, `notes`, `group`, `safety` |
+| T-ROLE-05 | BR-CLS-02 | `instructor.a@test` | `EP-CLS-02` `complete` for A07 | `403 FORBIDDEN`, no row |
+| T-ROLE-06 | BR-CLS-05 | `instructor.a@test` | `EP-CLS-02` with `action: "correct"` for A01 | `403 FORBIDDEN` |
+| T-ROLE-07 | `03` §3.1 | `staff.a@test` | `EP-SET-02` for `fee_reminder`, then for `profile` | `403 FORBIDDEN`, then 200 |
+| T-ROLE-08 | BR-WA-26 | `staff.a@test` | `EP-WA-03`, then `EP-WA-02` | `403 FORBIDDEN`, then 200 |
+| T-ROLE-09 | `05` §5 | `staff.a@test` and `instructor.a@test` | Any `/api/admin/*` endpoint | `403 FORBIDDEN` |
+| T-ROLE-10 | `05` EP-SET-01 | `instructor.a@test` | `EP-SET-01` | Only `profile` and `class_defaults` |
+| T-ROLE-11 | `05` EP-DASH-04 | `instructor.a@test` | Search for a name that matches A07 and A02 | Only A02 |
+| T-ROLE-12 | S9 | The gateway secret; a user session | Secret on `EP-STU-01`; user session on `EP-GW-01` | `401 UNAUTHENTICATED` both times |
+
+## 4. Sign-in, security and validation
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-AUTH-01 | `EP-AUTH-01` | A valid test token for `staff.a@test` | Sign in with `login_slug: "pulikkal"`, `client: "web"` | 200; cookie `sid` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`; a `sessions` row holding the SHA-256 hash, not the token; `last_login_at` set |
+| T-AUTH-02 | `12` §4 | Tokens with a wrong `aud`, expired, `email_verified` false, bad signature | Sign in | `401 GOOGLE_TOKEN_INVALID` each time; no session |
+| T-AUTH-03 | `12` §4 | An unlisted email; `inactive@test` | Sign in | `403 NOT_REGISTERED`; `403 USER_INACTIVE`; an `auth.login_refused` row each |
+| T-AUTH-04 | `02` §6.2 | `staff.a@test`; `owner@test` | Staff with `login_slug` `branch2`, then `admin`; owner with `pulikkal`, then `admin`; staff with `login_slug` `app` and `client` `android`, then `app` with `client` `web` | `403 WRONG_BRANCH`; `403 WRONG_LOGIN_PAGE`; 200 with `home` `/b/pulikkal`; 200 with `home` `/admin`; 200 with a `token` and `home` `/b/pulikkal`; `400 VALIDATION` |
+| T-AUTH-05 | `02` §6.6 | A web session and an Android session | Clock moves 7 days and 1 minute after last use; 30 days and 1 minute | Web session `401 UNAUTHENTICATED` after 7 days; Android after 30 days; two requests within one hour update `last_seen_at` once |
+| T-AUTH-06 | `EP-ADM-06` | `staff.a@test` signed in | Owner sets `active` false; separately changes role; separately changes branch | The old cookie gets `401 UNAUTHENTICATED` in all three cases |
+| T-AUTH-07 | `05` §1, S4 | A cookie session | POST without `X-Requested-With: pulikkal`; POST with a foreign `Origin`; the same POST with a bearer token and no such headers; a GET without them | `403 CSRF`; `403 CSRF`; accepted; accepted |
+| T-AUTH-08 | `EP-AUTH-02`, `02` §6.4 | Sign-in with `client: "desktop"` and a 43-character `state` | Finish with the code and state; finish again; finish a new code after 121 seconds; finish with another state | First: 302 with cookie, session `client` = `desktop`; all others: 302 to `/admin/login?error=HANDOFF_INVALID`. The sign-in response itself sets no cookie |
+| T-AUTH-09 | S14 | The `/desktop-login` page | `port` = 80, 1023, 65536, `abc`, `3000@evil.example`; then 1024 and 65535 | No redirect and an error message for the first five; for the last two the redirect host is exactly `127.0.0.1` |
+| T-AUTH-10 | `EP-AUTH-03` | A session | Log out, then reuse the cookie | 204 and the cookie cleared; then `401 UNAUTHENTICATED` |
+| T-AUTH-11 | `EP-ADM-06` | One active Super Admin | Switch them off; demote them | `409 LAST_SUPER_ADMIN` each time; the user is unchanged |
+| T-AUTH-12 | `EP-AUTH-04..06` | — | `/api/me` as owner and as staff; `/api/public/branches/nope`; `/api/health` | All active branches for the owner, own branch for staff; `404 NOT_FOUND`; `{ ok: true }` |
+| T-AUTH-13 | `EP-ADM-05` | — | Create an instructor user without `staff_id`, then with a `staff_id` whose row has `is_instructor` = 0, then a valid one; create the same email twice | Refused; refused; created and `staff.user_id` set; `409 EXISTS` |
+| T-AUTH-14 | Section 1 rule 3 | `ENV` = `staging` and `production` | `POST /api/test/session` | `404 NOT_FOUND` |
+| T-SEC-01 | S5 | A student named `<img src=x onerror=alert(1)>` with a note containing `<script>` | Open the list, profile, receipt and audit screens | The text is shown literally; no element is created; the source has no `dangerouslySetInnerHTML` |
+| T-SEC-02 | `12` §10 | — | Any page and any API response | All headers of `12` §10 present; API responses carry `Cache-Control: no-store` |
+| T-SEC-03 | `12` §9 | Built web and Android bundles; the repository | Search for the gateway secret and the Cloudflare token | Not found |
+| T-SEC-04 | `12` §7 | The API source | Static scan of SQL calls | No SQL string built by concatenating request values |
+| T-VAL-01 | S16 | — | Any POST with an extra unknown field | `400 VALIDATION` with `fields` |
+| T-VAL-02 | BR-GEN-05, `12` §7 | — | A reason of 4 characters; a name of 1 and of 81 characters; an amount of 100,000,001 paise | `400 VALIDATION` each |
+| T-VAL-03 | BR-STU-02 | — | `enrol_date` = `2026-02-30`; tomorrow; 366 days back | `400 VALIDATION` each |
+| T-VAL-04 | `05` list sizes | — | 201 `student_ids`; 51 rows to `EP-STU-10`; 201 rows to `EP-STU-09` | `400 VALIDATION` each |
+| T-VAL-05 | `03` constraints | A fresh branch database | Direct SQL inserts with an unknown enum value, a negative amount, `end_date` before `start_date` | Each insert fails |
+| T-VAL-06 | `05` lists | 120 payments | `EP-PAY-01` with `limit=50`, then follow `next_cursor` to the end | 50, 50, 20 rows; no row twice; last `next_cursor` null |
+
+## 5. Rule cases
+
+### 5.1 Students
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-STU-01 | BR-STU-01, 05 | Seed (counter at 12) | Create a Learning student with `LMV`, then a Licence Only student | Codes `PLK-00013`, `PLK-00014`; first has 25 classes of 4 hours and the fee pre-fill of the class; second has 0 and 0; both `stage` `enrolled` |
+| T-STU-02 | BR-STU-02 | — | Create without `gender`; with an inactive licence class; Learning with `RENEWAL` | `400 VALIDATION` each |
+| T-STU-03 | BR-STU-03 | — | `whatsapp` as `+91 98470 11201`, `09847011201`, `9847011201`; then `5847011201` and a 9-digit number | First three stored as `9847011201`; last two `400 VALIDATION` |
+| T-STU-04 | BR-STU-04, BR-GEN-04 | A01 active | Create with A01's number; resend with `confirm: ["DUPLICATE_PHONE"]`; create with archived A09's number | `409 CONFIRM_REQUIRED` listing A01; 200; 200 without confirmation |
+| T-STU-05 | BR-STU-06 | — | Create with fee 10,000 and an initial payment of 3,000 by UPI | One payment with `paid_on` = `enrol_date`, method `upi` and a receipt number; `paid_paise` 300000; the answer carries both the student and the payment (the message side is T-WA-22) |
+| T-STU-06 | BR-STU-06, BR-GEN-02 | — | Create with an initial payment above the fee | `422 AMOUNT_EXCEEDS_BALANCE`; no student, payment, audit or outbox row; both counters unchanged |
+| T-STU-07 | BR-STU-07 | A11 | PATCH `name` and `whatsapp` | `student.update` audit row whose before and after hold only those two fields; `wa_invalid` becomes 0 |
+| T-STU-08 | BR-STU-08 | A02 (paid 5,000) | Change fee with no reason; to 4,000 with a reason; to 12,000 with a reason | `400 VALIDATION`; `422 FEE_BELOW_PAID`; 200 with a `student.fee_change` row and no outbox row |
+| T-STU-09 | BR-STU-09 | A06, A02, A01 | A06 to `learning`; A02 to `licence_only`; A01 to `licence_only` | 25 classes of 4 hours set; `409 HAS_CLASSES`; classes 0 and 0 and instructor cleared |
+| T-STU-10 | BR-STU-10, BR-GEN-06 | A01 | Archive without a reason; archive; record a payment; complete a class; list; list with `status=archived`; restore | `400 VALIDATION`; archived; `409 STUDENT_ARCHIVED` twice; absent; present; active with all history |
+| T-STU-11 | BR-STU-11 | A01, A02, A09 | `EP-STU-07` for the three with `passed_on` 2026-12-14; again with tomorrow's date; with a date before enrolment | A01 updated to `learners_passed` and placed in the Boys group; A02 skipped `already_passed`; A09 skipped `archived`; the other two calls `400 VALIDATION` |
+| T-STU-12 | BR-STU-11 | A02 | PATCH `learners_passed_on` to null | `stage` `enrolled`; still a group member |
+| T-STU-13 | BR-STU-12 | A02 (passed 2026-12-05), A01 | Set A02's test date to 2026-12-28; resend with `confirm`; clear it; set A01's test date before its enrolment date | `409 CONFIRM_REQUIRED` `TEST_BEFORE_30_DAYS`; `test_scheduled`; back to `learners_passed`; `400 VALIDATION` |
+| T-STU-14 | BR-STU-12 | A05 | PATCH `stage` to `test_failed`, then set a new test date; PATCH `stage` back to `enrolled` | `test_scheduled` after the new date; each move has a `student.stage` audit row |
+| T-STU-15 | BR-STU-13 | The mapper function | Map a full student row | Exactly: `id`, `code`, `name`, `whatsapp`, `alt_phone`, `gender`, `licence_class`, `stage`, `test_date`, `classes` |
+| T-STU-16 | BR-STU-14 | A02 with two `pending` outbox rows | Set `wa_blocked` true; record a payment | Both rows `cancelled`; payment saved with message `blocked` and no new row |
+| T-STU-17 | `EP-STU-01` | Seed | Filters `payment=due`, `group_id=none`, `learners=pending`, `safety=attended`, `instructor_id=none`, `wa=invalid`, `sort=test_date` | Each returns exactly the seed students that match (for example `safety=attended` returns A04; `wa=invalid` returns A11) |
+| T-STU-18 | `EP-STU-11..13` | A file key from `EP-FILE-01` | Add a document; list; delete; list | Listed; then not listed with `deleted_at` set; the object is still in the bucket |
+| T-STU-19 | `EP-STU-14`, `EP-STU-15` | A02 | Read history and messages | Audit rows with A02's `student_id`, newest first; A02's outbox rows |
+| T-STU-20 | `EP-DASH-04` | Seed | Search `ra`, `PLK-00002`, `98470`, an application number, and a single character | Matching students, at most 8; `400 VALIDATION` for one character |
+
+### 5.2 Classes
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-CLS-01 | BR-CLS-01 | A05 (Licence Only); A01 after it is archived | Complete a class for each | `422 NOT_A_LEARNING_STUDENT`; `409 STUDENT_ARCHIVED` |
+| T-CLS-02 | BR-CLS-02 | A01 | Arun completes with no date; with yesterday; with the day before yesterday. Staff completes with `enrol_date`; with the day before it | Row `kind` `class`, `delta` 1, `class_date` today, `instructor_staff_id` Arun; accepted; `400 VALIDATION`; accepted; `400 VALIDATION` |
+| T-CLS-03 | BR-CLS-03 | A04 at 25/25 | Complete | `422 CLASS_COUNT_OUT_OF_RANGE`; the same insert by direct SQL is rejected by the trigger |
+| T-CLS-04 | BR-CLS-04 | A02 at 12; A01 at 0 | Reduce A02 with no note; with a 4-character note; with a reason. Reduce A01 with a reason | `400 VALIDATION` twice; `delta` −1 and count 11; `422 CLASS_COUNT_OUT_OF_RANGE` |
+| T-CLS-05 | BR-CLS-05 | A02 at 12 | Staff corrects by −3 with a reason; by +20 with a reason | Count 9; `422 CLASS_COUNT_OUT_OF_RANGE` |
+| T-CLS-06 | BR-CLS-06 | A02 at 12 of 25 | Set `total_classes` 30 with a reason; 10 with a reason; 101; 30 with no reason | 200 with a `student.classes_total_change` row; `422 CLASS_COUNT_OUT_OF_RANGE`; `400 VALIDATION`; `400 VALIDATION` |
+| T-CLS-07 | BR-CLS-07 | A01 with a class today | Complete again today; resend with `confirm: ["SAME_DAY_CLASS"]` | `409 CONFIRM_REQUIRED`; saved |
+| T-CLS-08 | BR-CLS-08, BR-GEN-07 | A01 | Send the same request twice with one `Idempotency-Key`; send without the header | One row; the second answer equals the first and carries `Idempotent-Replay: true`; `400 VALIDATION` |
+| T-CLS-09 | BR-CLS-09 | Counts 0, 12, 19, 20, 25 of 25 | Read progress | `not_started`, `in_progress`, `in_progress`, `almost`, `completed`; hours = count × 4 |
+| T-CLS-10 | BR-CLS-10 | A03 at 24 | Complete | `completed_course` true; a `class.course_completed` audit row; no outbox row |
+| T-CLS-11 | BR-GEN-03 | Any `class_log` row | Direct SQL `UPDATE` and `DELETE` | Both rejected with `CLASS_LOG_IMMUTABLE` |
+| T-CLS-12 | `03` §6 | Five Learning students | 200 random valid complete, reduce and correct calls | For each student `completed_classes` equals `SUM(delta)`; the nightly query returns no row |
+| T-CLS-13 | `EP-CLS-01` | A02 | Read | Entries newest first, each with `count_after` |
+
+### 5.3 Fees
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-FEE-01 | BR-FEE-01, 08 | Fee 10,000 | Pay 3,000 and 2,000; then students with fee 0, fully paid, unpaid | Paid 5,000, balance 5,000, `partial`; `no_fee`; `paid`; `pending` |
+| T-FEE-02 | BR-FEE-02 | A02 (balance 5,000) | Pay 6,000; pay 99 paise; pay 5,000 | `422 AMOUNT_EXCEEDS_BALANCE` with no row and the receipt counter unchanged; `400 VALIDATION`; 200 and status `paid` |
+| T-FEE-03 | BR-FEE-02 | A02 | `paid_on` tomorrow; before `enrol_date`; 4 days back without a note; 4 days back with a note; 3 days back without a note | `400 VALIDATION` twice; `422 BACKDATE_NOTE_REQUIRED`; 200; 200 |
+| T-FEE-04 | BR-FEE-03, `03` §5 | A fresh branch | A payment, a refused payment, a second payment, then 20 payments for 20 students sent at the same moment | `PLK-R-000001`, no number used by the refusal, `PLK-R-000002`, then 20 distinct consecutive numbers (a refund taking the next number is T-FEE-10) |
+| T-FEE-05 | BR-FEE-04, BR-GEN-02 | A02 | A successful payment; a payment made to fail inside the batch | Success: one row each in `payments`, `audit_log` (`payment.create`) and `idempotency_keys`, and the counter moved by 1. Failure: none of them, counter unchanged (the message row is T-WA-23) |
+| T-FEE-06 | BR-FEE-05 | A02 | Pay 1,000 | The answer has the payment with its receipt number and `money` with paid 6,000, balance 4,000, `partial` |
+| T-FEE-07 | BR-FEE-06 | A payment of 2,000 on A02 | Cancel with no reason; cancel with a reason; cancel again | `400 VALIDATION`; the four void columns set, paid lowered by 2,000, a `payment.void` row; `409 ALREADY_VOIDED` |
+| T-FEE-08 | BR-FEE-06 | A12 (payment 8,000, refund 2,000). Then pay 4,000 more | Cancel the 8,000 payment; cancel the refund | `422 VOID_WOULD_GO_NEGATIVE`; `422 VOID_WOULD_EXCEED_FEE` |
+| T-FEE-09 | BR-FEE-06, BR-WA-42, BR-WA-43 | Three payments: one whose message is `pending`, one whose message is `sent`, one opening row. Then a refund | Cancel each payment; record the refund | First: that row `cancelled`, no `void:` row, message `original_cancelled`. Second: a `void:{uid}` row of kind `payment_cancelled`, priority 1. Third: message `none`, no row. Refund: a `refund:{uid}` row of kind `refund_issued`, priority 1 |
+| T-FEE-10 | BR-FEE-07 | A02 (paid 5,000); A09 archived (paid 2,000) | Refund 2,000 with a reason; refund 6,000; refund 500 to A09; refund with no reason | Kind `refund`, the next receipt number, paid 3,000, a `refund.create` audit row; `422 REFUND_EXCEEDS_PAID`; accepted; `400 VALIDATION` |
+| T-FEE-11 | BR-GEN-03 | Any payment | Direct SQL: change `amount_paise`, `paid_on`, `note`; clear `voided_at` on a cancelled row; `DELETE` | All rejected with `PAYMENT_IMMUTABLE` |
+| T-FEE-12 | `03` §6 | Eight students | 300 random valid payments, refunds and cancellations | For each student `paid_paise` equals the ledger; the nightly query returns no row |
+| T-FEE-13 | BR-FEE-09 | Payments in November and December, one opening row, one refund in December | Read December's fee income; cancel a November payment; read both months | December = December payments − December refunds, without the opening row; November is lower by the cancelled amount |
+| T-FEE-14 | BR-FEE-14 | Seed | `EP-PAY-06` | Order A05 (test tomorrow), A10 (today + 3), A04 (today + 7), then students with no test date by balance, largest first; `test_soon` true for the first three; a past test date gives `overdue`; A09 absent; `totals.outstanding_paise` equals the sum |
+| T-FEE-15 | BR-FEE-11, 13, BR-WA-45 | A04; A03 | Remind A04; remind A04 again; remind A03 | `queued` with key `fee:{id}:2026-12-20`; `already_today` and still one row; `422 NO_BALANCE` |
+| T-FEE-16 | BR-FEE-12, 13 | Seed | `EP-PAY-08` scope `all` with `dry_run` true; then false; then false again | Dry run: nothing queued, `estimate.count` = active students with a balance who can be messaged, `skipped` holds A10 and A11 with their reasons. Real run queues that many. Third run queues 0 |
+| T-FEE-17 | BR-FEE-10, BR-WA-44 | Seed, `send_time` 10:00, `days_before` [7,3,1] | Scheduler at 09:55 IST; at 10:00; at 10:05; then with `enabled` false on a fresh seed; then with A04's stage `test_passed` | Nothing; rows for A05 (1 day) and A04 (7 days) only (A03 is paid, A10 is blocked); no new rows; nothing; nothing for A04 |
+| T-FEE-18 | BR-GEN-07 | A02 | The same payment twice with one key; two requests with one key at the same moment | One payment and one receipt number; the second answer is a replay, or `409 IDEMPOTENCY_CONFLICT` followed by a replay |
+| T-FEE-19 | `EP-PAY-01` | Seed plus one opening row | List with and without `opening=yes`; filter by method and dates | Opening rows hidden by default; `totals` match the filtered rows |
+| T-FEE-20 | `EP-PAY-04` | A cancelled payment | Read the receipt data | Branch name, address, phone; student code and name; `voided_at` set |
+| T-FEE-21 | `03` §3.4 trigger | A02 (balance 5,000) | Two payments of 3,000 at the same moment | Exactly one succeeds; the other gets `422 AMOUNT_EXCEEDS_BALANCE` |
+
+### 5.4 Groups
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-GRP-01 | BR-GRP-01, 10 | `pulikkal` with a connected sender; `branch2` with none | `EP-GRP-02` for 2027-01-01 to 2027-01-31 in each branch | Two groups named "Pulikkal Boys Jan 2027" and "Pulikkal Girls Jan 2027". In `pulikkal`: `wa_status` `creating` and two `create_group` rows. In `branch2`: `pending` and no rows |
+| T-GRP-02 | BR-GRP-01 | The December batch | 2026-12-15 to 2027-01-15; a 121-day period; end before start; the same December dates after archiving both December groups | `409 GROUP_PERIOD_OVERLAP`; `400 VALIDATION`; `400 VALIDATION`; created |
+| T-GRP-03 | BR-GRP-02, BR-WA-50 | A group `creating` | Ack `sent` with `group: { jid, invite_link }`; for another group ack `failed`; `EP-GRP-07` on the failed one | `ready` with both values stored and a `group.wa_ready` row; `failed` with `wa_error`; a new job with key `grpcreate:{uid}:2` |
+| T-GRP-04 | BR-GRP-02, BR-WA-53 | A `failed` group with two members not yet invited | PATCH `invite_link` to `https://chat.whatsapp.com/abc`; to `https://example.com/x` | `manual` and two invite rows queued; `400 VALIDATION` |
+| T-GRP-05 | BR-GRP-03 | December batch; a male, a female, a student with no gender, and A02 already a member | Mark passed on 2026-12-14; mark another male passed on 2027-02-02 | Male in Boys, female in Girls, no gender `unplaced` `no_gender`, A02 unchanged; the February student `unplaced` `no_group` |
+| T-GRP-06 | BR-GRP-04, BR-WA-46 | A `ready` group and a `creating` group | Add a member to each; then ack the second group ready | First: a row `invite:{group}:{student}:{date}` with the link and `invite_sent_at` set. Second: no row until the ack, then one |
+| T-GRP-07 | BR-GRP-05 | A02 in the Boys group; a female student | Add A02 to another male group; add the female student to a male group; resend with `confirm`; remove a member | `moved` 1 and one membership row; `409 CONFIRM_REQUIRED` `GENDER_MISMATCH`; added; 204 |
+| T-GRP-08 | BR-GRP-06 | A member invited today | `EP-GRP-08` with `resend` true twice; again with the clock one day later | First call queues nothing new for that student today and reports them skipped; next day one row |
+| T-GRP-09 | BR-GRP-07 | The December batch only | Mark a student passed on 2027-01-02; add a student by hand on 2027-01-02 | `unplaced` `no_group`; added |
+| T-GRP-10 | BR-GRP-08 | Three passed students with no group and pass dates in January | Create the January batch; then `EP-GRP-08` for each group | `placed` 3 and no invite row; then 3 invite rows |
+| T-GRP-11 | BR-GRP-09 | A `ready` group; a `pending` group; an archived group | Rename each of the first two; move dates onto another batch; mark a student passed inside the archived group's period | `422 GROUP_NAME_LOCKED` for `ready`, saved for `pending`; `409 GROUP_PERIOD_OVERLAP`; `unplaced` `no_group` |
+| T-GRP-12 | `EP-GRP-01`, `EP-GRP-03` | Seed plus A08 passed | List; read one | `member_count`, `invited_count` and `unplaced` are right; members listed with `source` and `invite_sent_at` |
+| T-GRP-13 | BR-WA-51 | `first_member_phone` empty, then set | Create two batches | Job `target` is empty the first time and the phone the second time; `body` is the group name |
+
+### 5.5 Road Safety Class
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-SAF-01 | BR-SAF-01 | Default settings | Create with only date and time; with yesterday's date; with five reminders; with `days_before` 8 | Name "Road Safety Class" and the two default reminders; `400 VALIDATION` three times |
+| T-SAF-02 | BR-SAF-02 | A02, A04 (attended) and archived A09 | Create with those three `student_ids`; create again with `include_attended` true; invite A02 to the first class a second time | `invited` 1, `left_out` A04 `attended` and A09 `archived`; `invited` 2; `invited` 0 |
+| T-SAF-03 | BR-SAF-03, BR-WA-47 | Seed class tomorrow 09:00, reminders 1 day before 18:00 and same day 07:00 | Scheduler today at 17:55; at 18:00; at 18:05 | Nothing; one row per invited student with key `safety:{class}:0:0:{student}`, priority 3, `expires_at` = class start; no new rows |
+| T-SAF-04 | BR-WA-47 | A class created at 08:00 for 09:00 today with the same two reminders | Scheduler at 08:05 | Only reminder index 1 is queued; index 0 is never queued |
+| T-SAF-05 | BR-WA-47 | A class at 09:00 with a reminder "same day 10:00"; invitees: one `present`, one blocked, one archived, one `invited` | Scheduler before and after 09:00 | The 10:00 reminder is never queued; nothing is queued after 09:00; due reminders go only to the one `invited`, active, unblocked student |
+| T-SAF-06 | BR-SAF-04 | Seed class tomorrow; the 2026-12-13 class | Mark tomorrow's class; mark every invitee of a class dated today; set one back to `invited` | `422 ATTENDANCE_TOO_EARLY`; status `done` and a `safety.attendance` row; status `scheduled` |
+| T-SAF-07 | BR-SAF-05 | A class with 2 `present`, 1 `absent`, 1 `invited` | `EP-SAF-09` with a new date and time | New class with the same name, place and reminders, `copied_from_id` set, `invited` 2 |
+| T-SAF-08 | BR-SAF-06, BR-WA-48 | A class with a reminder already queued; a class with none queued | Change `start_time` on each; on the first also send `notify: true` | First: `change_stamp` 1, unsent reminders `cancelled`, next scheduler run uses keys `safety:{class}:1:…`, and `safetychg:{class}:1:{student}` rows for invitees still `invited`. Second: `change_stamp` stays 0 |
+| T-SAF-09 | BR-SAF-07, BR-WA-48 | A class with unsent reminders | Cancel with `notify: true`; then PATCH it | Status `cancelled`, reminders `cancelled`, `safetycxl:{class}:{student}` rows; `422 CLASS_NOT_EDITABLE` |
+| T-SAF-10 | BR-SAF-08 | A04, A02, A01 | Read each student | `attended` with 2026-12-13; `invited` with tomorrow's date; `none` |
+| T-SAF-11 | BR-SAF-09 | An `invited` invitee with a pending reminder; a `present` invitee | Remove each | 204 and the reminder `cancelled`; `422 INVITEE_MARKED` |
+| T-SAF-12 | `EP-SAF-10` | Seed | Candidates for the Girls group | A03 with no `attended_on`; A04 with `attended_on` 2026-12-13 |
+| T-SAF-13 | BR-WA-17 | A reminder still `pending` at class start | Scheduler after the start; `EP-SAF-03` | Row `expired`; `reminders_sent` shows 1 expired |
+
+### 5.6 Money and salary
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-TXN-01 | BR-TXN-01 | — | An expense for today; one dated tomorrow; one in a switched-off category; an income row in an expense category | Saved with a `transaction.create` row; `400 VALIDATION` three times |
+| T-TXN-02 | BR-TXN-02 | A vehicle whose last reading is 45,200 km | Petrol with no vehicle; with no litres; with `kl 10 ab 1234` and 45,100 km; resend with `confirm` | `400 VALIDATION` twice; `409 CONFIRM_REQUIRED` `ODOMETER_LOWER`; saved with `vehicle_no` `KL10AB1234` |
+| T-TXN-03 | BR-TXN-03 | — | `EP-TXN-02` with the Salary category | `422 USE_SALARY_ENDPOINT` |
+| T-TXN-04 | BR-TXN-04 | An expense; a cancelled expense | Edit the amount; move it to the Salary category; edit the cancelled one | Saved with old and new amount in `audit_log`; `422 CATEGORY_NOT_ALLOWED`; `409 ALREADY_VOIDED` |
+| T-TXN-05 | BR-TXN-05 | An expense of 1,200 | Cancel with a reason; read month totals; direct SQL `DELETE` | Row kept with the void columns; totals lower by 1,200; rejected with `TRANSACTION_IMMUTABLE` |
+| T-TXN-06 | BR-TXN-06 | December: fee income 7,000, other income 500, rent 4,000, petrol 1,500, one salary payment 13,000 | Read the month | Expenses 18,500, total income 7,500, net −11,000; the salary appears in exactly one `transactions` row and once in the total |
+| T-TXN-07 | BR-TXN-07 | Seed categories | Add "Tea"; add "Tea" again; rename it; switch it off; rename Petrol | Created; `409 EXISTS`; renamed; absent from `?active=1` while old rows still show it; `403 FORBIDDEN` |
+| T-TXN-08 | `EP-TXN-08` | Petrol rows for two vehicles | Read | Two items, each with its latest odometer reading and date |
+| T-SAL-01 | BR-SAL-01 | Arun, salary 18,000 | Read December; set payable 17,000 with a note; set 16,000 with no note; on a fresh seed record a first salary payment | Payable 18,000 with no row; row saved with a `salary.payable_set` audit row; `400 VALIDATION`; a `salary_months` row with 18,000 |
+| T-SAL-02 | BR-SAL-02 | Arun, December | Advance 5,000; salary 13,000; cancel the advance | Paid 18,000 and pending 0; after the cancellation paid 13,000 and pending 5,000 |
+| T-SAL-03 | BR-SAL-03 | Arun, December, nothing paid | Bonus 2,000 | `bonus_paise` 200000, pending still 18,000, month expenses include 2,000 |
+| T-SAL-04 | BR-SAL-04 | Arun, December, paid 18,000 | Salary 1,000; resend with `confirm` | `409 CONFIRM_REQUIRED` `SALARY_EXCEEDS_PAYABLE`; saved |
+| T-SAL-05 | BR-SAL-05 | Arun joined 2026-08-10 | Pay for 2026-07; for 2027-01; for 2027-02 | `400 VALIDATION`; saved; `400 VALIDATION` |
+| T-SAL-06 | BR-SAL-06 | Arun with a November row at 18,000 | Raise the monthly salary to 20,000; read November and December; switch Arun off and pay | November 18,000, December 20,000; `409 CONFIRM_REQUIRED` `STAFF_INACTIVE` |
+| T-SAL-07 | `EP-STF-08` | Payments for two staff | Read the month | Each total equals the sum of its column |
+| T-SAL-08 | `EP-STF-01..04` | — | Add staff with phone `09847011299`; list; read; edit | Phone stored as `9847011299`; `students_assigned` is right; `login` shows the linked email or null |
+
+### 5.7 Import
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-IMP-01 | BR-IMP-01, 02 | A CSV with quoted commas, Windows line ends and headers "Student Name, Mobile, Amount Paid, Total Fee, Test Date, Date of joining, Classes done" | Parse and map; parse a file of 2,001 data rows | Fields `name`, `whatsapp`, `amount_paid`, `total_fee`, `test_date`, `enrol_date`, `classes_done`; the large file is refused before upload |
+| T-IMP-02 | BR-IMP-03 | Rows missing class, date and fee; dates `14/12/2026` and `14-12-2026`; gender `F`, `girl`, blank; an unknown instructor name | Validate | First active class, today, the default fee; both dates read as 2026-12-14; `female`, `female`, a warning; a warning and no instructor |
+| T-IMP-03 | BR-IMP-04, 05 | Ten rows: A01's number, a number repeated in rows 3 and 7, a row with no name, a row with a 9-digit phone | Validate | Statuses `duplicate` (existing), `duplicate` on row 7 only, `invalid`, `invalid`, others `valid` or `warning`; `summary` matches |
+| T-IMP-04 | BR-IMP-06 | 120 valid rows | Commit as 50, 50, 20 with one `import_uid`; send the second chunk again | 120 students with consecutive codes; the repeat imports 0 |
+| T-IMP-05 | BR-IMP-07 | Opening mode; a row with fee 10,000, paid 4,000, 10 classes done, a pass date and a test date | Commit | A payment with `opening` 1, method `other`, note "Opening balance", `paid_on` = `enrol_date`, a receipt number; a `class_log` row of kind `opening` with `delta` 10; stage `test_scheduled`; no outbox row; no group membership; December fee income unchanged |
+| T-IMP-06 | BR-IMP-07 | Opening rows with paid above the fee, and classes done above the total | Validate | Both `invalid` |
+| T-IMP-07 | BR-IMP-08 | Ten valid rows, normal mode | Validate, then call `EP-WA-12` with `count` 10; commit with `send_welcome` true; on a fresh seed commit with false | An `Estimate` with `count` 10; ten `welcome:` rows; none |
+| T-IMP-08 | BR-IMP-09 | A file with 8 good rows and 2 bad | Commit | `bulk_imports` shows total 10, imported 8, skipped 2; the answer lists both skipped rows with reasons; one `import.commit` audit row |
+| T-IMP-09 | BR-IMP-04 | A row with A01's number | Commit with `include_duplicates` true | Imported |
+
+### 5.8 Dashboards, reports, settings
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-DSH-01 | BR-DSH-01 | Known rows in November and December | `EP-DASH-01` for December | Each month figure and each `previous` figure equals the hand-computed value |
+| T-DSH-02 | BR-DSH-02 | Seed | Same call | Active counts by category; outstanding = sum of active balances; `collection_ratio` = paid ÷ fees of active students; `tests_soon` holds A05, A10, A04 and at most 10 items |
+| T-DSH-03 | BR-DSH-03 | 20 audit rows including `settings.update` rows | Same call | 15 newest rows from the visible list of `12` §6.3; no `settings.update` |
+| T-DSH-04 | BR-DSH-04 | Arun marked 2 classes today | `EP-DASH-02` | `students` 6 (A01, A02, A03, A04, A10, A12), `marked_today` 2, `almost_done` 2 (A03 and A04) |
+| T-DSH-05 | BR-DSH-05 | Both branches; one cancelled payment of 2,000 this month | `EP-ADM-07` | Per-branch figures equal each branch's own dashboard; combined = their sum; `voids` = 1 and 200000; senders listed with today's usage |
+| T-DSH-06 | BR-DSH-06, BR-WA-61 | A student whose `paid_paise` was changed by direct SQL; idempotency keys 49 hours old; send counts 61 days old; an expired session | Scheduler at 03:00 IST | A `reconcile.mismatch` audit row and the value left as it is; the old rows deleted; `reconcile.last_run` set |
+| T-DSH-07 | BR-DSH-07 | One condition at a time | `EP-DASH-03` as staff and as owner | Each of the 13 codes appears under its condition and not otherwise; `RECONCILE_MISMATCH` only for the owner |
+| T-DSH-08 | BR-GEN-01 | Clock `2026-12-20T19:00:00Z`; then `2026-12-31T19:00:00Z` | Record a payment with no date; read month figures | `paid_on` 2026-12-21; the second payment counts in January 2027 |
+| T-DSH-09 | `EP-REP-01` | Seed plus month rows | Call each of the 11 kinds | Each returns `columns`, `rows`, `totals`; `income-statement` net equals the dashboard; `voids` shows who and why; `petrol` gives cost per km when two readings exist |
+| T-DSH-10 | `EP-SET-01`, `EP-SET-02` | — | Replace `class_defaults`; send a wrong shape | Saved with before and after in a `settings.update` row; `400 VALIDATION` |
+| T-DSH-11 | `EP-AUD-01` | — | Owner filters by action and date; staff calls it | Matching rows; `403 FORBIDDEN` |
+
+## 6. WhatsApp cases
+
+### 6.1 Senders, outbox, templates, automations
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-WA-01 | BR-WA-01, 04 | Sender 1 on both branches, pending rows in both; then `branch2` moved to sender 2 | Pull for sender 1 before and after | Before: jobs from both branches. After: `branch2` rows go out only through sender 2 |
+| T-WA-02 | BR-WA-02 | A new sender | `EP-ADM-14` with `qr`; pull reporting `pairing` with a QR; pull reporting `connected` with a phone | `desired` `link`; `qr_payload` stored, `link_expires_at` = now + 60 s, `poll_after_s` 2; then `status` `connected`, `desired` `idle`, QR cleared, `poll_after_s` 15 |
+| T-WA-03 | BR-WA-03 | A new sender | `EP-ADM-14` with `code` and a phone; pull reporting a pairing code | `link_phone` returned to the gateway; `EP-ADM-12` shows the code |
+| T-WA-04 | BR-WA-05 | A connected sender | Pull reporting `logged_out` | `status` `logged_out`, `paused` 1, reason `logged_out`, `last_seen_at` updated |
+| T-WA-05 | BR-WA-06 | A connected sender | `EP-ADM-15`; pull reporting `idle` | `desired` `logout`; then `status` `unlinked` and `phone` null |
+| T-WA-06 | BR-WA-10 | A branch with no sender; a template switched off; A10; A11; a paused sender | Record a payment in each situation | Message `no_sender`, `off`, `blocked`, `invalid_number` with no outbox row each time; with the paused sender `queued` and one row |
+| T-WA-07 | BR-WA-11 | — | Trigger each of the twelve messages of `06` §3.1; insert one key twice | Each row carries exactly the documented key format; the second insert adds nothing |
+| T-WA-08 | BR-WA-12 | Rows in `sent`, `pending`, `cancelled` | Cancel the `sent` row; retry the `pending` row; mark the `cancelled` row as sent | Each `409 WRONG_STATUS` and the row unchanged |
+| T-WA-09 | BR-WA-13 | Three pending rows | Pull; pull again; scheduler 11 minutes later with no ack | Rows `leased` with a token; second pull returns none of them; rows back to `pending` with `attempts` unchanged |
+| T-WA-10 | BR-WA-14 | A leased row | Ack `sent` with the token; ack another row with a wrong token | `sent`, `sent_at`, `wa_message_id`, `wa_send_counts` +1 for the IST day and hour, `consecutive_failures` 0; the wrong-token ack answers 200 and changes nothing |
+| T-WA-11 | BR-WA-15 | Leased rows | Ack `failed` `TIMEOUT` three times on one row; `REJECTED` on another; `EXPIRED` on a third; staff retry the failed one | `pending` at +5 minutes, `pending` at +10 minutes, then `failed`; `failed` at once; `expired`; after retry `pending`, `attempts` 0, `expires_at` = now + 24 hours |
+| T-WA-12 | BR-WA-16 | A pending row for a student archived afterwards | Pull | Row `skipped` with the reason; not handed out |
+| T-WA-13 | BR-WA-17 | A pending row past `expires_at` | Scheduler; and separately a pull | `expired` in both cases |
+| T-WA-14 | BR-WA-18 | A `failed` row to a phone; a `sent` row | Read both; `EP-WA-09` on the failed one | `manual_link` = `https://wa.me/91{phone}?text={encoded body}` on the first, null on the second; then `sent_manual` |
+| T-WA-15 | BR-WA-19, BR-STU-14 | A student with three pending rows, one leased | Ack `failed` `NOT_ON_WHATSAPP` | That row `failed`; `wa_invalid` 1; the other rows `cancelled`; a `wa.number_invalid` audit row; `consecutive_failures` unchanged |
+| T-WA-16 | BR-WA-20, 21 | A fresh branch | `EP-WA-02` | Nine kinds, all enabled, each with the variable list of `06` §5.2 |
+| T-WA-17 | BR-WA-22 | A01 (no test date); a class with no place | Render `fee_reminder`; render `safety_class_reminder`; save a body of 1,001 characters | No "ടെസ്റ്റ് തീയതി" line; no "സ്ഥലം" line; no double blank lines; `400 VALIDATION` |
+| T-WA-18 | BR-WA-23 | — | Render values 500000 and 500050 paise, 2026-12-20, 09:00, methods `cash`, `upi`, `bank`, `other` | `₹5,000`, `₹5,000.50`, `20-12-2026`, `9:00 AM`, `പണം`, `UPI`, `ബാങ്ക്`, `മറ്റുള്ളവ` |
+| T-WA-19 | BR-WA-24 | `payment_received` switched off | Record a payment | Saved; message `off`; no row |
+| T-WA-20 | BR-WA-25 | — | Preview `payment_received` with A02; with no student | A02's real name and amounts; Rahul Kumar with ₹10,000, ₹5,000, ₹5,000 |
+| T-WA-21 | BR-WA-26 | — | Staff saves a template; owner saves with `{nope}`; with `{group_link}` in `fee_reminder`; with a valid Malayalam body | `403 FORBIDDEN`; `422 TEMPLATE_UNKNOWN_VARIABLE` twice; saved byte for byte with a `template.update` row holding the old and new body |
+| T-WA-22 | BR-WA-40, BR-STU-06 | Default settings; then an initial payment of 3,000 on a fee of 10,000; then `send_on_enrol` false; then `welcome` switched off with an initial payment | Create a student each time | A `welcome:{uid}` row, priority 2, with the code (no `§CODE§`), the fee lines and the link. With the initial payment: still exactly one row, showing ₹3,000 paid and ₹7,000 balance, and no `pay:` row. No row. A `pay:{uid}` row |
+| T-WA-23 | BR-WA-41, BR-FEE-04 | A02 | Record a payment; record one that fails inside the batch | Answer `message: "queued"`; row `pay:{uid}`, priority 1, `expires_at` = now + 48 hours, target A02's number, text holding the receipt number and no `§RECEIPT§`. The failed payment leaves no outbox row |
+| T-WA-24 | BR-WA-46 | A `ready` group | Add a member | Text holds the group name and link; priority 2; `expires_at` = now + 72 hours |
+| T-WA-25 | BR-WA-49 | Seed | Announce to `all_active` with `dry_run` true; then false; to the Boys group with `to_group_chat`; the same for a `manual` group; a 1,001-character body; a body with `{balance}` | Count and estimate with A10, A11 skipped and nothing queued; rows `ann:{uid}:{student}` priority 5; one row with `target_type` `group` and key `ann:{uid}:g{group}`; `422 GROUP_NOT_READY`; `400 VALIDATION`; `422 TEMPLATE_UNKNOWN_VARIABLE` |
+| T-WA-26 | `EP-WA-11` | A01 | Resend `welcome` twice today | First queues `tpl:welcome:{student}:2026-12-20`; second queues nothing |
+| T-WA-27 | BR-WA-52 | The gateway source | Static scan | No call that adds participants to an existing group |
+| T-WA-28 | BR-WA-60 | Stale leases, expired rows, due reminders | Run the scheduler twice with the same clock | The first run does all four steps in order; the second changes nothing |
+| T-WA-29 | `EP-WA-01`, `EP-WA-06` | Mixed rows | Read status; list with `status=failed` and with a student filter | Sender figures and queue counts are right; the list matches the filter, newest first |
+
+### 6.2 Safety limits
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-WA-LIM-01 | BR-WA-30 | — | PATCH `per_hour` 0 and 201; `gap_min_s` 2; `gap_max_s` below `gap_min_s`; `send_to_min` at or below `send_from_min`; a valid change by staff; by the owner | `400 VALIDATION` each; `403 FORBIDDEN`; saved with a `sender.update` row |
+| T-WA-LIM-02 | BR-WA-31 | `per_hour` 3, five pending | Pull and ack; pull in the same hour; pull in the next IST hour | 3 jobs; 0; 2 |
+| T-WA-LIM-03 | BR-WA-31 | `per_hour` 3, five pending | Pull with `max_jobs` 2 and do not ack; pull again | 2 jobs; then 1 |
+| T-WA-LIM-04 | BR-WA-32 | `per_day` 4, `per_hour` 3, ten pending | Pulls in hours 1, 2, 3; a pull on the next IST date | 3; 1; 0; jobs again |
+| T-WA-LIM-05 | BR-WA-34 | Default hours, pending rows and one `create_group` job | Pull at 07:59, 08:00, 20:59 and 21:00 IST | 0; jobs; jobs; 0. The group job is held in the same way |
+| T-WA-LIM-06 | BR-WA-35 | Rows with priorities 5, 4, 1, 3, 2 in two branches; two rows of priority 2 with different `send_after` | Pull | Order 1, 2 (earlier `send_after` first), 2, 3, 4, 5, merged across the branches |
+| T-WA-LIM-07 | BR-WA-36 | `autopause_failures` 5 | Four failures, one `sent`, five failures; then five `NOT_ON_WHATSAPP`; then the owner sets `paused` false | Not paused after the first four; paused with reason `failures` after the five and the next pull gets 0 jobs; `NOT_ON_WHATSAPP` does not count; un-pausing sets `consecutive_failures` 0 |
+| T-WA-LIM-08 | BR-WA-37 | Sender 1 running; sender 2 paused for `failures` | `EP-ADM-16` true, then false | Both paused, sender 1 with reason `manual`; afterwards sender 1 runs and sender 2 stays paused |
+| T-WA-LIM-09 | BR-WA-38 | Limits 30 an hour, 150 a day, gaps 10 to 30 s | `estimate()` for 60 new at 10:00 with nothing waiting; at 20:30; with 20 already waiting; with the sender paused | About 120 minutes (110 to 130), `spills_to_next_day` false; finishes about 09:30 next day, `spills_to_next_day` true; later than the first result; `minutes` −1 |
+| T-WA-LIM-10 | BR-WA-33 | Gateway with the fake provider and fake timers, gaps 10 to 30 s, five jobs | Run the send loop | One send at a time; each wait between 10 and 30 whole seconds |
+| T-WA-LIM-11 | `12` §12 item 8 | `per_hour` 3, five pending | Two pulls at the same moment | Three distinct rows handed out in total; no row twice |
+| T-WA-LIM-12 | BR-WA-39 | `SCR-ADMIN-WA` | Open the limits form | The four advice lines are shown beside the limits |
+
+### 6.3 Gateway service
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-GW-01 | `05` §6 | — | Pull with no secret; with a wrong secret | `401 UNAUTHENTICATED` both |
+| T-GW-02 | `EP-GW-01` | Two senders, the gateway reports one | Pull; pull with `max_jobs` 11; pull reporting the sender `ready` false | Both senders in the answer; `400 VALIDATION`; no jobs for the sender that is not ready |
+| T-GW-03 | `06` §4.3 journal | A job sent by the fake provider, process stopped before the ack | Restart; the lease returns; the job is leased again | The gateway acks `sent`; the provider's send was called once in total |
+| T-GW-04 | `06` §4.3 | A job whose `expires_at` has passed | Process it | Ack `failed` `EXPIRED`; no send |
+| T-GW-05 | `06` §4.3 | The provider says a number does not exist; another exists | Two jobs to the second number | First number: ack `NOT_ON_WHATSAPP`, no send. Second number: checked once, sent twice |
+| T-GW-06 | `06` §4.3 | Simulated closes with codes 401, 440, 403, 408, 515 | Observe | 401: keys deleted, `logged_out`. 440 and 403: `disconnected`, no reconnect. 408: reconnect after 5, 15, 45, 120 s. 515: reconnect at once |
+| T-GW-07 | `06` §4.3 | The API returns errors | Observe pulls | Retries from 5 to 60 s; sessions untouched |
+| T-GW-08 | `06` §4.3 | A send to `9847011201` with a Malayalam body | Read the log lines | No body text; the number appears only as its last 4 digits |
+| T-GW-09 | BR-WA-50 | A `create_group` job; the provider succeeds, then fails | Process | Ack with `group: { jid, invite_link }`; ack `failed` with the error |
+| T-GW-10 | BR-WA-02 | `desired` `link` | Pulls for 3 minutes with no scan | `link()` called once; QR reported; after 3 minutes the attempt stops and the state is `idle` |
+| T-GW-11 | `EP-GW-01` receipts | A `sent` row | Pull with a receipt for its `uid` | `delivered_at` set |
+| T-GW-12 | `06` §12 | `MAX_JOBS` unset | Pull | `max_jobs` 5 |
+
+### 6.4 Files and operations
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-FILE-01 | `EP-FILE-01`, S11 | — | Upload a 1 MB JPEG as `document`; a file of 5 MB plus 1 byte; a program renamed `.jpg`; a PDF | Key `document/2026/12/{uuid}.jpg` in the branch bucket; `422 FILE_TOO_LARGE`; `422 FILE_TYPE`; accepted |
+| T-FILE-02 | `EP-FILE-02` | An uploaded file | Staff downloads; an instructor downloads; an unknown key | Bytes with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and `Content-Disposition`; `403 FORBIDDEN`; `404 NOT_FOUND` |
+| T-FILE-03 | `12` §8 | A 4,000 px photo | Choose it in the bill field | The uploaded image is at most 1600 px on its long side |
+| T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 7 settings keys, 11 categories, 9 templates |
+| T-OPS-02 | `02` §11 | The backup workflow on staging | Run it | Three SQL files in `pulikkal-backups`; files older than 12 weeks removed |
+| T-OPS-03 | `02` §11 | The latest export | Restore it into a scratch database | Row count of every table equals the source at export time |
+| T-OPS-04 | `02` §11 | Staging | Time Travel restore to one hour earlier | The database returns to that state |
+| T-OPS-05 | `12` §4 | Staging | 11 sign-in requests in one minute from one address | The 11th gets `429 RATE_LIMITED` |
+| T-OPS-06 | `02` §12 | Staging | Open `/b/pulikkal/students` directly; call `/api/nope` | The app shell loads; a JSON `404 NOT_FOUND`, not HTML |
+| T-OPS-07 | `02` §10 | A simulated database limit error | Any request; the web app | `503 SERVICE_LIMIT`; the full-page message |
+| T-OPS-08 | `02` §10, V-9 | Staging | One scripted working day (section 10) | Rows read under 200,000; rows written under 5,000; requests under 20,000; whether static assets counted is recorded |
+| T-OPS-09 | `15` §7 | The gateway on the VPS | Kill the process | Running again within 10 seconds; still linked |
+| T-OPS-10 | NFR-5 | A production build | Measure | JavaScript needed for the first screen is at most 250 KB gzipped |
+| T-OPS-11 | NFR-5 | Throttled 4G (1.6 Mbps, 150 ms, 4× slower CPU), 360 px | Open the dashboard signed in | Content visible within 2 seconds |
+| T-OPS-12 | `02` §10 | A query counter in tests | Call every endpoint | No request makes more than 20 database queries |
+| T-OPS-13 | NFR-5 | A phone-sized browser | Tap +1 class, Save payment | Visible feedback within 100 ms |
+| T-OPS-14 | `02` §10 | 2,000 students, 6,000 payments | List students, dues, dashboard | Each under 300 ms on the local Worker and under 5,000 rows read |
+
+## 7. WhatsApp on real phones
+
+Needs: staging, the VPS gateway, a spare SIM already on WhatsApp (the sender), two other phones (R1 as a male student, R2 as a female student). Run by `qa-tester` with the owner. Each result is recorded with the time.
+
+| ID | Do | Pass when |
+|---|---|---|
+| T-WA-DEV-01 | Link the sender by QR from `SCR-ADMIN-WA` | QR shown within 10 s; `connected` within 15 s of the scan; the number is shown |
+| T-WA-DEV-02 | Log out, then link by pairing code | The 8-character code is shown; entering it on the phone connects |
+| T-WA-DEV-03 | Enrol R1 with an initial payment | Exactly one message; Malayalam reads correctly; amounts right; the MVD LEADS link opens the Play Store |
+| T-WA-DEV-04 | Record a second payment for R1 | One message with the receipt number, total paid and balance |
+| T-WA-DEV-05 | Cancel that payment; refund ₹500 | One cancellation message; one refund message; amounts right |
+| T-WA-DEV-06 | Create a batch period with `first_member_phone` empty, then set (V-1, V-7) | Two groups appear on the sender phone with the right names; invite links stored. The result for the empty case is written into `00` section 7 |
+| T-WA-DEV-07 | Mark R1 and R2 as passed | Each receives the link of the right group and can join by tapping |
+| T-WA-DEV-08 | Create a Road Safety Class 30 minutes ahead with a reminder due 10 minutes from now | Each invitee gets one personal message within 5 minutes of the due time plus the gap; nothing in the group; nothing after the start time |
+| T-WA-DEV-09 | Set `per_hour` to 3 and announce to 5 numbers | The estimate is shown; 3 arrive, 2 wait and arrive in the next hour |
+| T-WA-DEV-10 | Set sending hours to end 5 minutes from now, then record a payment after that | The message waits and goes out when the hours are moved to include now |
+| T-WA-DEV-11 | Stop the gateway service for 5 minutes; record a payment; start it. Then remove the linked device on the phone | Alert within 3 minutes; payment saved; one message after restart. Then status `logged_out`, sender paused; linking again resumes sending |
+| T-WA-DEV-12 | Start the gateway with the test flag `CRASH_AFTER_SEND=1` and send one message | The process dies after sending; after restart the row becomes `sent` and the phone has the message once |
+| T-WA-DEV-13 | Enrol a student whose number is not on WhatsApp | Row `failed`; warning badge on the student |
+| T-WA-DEV-14 | While disconnected, use "Open in WhatsApp", send, "Mark as sent" | The chat opens with the text filled in; the row shows `sent_manual` |
+| T-WA-DEV-15 | Announce with "post in the group chat" | One message in the group |
+| T-WA-DEV-16 | Leave the sender linked for 24 hours with 20 messages spread over the day (V-8) | No logout; the result and the phone habits are written into the owner runbook (`P4-T10`) |
+
+## 8. Responsive and accessibility checklist
+
+Run by `responsive-checker` on every screen, for every role that can open it, at **360, 768, 1280 and 1920 px**. A screenshot is saved for every failure.
+
+| ID | Check | Pass when |
+|---|---|---|
+| T-UI-01 | No sideways scroll | `document.documentElement.scrollWidth` ≤ `window.innerWidth` |
+| T-UI-02 | Layout mode | Below 768 px: bottom navigation, no sidebar, dialogs as bottom sheets. 768 to 1023 px: sidebar opens as a drawer. 1024 px and up: fixed sidebar |
+| T-UI-03 | Touch targets | Every button, link and control is at least 44 × 44 px below 768 px |
+| T-UI-04 | Long content | A 40-character name, `₹10,00,000`, and a Malayalam message body show without clipping or overlap |
+| T-UI-05 | Tables | Below 768 px a table is cards, or scrolls inside its own box |
+| T-UI-06 | Dialogs and sheets | Never taller than the screen; action buttons reachable; with the viewport at 360 × 420 (keyboard open) the focused field and the submit button stay visible |
+| T-UI-07 | Bottom navigation | The last row or button of the page is fully visible when scrolled to the end |
+| T-UI-08 | Charts and gauge | Fit their card at every width; labels readable |
+| T-UI-09 | Keyboard | Everything reachable with Tab in visual order; focus ring visible; Esc closes a dialog and focus returns to the control that opened it; focus stays inside an open dialog |
+| T-UI-10 | Contrast | Text at least 4.5:1; large text and icons at least 3:1 |
+| T-UI-11 | Names and errors | Every input has a label; every icon-only button has a name; a field error is tied to its field and announced |
+| T-UI-12 | Reduced motion | With "reduce motion" on, no movement animation runs except the button spinner (`08`, section 3), and numbers show their final value at once |
+| T-UI-13 | States | Each list shows its loading, empty and error state when the network is forced into each |
+| T-UI-14 | Zoom | At 200% zoom on 1280 px nothing is lost or unreachable |
+| T-UI-15 | Wide screens | At 1920 px content uses the width set in `07` and no text line runs longer than 120 characters |
+| T-UI-16 | Automated scan | axe reports no serious or critical issue |
+| T-UI-17 | Roles | Each screen is checked as every role that may open it; a role that may not open it is sent to the page named in the route table of `09` section 3 |
+| T-UI-18 | Android | The device script in section 9 passes on both phones |
+| T-UI-19 | Windows app | The window at its minimum size (`11`) and maximised passes T-UI-01 to T-UI-09 |
+
+Extra things to look for on each screen:
+
+| Screen | Roles | Look for |
+|---|---|---|
+| `SCR-LOGIN` | all | Google button fully visible; branch name shown; error text wraps; the background causes no scroll; logo not cropped |
+| `SCR-SHELL` | all | Drawer opens and closes with focus kept inside; bottom navigation labels not cut; branch switcher reachable on a phone; page title shortens with an ellipsis; alerts drawer is full width on a phone |
+| `SCR-ADMIN-OVERVIEW` | SA | Branch columns side by side on desktop and stacked on a phone; no amount breaks across lines |
+| `SCR-ADMIN-BRANCHES` | SA | List as cards on a phone; the form as a bottom sheet |
+| `SCR-ADMIN-USERS` | SA | Long emails shorten but can be read in full; role and branch pickers usable at 360 px |
+| `SCR-ADMIN-WA` | SA | QR at least 220 px and fully visible at 360 px; pairing code at least 24 px; limits fields in one column on a phone; pause-all switch reachable |
+| `SCR-ADMIN-AUDIT`, `SCR-AUDIT` | SA | Long summaries wrap; the before and after view scrolls inside its own box |
+| `SCR-DASH` | SA ST | No figure is cut at 360 px; gauge and charts stay inside their cards; "tests soon" as cards on a phone |
+| `SCR-DASH-INSTRUCTOR`, `SCR-MY-STUDENTS` | IN | One student card per row at 360 px; +1 at least 48 px tall; the count is readable from arm's length; the −1 reason sheet works with the keyboard open |
+| `SCR-STUDENTS` | SA ST | Filters never overflow; the bulk-action bar does not cover the last row; the code stays visible beside a long name |
+| `SCR-STUDENT-FORM` | SA ST | One column on a phone; the duplicate-phone dialog is readable; Save reachable with the keyboard open |
+| `SCR-BULK-IMPORT` | SA ST | Column mapping usable at 360 px; the preview's cards scroll inside their box; progress visible during a chunked import |
+| `SCR-STUDENT-PROFILE` | SA ST | Tabs scroll inside their own bar; header actions collapse into a menu on a phone; ring and fee summary do not overlap |
+| `SCR-PAYMENTS` | SA ST | Totals visible; a cancelled row has its amount struck through and is still readable |
+| `SCR-PAYMENT-FORM` | SA ST | Numeric keypad for the amount; balance shown above the amount; Save visible at 360 × 420 |
+| `SCR-RECEIPT` | SA ST | Fits the screen at 360 px; prints on A5 with no navigation and nothing clipped; CANCELLED is obvious |
+| `SCR-DUES` | SA ST | "Test soon" and "Overdue" marks visible on cards; the bulk-remind dialog shows count and time in full |
+| `SCR-GROUPS`, `SCR-GROUP-DETAIL` | SA ST | The two groups of a period appear together; a long invite link shortens with a copy button; date fields usable at 360 px |
+| `SCR-SAFETY`, `SCR-SAFETY-DETAIL` | SA ST | The student picker scrolls inside the dialog; Present and Absent controls at least 44 px; counts stay in view while the list scrolls |
+| `SCR-MONEY`, `SCR-TXN-FORM` | SA ST | Petrol fields appear only for petrol and fit at 360 px; the bill preview does not push Save off screen; the phone camera opens from the photo field |
+| `SCR-STAFF`, `SCR-STAFF-DETAIL` | SA ST | Payable, paid and pending readable at 360 px; the pay dialog works as a bottom sheet |
+| `SCR-WA-LOG` | SA ST | Malayalam text wraps and is not cut; Retry, Open in WhatsApp and Mark as sent reachable on a card |
+| `SCR-WA-TEMPLATES` | SA (ST read-only) | Editor at least 8 lines tall at 360 px; variable chips wrap; the preview shows Malayalam in full |
+| `SCR-WA-SETTINGS` | SA | The four cards stack on a phone; a long link fits its field; reminder rows usable at 360 px |
+| `SCR-REPORTS` | SA ST | A wide table scrolls inside its box; date fields stack on a phone; the print view fits the paper |
+| `SCR-SETTINGS` | SA ST | The fee table becomes cards on a phone |
+| `SCR-NOT-FOUND`, `SCR-ERROR` | all | Message and a button back to the dashboard visible at 360 px |
+
+## 9. Android device script
+
+Two phones: one small (about 5 inches, 360 dp wide) and one large (about 6.7 inches). Font size at 100% and at 130%. Portrait. Against staging (in the frontend-first track: in mock mode, `17` section 4).
+
+| Step | Screen | Do | Expect |
+|---|---|---|---|
+| 1 | `MOB-LOGIN` | Sign in with Google as staff, then later as instructor and as owner | Lands on the right home; an unlisted account is refused with a clear message |
+| 2 | `MOB-HOME` | Read the figures; pull to refresh; switch the phone to aeroplane mode | Figures match the web dashboard; an offline message appears and no action is queued |
+| 3 | `MOB-STUDENTS` | Search by name, code and phone | Results match the web app |
+| 4 | `MOB-STUDENT-FORM` | Add a Learning student with an initial payment | Saved once; the duplicate-phone warning appears when expected; the keyboard never hides the field being typed |
+| 5 | `MOB-STUDENT-PROFILE` | Open the new student | Fee summary, ring and stage match the web app |
+| 6 | `MOB-PAYMENT-FORM` | Record a payment; double-tap Save | One payment; the button is disabled while saving |
+| 7 | `MOB-RECEIPT` | Share the receipt | A PDF or image is offered to share |
+| 8 | `MOB-DUES` | Remind one student, then all | "Already today" the second time; count and time shown before a bulk send |
+| 9 | `MOB-MY-STUDENTS` | As instructor: open the list | Only own students; no amount anywhere |
+| 10 | `MOB-CLASS-TAP` | Tap +1; tap −1 with a reason | Vibration and ring movement on +1; the count is right on the web app; under 10 seconds from opening the app to a saved class |
+| 11 | `MOB-MONEY`, `MOB-TXN-FORM` | Add a petrol expense with a camera photo | Saved; the photo opens on the web app; the uploaded picture is at most 1600 px on its long side |
+| 12 | `MOB-STAFF` | Pay an advance | Pending is right |
+| 13 | `MOB-GROUPS` | Open a group; send invites | Status shown; the count and the time are shown first; members already invited are left out |
+| 14 | `MOB-SAFETY` | Mark attendance for a class | Marks appear on the web app |
+| 15 | `MOB-WA-STATUS` | Read the status | Matches `SCR-WA-LOG` |
+| 16 | `MOB-ADMIN-OVERVIEW` | As owner: read both branches; switch branch | Totals match the web overview |
+| 17 | `MOB-MORE` | Turn on "reduce animations"; sign out | Animations stop; sign-out returns to `MOB-LOGIN` and the old session no longer works |
+| 18 | all | Press the system Back button on every screen; rotate is locked | Back goes one step and never leaves a half-saved form without a warning |
+
+## 10. End-to-end flows
+
+Each runs at 360, 768 and 1280 px.
+
+| ID | Flow | Expected |
+|---|---|---|
+| T-E2E-01 | Sign in as staff; open the dashboard; sign out | Dashboard shows; after sign-out any page returns to the login page |
+| T-E2E-02 | Add a Learning student with an initial payment | Profile shows the code, 0/25 and the amount paid; the Messages tab shows the welcome |
+| T-E2E-03 | Record a payment, open the receipt, open the print view | Balance updated; receipt number shown; print view has no navigation |
+| T-E2E-04 | Cancel that payment with a reason | Amount struck through, with a "Cancelled" badge; balance restored |
+| T-E2E-05 | As instructor: open my students, tap +1, then −1 with a reason | Count changes each time; no amount appears anywhere on the page |
+| T-E2E-06 | Bulk import a file of 10 rows with 1 invalid and 1 duplicate | Preview shows 8, 1, 1; after the import 8 new students |
+| T-E2E-07 | Mark two students as passed from the list | The result dialog names their groups; the group page lists both with invites queued |
+| T-E2E-08 | Create a Road Safety Class with a group, mark attendance on its date, create the next class | The absent student is invited to the new class |
+| T-E2E-09 | Add a petrol expense with a bill photo; pay a salary advance | Dashboard expenses rise by the two amounts |
+| T-E2E-10 | As owner: read the overview, switch branch, add a user, switch a user off | Combined totals equal the sum; the switched-off user's next click returns to the login page |
+| T-E2E-11 | With the fake gateway: link a sender, read the message log, open "Open in WhatsApp" | QR dialog, then `connected`; statuses shown; the link starts with `https://wa.me/91` |
+| T-E2E-12 | As staff of `pulikkal`, open `/b/branch2/students`; then call `EP-STU-01` from the page with `X-Branch: branch2` | The browser lands on `/b/pulikkal` and shows no `PM2-…` code; the call returns `403 BRANCH_FORBIDDEN` |
+| T-E2E-13 | Run the collections report for the month; export; print | The CSV starts with a byte-order mark and holds the same rows; the print view fits |
+| T-E2E-14 | As owner: edit a template, preview, save; as staff: change class defaults | The preview shows the new wording; a student created afterwards has the new class count |
+
+## 11. Owner acceptance script
+
+One working day in the Pulikkal branch on staging, with a test phone as the student. The owner ticks each step.
+
+1. Sign in at `/b/pulikkal/login` with the staff Google account. The dashboard appears.
+2. Add a Learning student (male) with the fee and half paid. One WhatsApp message arrives in Malayalam with the right amounts and the MVD LEADS link.
+3. Add a Licence Only student (female) with nothing paid.
+4. Add another student with the first student's number. A warning shows the first student. Cancel.
+5. Import the sample file of 10 students. The preview shows which rows are wrong. Import. The count is right.
+6. Record ₹2,000 by UPI for the first student. A message arrives with the receipt number and the balance. Print the receipt.
+7. Try to record more than the balance. It is refused.
+8. Record a wrong payment, then cancel it with a reason. The student is told. The payment is marked Cancelled, with its amount struck through.
+9. Sign in on the Android app as the instructor. Only that instructor's students show. No fee appears.
+10. Tap +1 for a student. The ring moves to 1/25. Tap −1 with a reason. Tap +1 again.
+11. As staff, create a batch period that covers today. Two WhatsApp groups appear on the school phone.
+12. Mark both new students as "learner's test passed" today. Each receives the link of the right group.
+13. Give the first student a test date 7 days ahead. Open Dues: the student is at the top, marked "test soon".
+14. Press Remind. A message arrives. Press again: it says the student was already reminded today.
+15. Press "Remind all". The count and the time are shown. Confirm.
+16. Create a Road Safety Class with the boys' group and a reminder a few minutes ahead. The student gets a personal message, not a group message.
+17. After the class time, mark one student present and one absent. Press "Create next class from this one": the absent student is invited.
+18. Add a petrol expense with litres, vehicle number and a photo of the bill.
+19. Add a rent expense and one "other income" entry.
+20. Add a staff member with a salary of ₹18,000. Pay an advance of ₹5,000. Pending shows ₹13,000.
+21. Open the dashboard. Income, expenses and net for the month equal a hand count of today's entries.
+22. Open Reports, run "collections" for today, export it and open the file in Excel.
+23. Send an announcement to the boys' group members. The time estimate appears first. It arrives.
+24. As Super Admin, press "Pause all". Record a payment: it saves and the message waits. Un-pause: the message arrives once.
+25. Stop the WhatsApp server. Within 3 minutes an alert appears. Use "Open in WhatsApp" and "Mark as sent". Start the server again.
+26. Sign in at `/admin/login`. Both branches show side by side and the combined figures are their sum. Open branch 2 and come back.
+27. Switch the staff user off. On the staff computer the next click returns to the login page.
+28. As staff of Pulikkal, type the branch 2 address. The app goes back to the Pulikkal branch and shows nothing of branch 2.
+29. Open the Windows app on an office computer, sign in through the browser, and see the same data.
+30. As Super Admin, find the cancelled payment in the audit list with the name and the reason.
+
+## 12. Go-live checklist
+
+1. All automated suites pass on the commit being released.
+2. The reviewer checklist in `12` section 12 is answered with evidence, with no open finding.
+3. `responsive-checker` report: no failure of T-UI-01 to T-UI-19.
+4. Real-phone plan T-WA-DEV-01 to T-WA-DEV-16 passed on staging.
+5. The owner completed section 11.
+6. The owner read and corrected every Malayalam template; the final wording is saved in both branches.
+7. Production databases migrated and seeded; the first Super Admin can sign in.
+8. Production secrets set; `GATEWAY_SECRET` differs from staging; the sign-in rate rule is on.
+9. Both branches have their real name, address, phone, short name, licence classes and fees.
+10. Every staff member and instructor is added with the right role and branch; every instructor is linked to a staff record.
+11. The existing students are imported in opening mode; total fees, total paid and total classes done match the school's sheet for each branch, signed by the owner.
+12. The production WhatsApp number is linked; each branch points to its sender; limits are at the warm-up values (30 a day in the first week).
+13. A test payment in production produced one WhatsApp message, then was cancelled.
+14. The weekly backup ran once in production and its files are in `pulikkal-backups`.
+15. A restore into a scratch database was done and counted (`T-OPS-03`).
+16. The `.exe` is installed on each office computer and signs in.
+17. The Android app is installed on each instructor's and staff member's phone and signs in.
+18. Usage after the trial day is inside the free limits (`T-OPS-08`).
+19. The owner has the runbook: linking a number, pausing, what each alert means, whom to call.
+20. Staging data that looks real is removed or clearly marked as a test.
+
+## 13. Definition of done (every task in `14`)
+
+1. The code does what the documents under "Read first" say. Any difference was settled first through the `doc-change` skill.
+2. The acceptance cases named in the task pass locally and in CI. New behaviour without a case got a new case ID in this file.
+3. `pnpm lint`, `pnpm typecheck` and `pnpm test` pass for the whole repository.
+4. Every write is one batch that includes its audit row (BR-GEN-02). No new code touches a branch binding outside `middleware/branch.ts`.
+5. A new or changed endpoint has: its schema in `packages/shared`, its entry in `05`, its row in `permissions.ts`, and is covered by T-ISO-01 and T-ROLE-01.
+6. A new or changed screen has loading, empty and error states, works at 360, 768, 1280 and 1920 px, and is usable by keyboard.
+7. No secret, no leftover debug output, no dead code, no "to do" without a task ID.
+8. The agent's report lists the files changed, the cases run with their result, and anything it could not verify.
+9. Only the `orchestrator` ticks the task, after the report and after the reviewers named on the phase gate have no open finding on it.
+10. In the frontend-first track a task is marked `[m]` or `[x]` as `17` section 5 says. Items 2, 4 and 5 are checked on the real API when `[m]` becomes `[x]`.
+
+## 14. Rule coverage
+
+Every rule has at least one case.
+
+| Rules | Cases |
+|---|---|
+| BR-GEN-01 to 07 | T-DSH-08 · T-FEE-05, T-STU-06 · T-FEE-11, T-CLS-11 · T-STU-04, T-CLS-07 · T-VAL-02 · T-STU-10 · T-FEE-18, T-CLS-08 |
+| BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03 · T-STU-03 · T-STU-04 · T-STU-01 · T-STU-05, 06, T-WA-22 · T-STU-07 · T-STU-08 · T-STU-09 · T-STU-10 · T-STU-11, 12 · T-STU-13, 14 · T-STU-15, T-ROLE-03, 04 · T-STU-16, T-WA-15 |
+| BR-CLS-01 to 10 | T-CLS-01 to T-CLS-10, in order |
+| BR-FEE-01 to 14 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 |
+| BR-GRP-01 to 10 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05 · T-GRP-06 · T-GRP-07 · T-GRP-08 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 |
+| BR-SAF-01 to 09 | T-SAF-01 · T-SAF-02 · T-SAF-03 · T-SAF-06 · T-SAF-07 · T-SAF-08 · T-SAF-09 · T-SAF-10 · T-SAF-11 |
+| BR-TXN-01 to 07 | T-TXN-01 to T-TXN-07, in order |
+| BR-SAL-01 to 06 | T-SAL-01 to T-SAL-06, in order |
+| BR-IMP-01 to 09 | T-IMP-01 · T-IMP-01 · T-IMP-02 · T-IMP-03, 09 · T-IMP-03 · T-IMP-04 · T-IMP-05, 06 · T-IMP-07 · T-IMP-08 |
+| BR-DSH-01 to 07 | T-DSH-01 to T-DSH-07, in order |
+| BR-WA-01 to 06 | T-WA-01 · T-WA-02 · T-WA-03 · T-WA-01 · T-WA-04 · T-WA-05 |
+| BR-WA-10 to 19 | T-WA-06 to T-WA-15, in order |
+| BR-WA-20 to 26 | T-WA-16 · T-WA-16, 21 · T-WA-17 · T-WA-18 · T-WA-19 · T-WA-20 · T-WA-21 |
+| BR-WA-30 to 39 | T-WA-LIM-01 · T-WA-LIM-02, 03 · T-WA-LIM-04 · T-WA-LIM-10 · T-WA-LIM-05 · T-WA-LIM-06 · T-WA-LIM-07 · T-WA-LIM-08 · T-WA-LIM-09 · T-WA-LIM-12 |
+| BR-WA-40 to 49 | T-WA-22 · T-WA-23 · T-FEE-09 · T-FEE-09 · T-FEE-17 · T-FEE-15, 16 · T-GRP-06, T-WA-24 · T-SAF-03, 04, 05 · T-SAF-08, 09 · T-WA-25 |
+| BR-WA-50 to 53 | T-GRP-03, T-GW-09 · T-GRP-13 · T-WA-27 · T-GRP-04 |
+| BR-WA-60, 61 | T-WA-28 · T-DSH-06 |
+
+## 15. Mock API cases
+
+These prove that the stand-in of `17` keeps to the contract. They run with `pnpm --filter mock-api test`, and T-MOCK-03 as a step of the web build check.
+
+| ID | Proves | Given | When | Expected |
+|---|---|---|---|---|
+| T-MOCK-01 | `17` §2.1, §2.3 rule 9 | Each data set (`seed`, `demo`, `empty`) and each route entry | Call the route once with a valid request, as a role that may use it | A 2xx status and a body that parses with the entry's `response` schema |
+| T-MOCK-02 | `17` §2.1 | The endpoint IDs in `packages/shared/src/permissions.ts` | Compare them with the route entries | Every ID has an entry, except `EP-GW-01`, `EP-GW-02` (no app calls them) and `EP-AUTH-02` (a browser navigation). While the track is open, the IDs of modules whose schema task is not done yet are kept in a "not yet" list in the test; the list is empty after stage F12 |
+| T-MOCK-03 | `17` §2.3 rule 8 | A production build of the web app (`pnpm --filter web build`) | Search the output files for the marker `__PULIKKAL_MOCK_API__` and for `/api/test/session` | Neither is found. The same search is made on the Android release bundle in `P7-T14` |
+| T-MOCK-04 | `17` §2.2 steps 3 to 5 and 7 | Data set `seed` | With no session call `EP-AUTH-04`; as `instructor.a@test` call `EP-PAY-01`; as `staff.a@test` call `EP-STU-01` with `X-Branch: branch2`; as `owner@test` call `EP-STU-01` with no `X-Branch`; as `instructor.a@test` call `EP-STU-01` | `401 UNAUTHENTICATED`; `403 FORBIDDEN`; `403 BRANCH_FORBIDDEN`; `400 BRANCH_REQUIRED`; only Arun's students, with no field ending `_paise` anywhere in the answer |

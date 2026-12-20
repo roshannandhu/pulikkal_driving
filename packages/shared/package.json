@@ -1,0 +1,27 @@
+{
+  "name": "@pulikkal/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./errors": "./src/errors.ts",
+    "./money": "./src/money.ts",
+    "./phone": "./src/phone.ts",
+    "./dates": "./src/dates.ts",
+    "./tokens": "./src/tokens.ts",
+    "./permissions": "./src/permissions.ts",
+    "./client": "./src/client.ts",
+    "./types": "./src/types.ts",
+    "./schemas/common": "./src/schemas/common.ts",
+    "./schemas/auth": "./src/schemas/auth.ts",
+    "./schemas/admin": "./src/schemas/admin.ts",
+    "./template-defaults": "./src/template-defaults.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}

@@ -1,0 +1,398 @@
+# 06 · WhatsApp automation
+
+How messages are created, queued, limited, sent and logged. Tables are in `03` (`wa_senders`, `wa_send_counts`, `wa_templates`, `wa_outbox`). Endpoints are in `05` (`EP-ADM-10..17`, `EP-GW-01..02`, `EP-WA-01..11`).
+
+**What this is.** Unofficial automation: a real WhatsApp number is linked to our gateway the same way WhatsApp Web is linked, using the open-source `baileys` library. WhatsApp does not approve this. A number can be logged out or banned. The design lowers that risk and keeps the school working when it happens; it cannot remove the risk.
+
+## 1. Parts
+
+| Part | Where | Job |
+|---|---|---|
+| Enqueue | `apps/api/src/wa/enqueue.ts` | The only code that inserts into `wa_outbox`. Called inside the same batch as the business change |
+| Templates | `packages/shared/src/templates.ts`, `wa_templates` | Turn a template and values into the final text |
+| Limits | `apps/api/src/wa/limits.ts` | Decide how many messages a sender may send now; estimate how long a send will take |
+| Scheduler | `apps/api/src/wa/scheduler.ts` | Every 5 minutes: queue due reminders, tidy leases and expiries |
+| Gateway routes | `apps/api/src/wa/gateway.routes.ts` | Hand jobs to the gateway and record results |
+| Gateway | `apps/wa-gateway` on the VPS | Holds WhatsApp sessions, sends, reports. Makes outbound HTTPS calls only; no port is open on the VPS |
+
+## 2. Senders and linking
+
+| ID | Rule |
+|---|---|
+| BR-WA-01 | A **sender** is one WhatsApp number, a row in `wa_senders`, created by the Super Admin with a label. Safety limits belong to the sender, not the branch |
+| BR-WA-02 | **Link by QR.** Super Admin presses Link (`EP-ADM-14`, method `qr`) → `desired` = `link`. On its next pull the gateway starts a session and reports state `pairing` with a `qr` string, refreshed as WhatsApp issues new ones. The API stores it in `qr_payload` with `link_expires_at` = now + 60 s. The web page polls `EP-ADM-12` every 2 seconds and draws the QR. When the phone scans it, the gateway reports `connected` with the phone number; the API sets `status` = `connected`, `connected_at`, `desired` = `idle`, clears `qr_payload`. If no scan happens within 3 minutes the gateway stops the attempt and reports `idle`; the page shows "Timed out. Try again" |
+| BR-WA-03 | **Link by code** (when a second phone is not at hand to show the QR). Method `code` with the number in digits including country code. The gateway asks WhatsApp for an 8-character pairing code and reports it; the page shows it; the owner enters it on the phone under Linked devices → Link with phone number. Outcome as in BR-WA-02 |
+| BR-WA-04 | **Which branch uses which number.** `branches.wa_sender_id` (`EP-ADM-03`). Both branches may point to one sender, or each to its own. A change applies from the next pull; waiting messages follow the branch's current sender. A branch with no sender queues nothing (BR-WA-10) |
+| BR-WA-05 | **Connection state.** Each pull carries every sender's state. The API copies it to `status` and sets `last_seen_at`. State `logged_out` also sets `paused` = 1 with reason `logged_out`. Alerts follow BR-DSH-07 |
+| BR-WA-06 | **Unlink.** Super Admin presses Log out (`EP-ADM-15`) → `desired` = `logout`. The gateway logs the session out, deletes its stored keys and reports `idle`; the API sets `status` = `unlinked`, `phone` = NULL |
+
+## 3. Outbox
+
+| ID | Rule |
+|---|---|
+| BR-WA-10 | **Queue with the business change.** `enqueue()` adds an `INSERT` to the caller's batch, so the message exists if and only if the change was saved. It returns a `MessageResult` and inserts nothing when: the branch has no sender (`no_sender`), the template is switched off (`off`), the student has `wa_blocked` = 1 (`blocked`) or `wa_invalid` = 1 (`invalid_number`). A disconnected or paused sender is **not** a reason to skip: the row waits |
+| BR-WA-11 | **No duplicates.** Every row has a unique `dedupe_key` and is inserted with `INSERT OR IGNORE`. Keys are listed in section 3.1 |
+| BR-WA-12 | **Statuses.** See 3.2. A row only moves along the arrows shown |
+| BR-WA-13 | **Lease.** A pull hands out rows by marking them `leased` with a random `lease_token` and `leased_at`. A lease lasts 10 minutes; the scheduler returns an older lease to `pending` without counting an attempt |
+| BR-WA-14 | **Sent.** An ack with `result: "sent"` and the right token sets `sent`, `sent_at`, `wa_message_id`, adds 1 to `wa_send_counts` for the current IST day and hour, and sets the sender's `consecutive_failures` to 0 |
+| BR-WA-15 | **Failed.** `DISCONNECTED`, `TIMEOUT` and `UNKNOWN` are retryable: `attempts` + 1; below 3 attempts the row returns to `pending` with `send_after` = now + 5 minutes × attempts; at 3 it becomes `failed`. `NOT_ON_WHATSAPP` and `REJECTED` become `failed` at once. `EXPIRED` becomes `expired`. Every failure except `NOT_ON_WHATSAPP` and `EXPIRED` adds 1 to the sender's `consecutive_failures` (BR-WA-36). Staff can retry a `failed` or `expired` row (`EP-WA-07`): it returns to `pending` with `attempts` = 0, `send_after` = now, `expires_at` = now + 24 hours |
+| BR-WA-16 | **Skip at lease time.** Before a row with a `student_id` is handed out, the student is checked: archived, `wa_blocked` or `wa_invalid` sets the row to `skipped` with the reason in `last_error` |
+| BR-WA-17 | **Expiry.** A `pending` row whose `expires_at` has passed becomes `expired` (checked by the scheduler and again at lease time). Default lifetimes are in section 5.1 |
+| BR-WA-18 | **Manual fallback.** For a row to a phone that is not `sent`, the API returns `manual_link` = `https://wa.me/91{phone}?text={url-encoded body}`. Staff open it, send from their own WhatsApp, and press "Mark as sent" (`EP-WA-09`), which sets `sent_manual`. For a group target the screen offers "Copy text" |
+| BR-WA-19 | **Not on WhatsApp.** An ack with `NOT_ON_WHATSAPP` sets `students.wa_invalid` = 1 and cancels that student's other `pending` rows |
+
+### 3.1 Dedupe keys
+
+| Message | `dedupe_key` |
+|---|---|
+| Welcome at enrolment | `welcome:{student_uid}` |
+| Payment received | `pay:{payment_uid}` |
+| Payment cancelled | `void:{payment_uid}` |
+| Refund issued | `refund:{payment_uid}` |
+| Balance reminder (automatic, manual, bulk) | `fee:{student_id}:{YYYY-MM-DD}` |
+| Group invite | `invite:{group_id}:{student_id}:{YYYY-MM-DD}` |
+| Road Safety Class reminder | `safety:{class_id}:{change_stamp}:{reminder_index}:{student_id}` |
+| Road Safety Class changed | `safetychg:{class_id}:{change_stamp}:{student_id}` |
+| Road Safety Class cancelled | `safetycxl:{class_id}:{student_id}` |
+| Announcement | `ann:{announcement_uid}:{student_id}` or `ann:{announcement_uid}:g{group_id}` |
+| Template resent by hand | `tpl:{kind}:{student_id}:{YYYY-MM-DD}` |
+| Create WhatsApp group | `grpcreate:{group_uid}:{attempt_number}` |
+
+Dates in keys are IST business dates.
+
+### 3.2 Status diagram
+
+```
+                 ┌──────────── lease older than 10 min ───────────┐
+                 ▼                                                │
+ (insert) → pending ──lease──▶ leased ──ack sent──▶ sent          │
+              │  ▲               │└──ack failed, retryable, attempts<3 ──┘ (back to pending, later send_after)
+              │  │               ├──ack failed, final──▶ failed ──staff retry──▶ pending
+              │  │               └──ack EXPIRED──▶ expired ──staff retry──▶ pending
+              │  └── staff retry
+              ├──expires_at passed──▶ expired
+              ├──student archived / blocked / invalid at lease──▶ skipped
+              ├──staff cancel, or the cause was withdrawn──▶ cancelled
+              └──staff "Mark as sent"──▶ sent_manual      (also allowed from failed and expired)
+```
+
+`sent`, `sent_manual`, `cancelled` and `skipped` are final.
+
+## 4. Gateway protocol
+
+### 4.1 Pull (`EP-GW-01`)
+
+The gateway calls it every `poll_after_s` seconds (15 normally; 2 while any sender has `desired` = `link`). The call does three things.
+
+1. **State in.** For each reported sender: store state, QR or pairing code, phone, error (BR-WA-02, 03, 05). Store `gateway.last_pull_at` and `gateway.version` in `system_kv`. Apply delivery `receipts` to `delivered_at`.
+2. **Orders out.** For every sender: `desired`, link method and number, and the gap range.
+3. **Jobs out.** For each sender reported `connected` and `ready` (its local queue is empty):
+   - `allowed` = BR-WA-31..34, 36 (0 when paused, outside hours or at a cap);
+   - `n` = min(`max_jobs`, `allowed`);
+   - take the branches whose `wa_sender_id` is this sender; from their outboxes select `pending` rows with `send_after` ≤ now, ordered by `priority`, `send_after`, `id` across the branches, applying BR-WA-16 and BR-WA-17;
+   - lease the first `n` and return them, each with its branch slug and `lease_token`.
+
+The gateway asks for at most 5 jobs per sender per pull.
+
+### 4.2 Ack (`EP-GW-02`)
+
+One call per job, straight after the send attempt. The API finds the row by `branch` and `uid`, checks the `lease_token`, and applies BR-WA-14 or BR-WA-15. For a `create_group` job with a `group` object it applies BR-WA-50. An ack with a stale token changes nothing and still answers 200, so the gateway never retries an ack forever.
+
+### 4.3 Gateway behaviour
+
+| Topic | Behaviour |
+|---|---|
+| Sessions | One Baileys socket per sender. Keys are stored with Baileys' SQLite auth state in `DATA_DIR/sender-{id}.sqlite` (needs Node 22.13 or later). `useMultiFileAuthState` is not used |
+| Send loop | Per sender, one job at a time. After each send attempt wait a random whole number of seconds from `gap_min_s` to `gap_max_s` |
+| Before sending | If `expires_at` has passed, ack `failed` with `EXPIRED` and do not send |
+| Number check | Before the first message to a number, ask WhatsApp whether it exists (`onWhatsApp`). A "no" is acked as `NOT_ON_WHATSAPP`. Positive answers are remembered for 30 days in the journal |
+| Journal | `DATA_DIR/journal.sqlite`, table `sent(uid PRIMARY KEY, branch, wa_message_id, at)`. Written right after a successful send and before the ack. If a leased `uid` is already in the journal the gateway acks `sent` again and does not send. Rows older than 7 days are deleted |
+| Group sends | `cachedGroupMetadata` is implemented so a group message does not fetch the member list each time |
+| Disconnects | By Baileys status code: 401 logged out → delete keys, report `logged_out`. 440 replaced by another connection → stop, report `disconnected`, do not reconnect by itself. 403 or 411 → stop and report `disconnected` with the code. 408, 428, 500, 503 → reconnect with back-off 5, 15, 45, 120 seconds. 515 → reconnect at once |
+| API unreachable | Keep sessions alive, retry the pull with back-off from 5 to 60 seconds |
+| Logs | JSON lines. Never a message body. Phone numbers masked to the last 4 digits |
+| Secrets | `GATEWAY_SECRET` and session files never leave the VPS and are never committed |
+
+### 4.4 Provider interface
+
+All WhatsApp calls sit behind one interface so the official Cloud API can replace Baileys later without touching the puller or the API.
+
+```ts
+type SenderState =
+  | { state: 'idle' } | { state: 'pairing'; qr?: string; pairing_code?: string }
+  | { state: 'connected'; phone: string } | { state: 'disconnected'; error: string } | { state: 'logged_out' }
+
+interface WaProvider {
+  link(senderId: number, how: { method: 'qr' } | { method: 'code'; phone: string }): void
+  state(senderId: number): SenderState
+  numberExists(senderId: number, phone: string): Promise<boolean>
+  sendText(senderId: number, target: { type: 'phone' | 'group'; value: string }, body: string): Promise<{ messageId: string }>
+  createGroup(senderId: number, subject: string, firstMemberPhone: string | null): Promise<{ jid: string; inviteLink: string }>
+  logout(senderId: number): Promise<void>
+}
+```
+
+Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-provider.ts` (tests), `puller.ts`, `sessions.ts`, `journal.ts`, `index.ts`.
+
+## 5. Templates
+
+| ID | Rule |
+|---|---|
+| BR-WA-20 | There are nine stored templates per branch (5.1). An announcement is free text and has no stored template |
+| BR-WA-21 | Each template may use only the variables listed for its kind (5.2), written `{name}` |
+| BR-WA-22 | **Rendering.** Replace each variable with its value. Then remove every line that contained at least one variable and whose variables are all empty. Collapse runs of blank lines to one. Trim. The stored body is limited to 1,000 characters. WhatsApp's own marks (`*bold*`, `_italic_`) pass through unchanged |
+| BR-WA-23 | **Values.** Money: `₹5,000`, or `₹5,000.50` when there are paise. Dates: `DD-MM-YYYY`. Times: `9:00 AM`. Payment method: `cash` → പണം, `upi` → UPI, `bank` → ബാങ്ക്, `other` → മറ്റുള്ളവ. Names and places exactly as stored |
+| BR-WA-24 | Each template has an `enabled` switch. Off means that message is never queued (BR-WA-10) |
+| BR-WA-25 | **Preview** renders a body with a chosen student's real values, or sample values (Rahul Kumar, fee ₹10,000, paid ₹5,000, balance ₹5,000) |
+| BR-WA-26 | Only the Super Admin saves a template. Saving a body with an unknown variable is refused (`TEMPLATE_UNKNOWN_VARIABLE`). "Reset to default" restores the seed body. Every save is audited with the old and new body. Staff may read and preview |
+
+### 5.1 Kinds
+
+| `kind` | Sent when | Priority | Lifetime (`expires_at`) |
+|---|---|---|---|
+| `welcome` | A student is enrolled (BR-WA-40) | 2 | 48 hours |
+| `payment_received` | A payment is recorded (BR-WA-41) | 1 | 48 hours |
+| `payment_cancelled` | A payment is cancelled (BR-WA-42) | 1 | 48 hours |
+| `refund_issued` | A refund is recorded (BR-WA-43) | 1 | 48 hours |
+| `fee_reminder` | Before the test date, or by hand (BR-WA-44, 45) | 4 | 36 hours |
+| `group_invite` | A student is placed in a group (BR-WA-46) | 2 | 72 hours |
+| `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
+| `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
+| `safety_class_cancelled` | The class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
+| `announcement` (not stored) | Staff send one (BR-WA-49) | 5 | 48 hours |
+| `create_group` (a job, not a message) | A batch period is created (BR-WA-50) | 2 | 24 hours |
+
+### 5.2 Variables
+
+| Variable | Meaning | Available in |
+|---|---|---|
+| `{student_name}` | Student's name | all |
+| `{student_code}` | For example `PLK-00042` | all |
+| `{branch_name}` | `settings.profile.name` | all |
+| `{branch_phone}` | `settings.profile.phone` | all |
+| `{total_fee}` `{total_paid}` `{balance}` | Money now, after the change | `welcome`, `payment_received`, `payment_cancelled`, `refund_issued`, `fee_reminder` |
+| `{amount}` `{receipt_no}` `{paid_on}` `{method}` | This payment or refund | `payment_received`, `payment_cancelled`, `refund_issued` |
+| `{mock_test_link}` | `settings.welcome.mock_test_link` | `welcome` |
+| `{test_date}` | Driving test date, empty when none | `fee_reminder` |
+| `{group_name}` `{group_link}` | Group and its invite link | `group_invite` |
+| `{class_name}` `{class_date}` `{class_time}` `{class_place}` | Road Safety Class | the three `safety_class_…` kinds |
+
+An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` only.
+
+## 6. Default templates (Malayalam)
+
+**Owner review needed before go-live.** These are drafts. Read each one aloud and correct the wording in Settings → WhatsApp templates.
+
+`welcome`
+```
+നമസ്കാരം {student_name},
+
+{branch_name}-ലേക്ക് സ്വാഗതം! നിങ്ങളുടെ അഡ്മിഷൻ രജിസ്റ്റർ ചെയ്തിരിക്കുന്നു.
+
+സ്റ്റുഡന്റ് ഐഡി: {student_code}
+ആകെ ഫീസ്: {total_fee}
+അടച്ച തുക: {total_paid}
+ബാക്കി തുക: {balance}
+
+ലേണേഴ്സ് ടെസ്റ്റിന് തയ്യാറെടുക്കാൻ ഈ ആപ്പ് ഉപയോഗിക്കുക:
+{mock_test_link}
+
+ഈ നമ്പർ സേവ് ചെയ്യുക. സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+```
+
+`payment_received`
+```
+നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ പേയ്‌മെന്റ് ലഭിച്ചു. നന്ദി!
+
+ലഭിച്ച തുക: {amount}
+രസീത് നമ്പർ: {receipt_no}
+തീയതി: {paid_on}
+അടച്ച രീതി: {method}
+
+ആകെ ഫീസ്: {total_fee}
+ഇതുവരെ അടച്ചത്: {total_paid}
+ബാക്കി തുക: {balance}
+
+{branch_name}
+```
+
+`payment_cancelled`
+```
+നമസ്കാരം {student_name},
+
+രസീത് നമ്പർ {receipt_no} ({amount}) റദ്ദാക്കിയിരിക്കുന്നു.
+
+ഇതുവരെ അടച്ചത്: {total_paid}
+ബാക്കി തുക: {balance}
+
+സംശയമുണ്ടെങ്കിൽ വിളിക്കുക: {branch_phone}
+{branch_name}
+```
+
+`refund_issued`
+```
+നമസ്കാരം {student_name},
+
+{amount} നിങ്ങൾക്ക് തിരികെ നൽകിയിരിക്കുന്നു.
+രസീത് നമ്പർ: {receipt_no}
+
+ഇതുവരെ അടച്ചത്: {total_paid}
+ബാക്കി തുക: {balance}
+
+{branch_name}
+```
+
+`fee_reminder`
+```
+നമസ്കാരം {student_name},
+
+ഡ്രൈവിംഗ് ടെസ്റ്റിന് മുമ്പ് ബാക്കി ഫീസ് അടയ്ക്കണമെന്ന് ഓർമ്മിപ്പിക്കുന്നു.
+
+ടെസ്റ്റ് തീയതി: {test_date}
+ബാക്കി തുക: {balance}
+
+{branch_name}
+{branch_phone}
+```
+
+`group_invite`
+```
+നമസ്കാരം {student_name},
+
+ലേണേഴ്സ് ടെസ്റ്റ് പാസായതിന് അഭിനന്ദനങ്ങൾ!
+
+ഞങ്ങളുടെ വാട്സ്ആപ്പ് ഗ്രൂപ്പിൽ ചേരാൻ താഴെയുള്ള ലിങ്കിൽ ക്ലിക്ക് ചെയ്യുക:
+{group_link}
+
+ക്ലാസ് സംബന്ധിച്ച അറിയിപ്പുകൾ ഈ ഗ്രൂപ്പിൽ ലഭിക്കും.
+
+{branch_name}
+```
+
+`safety_class_reminder`
+```
+നമസ്കാരം {student_name},
+
+{class_name}-ൽ പങ്കെടുക്കേണ്ടത് നിർബന്ധമാണ്.
+
+തീയതി: {class_date}
+സമയം: {class_time}
+സ്ഥലം: {class_place}
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+{branch_name}
+```
+
+`safety_class_changed`
+```
+നമസ്കാരം {student_name},
+
+{class_name}-ന്റെ സമയത്തിൽ മാറ്റമുണ്ട്.
+
+പുതിയ തീയതി: {class_date}
+പുതിയ സമയം: {class_time}
+സ്ഥലം: {class_place}
+
+{branch_name}
+```
+
+`safety_class_cancelled`
+```
+നമസ്കാരം {student_name},
+
+{class_date}-ന് നടത്താനിരുന്ന {class_name} റദ്ദാക്കിയിരിക്കുന്നു. പുതിയ തീയതി പിന്നീട് അറിയിക്കുന്നതാണ്.
+
+{branch_name}
+```
+
+Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappears from a reminder sent to a student with no test date, and the "സ്ഥലം" line disappears when a class has no place.
+
+## 7. Safety limits
+
+| ID | Rule |
+|---|---|
+| BR-WA-30 | Each sender has: `per_hour` (default 30, 1 to 200), `per_day` (150, 1 to 1000), `gap_min_s` and `gap_max_s` (10 and 30, minimum 3), sending hours `send_from_min` to `send_to_min` in minutes after midnight IST (480 to 1260, that is 8 am to 9 pm), `autopause_failures` (5, 1 to 50) and `paused`. Only the Super Admin changes them (`EP-ADM-13`); each change is audited |
+| BR-WA-31 | **Hourly cap.** Sent in the current IST hour plus rows currently leased for this sender must stay below `per_hour` |
+| BR-WA-32 | **Daily cap.** Sent on the current IST date plus rows currently leased must stay below `per_day` |
+| BR-WA-33 | **Gap.** The gateway waits a random time between the two gap values after every send attempt, per sender |
+| BR-WA-34 | **Sending hours.** Jobs are handed out only while the IST time of day is at or after `send_from_min` and before `send_to_min`. This includes group creation |
+| BR-WA-35 | **Order.** Lower priority number first, then earlier `send_after`, then lower `id`. So payment messages (1) leave before welcomes and invites (2), class reminders (3), balance reminders (4) and announcements (5) |
+| BR-WA-36 | **Automatic pause.** When `consecutive_failures` reaches `autopause_failures`, `paused` = 1 with reason `failures`. A `logged_out` state pauses with reason `logged_out`. A paused sender gets no jobs. Only the Super Admin un-pauses |
+| BR-WA-37 | **Pause all.** One switch sets `paused` = 1 (reason `manual`) on every sender. Switching it off un-pauses only the senders whose reason is `manual` |
+| BR-WA-38 | **Time estimate.** Before a send of more than one message the API returns an `Estimate` (7.1) and the screen shows it for confirmation. The same calculation is available for any count through `EP-WA-12` |
+| BR-WA-39 | **Advice shown beside the limits** (not enforced): start a new number at 30 a day for the first week and raise slowly; use a separate SIM that has been on WhatsApp for some time; ask every student at the desk to save the school's number and send "Hi" first; open WhatsApp on the phone at least once a week (WhatsApp logs linked devices out when the phone is unused for 14 days) |
+
+### 7.1 Estimate algorithm
+
+Pure function `estimate(sender, sentThisHour, sentToday, pendingAhead, newCount, now)` in `limits.ts`.
+
+1. `total` = `pendingAhead` + `newCount`, where `pendingAhead` is the number of `pending` and `leased` rows already waiting for this sender across its branches.
+2. `per_hour_effective` = min(`per_hour`, floor(3600 ÷ ((`gap_min_s` + `gap_max_s`) ÷ 2))).
+3. Walk forward hour by hour from `now`, in IST:
+   - outside sending hours, or paused: capacity 0 (a paused sender returns `minutes` = −1, shown as "Sending is paused");
+   - first hour: capacity = min(`per_hour_effective` − `sentThisHour`, share of the hour that is left × `per_hour_effective`, `per_day` − `sentToday`);
+   - later hours: capacity = min(`per_hour_effective`, what is left of that day's `per_day`); the day's count resets at midnight IST.
+4. Stop when the summed capacity reaches `total`. `finishes_at` is that moment, `minutes` the distance from `now`, `spills_to_next_day` true when it falls on a later date.
+
+Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 new messages at 10:00 → about 2 hours, finishing near 12:00. The same send at 8:30 pm → 15 tonight, 45 tomorrow from 8 am, finishing near 9:30 am.
+
+## 8. Automations
+
+| ID | Rule |
+|---|---|
+| BR-WA-40 | **Welcome.** Queued when a student is created by single add, and by a normal-mode import when "send welcome" is ticked, if `settings.welcome.send_on_enrol` is true and the template is on. It carries the fee summary and `{mock_test_link}`. One message at enrolment: when the creation request includes an initial payment, the welcome reports it and no `payment_received` is queued. If the welcome is not queued (switched off), the initial payment gets its own `payment_received` |
+| BR-WA-41 | **Payment received.** Queued for every payment except opening rows and the initial payment covered by BR-WA-40 |
+| BR-WA-42 | **Payment cancelled.** Queued when a payment is cancelled, unless its own `payment_received` row was still `pending` (then that row is cancelled and nothing is sent) or the payment was an opening row |
+| BR-WA-43 | **Refund issued.** Queued for every refund |
+| BR-WA-44 | **Automatic balance reminder.** The scheduler, once the IST time has reached `settings.fee_reminder.send_time`, selects active students with `test_date` = today + d for each d in `days_before`, a balance above 0, `stage` not `test_passed` or `licence_issued`, not blocked or invalid, and queues `fee_reminder` for each. Off when `enabled` is false |
+| BR-WA-45 | **Manual and bulk balance reminder** use the same template and the same per-day key, so a student already reminded today is reported as `already_today` and not queued again |
+| BR-WA-46 | **Group invite.** Queued per BR-GRP-04, 06 and 08 with the group's name and link. `group_members.invite_sent_at` is set when the row is queued |
+| BR-WA-47 | **Road Safety Class reminder.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it for every invitee still `invited` who is active and not blocked or invalid. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
+| BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
+| BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group whose `wa_status` is `ready`, one message is posted in the group chat instead of personal messages (a `manual` group has no chat ID, so `GROUP_NOT_READY`). A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
+
+## 9. Creating WhatsApp groups
+
+| ID | Rule |
+|---|---|
+| BR-WA-50 | A `create_group` job carries the group name as `body` and the first member's phone as `target`. The gateway creates the group from the sender's number, reads its invite code, and acks with `group: { jid, invite_link }` where the link is `https://chat.whatsapp.com/{code}`. The API sets `wa_status` = `ready`, stores both values, and queues invites for members without `invite_sent_at` (BR-GRP-04). A failed ack sets `wa_status` = `failed` with the error |
+| BR-WA-51 | **First member.** `settings.groups.first_member_phone`, usually a staff number. When it is empty the group is created with no other member (V-1). If WhatsApp refuses, the error shown is "Add a first member number in WhatsApp settings, or paste an invite link" |
+| BR-WA-52 | The software never adds a student to a group directly. Students join by tapping the link in their own message. This avoids WhatsApp's privacy blocks and is the safer pattern |
+| BR-WA-53 | **Pasted link.** Staff may create the group on the phone and paste its invite link, which must start with `https://chat.whatsapp.com/`. The group becomes `manual` and invites flow as usual |
+
+## 10. Scheduler
+
+| ID | Rule |
+|---|---|
+| BR-WA-60 | Runs every 5 minutes for each active branch, in this order: return stale leases (BR-WA-13); expire old rows (BR-WA-17); queue balance reminders (BR-WA-44); queue Road Safety Class reminders (BR-WA-47). Every step uses `INSERT OR IGNORE` or a guarded `UPDATE`, so running twice changes nothing |
+| BR-WA-61 | Once a day at 03:00 IST: delete `idempotency_keys` older than 48 hours and `wa_send_counts` older than 60 days; run the cache check (BR-DSH-06) |
+
+## 11. What happens when things go wrong
+
+| Situation | What the system does | What staff see |
+|---|---|---|
+| VPS or gateway is down | Messages wait as `pending`. Business actions are unaffected | Alert `WA_GATEWAY_OFFLINE` after 3 minutes |
+| Phone lost internet for long, or WhatsApp logged the device out | Gateway reports `logged_out`; sender is paused | Alert `WA_DISCONNECTED`; Super Admin links again by QR |
+| Number banned by WhatsApp | Sends fail; automatic pause after 5 failures | Alert `WA_PAUSED` (failures). Link a different number, assign it to the branch; waiting messages go out from the new number |
+| Daily limit reached | Remaining messages wait for tomorrow 8 am | Queue count on the WhatsApp page; estimate shown before big sends |
+| A reminder could not go before the class | Row becomes `expired` | Alert `WA_EXPIRED`; the class page lists those students so staff can call |
+| Student's number is not on WhatsApp | Row `failed`; `wa_invalid` set | Warning badge on the student; fix the number |
+| Gateway crashed between sending and reporting | After the lease returns, the journal shows it was sent; the gateway reports `sent` without sending again | Nothing |
+| Staff need to send right now while disconnected | — | "Open in WhatsApp" on the message, then "Mark as sent" |
+
+## 12. Gateway configuration
+
+| Variable | Meaning |
+|---|---|
+| `API_BASE_URL` | `https://<APP_DOMAIN>/api` |
+| `GATEWAY_SECRET` | Shared secret, same value as the Worker secret of that name |
+| `DATA_DIR` | Folder for session and journal files, mode 700 |
+| `LOG_LEVEL` | `info` by default |
+| `MAX_JOBS` | Jobs requested per sender per pull, default 5 |
+| `WA_PROVIDER` | `baileys` (default) or `fake` for local runs and tests |
+| `CRASH_AFTER_SEND` | Test only. When `1`, the process exits after a successful send and before the ack, to prove the journal prevents a second send. Never set on the VPS |
+
+Runs as a systemd service under its own user (`15`, section 7). Library: `baileys` version 7.2.2 or later (earlier 7.x versions have a published vulnerability).

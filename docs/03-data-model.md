@@ -1,0 +1,759 @@
+# 03 · Data model
+
+Three Cloudflare D1 (SQLite) databases:
+
+| Database | Binding | Holds |
+|---|---|---|
+| `pulikkal-central` | `DB_CENTRAL` | Branches, users, sessions, WhatsApp senders and their limits. No student or money data |
+| `pulikkal-branch-pulikkal` | `DB_BRANCH_PULIKKAL` | Everything about the Pulikkal branch |
+| `pulikkal-branch-branch2` | `DB_BRANCH_BRANCH2` | Everything about the second branch. Identical schema |
+
+There are no foreign keys between databases. Where a branch row refers to a central user it stores the user's `id` and a copy of the name at that moment.
+
+## 1. Conventions
+
+| Topic | Rule |
+|---|---|
+| Primary keys | `id INTEGER PRIMARY KEY` (SQLite rowid) |
+| `uid` | UUID v4 text, generated in the Worker, `UNIQUE`. Used to refer to a row inside the same batch that creates it and as the public job identifier for the gateway |
+| Money | Integer paise, column names end in `_paise` |
+| Business dates | `TEXT` `YYYY-MM-DD`, Indian Standard Time |
+| Months | `TEXT` `YYYY-MM` |
+| Moments | `TEXT` UTC ISO 8601 with `Z`, for example `2026-12-20T04:45:10Z` |
+| Times of day | `TEXT` `HH:MM`, 24-hour, IST |
+| Booleans | `INTEGER` 0 or 1 with a `CHECK` |
+| Enums | `TEXT` with a `CHECK (… IN (…))` |
+| Who did it | `created_by INTEGER` (central `users.id`) plus `created_by_name TEXT` copied at write time |
+| Phones | 10 digits, no country code, first digit 6 to 9 |
+| "Today" in SQL | `date('now', '+330 minutes')` |
+| Foreign keys | Declared within a database. `PRAGMA foreign_keys` is on in D1 |
+
+## 2. Central database
+
+```sql
+CREATE TABLE wa_senders (
+  id                   INTEGER PRIMARY KEY,
+  label                TEXT    NOT NULL,                 -- shown to the Super Admin, e.g. 'Pulikkal office number'
+  phone                TEXT,                             -- digits with country code, filled by the gateway after linking
+  status               TEXT    NOT NULL DEFAULT 'unlinked'
+                       CHECK (status IN ('unlinked','pairing','connected','disconnected','logged_out')),
+  desired              TEXT    NOT NULL DEFAULT 'idle'   -- what the Super Admin asked the gateway to do next
+                       CHECK (desired IN ('idle','link','logout')),
+  link_method          TEXT    CHECK (link_method IN ('qr','code')),
+  link_phone           TEXT,                             -- number to link when link_method = 'code'
+  qr_payload           TEXT,                             -- latest QR string from the gateway
+  pairing_code         TEXT,                             -- 8-character code when link_method = 'code'
+  link_expires_at      TEXT,
+  last_seen_at         TEXT,                             -- last time the gateway reported this sender
+  connected_at         TEXT,
+  last_error           TEXT,
+  per_hour             INTEGER NOT NULL DEFAULT 30   CHECK (per_hour BETWEEN 1 AND 200),
+  per_day              INTEGER NOT NULL DEFAULT 150  CHECK (per_day BETWEEN 1 AND 1000),
+  gap_min_s            INTEGER NOT NULL DEFAULT 10   CHECK (gap_min_s >= 3),
+  gap_max_s            INTEGER NOT NULL DEFAULT 30   CHECK (gap_max_s >= gap_min_s),
+  send_from_min        INTEGER NOT NULL DEFAULT 480  CHECK (send_from_min BETWEEN 0 AND 1439),   -- 08:00 IST
+  send_to_min          INTEGER NOT NULL DEFAULT 1260 CHECK (send_to_min BETWEEN 1 AND 1440),     -- 21:00 IST
+  autopause_failures   INTEGER NOT NULL DEFAULT 5    CHECK (autopause_failures BETWEEN 1 AND 50),
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  paused               INTEGER NOT NULL DEFAULT 0    CHECK (paused IN (0,1)),
+  paused_reason        TEXT    CHECK (paused_reason IN ('manual','failures','logged_out')),
+  created_at           TEXT    NOT NULL,
+  CHECK (send_to_min > send_from_min)
+);
+
+CREATE TABLE branches (
+  id           INTEGER PRIMARY KEY,
+  slug         TEXT    NOT NULL UNIQUE,                  -- 'pulikkal', 'branch2'; used in URLs; 2 to 20 of a-z, 0-9, hyphen
+  name         TEXT    NOT NULL,                         -- 'Pulikkal Motor Driving School, Pulikkal'
+  code_prefix  TEXT    NOT NULL UNIQUE,                  -- 'PLK', 'PM2'; 2 to 4 uppercase letters or digits starting with a letter (D-063)
+  db_binding   TEXT    NOT NULL UNIQUE,                  -- 'DB_BRANCH_PULIKKAL'
+  r2_binding   TEXT    NOT NULL UNIQUE,                  -- 'FILES_PULIKKAL'
+  wa_sender_id INTEGER REFERENCES wa_senders(id),        -- NULL = this branch sends nothing
+  active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at   TEXT    NOT NULL
+);
+
+CREATE TABLE users (
+  id            INTEGER PRIMARY KEY,
+  email         TEXT    NOT NULL UNIQUE,                 -- lower case Google email
+  name          TEXT    NOT NULL,
+  role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor')),
+  branch_id     INTEGER REFERENCES branches(id),
+  staff_id      INTEGER,                                 -- staff.id in that branch's database; required for instructors
+  active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  picture_url   TEXT,
+  last_login_at TEXT,
+  created_at    TEXT    NOT NULL,
+  created_by    INTEGER,
+  CHECK ((role = 'super_admin' AND branch_id IS NULL) OR (role <> 'super_admin' AND branch_id IS NOT NULL)),
+  CHECK (role <> 'instructor' OR staff_id IS NOT NULL)
+);
+CREATE INDEX users_branch ON users(branch_id);
+
+CREATE TABLE sessions (
+  id           INTEGER PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  token_hash   TEXT    NOT NULL UNIQUE,                  -- SHA-256 hex of the session token
+  client       TEXT    NOT NULL CHECK (client IN ('web','desktop','android')),
+  user_agent   TEXT,
+  created_at   TEXT    NOT NULL,
+  last_seen_at TEXT    NOT NULL,
+  expires_at   TEXT    NOT NULL,
+  revoked_at   TEXT
+);
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_expiry ON sessions(expires_at);
+
+CREATE TABLE desktop_handoffs (
+  code_hash  TEXT PRIMARY KEY,                           -- SHA-256 hex of the hand-off code
+  state_hash TEXT NOT NULL,                              -- SHA-256 hex of the shell's random state
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,                              -- created_at + 120 seconds
+  used_at    TEXT
+);
+
+CREATE TABLE wa_send_counts (
+  sender_id INTEGER NOT NULL REFERENCES wa_senders(id),
+  day       TEXT    NOT NULL,                            -- IST business date
+  hour      INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23),   -- IST hour
+  count     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (sender_id, day, hour)
+) WITHOUT ROWID;
+
+CREATE TABLE admin_audit_log (
+  id          INTEGER PRIMARY KEY,
+  at          TEXT    NOT NULL,
+  actor_id    INTEGER,
+  actor_name  TEXT    NOT NULL,
+  action      TEXT    NOT NULL,     -- 'user.create', 'user.deactivate', 'sender.link', 'sender.limits', 'branch.forbidden_attempt', …
+  entity      TEXT    NOT NULL,
+  entity_id   INTEGER,
+  summary     TEXT    NOT NULL,
+  before_json TEXT,
+  after_json  TEXT
+);
+CREATE INDEX admin_audit_at ON admin_audit_log(at);
+
+CREATE TABLE system_kv (
+  key        TEXT PRIMARY KEY,      -- 'gateway.last_pull_at', 'gateway.version', 'reconcile.last_run'
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+```
+
+Seed rows (central):
+
+| Table | Rows |
+|---|---|
+| `branches` | `(1,'pulikkal','Pulikkal Motor Driving School','PLK','DB_BRANCH_PULIKKAL','FILES_PULIKKAL',NULL,1,…)` and `(2,'branch2','Pulikkal Motor Driving School, Branch 2','PM2','DB_BRANCH_BRANCH2','FILES_BRANCH2',NULL,1,…)` |
+| `users` | The first Super Admin, inserted by the seed command with the owner's Google email |
+
+## 3. Branch database
+
+Every branch database has exactly this schema.
+
+### 3.1 Settings, counters, idempotency
+
+```sql
+CREATE TABLE settings (
+  key             TEXT PRIMARY KEY,
+  value_json      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  updated_by      INTEGER,
+  updated_by_name TEXT
+);
+
+CREATE TABLE counters (
+  name  TEXT PRIMARY KEY,           -- 'student', 'receipt'
+  value INTEGER NOT NULL
+);
+
+CREATE TABLE idempotency_keys (
+  key          TEXT PRIMARY KEY,    -- the Idempotency-Key header
+  route        TEXT NOT NULL,       -- endpoint ID, e.g. 'EP-PAY-02'
+  user_id      INTEGER NOT NULL,
+  ref_uid      TEXT,                -- uid of the row created, when there is exactly one
+  summary_json TEXT,                -- stored response for operations that create many rows
+  created_at   TEXT NOT NULL
+);
+```
+
+Setting keys and their JSON shapes:
+
+| Key | Shape (default) | Edited by |
+|---|---|---|
+| `profile` | `{"name":"Pulikkal Motor Driving School","short_name":"Pulikkal","address":"","phone":""}` (`short_name` is used in WhatsApp group names) | staff, super_admin |
+| `class_defaults` | `{"total_classes":25,"hours_per_class":4}` | staff, super_admin |
+| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_licence_only_paise":350000,"fee_learning_paise":950000,"active":true}, …]` defaults below | staff, super_admin |
+| `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
+| `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
+| `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
+| `groups` | `{"name_pattern":"{branch} {gender} {month} {year}","first_member_phone":""}` | super_admin |
+
+Default `licence_classes` (fees are placeholders until the owner gives real ones):
+
+| code | label | Licence Only fee | Learning fee |
+|---|---|---|---|
+| `LMV` | LMV (Car) | ₹3,500 | ₹9,500 |
+| `MCWG` | MCWG (Two-wheeler) | ₹2,800 | ₹6,000 |
+| `LMV_MCWG` | LMV + MCWG | ₹4,500 | ₹10,500 |
+| `HEAVY` | Heavy / Transport | ₹6,500 | ₹14,000 |
+| `RENEWAL` | Renewal | ₹2,200 | not offered (`fee_learning_paise` = 0) |
+
+Rules for setting values (checked by the API when a setting is saved):
+
+| Value | Rule |
+|---|---|
+| `profile.name` | 2 to 80 characters |
+| `profile.short_name` | 2 to 20 characters |
+| `profile.phone` | 6 to 15 digits; spaces and a leading `+` allowed (it may be a landline) |
+| `profile.address` | Up to 200 characters |
+| `class_defaults.total_classes` | 1 to 100 |
+| `class_defaults.hours_per_class` | 1 to 12 |
+| `licence_classes[].code` | 2 to 12 capital letters, digits or underscores; unique; never changed once a student uses it |
+| `licence_classes[].label` | 2 to 40 characters |
+| `licence_classes[]` fees | 0 to 100,000,000 paise |
+| `fee_reminder.days_before` | Whole numbers 0 to 30, at most 5 values, no repeats |
+| `fee_reminder.send_time`, reminder `time` | `HH:MM`, inside the sender's sending hours is recommended, not enforced |
+| `safety_class.default_name` | 2 to 60 characters |
+| `safety_class.reminders` | At most 4; `days_before` 0 to 7 |
+| `welcome.mock_test_link` | An `https://` address up to 200 characters, or empty |
+| `groups.name_pattern` | Up to 60 characters; must contain `{gender}` (BR-GRP-10) |
+| `groups.first_member_phone` | Empty, or a valid mobile number (BR-STU-03) |
+
+### 3.2 Staff
+
+```sql
+CREATE TABLE staff (
+  id                   INTEGER PRIMARY KEY,
+  uid                  TEXT    NOT NULL UNIQUE,
+  name                 TEXT    NOT NULL,
+  phone                TEXT    NOT NULL,
+  designation          TEXT    NOT NULL,                 -- free text: 'Instructor', 'Office staff'
+  is_instructor        INTEGER NOT NULL DEFAULT 0 CHECK (is_instructor IN (0,1)),
+  monthly_salary_paise INTEGER NOT NULL DEFAULT 0 CHECK (monthly_salary_paise >= 0),
+  join_date            TEXT,
+  address              TEXT,
+  notes                TEXT,
+  user_id              INTEGER,                          -- central users.id when this person has a login
+  active               INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at           TEXT    NOT NULL,
+  created_by           INTEGER NOT NULL,
+  created_by_name      TEXT    NOT NULL,
+  updated_at           TEXT
+);
+CREATE UNIQUE INDEX staff_user ON staff(user_id) WHERE user_id IS NOT NULL;
+```
+
+### 3.3 Students
+
+```sql
+CREATE TABLE students (
+  id                  INTEGER PRIMARY KEY,
+  uid                 TEXT    NOT NULL UNIQUE,
+  code                TEXT    NOT NULL UNIQUE,           -- 'PLK-00042' (section 5)
+  category            TEXT    NOT NULL CHECK (category IN ('licence_only','learning')),
+  name                TEXT    NOT NULL,
+  whatsapp            TEXT    NOT NULL,                  -- 10 digits
+  alt_phone           TEXT,
+  gender              TEXT    CHECK (gender IN ('male','female')),   -- NULL only for imported rows
+  dob                 TEXT,
+  address             TEXT,
+  licence_class       TEXT    NOT NULL,                  -- a code from settings.licence_classes
+  licence_app_no      TEXT,
+  stage               TEXT    NOT NULL DEFAULT 'enrolled'
+                      CHECK (stage IN ('enrolled','learners_applied','learners_passed','test_scheduled',
+                                       'test_failed','test_passed','licence_issued')),
+  enrol_date          TEXT    NOT NULL,
+  learners_passed_on  TEXT,
+  test_date           TEXT,
+  instructor_staff_id INTEGER REFERENCES staff(id),
+  total_fee_paise     INTEGER NOT NULL CHECK (total_fee_paise >= 0),
+  paid_paise          INTEGER NOT NULL DEFAULT 0 CHECK (paid_paise >= 0),          -- CACHE, maintained by triggers
+  total_classes       INTEGER NOT NULL DEFAULT 0 CHECK (total_classes >= 0),       -- 0 for licence_only
+  hours_per_class     INTEGER NOT NULL DEFAULT 0 CHECK (hours_per_class >= 0),
+  completed_classes   INTEGER NOT NULL DEFAULT 0 CHECK (completed_classes >= 0),   -- CACHE, maintained by triggers
+  wa_blocked          INTEGER NOT NULL DEFAULT 0 CHECK (wa_blocked IN (0,1)),      -- "Do not message"
+  wa_invalid          INTEGER NOT NULL DEFAULT 0 CHECK (wa_invalid IN (0,1)),      -- gateway: number not on WhatsApp
+  notes               TEXT,
+  status              TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  archived_at         TEXT,
+  archived_reason     TEXT,
+  import_uid          TEXT,
+  import_row          INTEGER,
+  created_at          TEXT    NOT NULL,
+  created_by          INTEGER NOT NULL,
+  created_by_name     TEXT    NOT NULL,
+  updated_at          TEXT,
+  CHECK (paid_paise <= total_fee_paise),
+  CHECK (completed_classes <= total_classes),
+  CHECK (category = 'learning' OR (total_classes = 0 AND completed_classes = 0))
+);
+CREATE INDEX students_list       ON students(status, category, id);
+CREATE INDEX students_name       ON students(name COLLATE NOCASE);
+CREATE INDEX students_whatsapp   ON students(whatsapp);
+CREATE INDEX students_instructor ON students(instructor_staff_id, status);
+CREATE INDEX students_test_date  ON students(test_date) WHERE test_date IS NOT NULL AND status = 'active';
+CREATE UNIQUE INDEX students_import ON students(import_uid, import_row) WHERE import_uid IS NOT NULL;
+
+CREATE TABLE student_documents (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  student_id      INTEGER NOT NULL REFERENCES students(id),
+  kind            TEXT    NOT NULL CHECK (kind IN ('photo','id_proof','address_proof','learners_licence','medical','other')),
+  r2_key          TEXT    NOT NULL,
+  file_name       TEXT    NOT NULL,
+  mime            TEXT    NOT NULL,
+  size_bytes      INTEGER NOT NULL,
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  deleted_at      TEXT
+);
+CREATE INDEX student_documents_student ON student_documents(student_id);
+
+CREATE TABLE bulk_imports (
+  uid             TEXT PRIMARY KEY,
+  category        TEXT    NOT NULL CHECK (category IN ('licence_only','learning')),
+  file_name       TEXT    NOT NULL,
+  opening         INTEGER NOT NULL DEFAULT 0 CHECK (opening IN (0,1)),   -- 1 = existing students with opening figures
+  send_welcome    INTEGER NOT NULL DEFAULT 0 CHECK (send_welcome IN (0,1)),
+  total_rows      INTEGER NOT NULL,
+  imported_rows   INTEGER NOT NULL DEFAULT 0,
+  skipped_rows    INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL
+);
+```
+
+### 3.4 Payments
+
+```sql
+CREATE TABLE payments (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  student_id      INTEGER NOT NULL REFERENCES students(id),
+  kind            TEXT    NOT NULL DEFAULT 'payment' CHECK (kind IN ('payment','refund')),
+  receipt_no      TEXT    NOT NULL UNIQUE,              -- 'PLK-R-000123' (section 5)
+  amount_paise    INTEGER NOT NULL CHECK (amount_paise > 0),
+  method          TEXT    NOT NULL CHECK (method IN ('cash','upi','bank','other')),
+  reference       TEXT,
+  note            TEXT,
+  paid_on         TEXT    NOT NULL,
+  opening         INTEGER NOT NULL DEFAULT 0 CHECK (opening IN (0,1)),   -- imported opening figure
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  voided_at       TEXT,
+  voided_by       INTEGER,
+  voided_by_name  TEXT,
+  void_reason     TEXT,
+  CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+);
+CREATE INDEX payments_student ON payments(student_id, id);
+CREATE INDEX payments_paid_on ON payments(paid_on, id);
+CREATE INDEX payments_voided  ON payments(voided_at) WHERE voided_at IS NOT NULL;
+```
+
+Triggers (payments are never edited or deleted; the cache follows the ledger):
+
+```sql
+CREATE TRIGGER payments_guard_insert BEFORE INSERT ON payments
+BEGIN
+  SELECT RAISE(ABORT, 'STUDENT_ARCHIVED')
+   WHERE NEW.kind = 'payment' AND NEW.opening = 0
+     AND (SELECT status FROM students WHERE id = NEW.student_id) <> 'active';
+  SELECT RAISE(ABORT, 'AMOUNT_EXCEEDS_BALANCE')
+   WHERE NEW.kind = 'payment'
+     AND NEW.amount_paise > (SELECT total_fee_paise - paid_paise FROM students WHERE id = NEW.student_id);
+  SELECT RAISE(ABORT, 'REFUND_EXCEEDS_PAID')
+   WHERE NEW.kind = 'refund'
+     AND NEW.amount_paise > (SELECT paid_paise FROM students WHERE id = NEW.student_id);
+END;
+
+CREATE TRIGGER payments_after_insert AFTER INSERT ON payments
+BEGIN
+  UPDATE students
+     SET paid_paise = paid_paise + CASE NEW.kind WHEN 'payment' THEN NEW.amount_paise ELSE -NEW.amount_paise END
+   WHERE id = NEW.student_id;
+END;
+
+CREATE TRIGGER payments_guard_update BEFORE UPDATE ON payments
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE')
+   WHERE OLD.voided_at IS NOT NULL
+      OR NEW.voided_at IS NULL
+      OR NEW.uid <> OLD.uid OR NEW.student_id <> OLD.student_id OR NEW.kind <> OLD.kind
+      OR NEW.receipt_no <> OLD.receipt_no OR NEW.amount_paise <> OLD.amount_paise
+      OR NEW.method <> OLD.method OR NEW.paid_on <> OLD.paid_on OR NEW.opening <> OLD.opening
+      OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by
+      OR NEW.reference IS NOT OLD.reference OR NEW.note IS NOT OLD.note;
+  SELECT RAISE(ABORT, 'VOID_WOULD_GO_NEGATIVE')
+   WHERE OLD.kind = 'payment'
+     AND (SELECT paid_paise FROM students WHERE id = OLD.student_id) < OLD.amount_paise;
+  SELECT RAISE(ABORT, 'VOID_WOULD_EXCEED_FEE')
+   WHERE OLD.kind = 'refund'
+     AND (SELECT paid_paise + OLD.amount_paise > total_fee_paise FROM students WHERE id = OLD.student_id);
+END;
+
+CREATE TRIGGER payments_after_void AFTER UPDATE OF voided_at ON payments
+WHEN OLD.voided_at IS NULL AND NEW.voided_at IS NOT NULL
+BEGIN
+  UPDATE students
+     SET paid_paise = paid_paise - CASE NEW.kind WHEN 'payment' THEN NEW.amount_paise ELSE -NEW.amount_paise END
+   WHERE id = NEW.student_id;
+END;
+
+CREATE TRIGGER payments_no_delete BEFORE DELETE ON payments
+BEGIN SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE'); END;
+```
+
+The only update a payment row ever receives is the one that sets the four `void…` columns once.
+
+### 3.5 Class log
+
+```sql
+CREATE TABLE class_log (
+  id                  INTEGER PRIMARY KEY,
+  uid                 TEXT    NOT NULL UNIQUE,
+  student_id          INTEGER NOT NULL REFERENCES students(id),
+  kind                TEXT    NOT NULL CHECK (kind IN ('class','reduce','correction','opening')),
+  delta               INTEGER NOT NULL CHECK (delta <> 0),
+  class_date          TEXT    NOT NULL,
+  instructor_staff_id INTEGER REFERENCES staff(id),     -- who taught; NULL for corrections and opening figures
+  note                TEXT,
+  created_at          TEXT    NOT NULL,
+  created_by          INTEGER NOT NULL,
+  created_by_name     TEXT    NOT NULL,
+  CHECK ((kind = 'class' AND delta = 1) OR (kind = 'reduce' AND delta = -1)
+         OR kind = 'correction' OR (kind = 'opening' AND delta > 0)),
+  CHECK (kind = 'class' OR kind = 'opening' OR (note IS NOT NULL AND length(trim(note)) >= 5))
+);
+CREATE INDEX class_log_student ON class_log(student_id, id);
+CREATE INDEX class_log_date    ON class_log(class_date, instructor_staff_id);
+
+CREATE TRIGGER class_log_guard_insert BEFORE INSERT ON class_log
+BEGIN
+  SELECT RAISE(ABORT, 'NOT_A_LEARNING_STUDENT')
+   WHERE (SELECT category FROM students WHERE id = NEW.student_id) <> 'learning';
+  SELECT RAISE(ABORT, 'STUDENT_ARCHIVED')
+   WHERE NEW.kind <> 'opening' AND (SELECT status FROM students WHERE id = NEW.student_id) <> 'active';
+  SELECT RAISE(ABORT, 'CLASS_COUNT_OUT_OF_RANGE')
+   WHERE (SELECT completed_classes + NEW.delta < 0 OR completed_classes + NEW.delta > total_classes
+            FROM students WHERE id = NEW.student_id);
+END;
+
+CREATE TRIGGER class_log_after_insert AFTER INSERT ON class_log
+BEGIN
+  UPDATE students SET completed_classes = completed_classes + NEW.delta WHERE id = NEW.student_id;
+END;
+
+CREATE TRIGGER class_log_no_update BEFORE UPDATE ON class_log
+BEGIN SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE'); END;
+
+CREATE TRIGGER class_log_no_delete BEFORE DELETE ON class_log
+BEGIN SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE'); END;
+```
+
+### 3.6 Groups
+
+```sql
+CREATE TABLE groups (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  name            TEXT    NOT NULL,                     -- also the WhatsApp group subject
+  gender          TEXT    NOT NULL CHECK (gender IN ('male','female')),
+  start_date      TEXT    NOT NULL,
+  end_date        TEXT    NOT NULL,
+  wa_status       TEXT    NOT NULL DEFAULT 'pending'
+                  CHECK (wa_status IN ('pending','creating','ready','failed','manual')),
+  wa_group_jid    TEXT,
+  invite_link     TEXT,
+  wa_error        TEXT,
+  archived        INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  CHECK (end_date >= start_date),
+  CHECK (wa_status NOT IN ('ready','manual') OR invite_link IS NOT NULL)
+);
+CREATE INDEX groups_period ON groups(gender, start_date, end_date) WHERE archived = 0;
+
+CREATE TABLE group_members (
+  id             INTEGER PRIMARY KEY,
+  group_id       INTEGER NOT NULL REFERENCES groups(id),
+  student_id     INTEGER NOT NULL UNIQUE REFERENCES students(id),   -- a student is in at most one group
+  source         TEXT    NOT NULL CHECK (source IN ('learners_passed','manual')),
+  added_at       TEXT    NOT NULL,
+  added_by       INTEGER NOT NULL,
+  added_by_name  TEXT    NOT NULL,
+  invite_sent_at TEXT                                              -- when an invite message was last queued
+);
+CREATE INDEX group_members_group ON group_members(group_id);
+```
+
+`wa_status` meanings: `pending` (not yet requested), `creating` (job queued or running), `ready` (created by the gateway), `failed` (see `wa_error`), `manual` (staff pasted an invite link).
+
+### 3.7 Road Safety Class
+
+```sql
+CREATE TABLE safety_classes (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  name            TEXT    NOT NULL,
+  class_date      TEXT    NOT NULL,
+  start_time      TEXT    NOT NULL,                     -- 'HH:MM' IST
+  place           TEXT,
+  note            TEXT,
+  reminders_json  TEXT    NOT NULL,                     -- [{"days_before":1,"time":"18:00"}, …] max 4
+  status          TEXT    NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','cancelled','done')),
+  change_stamp    INTEGER NOT NULL DEFAULT 0,           -- +1 each time date, time or place changes after a reminder was queued
+  copied_from_id  INTEGER REFERENCES safety_classes(id),
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  updated_at      TEXT
+);
+CREATE INDEX safety_classes_date ON safety_classes(class_date, status);
+
+CREATE TABLE safety_class_attendance (
+  id              INTEGER PRIMARY KEY,
+  safety_class_id INTEGER NOT NULL REFERENCES safety_classes(id),
+  student_id      INTEGER NOT NULL REFERENCES students(id),
+  status          TEXT    NOT NULL DEFAULT 'invited' CHECK (status IN ('invited','present','absent')),
+  marked_at       TEXT,
+  marked_by       INTEGER,
+  marked_by_name  TEXT,
+  UNIQUE (safety_class_id, student_id)
+);
+CREATE INDEX safety_attendance_student ON safety_class_attendance(student_id, status);
+```
+
+One attendance row exists for every invited student. A student "has attended" when any of their rows is `present`.
+
+### 3.8 Money
+
+```sql
+CREATE TABLE expense_categories (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT    NOT NULL UNIQUE,
+  type       TEXT    NOT NULL CHECK (type IN ('expense','income')),
+  system_key TEXT    UNIQUE CHECK (system_key IN ('salary','petrol')),   -- system categories cannot be renamed or switched off
+  active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  sort_order INTEGER NOT NULL DEFAULT 100
+);
+
+CREATE TABLE transactions (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  type            TEXT    NOT NULL CHECK (type IN ('expense','income')),
+  category_id     INTEGER NOT NULL REFERENCES expense_categories(id),
+  amount_paise    INTEGER NOT NULL CHECK (amount_paise > 0),
+  txn_date        TEXT    NOT NULL,
+  method          TEXT    NOT NULL CHECK (method IN ('cash','upi','bank','other')),
+  note            TEXT,
+  bill_r2_key     TEXT,
+  staff_id        INTEGER REFERENCES staff(id),         -- salary rows only
+  salary_kind     TEXT    CHECK (salary_kind IN ('salary','advance','bonus')),
+  salary_month    TEXT,                                 -- 'YYYY-MM'
+  vehicle_no      TEXT,                                 -- petrol rows only, upper case, no spaces
+  litres_milli    INTEGER CHECK (litres_milli > 0),     -- litres × 1000
+  odometer_km     INTEGER CHECK (odometer_km >= 0),
+  station         TEXT,
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  updated_at      TEXT,
+  updated_by      INTEGER,
+  updated_by_name TEXT,
+  voided_at       TEXT,
+  voided_by       INTEGER,
+  voided_by_name  TEXT,
+  void_reason     TEXT,
+  CHECK ((salary_kind IS NULL AND staff_id IS NULL AND salary_month IS NULL)
+      OR (salary_kind IS NOT NULL AND staff_id IS NOT NULL AND salary_month IS NOT NULL AND type = 'expense')),
+  CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+);
+CREATE INDEX transactions_date     ON transactions(txn_date, id);
+CREATE INDEX transactions_category ON transactions(category_id, txn_date);
+CREATE INDEX transactions_salary   ON transactions(staff_id, salary_month) WHERE staff_id IS NOT NULL;
+CREATE INDEX transactions_vehicle  ON transactions(vehicle_no, txn_date) WHERE vehicle_no IS NOT NULL;
+
+CREATE TRIGGER transactions_no_delete BEFORE DELETE ON transactions
+BEGIN SELECT RAISE(ABORT, 'TRANSACTION_IMMUTABLE'); END;
+
+CREATE TABLE salary_months (
+  id              INTEGER PRIMARY KEY,
+  staff_id        INTEGER NOT NULL REFERENCES staff(id),
+  month           TEXT    NOT NULL,                     -- 'YYYY-MM'
+  payable_paise   INTEGER NOT NULL CHECK (payable_paise >= 0),
+  note            TEXT,                                 -- reason when payable differs from the monthly salary
+  updated_at      TEXT    NOT NULL,
+  updated_by      INTEGER NOT NULL,
+  updated_by_name TEXT    NOT NULL,
+  UNIQUE (staff_id, month)
+);
+```
+
+Salary, advance and bonus payments are rows of `transactions` in the system category `salary`. Petrol is a row in the system category `petrol`. So every rupee that leaves is in `transactions` exactly once.
+
+### 3.9 WhatsApp
+
+```sql
+CREATE TABLE wa_templates (
+  kind            TEXT PRIMARY KEY
+                  CHECK (kind IN ('welcome','payment_received','payment_cancelled','refund_issued','fee_reminder',
+                                  'group_invite','safety_class_reminder','safety_class_changed','safety_class_cancelled')),
+  body            TEXT    NOT NULL,
+  enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+  updated_at      TEXT    NOT NULL,
+  updated_by      INTEGER,
+  updated_by_name TEXT
+);
+
+CREATE TABLE wa_outbox (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  job             TEXT    NOT NULL DEFAULT 'message' CHECK (job IN ('message','create_group')),
+  template_kind   TEXT    NOT NULL,                     -- a wa_templates.kind, 'announcement' or 'create_group'
+  target_type     TEXT    NOT NULL CHECK (target_type IN ('phone','group')),
+  target          TEXT    NOT NULL,                     -- 10-digit phone, or a group JID; create_group: first member's phone or ''
+  student_id      INTEGER REFERENCES students(id),
+  body            TEXT    NOT NULL,                     -- final text; create_group: the group subject
+  priority        INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 5),
+  send_after      TEXT    NOT NULL,
+  expires_at      TEXT,
+  status          TEXT    NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending','leased','sent','sent_manual','failed','expired','cancelled','skipped')),
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  last_error      TEXT,
+  lease_token     TEXT,
+  leased_at       TEXT,
+  sent_at         TEXT,
+  delivered_at    TEXT,
+  wa_message_id   TEXT,
+  dedupe_key      TEXT    NOT NULL UNIQUE,
+  related_type    TEXT    CHECK (related_type IN ('payment','student','group','safety_class')),
+  related_id      INTEGER,
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER,                              -- NULL when queued by the scheduler
+  created_by_name TEXT
+);
+CREATE INDEX wa_outbox_queue   ON wa_outbox(status, priority, send_after, id);
+CREATE INDEX wa_outbox_student ON wa_outbox(student_id, id);
+CREATE INDEX wa_outbox_created ON wa_outbox(created_at);
+```
+
+Status meanings and the allowed moves between them: `06`, BR-WA-12.
+
+### 3.10 Audit log
+
+```sql
+CREATE TABLE audit_log (
+  id          INTEGER PRIMARY KEY,
+  at          TEXT    NOT NULL,
+  actor_id    INTEGER,                                  -- central users.id; NULL for scheduler and gateway
+  actor_name  TEXT    NOT NULL,                         -- 'System' for the scheduler
+  actor_role  TEXT    NOT NULL CHECK (actor_role IN ('super_admin','staff','instructor','system','gateway')),
+  action      TEXT    NOT NULL,                         -- list in 12, section 6
+  entity      TEXT    NOT NULL,                         -- table name
+  entity_id   INTEGER,
+  student_id  INTEGER,                                  -- set when the action concerns one student
+  summary     TEXT    NOT NULL,                         -- one English sentence shown in the interface
+  before_json TEXT,
+  after_json  TEXT,
+  client      TEXT    CHECK (client IN ('web','desktop','android'))
+);
+CREATE INDEX audit_entity  ON audit_log(entity, entity_id, id);
+CREATE INDEX audit_student ON audit_log(student_id, id) WHERE student_id IS NOT NULL;
+CREATE INDEX audit_at      ON audit_log(at);
+
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'AUDIT_IMMUTABLE'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'AUDIT_IMMUTABLE'); END;
+```
+
+## 4. Seed rows (each branch database)
+
+| Table | Rows |
+|---|---|
+| `counters` | `('student', 0)`, `('receipt', 0)` |
+| `settings` | The seven keys in section 3.1 with their defaults; `profile.name` set per branch |
+| `expense_categories` | Expense: Salary (`salary`), Petrol (`petrol`), Vehicle maintenance, Rent, Electricity, Office expenses, Insurance, RTO and government fees, Marketing, Other expense. Income: Other income |
+| `wa_templates` | The nine kinds with the Malayalam default bodies from `06`, section 6, all enabled |
+
+## 5. Generated identifiers
+
+| Identifier | Format | Example | How |
+|---|---|---|---|
+| Student code | `{code_prefix}-{5 digits}` | `PLK-00042` | Counter `student` |
+| Receipt number | `{code_prefix}-R-{6 digits}` | `PLK-R-000123` | Counter `receipt`. Payments and refunds share the sequence |
+
+Numbers are never reused. A cancelled payment keeps its number. The sequence has no gaps because the counter and the row are written in the same batch.
+
+Insert pattern (one `db.batch()`, so it is atomic):
+
+```sql
+-- 1
+UPDATE counters SET value = value + 1 WHERE name = 'receipt';
+-- 2
+INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, reference, note, paid_on,
+                      created_at, created_by, created_by_name)
+VALUES (?1, ?2, 'payment',
+        (SELECT ?3 || '-R-' || printf('%06d', value) FROM counters WHERE name = 'receipt'),
+        ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
+-- 3  the message body was rendered with the literal token §RECEIPT§ where the number goes
+INSERT INTO wa_outbox (uid, template_kind, target_type, target, student_id, body, priority, send_after,
+                       dedupe_key, related_type, related_id, created_at, created_by, created_by_name)
+VALUES (?1, 'payment_received', 'phone', ?2, ?3,
+        replace(?4, '§RECEIPT§', (SELECT receipt_no FROM payments WHERE uid = ?5)),
+        1, ?6, 'pay:' || ?5, 'payment', (SELECT id FROM payments WHERE uid = ?5), ?6, ?7, ?8);
+-- 4 audit_log row, 5 idempotency_keys row
+```
+
+The same technique is used for the student code (`§CODE§`) in the welcome message. Balances shown in a message are computed in the Worker before the batch from the student row just read; the triggers reject the batch if another request changed the balance in between, and the request is retried once.
+
+## 6. Cached values and the nightly check
+
+| Cache | Ledger it must equal |
+|---|---|
+| `students.paid_paise` | `SUM(amount_paise)` of that student's non-voided `payments` of kind `payment` minus the same for kind `refund` |
+| `students.completed_classes` | `SUM(delta)` of that student's `class_log` |
+
+Only the triggers in 3.4 and 3.5 write these two columns. Application code never does, and a test fails if any `UPDATE students` statement in `apps/api` names them.
+
+The nightly job (02, section 8, step 5) runs:
+
+```sql
+SELECT s.id, s.code, s.paid_paise, COALESCE(p.paid, 0) AS ledger_paid
+  FROM students s
+  LEFT JOIN (SELECT student_id,
+                    SUM(CASE kind WHEN 'payment' THEN amount_paise ELSE -amount_paise END) AS paid
+               FROM payments WHERE voided_at IS NULL GROUP BY student_id) p ON p.student_id = s.id
+ WHERE s.paid_paise <> COALESCE(p.paid, 0);
+```
+
+and the matching query for classes. Any row returned is written to `audit_log` with action `reconcile.mismatch` and raises a red alert on the Super Admin overview. The job never corrects the value by itself.
+
+## 7. Migration policy
+
+1. Files live in `apps/api/migrations/central/` and `apps/api/migrations/branch/`, named `NNNN_description.sql`, applied in order with `wrangler d1 migrations apply`.
+2. The branch folder is applied to every branch database. A migration for one branch only is never written.
+3. An applied migration file is never edited. A fix is a new file.
+4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
+5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
+6. Dropping or renaming a column or table needs a decision in `16` first.
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`.
+
+## 8. What the demo stored that this model replaces
+
+| Demo field | Now |
+|---|---|
+| `student.amountPaid`, `pendingAmount`, `paymentStatus` | `paid_paise` cache; balance and status computed (BR-FEE-01, BR-FEE-08) |
+| `student.classHistory[]` | `class_log` rows |
+| `student.archived` | `status`, `archived_at`, `archived_reason` |
+| `instructors[]` | `staff` with `is_instructor = 1` |
+| `whatsappLogs[]` | `wa_outbox` |
+| `activities[]`, `notifications[]` | `audit_log`, and alerts computed by `EP-DASH-03` |
+| IDs `PK-LO-001`, `PK-LR-001` | One sequence `PLK-00001` for both categories |

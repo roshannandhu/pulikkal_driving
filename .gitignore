@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+coverage/
+
+# Environment & secrets
+.env*
+!.env.mock
+!.env.development
+.dev.vars
+*.pem
+*.key
+
+# Runtime data & local state
+data/
+.wrangler/
+.expo/

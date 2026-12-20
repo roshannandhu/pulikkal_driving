@@ -1,0 +1,1373 @@
+# 09 · Web app screens
+
+The web app in `apps/web`: every route, every screen, every button and the endpoint it calls. The same build is what the Windows `.exe` shows (`11`).
+
+Owned elsewhere and only referred to here: components `CMP-…` (`07`), motion patterns `M-…` (`08`), endpoints `EP-…` and error codes (`05`), rules `BR-…` (`04`, `06`), field names (`03`).
+
+Roles: `SA` = super_admin, `ST` = staff, `IN` = instructor.
+
+Breakpoints: phone below 768 px, tablet 768 to 1023 px, desktop 1024 px and up, wide 1280 px and up. Below 1024 px the sidebar is a drawer. Below 768 px there is a bottom navigation, dialogs are bottom sheets and tables become cards.
+
+## 1. Folder structure
+
+```
+apps/web/src/
+├── app/                  router.tsx (the route table in section 3), providers.tsx (query client, motion config, toasts),
+│                         guards.tsx (RequireSession, RequireRole, BranchGate)
+├── components/ui/        design-system primitives, one file per `CMP-` component that design-system-builder builds (07, section 5)
+├── components/motion/    animation primitives: the files of 08, section 7
+├── components/shell/     Sidebar, TopBar, BottomNav, BranchSwitcher, CommandMenu, AlertsDrawer, ProfileMenu, OfflineBanner
+├── features/<module>/    one folder per module (list below)
+│   ├── pages/            one file per screen
+│   ├── components/       parts used only by this module
+│   ├── api.ts            query and mutation hooks of this module (the only place that calls the client)
+│   └── labels.ts         English labels for this module's enum values
+├── lib/                  api.ts (client instance), query-keys.ts, idempotency.ts, format.ts, csv-export.ts, image-compress.ts
+├── dev/                  developer pages, present only in development and mock mode (17, section 3)
+└── styles/               tokens.css, globals.css, print.css
+```
+
+Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `groups`, `safety`, `money`, `staff`, `whatsapp`, `reports`, `settings`, `audit`.
+
+| Naming rule | Example |
+|---|---|
+| Page, dialog, hook and helper files are kebab-case. Component files are PascalCase | `student-profile.page.tsx`, `StudentRowCard.tsx` |
+| A page file is the screen ID in lower case without `SCR-`, ending `.page.tsx` | `SCR-BULK-IMPORT` → `features/students/pages/bulk-import.page.tsx` |
+| A dialog screen ends `.dialog.tsx` | `SCR-PAYMENT-FORM` → `features/payments/components/payment-form.dialog.tsx` |
+| Components export one PascalCase component per file | `StudentRowCard.tsx` exports `StudentRowCard` |
+| Hooks start with `use` and live in the module's `api.ts` | `useStudents(filters)`, `useRecordPayment()` |
+| No barrel `index.ts` files | Import from the file itself |
+| Tests sit beside the file | `payment-form.dialog.test.tsx` |
+| No endpoint path is typed in a page | Pages call hooks; hooks call the typed client |
+
+## 2. Conventions
+
+| Topic | Rule |
+|---|---|
+| Client | One instance of the typed client from `packages/shared/src/client.ts`, created in `lib/api.ts` with `credentials: "include"` and the headers `X-Requested-With: pulikkal` and `X-Client: web` (`desktop` inside the `.exe`) |
+| Branch header | Every call made under `/b/:slug/…` sends `X-Branch: <slug from the URL>`. Calls under `/admin/…` send no `X-Branch`, except where a screen says it names a branch for one call |
+| Responses | Parsed with the shared Zod schema in development builds; trusted in production builds |
+| Query keys | Section 2.1. Every branch key starts with `['b', slug, …]` |
+| Cache on switch | Changing branch (CMP-BranchSwitcher or the URL slug) and signing out both call `queryClient.clear()` before navigating |
+| Stale times | Lists 30 s; detail 30 s; dashboards 60 s; settings and categories 5 min; `['me']` 5 min |
+| Forms | react-hook-form with `zodResolver` and the shared schema of the endpoint. Errors show under the field on blur and on submit. The submit button shows its loading state and is disabled while the request runs |
+| Money | Typed in rupees in CMP-MoneyField (digits and at most 2 decimals). The field gives the form integer paise: it converts once, with `toPaise` from `packages/shared`, and nothing converts again on submit. Shown with `formatINR` |
+| Dates | CMP-DateField is a native `type="date"`; months use its `month` variant (two selects, `07`); times use `type="time"`. Defaults use `todayIST()` from `packages/shared` |
+| Filters | Kept in the URL query string, so a filtered list can be reloaded or shared. Search inputs wait 300 ms after the last key before changing the URL |
+| Lists | First page of 50, then CMP-LoadMore requests the next page with `cursor` until `next_cursor` is null (`useInfiniteQuery`) |
+| Loading | CMP-Skeleton with M-skeleton in the shape of what will appear, shown only when a load takes longer than 150 ms (`08`, M-skeleton). A refetch of data already on screen shows no skeleton |
+| Idempotency | For endpoints marked Idem in `05`, following the client rule of `05`, section 1: `lib/idempotency.ts` makes one UUID v4 when the dialog opens (or at the tap, for +1 class). The key is reused only when the request got no answer (network failure or time-out). After any answer from the server, success or error, the next submit uses a new key. `409 IDEMPOTENCY_CONFLICT` waits 1 s and repeats with the same key, up to 3 times |
+| Soft rules | On `409 CONFIRM_REQUIRED` show CMP-ConfirmDialog titled "Please confirm" with, for each code in `error.confirm`, the screen's own text for that code (the server's `message` when the screen gives none), and the buttons "Go back" and "Continue anyway". "Continue anyway" repeats the request with `confirm: [codes]` added |
+| Errors | Section 2.3 |
+| Permission in the UI | Menu items and buttons are shown from the role using `packages/shared/src/permissions.ts`. The server still decides |
+| Leaving with unsaved changes | A dirty form asks "Discard changes?" before closing or navigating away |
+| Student marker | Wherever a student's name is shown in a list, card, header or search result, CMP-LPlate (its `licence` variant for a Licence Only student) stands beside it (`07`, section 4), whether or not the screen's Components line names it |
+| Row actions | The first two actions a screen lists for a row are visible; any others are in the row's overflow menu (`07`, CMP-DataTable) |
+| Mock mode | While the frontend-first track is open the app runs on the mock API (`17`, section 3). It is installed once in `main.tsx`; no screen, hook or client code knows about it |
+| Local storage keys | `pm.lastLogin` (last login path), `pm.reduceMotion` (`"1"` or absent), `pm.lastMethod` (last payment method) |
+
+### 2.1 Query keys
+
+| Module | Keys |
+|---|---|
+| Session | `['me']`, `['public','branch',slug]` |
+| Admin | `['admin','overview',month]`, `['admin','branches']`, `['admin','users',filters]`, `['admin','senders']`, `['admin','sender',id]`, `['admin','audit',filters]` |
+| Settings | `['b',slug,'settings']` |
+| Dashboard | `['b',slug,'dashboard',month]`, `['b',slug,'dashboard','instructor']`, `['b',slug,'alerts']`, `['b',slug,'search',q]` |
+| Students | `['b',slug,'students','list',filters]`, `['b',slug,'students','detail',id]`, `['b',slug,'students',id,'classes']`, `['b',slug,'students',id,'documents']`, `['b',slug,'students',id,'history']`, `['b',slug,'students',id,'messages']` |
+| Payments | `['b',slug,'payments','list',filters]`, `['b',slug,'payments','detail',id]`, `['b',slug,'dues',filters]` |
+| Groups | `['b',slug,'groups','list',archived]`, `['b',slug,'groups','detail',id]` |
+| Road Safety | `['b',slug,'safety','list',filters]`, `['b',slug,'safety','detail',id]`, `['b',slug,'safety','candidates',params]` |
+| Money | `['b',slug,'transactions','list',filters]`, `['b',slug,'categories']`, `['b',slug,'vehicles']` |
+| Staff | `['b',slug,'staff','list',filters]`, `['b',slug,'staff','detail',id]`, `['b',slug,'staff',id,'salary',year]`, `['b',slug,'salary',month]` |
+| Reports | `['b',slug,'reports',kind,params]` |
+| WhatsApp | `['b',slug,'wa','status']`, `['b',slug,'wa','templates']`, `['b',slug,'wa','outbox',filters]` |
+| Audit | `['b',slug,'audit',filters]` |
+
+### 2.2 What each mutation invalidates
+
+Prefixes are invalidated, so `['b',slug,'students']` covers every students key of that branch.
+
+| Mutation (endpoint) | Invalidates under `['b',slug,…]` |
+|---|---|
+| Add student (EP-STU-02), import chunk (EP-STU-10) | `students`, `dashboard`, `payments`, `dues`, `wa` |
+| Edit, archive, restore (EP-STU-04, 05, 06) | `students`, `dues`, `dashboard`, `groups` |
+| Learner's test passed (EP-STU-07) | `students`, `groups`, `alerts`, `wa` |
+| Test date (EP-STU-08) | `students`, `dues`, `dashboard` |
+| Documents (EP-STU-12, 13) | `students`,id,`documents` and `history` |
+| Class +1, −1, correction (EP-CLS-02) | `students`, `dashboard` |
+| Payment, refund, cancel (EP-PAY-02, 03, 05) | `payments`, `dues`, `students`, `dashboard`, `wa` |
+| Remind one, remind many (EP-PAY-07, 08) | `dues`, `wa` |
+| Any group change (EP-GRP-02, 04, 05, 06, 07, 08) | `groups`, `students`, `alerts`, `wa` |
+| Any Road Safety change (EP-SAF-02, 04, 05, 06, 07, 08, 09) | `safety`, `students`, `wa` |
+| Transaction add, edit, cancel (EP-TXN-02, 03, 04) | `transactions`, `vehicles`, `dashboard`, `salary`, `staff` |
+| Category add, edit (EP-TXN-06, 07) | `categories` |
+| Staff add, edit (EP-STF-02, 04) | `staff`, `salary` |
+| Payable, salary payment (EP-STF-06, 07) | `staff`, `salary`, `transactions`, `dashboard` |
+| Settings save (EP-SET-02) | `settings` |
+| Template save (EP-WA-03) | `wa`,`templates` |
+| Outbox retry, cancel, mark sent, announce, resend (EP-WA-07, 08, 09, 10, 11) | `wa`, `alerts`, `students`,id,`messages` when a student is known |
+| Admin: users, branches, senders (EP-ADM-02, 03, 05, 06, 11, 13 to 17) | `['admin']` |
+
+### 2.3 Error handling
+
+| Error | What the app does |
+|---|---|
+| `VALIDATION` | Put each `error.fields` message under its field. If a field is not on screen, show a toast with `error.message` |
+| `CONFIRM_REQUIRED` | Soft-rule flow (section 2) |
+| `UNAUTHENTICATED` | Clear the cache and go to the login page for the current area with `?next=<current path>`. That page then shows "Please sign in again." |
+| `FORBIDDEN` | Toast "You do not have access to this." On a page load, show SCR-NOT-FOUND |
+| `BRANCH_FORBIDDEN` | Go to the user's own home |
+| `BRANCH_REQUIRED` | Go to `/admin` |
+| `NOT_FOUND` | On a page load, SCR-NOT-FOUND. On an action, toast "This record no longer exists." and refetch the list |
+| A rule code (HTTP 409 or 422 other than the above) | Show the screen's own text for that code (given per screen below) inside the dialog, above the buttons. If the screen lists none, show `error.message` |
+| `IDEMPOTENCY_CONFLICT` | Repeat after 1 s with the same key, up to 3 times, then toast "Still saving. Check the list before trying again." |
+| `RATE_LIMITED` | Toast "Too many attempts. Wait a minute and try again." |
+| `SERVICE_LIMIT` | SCR-ERROR, full-page variant |
+| `INTERNAL` | Toast "Something went wrong. Try again." with the `request_id` in small text |
+| No answer (network) | Show the offline banner (SCR-ERROR). Queries retry 2 times; mutations never retry by themselves, except the import's check and chunk calls, which are safe to repeat (SCR-BULK-IMPORT) |
+
+## 3. Route table
+
+| Path | Screen | Roles | If not allowed |
+|---|---|---|---|
+| `/` | redirect | any | Signed in: `/admin` for SA, `/b/<own slug>` for ST and IN. Not signed in: the path in `pm.lastLogin`, else `/admin/login` |
+| `/admin/login` | SCR-LOGIN (admin variant) | public | Signed in: as `/` |
+| `/b/:slug/login` | SCR-LOGIN (branch variant) | public | Signed in: as `/`. Unknown slug: SCR-NOT-FOUND |
+| `/desktop-login` | SCR-LOGIN (desktop variant) | public | — |
+| `/admin` | SCR-ADMIN-OVERVIEW | SA | ST, IN → `/b/<own slug>` |
+| `/admin/branches` | SCR-ADMIN-BRANCHES | SA | same |
+| `/admin/users` | SCR-ADMIN-USERS | SA | same |
+| `/admin/whatsapp` | SCR-ADMIN-WA | SA | same |
+| `/admin/audit` | SCR-ADMIN-AUDIT | SA | same |
+| `/b/:slug` | SCR-DASH for SA and ST; SCR-DASH-INSTRUCTOR for IN | SA ST IN | — |
+| `/b/:slug/my-students` | SCR-MY-STUDENTS | IN | SA, ST → `/b/:slug/students` |
+| `/b/:slug/students` | SCR-STUDENTS (SCR-STUDENT-FORM opens as a dialog with `?new=1` or `?edit=<id>`) | SA ST | IN → `/b/:slug/my-students` |
+| `/b/:slug/students/import` | SCR-BULK-IMPORT | SA ST | IN → `/b/:slug/my-students` |
+| `/b/:slug/students/:id` (`?tab=`) | SCR-STUDENT-PROFILE | SA ST | IN → `/b/:slug/my-students` |
+| `/b/:slug/payments` | SCR-PAYMENTS (SCR-PAYMENT-FORM opens as a dialog with `?pay=1` or `?pay=<student id>`) | SA ST | IN → `/b/:slug/my-students` |
+| `/b/:slug/payments/:id/receipt` | SCR-RECEIPT | SA ST | same |
+| `/b/:slug/dues` | SCR-DUES | SA ST | same |
+| `/b/:slug/groups` | SCR-GROUPS | SA ST | same |
+| `/b/:slug/groups/:id` | SCR-GROUP-DETAIL | SA ST | same |
+| `/b/:slug/safety-classes` | SCR-SAFETY | SA ST | same |
+| `/b/:slug/safety-classes/:id` | SCR-SAFETY-DETAIL | SA ST | same |
+| `/b/:slug/money` (`?tab=expenses` `petrol` `income`) | SCR-MONEY (SCR-TXN-FORM opens as a dialog) | SA ST | same |
+| `/b/:slug/staff` | SCR-STAFF | SA ST | same |
+| `/b/:slug/staff/:id` | SCR-STAFF-DETAIL | SA ST | same |
+| `/b/:slug/whatsapp` | SCR-WA-LOG | SA ST | same |
+| `/b/:slug/whatsapp/templates` | SCR-WA-TEMPLATES | SA (edit), ST (read only) | same |
+| `/b/:slug/whatsapp/settings` | SCR-WA-SETTINGS | SA | ST → `/b/:slug/whatsapp`; IN → `/b/:slug/my-students` |
+| `/b/:slug/reports`, `/b/:slug/reports/:kind` | SCR-REPORTS | SA ST | IN → `/b/:slug/my-students` |
+| `/b/:slug/settings` | SCR-SETTINGS | SA ST | same |
+| `/b/:slug/audit` | SCR-AUDIT | SA | ST → `/b/:slug`; IN → `/b/:slug/my-students` |
+| anything else | SCR-NOT-FOUND | any | — |
+
+Guards, applied in this order by `guards.tsx`:
+
+1. `RequireSession`: no session → the login page of that area (`/b/:slug/login` or `/admin/login`) with `?next=`.
+2. `BranchGate` (routes under `/b/:slug`): an ST or IN user whose branch is not `:slug` → `/b/<own slug>`. A slug that is not in `['me'].branches` for an SA → SCR-NOT-FOUND.
+3. `RequireRole`: the redirect in the table.
+
+The developer pages `/dev/mock`, `/dev/components` and `/dev/motion` are not in this table. They are registered only in development and in mock mode, and are specified in `17`, section 3.
+
+## 4. Navigation (SCR-SHELL parts)
+
+Icon names are lucide names as shown on lucide.dev. If the installed version has renamed one, use its alias.
+
+### 4.1 Sidebar (CMP-Sidebar)
+
+Width 256 px, black. Top: logo roundel 40 px, "Pulikkal Motor", and the branch short name under it. Under that, for SA and ST inside a branch, a full-width CMP-Button primary "Add student" (opens SCR-STUDENT-FORM).
+
+Inside a branch, SA and ST:
+
+| Section | Item | Icon | Path | Roles |
+|---|---|---|---|---|
+| Overview | Dashboard | `layout-dashboard` | `/b/:slug` | SA ST |
+| Students | Students | `users` | `/b/:slug/students` | SA ST |
+| Students | Import | `upload-cloud` | `/b/:slug/students/import` | SA ST |
+| Students | Groups | `messages-square` | `/b/:slug/groups` | SA ST |
+| Students | Road Safety Class | `shield-check` | `/b/:slug/safety-classes` | SA ST |
+| Money | Payments | `indian-rupee` | `/b/:slug/payments` | SA ST |
+| Money | Dues | `clock` | `/b/:slug/dues` | SA ST |
+| Money | Expenses and income | `wallet` | `/b/:slug/money` | SA ST |
+| Money | Staff and salary | `award` | `/b/:slug/staff` | SA ST |
+| WhatsApp | Messages | `message-circle` | `/b/:slug/whatsapp` | SA ST |
+| WhatsApp | Templates | `file-text` | `/b/:slug/whatsapp/templates` | SA ST |
+| WhatsApp | Automation settings | `sliders-horizontal` | `/b/:slug/whatsapp/settings` | SA |
+| Insights | Reports | `bar-chart-3` | `/b/:slug/reports` | SA ST |
+| Insights | Activity log | `activity` | `/b/:slug/audit` | SA |
+| (bottom) | Settings | `settings` | `/b/:slug/settings` | SA ST |
+| (bottom) | Owner view | `arrow-left` | `/admin` | SA |
+
+Instructor: Home (`layout-dashboard`, `/b/:slug`) and My students (`car`, `/b/:slug/my-students`).
+
+Owner area (`/admin/…`), SA only:
+
+| Section | Item | Icon | Path |
+|---|---|---|---|
+| Owner | Overview | `layout-dashboard` | `/admin` |
+| Owner | Branches | `building-2` | `/admin/branches` |
+| Owner | Users | `user-check` | `/admin/users` |
+| Owner | WhatsApp numbers | `smartphone` | `/admin/whatsapp` |
+| Owner | Activity log | `activity` | `/admin/audit` |
+| Branches | one item per branch in `['me'].branches` | `map-pin` | `/b/<slug>` |
+
+The item whose path starts the current URL is active. At the foot of the sidebar is the user block (name and role label); pressing it opens the profile menu of section 4.3. From 768 to 1023 px the sidebar opens from the menu button, and on phones from "More" in the bottom navigation (M-drawer). It closes on navigation.
+
+### 4.2 Bottom navigation (CMP-BottomNav, below 768 px)
+
+| Role and area | Items (icon, path) |
+|---|---|
+| SA, ST in a branch | Home (`layout-dashboard`, `/b/:slug`) · Students (`users`, `/b/:slug/students`) · Payments (`indian-rupee`, `/b/:slug/payments`) · Money (`wallet`, `/b/:slug/money`) · More (`menu`, opens the sidebar drawer) |
+| IN | Home (`layout-dashboard`, `/b/:slug`) · My students (`car`, `/b/:slug/my-students`) · More (`menu`) |
+| SA in the owner area | Overview (`layout-dashboard`, `/admin`) · Users (`user-check`, `/admin/users`) · WhatsApp (`smartphone`, `/admin/whatsapp`) · More (`menu`) |
+
+Bottom navigation labels are short forms of the sidebar's: "Home" for Dashboard, "Money" for Expenses and income.
+
+### 4.3 Top bar (CMP-TopBar)
+
+Height 64 px (56 px on phones). From 768 px, left to right: menu button (768 to 1023 px); search trigger for CMP-CommandMenu; CMP-BranchSwitcher (SA only); alerts bell with a count (SA and ST); profile avatar. On phones: logo 32 px; the branch short name, or for SA the CMP-BranchSwitcher in its place; a search icon button; the alerts bell. On phones the profile menu opens from the user block at the foot of the sidebar drawer.
+
+| Part | Behaviour |
+|---|---|
+| CMP-BranchSwitcher | SA only. Lists `['me'].branches` and "Owner view". Choosing one clears the query cache and navigates to `/b/<slug>` or `/admin`. The current branch name is always visible in the control so the Super Admin knows which branch is open |
+| CMP-CommandMenu | Opens with Ctrl+K (Cmd+K on Mac), or the search trigger. Typing at least 2 characters calls EP-DASH-04 after 250 ms and shows up to 8 students (name, code, phone, category badge, "Archived" badge). Enter opens `/b/:slug/students/<id>` for SA and ST, or the student drawer of SCR-MY-STUDENTS for IN. With an empty box, SA and ST see three shortcuts: "Add student", "Record payment", "Add expense". Not available in the owner area |
+| CMP-AlertsDrawer | SA and ST, inside a branch. Reads EP-DASH-03, refetched every 60 s and when the window regains focus. The bell shows the number of alerts with level `warning` or `danger`. Each row: level colour, `message`, `count`; clicking navigates to `link`. Empty text: "Nothing needs attention" |
+| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
+
+## 5. Screens
+
+Each screen has the same headings. "Actions" lists every control that calls the server; controls that only navigate or open a dialog are described in the layout. A screen's Components line names its main components; CMP-ConfirmDialog, CMP-EmptyState, CMP-Skeleton and CMP-Toast are used on every screen whether or not the line names them.
+
+### SCR-LOGIN · `/admin/login`, `/b/:slug/login`, `/desktop-login`
+
+- **Purpose** Sign in with Google. Three variants share one page component.
+- **Roles** Public.
+- **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
+- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area.
+- **Phone layout** One column. Black band 40% of the height with the logo at 112 px; white card below with the same content. The Google button is full width.
+- **Components** CMP-Card, CMP-Button, CMP-Skeleton (branch name), CMP-Input (paste code, `.exe` only).
+- **Variant rules**
+  - Admin: `login_slug` = `"admin"`.
+  - Branch: `login_slug` = the URL slug. EP-AUTH-05 answering `NOT_FOUND` shows SCR-NOT-FOUND.
+  - Desktop: reads `port`, `state` and `slug` from the query. If `port` is not a whole number from 1024 to 65535 or `state` is shorter than 43 characters, show only "This page must be opened from the desktop app." Otherwise show the Google button; `login_slug` = `slug` (default `"admin"`).
+  - Inside the `.exe` (`window.__TAURI__` exists) the admin and branch variants replace Google's button with a CMP-Button primary "Sign in with Google" that asks the shell to open `/desktop-login` in the system browser, and a link "Enter a code instead" that reveals a CMP-Input and a "Continue" button (`11`).
+  - Local sign-in: in development and in mock mode the page also shows the local sign-in panel of `17`, section 3. In mock mode it takes the place of Google's button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Google button (admin, branch) | Google's | Posts `{ credential, login_slug, client: "web" }` | EP-AUTH-01 | Store the current path in `pm.lastLogin`; go to `next` if it is a path inside the returned `home`, else to `home` | Text from the table below in the error area |
+| Google button (desktop) | Google's | Posts `{ credential, login_slug, client: "desktop", state }` | EP-AUTH-01 | Show the hand-off panel: "Returning to the desktop app…", the `handoff_code` in a copy box, a 120 s countdown, and the link "Open the app". After 1.5 s navigate to `http://127.0.0.1:<port>/?code=<handoff_code>&state=<state>` | Same error texts |
+| "Continue" with a pasted code (`.exe`) | primary | Navigates the window to `/api/auth/desktop/finish?code=…&state=…` | EP-AUTH-02 | The API redirects into the app | The login page reopens with `?error=HANDOFF_INVALID` |
+
+- **States** Loading: skeleton in place of the branch name; the Google button appears when Google's script has loaded; if it has not loaded after 8 s show "Google sign-in could not load. Check the internet and reload." with a "Reload" button. Hand-off countdown at 0: "Code expired. Sign in again." with a "Start again" button that reloads the page.
+- **Validation messages**
+
+| Code | Text |
+|---|---|
+| `NOT_REGISTERED` | This Google account is not registered. Ask the owner to add your Gmail address. |
+| `USER_INACTIVE` | This account has been switched off. Contact the owner. |
+| `WRONG_BRANCH` | This account belongs to another branch. Use your own branch's login page. |
+| `WRONG_LOGIN_PAGE` | This page is for the owner. Use your branch's login page. |
+| `GOOGLE_TOKEN_INVALID` | Google sign-in failed. Try again. |
+| `RATE_LIMITED` | Too many attempts. Wait a minute and try again. |
+| `?error=HANDOFF_INVALID` | Sign-in from the desktop app did not complete. Try again. |
+| Arriving with `?next=` after the session ended | Please sign in again. |
+
+- **Motion** M-login-intro once per page load, M-lane-bg on the black panel.
+
+### SCR-SHELL · wraps every signed-in route
+
+- **Purpose** Frame, navigation, branch context, alerts, search, session.
+- **Roles** SA ST IN.
+- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3.
+- **Desktop layout** CMP-Sidebar at the left, CMP-TopBar across the top of the content column, the page below with the padding of `07`, section 3 and a maximum content width of 1440 px.
+- **Phone layout** CMP-TopBar, the page with 16 px padding and bottom padding equal to the bottom navigation height plus 24 px, CMP-BottomNav fixed at the bottom. Toasts sit above the bottom navigation.
+- **Components** CMP-Sidebar, CMP-TopBar, CMP-BottomNav, CMP-BranchSwitcher, CMP-CommandMenu, CMP-AlertsDrawer, CMP-Avatar, CMP-Switch, CMP-Toast.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| App start | — | Loads the session | EP-AUTH-04 | Render the route | `UNAUTHENTICATED` → login page |
+| Command menu typing | — | Searches students | EP-DASH-04 | Result list | Row "Search is not available right now." |
+| Alerts bell | CMP-IconButton | Opens the drawer | EP-DASH-03 | List | Drawer shows "Could not load alerts." with "Try again" |
+| Sign out | ghost | Ends the session | EP-AUTH-03 | Clear cache, go to `pm.lastLogin` | Clear cache and go anyway |
+
+- **States** While `['me']` loads: the app-start view of `07`, section 9 (the logo with the spinner ring on black). If the session ends while the app is open, the next request's `UNAUTHENTICATED` sends the user to the login page with `?next=`.
+- **Validation messages** None.
+- **Motion** M-page on every route change, M-drawer for the sidebar drawer and the alerts drawer, M-toast.
+
+### SCR-ADMIN-OVERVIEW · `/admin`
+
+- **Purpose** Both branches side by side and their sum (BR-DSH-05).
+- **Roles** SA.
+- **Data** EP-ADM-07 with `month` (default the current month), refetched every 60 s.
+- **Desktop layout** Header: title "Overview", month field, CMP-Switch "Pause all WhatsApp sending". Row 1: four CMP-StatCard for the combined figures (Fee income, Other income, Expenses, Net), each with the change against last month. Row 2: one CMP-Card per branch, side by side: branch name, button "Open branch", the four month figures in small type, CMP-Gauge of `collection_ratio`, outstanding amount, active students (Licence Only and Learning), classes this month, salary pending, and up to 5 alerts with "View all". Row 3: CMP-Card "WhatsApp numbers": one row per sender with label, phone, status CMP-Badge, the branches it serves, two CMP-ProgressBar meters ("This hour 12 of 30", "Today 80 of 150") and a paused badge with the reason; link "Manage numbers" to `/admin/whatsapp`. Row 4: CMP-Card "Cancelled payments this month": count and amount, with one link per branch to `/b/<slug>/reports/voids` for that month.
+- **Phone layout** One column in the same order; the stat cards form a 2 × 2 grid; branch cards stack.
+- **Components** CMP-StatCard, CMP-Card, CMP-Gauge, CMP-ProgressBar, CMP-Badge, CMP-Switch, CMP-Button, CMP-Skeleton, CMP-LaneDivider between rows 1 and 2.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Month field | — | Reloads the figures | EP-ADM-07 | Numbers update | Toast, keep the old numbers |
+| Pause all switch | CMP-Switch | After CMP-ConfirmDialog ("Stop all WhatsApp sending for every number? Messages will wait."), sets `paused` | EP-ADM-16 | Toast "All sending paused." or "Sending resumed." | Switch returns to its old position; toast |
+| Open branch | secondary | Clears the cache, goes to `/b/<slug>` | — | — | — |
+
+- **States** Loading: skeletons for every card. A branch whose alerts include `RECONCILE_MISMATCH` shows a red banner at the top of its card: "The nightly check found a difference in this branch's totals. Open the activity log." Error: CMP-EmptyState "Could not load the overview." with "Try again".
+- **Validation messages** None.
+- **Motion** M-count-up on the stat cards (first load and month change only), M-gauge-sweep, M-list-stagger for the cards.
+
+### SCR-ADMIN-BRANCHES · `/admin/branches`
+
+- **Purpose** List branches, add one, rename, choose its WhatsApp number, switch it off.
+- **Roles** SA.
+- **Data** EP-ADM-01; EP-ADM-10 for the list of senders.
+- **Desktop layout** Header with "Add branch" (primary). CMP-DataTable: Name, Slug, Code prefix, Database binding, File binding, WhatsApp number (CMP-Select of sender labels plus "None"), Active (CMP-Switch), "Open".
+- **Phone layout** One CMP-Card per branch with the same fields stacked.
+- **Components** CMP-DataTable, CMP-Dialog, CMP-Input, CMP-Select, CMP-Switch, CMP-Button, CMP-ConfirmDialog.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Add branch → Save | primary | Sends `slug`, `name`, `code_prefix`, `db_binding`, `r2_binding` | EP-ADM-02 | Toast "Branch added." | Texts below |
+| Name (inline edit) | — | Renames | EP-ADM-03 | Toast "Saved." | Toast |
+| WhatsApp number select | CMP-Select | Sets `wa_sender_id` (or null) | EP-ADM-03 | Toast "Messages for this branch now go from {label}." | Select returns to the old value |
+| Active switch | CMP-Switch | After confirm ("Staff of this branch will not be able to sign in while it is switched off."), sets `active` | EP-ADM-03 | Toast | Switch returns |
+
+- **States** Loading: table skeleton. Empty cannot happen (two branches are seeded).
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Slug | Use 2 to 20 lower-case letters, digits or hyphens. |
+| Name | Enter the branch name (2 to 80 characters). |
+| Code prefix | Use 2 to 4 capital letters. |
+| `UNKNOWN_BINDING` | The server has no database or file store with that name. Add it to the Worker settings and deploy first (see 15). |
+| `EXISTS` | That slug, prefix or binding is already used. |
+
+- **Motion** M-dialog, M-row-highlight on the new row.
+
+### SCR-ADMIN-USERS · `/admin/users`
+
+- **Purpose** Decide who can sign in, with which role, in which branch.
+- **Roles** SA.
+- **Data** EP-ADM-04 (filters `branch_id`, `role`, `active` in the URL); EP-ADM-01 for branch names; inside the dialog, EP-STF-01 with `instructors=1` sent with `X-Branch` set to the chosen branch.
+- **Desktop layout** Header with "Add user" (primary). CMP-FilterBar: branch, role, active. CMP-DataTable: Name (with CMP-Avatar), Gmail, Role CMP-Badge, Branch, Linked staff record (instructors), Last sign-in, Active (CMP-Switch), "Edit".
+- **Phone layout** Cards: name, Gmail, role and branch badges, the switch, "Edit".
+- **Components** CMP-DataTable, CMP-FilterBar, CMP-Dialog, CMP-Input, CMP-SegmentedControl, CMP-Select, CMP-Switch, CMP-ConfirmDialog.
+- **Dialog fields** Gmail address; Name; Role (CMP-SegmentedControl: Owner, Branch staff, Instructor); Branch (hidden for Owner); Staff record (instructors only: the instructors of that branch that have no login, with the hint "The instructor must first be added under Staff and salary in that branch.").
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Add user → Save | primary | Sends `email`, `name`, `role`, `branch_id`, `staff_id` | EP-ADM-05 | Toast "{name} can now sign in with {email}." | Texts below |
+| Edit → Save | primary | Sends the changed fields | EP-ADM-06 | Toast "Saved. {name} has been signed out and must sign in again." when role or branch changed, else "Saved." | Texts below |
+| Active switch | CMP-Switch | After confirm ("{name} will be signed out everywhere at once."), sets `active` | EP-ADM-06 | Toast | Switch returns; show the server message |
+
+- **States** Loading: table skeleton. Empty with filters: "No users match these filters." with "Clear filters".
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Gmail address | Enter a Google email address. |
+| Name | Enter the person's name (2 to 80 characters). |
+| Branch | Choose a branch. |
+| Staff record | Choose the instructor's staff record. |
+| `EXISTS` | This Gmail address is already registered. |
+| `LAST_SUPER_ADMIN` | At least one owner account must stay active. |
+
+- **Motion** M-dialog, M-row-highlight.
+
+### SCR-ADMIN-WA · `/admin/whatsapp`
+
+- **Purpose** Link WhatsApp numbers, set safety limits, pause, choose which branch uses which number (BR-WA-01 to 06, BR-WA-30 to 39).
+- **Roles** SA.
+- **Data** EP-ADM-10 refetched every 15 s; EP-ADM-01; EP-ADM-12 every 2 s while a link dialog is open.
+- **Desktop layout** Header: gateway chip ("WhatsApp server online", or "offline since 10:42" in red), CMP-Switch "Pause all WhatsApp sending", "Add number" (primary). One CMP-Card per sender, two per row on wide screens: label (editable), phone, status CMP-Badge with the labels and tones of `07`, section 8 (Not linked, Linking, Connected, Disconnected, Logged out), paused badge with reason ("Paused by you", "Paused after failures", "Paused: logged out"), "Used by" chips for its branches, two CMP-ProgressBar meters (this hour, today), `last_error` in small red text, and buttons: "Link" or "Link again", "Log out", "Pause" or "Resume", "Limits", "Delete". Below the cards: CMP-Card "Which branch uses which number" with one CMP-Select per branch.
+- **Phone layout** One card per row; buttons wrap into two rows; the branch card is last.
+- **Components** CMP-Card, CMP-Badge, CMP-ProgressBar, CMP-Switch, CMP-Dialog, CMP-Tabs, CMP-QrCode, CMP-Input, CMP-Select, CMP-ConfirmDialog, CMP-Skeleton.
+- **Link dialog** Two tabs.
+  - "Scan QR": on open, call EP-ADM-14 with `method: "qr"`, then poll EP-ADM-12. While `status` is `pairing` and `qr_payload` is empty: skeleton with "Waiting for the WhatsApp server…". With a `qr_payload`: CMP-QrCode (240 px, `07`) and the steps "1. Open WhatsApp on the school phone. 2. Tap the menu, then Linked devices, then Link a device. 3. Scan this code." When `status` becomes `connected`: "Linked to +91 XXXXX XXXXX" and close after 1.5 s. When `status` returns to `unlinked` without connecting: "Timed out. Try again." with "Try again" (EP-ADM-14).
+  - "Use a code": number with country code (default `91`), "Get code" calls EP-ADM-14 with `method: "code"` and `phone`. Show `pairing_code` in two groups of 4 letters, and the steps "On the phone: Linked devices, Link a device, Link with phone number instead, then enter this code."
+  - If the gateway is offline both tabs show "The WhatsApp server is offline. Linking is not possible right now." and no request is made.
+- **Limits dialog** Fields: Messages per hour (1 to 200); Messages per day (1 to 1000); Shortest gap in seconds (3 or more); Longest gap in seconds (at least the shortest); Send from and Send until (`type="time"`, stored as minutes; until must be after from); Pause after this many failures in a row (1 to 50). A line under the fields: "With these settings: about {min(per_hour, floor(3600 ÷ average gap))} messages an hour, at most {per_day} a day." A side panel shows the advice of BR-WA-39 as four lines:
+  1. "With a new number, start at 30 a day for the first week and raise slowly."
+  2. "Use a separate SIM that has been on WhatsApp for some time."
+  3. "Ask every student at the desk to save the school's number and send Hi first."
+  4. "Open WhatsApp on the phone at least once a week, or WhatsApp will log this link out."
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Add number → Save | primary | Sends `label` | EP-ADM-11 | New card "Not linked"; the link dialog opens | Toast |
+| Label (inline edit) | — | Renames | EP-ADM-13 | Toast "Saved." | Toast |
+| Link, Link again, Try again | primary | Starts linking | EP-ADM-14 | Dialog as above | "Could not start linking. Try again." |
+| Poll in dialog | — | Reads the sender every 2 s | EP-ADM-12 | Dialog updates | After 5 failed polls: "Lost contact with the server." |
+| Log out | danger-outline | After confirm ("Messages will stop until a number is linked again."), unlinks | EP-ADM-15 | Badge "Not linked" | Toast |
+| Pause, Resume | secondary | Sets `paused` | EP-ADM-13 | Badge updates; Resume toast "Sending resumed. The failure count was reset." | Toast |
+| Limits → Save | primary | Sends the limit fields | EP-ADM-13 | Toast "Limits saved." | Field errors |
+| Pause all | CMP-Switch | After confirm, pauses or resumes all | EP-ADM-16 | Toast | Switch returns |
+| Branch number select | CMP-Select | Sets the branch's `wa_sender_id` | EP-ADM-03 | Toast "Messages for {branch} now go from {label}." | Select returns |
+| Delete | danger-outline | After confirm, removes the sender | EP-ADM-17 | Card disappears | `SENDER_IN_USE` text below |
+
+- **States** Loading: card skeletons. Empty: CMP-EmptyState "No WhatsApp number yet. Add one and link it by scanning a QR code." with "Add number".
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Label | Enter a name for this number (2 to 40 characters). |
+| Number for code | Enter the number with country code, digits only, for example 919847012345. |
+| Messages per hour | Enter a number from 1 to 200. |
+| Messages per day | Enter a number from 1 to 1000. |
+| Shortest gap | Enter 3 seconds or more. |
+| Longest gap | Must be at least the shortest gap. |
+| Send until | Must be later than Send from. |
+| Failures | Enter a number from 1 to 50. |
+| `SENDER_IN_USE` | This number is assigned to a branch. Choose another number for that branch first. |
+
+- **Motion** M-qr-pulse in the link dialog (it ends with the check when linked), M-dialog, M-list-stagger for the cards.
+
+### SCR-ADMIN-AUDIT · `/admin/audit`
+
+- **Purpose** Who signed in, who was refused, and every change to users, branches and numbers.
+- **Roles** SA.
+- **Data** EP-ADM-08 with `from`, `to`, `action` (default the last 7 days).
+- **Desktop layout** CMP-FilterBar (date range, action). CMP-DataTable: When, Who, Action, Summary. A row opens to show the changed fields, old value and new value.
+- **Phone layout** Cards with the same four values; tap to expand.
+- **Components** CMP-FilterBar, CMP-DataTable, CMP-DateField, CMP-Select, CMP-LoadMore.
+- **Actions** None that change data. CMP-LoadMore requests the next page of EP-ADM-08.
+- **States** Loading: table skeleton. Empty: "Nothing recorded in this period." Error: "Could not load the activity log." with "Try again".
+- **Validation messages** "The end date must be on or after the start date."
+- **Motion** M-list-stagger on the first page only.
+
+### SCR-DASH · `/b/:slug` (SA, ST)
+
+- **Purpose** This branch's month at a glance (BR-DSH-01 to 03).
+- **Roles** SA ST.
+- **Data** EP-DASH-01 with `month` (default the current month), refetched every 60 s.
+- **Desktop layout** 12-column grid.
+  - Row A: title "Dashboard", the branch short name, month field; at the right three quick actions: "Add student" (primary), "Record payment" (secondary), "Add expense" (secondary).
+  - Row B: four CMP-StatCard: Fee income, Other income, Expenses, Net. Each shows the amount and the change against `previous` ("12% more than last month" or "8% less"; hidden when the previous value is 0). Net is red when negative.
+  - Row C: 4 columns CMP-Card "Collection" with CMP-Gauge (`collection_ratio` as a percentage), "Outstanding ₹…" and the link "View dues"; 5 columns CMP-Card "Income and expenses, last 6 months" (Recharts grouped bars from `trend`, colours in the order `08`, section 6.3 gives); 3 columns CMP-Card "Expenses by category" (the five largest of `expense_breakdown` as horizontal bars, the rest summed as "Other").
+  - Row D: 7 columns CMP-Card "Tests in the next 7 days with fees due" (`tests_soon`, up to 10 rows: student, test date, balance, a "Remind" button, and "View all" to `/b/:slug/dues?test_within_days=7`); 5 columns CMP-Card "Recent activity" (CMP-Timeline of `activity`).
+  - Row E: three small CMP-Card links: "Active students" (with Licence Only and Learning counts, to Students), "Classes this month" (to Reports, kind `classes`), "Salary pending" (to Staff and salary).
+- **Phone layout** Row A becomes the title and month field, then the three quick actions in one row, each a CMP-IconButton (`secondary`, 48 px) with its label under it in caption type. Stat cards 2 × 2. Then Collection, the 6-month chart at 220 px high, Tests soon, Expenses by category, Recent activity, the three small cards. No sideways scrolling: the chart shows 6 bars at any width.
+- **Components** CMP-StatCard, CMP-Card, CMP-Gauge, CMP-Timeline, CMP-Button, CMP-Badge, CMP-Skeleton, CMP-EmptyState, CMP-LaneDivider under Row B.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Month field | — | Reloads | EP-DASH-01 | Numbers update | Toast, keep old numbers |
+| Remind (tests soon row) | whatsapp, sm | Queues one balance reminder | EP-PAY-07 | Toast from the result texts of SCR-DUES | Toast |
+| Add student | primary | Opens SCR-STUDENT-FORM | — | — | — |
+| Record payment | secondary | Opens SCR-PAYMENT-FORM | — | — | — |
+| Add expense | secondary | Opens SCR-TXN-FORM on `/b/:slug/money?tab=expenses` | — | — | — |
+
+- **States** Loading: skeletons for cards, chart and lists. A month with no data shows zeros and the chart with empty bars. "Tests soon" empty: "No tests in the next 7 days with fees due." "Recent activity" empty: "Nothing recorded yet." Error: CMP-EmptyState "Could not load the dashboard." with "Try again".
+- **Validation messages** None.
+- **Motion** M-count-up on the stat cards (first load and month change, not on the 60 s refetch), M-gauge-sweep, M-list-stagger for cards and list rows.
+
+### SCR-DASH-INSTRUCTOR · `/b/:slug` (IN)
+
+- **Purpose** The instructor's day: their students and the +1 button (BR-DSH-04, BR-CLS-02).
+- **Roles** IN.
+- **Data** EP-DASH-02.
+- **Desktop layout** "Hello, {name}". Four CMP-StatCard: My students, Marked today, Marked this month, Almost done. CMP-SegmentedControl "Class date: Today / Yesterday" (default Today, returns to Today on reload). Then the student cards of SCR-MY-STUDENTS in a 2-column grid, students who are not completed first, then by name.
+- **Phone layout** Stat cards 2 × 2, the date control full width, cards in one column.
+- **Components** CMP-StatCard, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Button, CMP-Dialog, CMP-ConfirmDialog, CMP-Textarea.
+- **Actions** The same "+1 class" and "−1" controls as SCR-MY-STUDENTS (EP-CLS-02).
+- **States** Loading: skeletons. Empty: CMP-EmptyState "No students are assigned to you yet. Ask the office to assign students."
+- **Validation messages** As SCR-MY-STUDENTS.
+- **Motion** M-count-up, M-class-tick, M-course-complete, M-press.
+
+### SCR-MY-STUDENTS · `/b/:slug/my-students`
+
+- **Purpose** The instructor's students with large class buttons and each student's class history.
+- **Roles** IN.
+- **Data** EP-STU-01 with `q` (returns `StudentLite[]`, own students). Drawer: EP-STU-03 and EP-CLS-01.
+- **Desktop layout** Search field, the "Class date" control, then cards in a 2-column grid. Each card: CMP-ProgressRing 72 px with "12 / 25" inside, name, code, licence class, stage CMP-Badge, "48 h done · 13 classes left", test date when set, and two buttons side by side: "−1" (secondary, lg, 96 px wide, disabled at 0) and "+1 class" (primary, lg, fills the rest, disabled when completed). A completed student's card shows a green "Completed" badge instead of the buttons' active state.
+- **Phone layout** One column. Buttons are 48 px high. The card body (not the buttons) opens the drawer.
+- **Drawer (CMP-Drawer)** Name, code, phone with "Call" (`tel:`) and "WhatsApp" (`https://wa.me/91…`) links, alternative phone, gender, licence class, stage, test date; then CMP-Timeline of `ClassEntry` rows: "Class 12 completed" or "Reduced by 1" or "Correction +2", the class date, who taught, the note, who recorded it and when, and the count after.
+- **Components** CMP-Input, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Badge, CMP-Button, CMP-Drawer, CMP-Timeline, CMP-Dialog, CMP-Textarea, CMP-ConfirmDialog.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| +1 class | primary, lg | Sends `{ action: "complete", class_date }` with a key made at the tap; the button shows its loading state | EP-CLS-02 | M-class-tick on the ring; toast "Class 13 of 25 saved for Rahul."; when `completed_course` is true, M-course-complete and toast "Rahul has completed all 25 classes." | `SAME_DAY_CLASS` → CMP-ConfirmDialog "A class is already marked on this date for Rahul. Add another?"; other texts below; no answer → toast "Not saved. Check the internet and tap again." and the same key is kept for the next tap on this student for 2 minutes |
+| −1 | secondary, lg | Opens a dialog: "Reduce one class for Rahul. Now 13 of 25, after 12 of 25." with a required "Reason" CMP-Textarea; "Reduce" sends `{ action: "reduce", note }` | EP-CLS-02 | Ring updates; toast "Reduced to 12 of 25." | Texts below |
+
+- **States** Loading: card skeletons. Empty with no search: as SCR-DASH-INSTRUCTOR. Empty with a search: "No student matches "{q}"."
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Reason | Give a reason of at least 5 characters. |
+| `CLASS_COUNT_OUT_OF_RANGE` (on +1) | All classes are already completed for this student. |
+| `CLASS_COUNT_OUT_OF_RANGE` (on −1) | The count is already 0. |
+| `STUDENT_ARCHIVED` | This student is archived. Ask the office. |
+| `FORBIDDEN` | This student is not assigned to you. |
+
+- **Motion** M-class-tick, M-course-complete, M-press, M-ring-draw when cards first appear, M-drawer.
+
+### SCR-STUDENTS · `/b/:slug/students`
+
+- **Purpose** Find, filter and act on students of both types.
+- **Roles** SA ST.
+- **Data** EP-STU-01 with the filters in the URL; EP-STF-01 with `instructors=1` and EP-GRP-01 for the filter choices.
+- **Desktop layout** Header: "Students", the number loaded, "Import" (secondary, to `/b/:slug/students/import`), "Add student" (primary). CMP-FilterBar: search (`q`); CMP-SegmentedControl All / Licence Only / Learning (`category`); selects Payment (All, Due, Paid, Pending, Partially paid → `payment`), Stage (`stage`), Instructor (All, Not assigned = `none`, names → `instructor_id`), Group (All, Passed with no group = `none`, names → `group_id`), Learner's test (All, Passed, Pending → `learners`), Road Safety (All, Attended, Pending → `safety`), Test date from and to (`test_from`, `test_to`), WhatsApp (All, Not on WhatsApp = `invalid`, Do not message = `blocked` → `wa`), Status (Active, Archived, All → `status`), Sort (Newest, Name, Test date, Balance → `sort`). "Clear filters" appears when any filter is set. CMP-DataTable columns: checkbox; Student (CMP-Avatar, name, code, CMP-LPlate, in its `licence` variant for Licence Only); WhatsApp (number; a warning icon when `wa_invalid`; a muted-bell icon when `wa_blocked`; each icon carries the words of `07`, section 8 as its `title` and `aria-label`); Class and stage (licence class label, stage CMP-Badge); Progress (CMP-ProgressRing `sm` and "12/25" for Learning, "—" for Licence Only); Test date; Fee ("₹5,000 of ₹10,000" and the balance in red when above 0); Payment status CMP-Badge; actions "View" and a rupee CMP-IconButton that opens SCR-PAYMENT-FORM for that student.
+- **Phone layout** Search and the category control stay visible; the other filters move behind a "Filters" button with a count badge, opening a bottom sheet. Each student is a card: name, code, badges, ring, balance, test date; a checkbox at the left edge; tapping the card opens the profile.
+- **Selection bar** Appears when at least one row is ticked, fixed above the bottom edge (above the bottom navigation on phones): "{n} selected", "Mark learner's test passed", "Set test date", "Add to group", "Remind", "Clear". At most 200 can be ticked; a "Select all loaded" box is in the table header.
+- **Components** CMP-FilterBar, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-DataTable, CMP-Avatar, CMP-LPlate, CMP-Badge, CMP-ProgressRing, CMP-IconButton, CMP-Checkbox, CMP-LoadMore, CMP-Dialog, CMP-ConfirmDialog, CMP-EmptyState, CMP-Skeleton.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Filters, search, sort | — | Change the URL query; the list reloads | EP-STU-01 | List updates | CMP-EmptyState "Could not load students." with "Try again" |
+| Load more | CMP-LoadMore | Next page | EP-STU-01 | Rows appended | Toast |
+| Mark learner's test passed | secondary | Dialog with "Date passed" (default today); sends `{ student_ids, passed_on }` | EP-STU-07 | Result dialog: "{updated} marked as passed"; a list "Placed in a group" (student → group); a list "Not placed" with the reason ("No batch period covers this date" for `no_group`, "Gender is missing" for `no_gender`) and the link "Create a batch period" to `/b/:slug/groups`; a list "Skipped" ("Already marked as passed", "Archived"); "{invites.queued} invite links queued" with the estimate text | Field text below |
+| Set test date | secondary | Dialog with "Test date" and a "Clear the test date" checkbox; sends `{ student_ids, test_date }` | EP-STU-08 | Toast "Test date set for {updated} students." with "{n} skipped" when any | `TEST_BEFORE_30_DAYS` → confirm: "For some students the test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?" |
+| Add to group | secondary | Dialog: group (CMP-Select of non-archived groups) and CMP-Checkbox "Send the invite link now" (ticked); sends `{ student_ids, send_invites }` | EP-GRP-05 | Toast "{added} added, {moved} moved. {invites.queued} invites queued." | `GENDER_MISMATCH` → confirm: "Some of these students do not match this group (Boys or Girls). Add anyway?" |
+| Remind | whatsapp | Dry run with `{ scope: "students", student_ids, dry_run: true }`, then the dry-run dialog of SCR-DUES, then the same call with `dry_run: false` | EP-PAY-08 | Toast "{queued} reminders queued." | Toast |
+
+- **States** Loading: skeleton rows. Empty with no filter: CMP-EmptyState "No students yet. Add your first student or import a list." with "Add student" and "Import". Empty with filters: "No students match these filters." with "Clear filters".
+- **Validation messages** "Choose the date the students passed (not after today)." · "Choose a test date, or tick Clear the test date." · "Choose a group."
+- **Motion** M-list-stagger on the first page, M-row-highlight on rows changed by a bulk action, M-sheet for the filter sheet, M-dialog.
+
+### SCR-STUDENT-FORM · dialog on `/b/:slug/students` (`?new=1`, `?edit=<id>`) and from the profile
+
+- **Purpose** Add a student in under a minute, or edit one (BR-STU-01 to 09).
+- **Roles** SA ST.
+- **Data** EP-SET-01 (`licence_classes`, `class_defaults`); EP-STF-01 with `instructors=1`; when editing, EP-STU-03.
+- **Desktop layout** CMP-Dialog 820 px wide. Adding starts with two large choice cards: "Licence Only" and "Learning ({total_classes} classes × {hours_per_class} hours)"; choosing one shows the form with the category as a heading and a "Change" link. Form in two columns: Name\*, WhatsApp number\*, Gender\* (CMP-SegmentedControl Male / Female), Licence class\* (active classes; for Learning, classes whose Learning fee is 0 are left out), Enrolment date\* (default today), Total fee\* (pre-filled from the class and category, and refilled when the class changes unless the user has typed in it), Instructor (Learning only; "Not assigned" by default), Alternative phone, Date of birth, Licence application number, Address (full width), Notes (full width). Then a section "First payment (optional)": Amount, Method (Cash, UPI, Bank, Other), Reference, and the line "Balance after this payment: ₹…". Footer: "Cancel" (ghost), "Save student" (primary).
+- **Edit differences** No category cards and no first-payment section. The enrolment date is shown and cannot be changed. A "Change category" control follows BR-STU-09. When Total fee differs from the saved value, a required field "Reason for changing the fee" appears. For Learning, "Total classes" is shown; changing it reveals a required "Reason for changing the classes". Footer button: "Save changes".
+- **Phone layout** Bottom sheet at 92% height, one column, the footer fixed at the bottom of the sheet.
+- **Components** CMP-Dialog, CMP-Input, CMP-PhoneField, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-ConfirmDialog, CMP-LPlate.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Save student | primary | Sends the fields, with `initial_payment` when an amount is typed | EP-STU-02 | Close; toast "Student {code} saved."; a second line from `message`: `queued` "Welcome message queued." · `no_sender` "No WhatsApp number is linked to this branch, so no message was sent." · `off` no line; then open the profile | `DUPLICATE_PHONE` → confirm listing the students in `confirm[].data` ("This number is already used by PLK-00012 Anu (Learning). Save anyway?"); other texts below |
+| Save changes | primary | Sends only the changed fields, with `fee_change_reason` or `classes_change_reason` when needed | EP-STU-04 | Close; toast "Saved." | Texts below |
+
+- **States** Loading (edit): field skeletons. If no licence class is active: "Add a licence class in Settings first." with a link to `/b/:slug/settings`.
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Name | Enter the student's name (2 to 80 characters). |
+| WhatsApp number, Alternative phone | Enter a 10-digit mobile number starting with 6, 7, 8 or 9. |
+| Gender | Choose Male or Female. |
+| Licence class | Choose a licence class. |
+| Enrolment date | The enrolment date cannot be after today. / The enrolment date cannot be more than 365 days back. |
+| Total fee | Enter the total fee (0 or more). |
+| First payment amount | Enter an amount from ₹1 up to the total fee. |
+| First payment method | Choose how it was paid. |
+| Reason fields | Give a reason of at least 5 characters. |
+| `FEE_BELOW_PAID` | The fee cannot be lower than the amount already paid. Record a refund first. |
+| `HAS_CLASSES` | This student has completed classes, so the category cannot be changed to Licence Only. |
+| `CLASS_COUNT_OUT_OF_RANGE` | Total classes cannot be lower than the classes already completed, or more than 100. |
+| `STUDENT_ARCHIVED` | This student is archived. Restore the student first. |
+
+- **Motion** M-dialog (M-sheet on phones), M-press.
+
+### SCR-BULK-IMPORT · `/b/:slug/students/import`
+
+- **Purpose** Add many students from one file; bring in existing students with opening figures (BR-IMP-01 to 09).
+- **Roles** SA ST.
+- **Data** EP-SET-01 (to show defaults); EP-WA-12 (time estimate in step 3).
+- **Desktop layout** CMP-Stepper with four steps across the top, one CMP-Card below for the current step, "Back" and "Next" at the bottom right.
+  1. **File.** CMP-SegmentedControl Licence Only / Learning. CMP-Switch "These are existing students (opening figures)", off by default, with the text "Use this when you start using the software. Amounts already paid and classes already done are brought in as opening figures. No WhatsApp message is sent." CMP-Dropzone for one `.csv` or `.xlsx` file, at most 2,000 rows. "Download template" makes a CSV in the browser with the columns of BR-IMP-02 (the opening columns are included when the switch is on).
+  2. **Columns.** A table: field (required ones marked \*), a CMP-Select of the file's headers with "Ignore", and the first 3 values of the chosen column. Headers are matched first by the synonym table of BR-IMP-02. "Next" is disabled until Name and WhatsApp are mapped; until then the text "Choose the columns for Name and WhatsApp number." is shown beside it.
+  3. **Check.** The rows are sent in calls of up to 200. While checking: CMP-ProgressBar "Checked 400 of 1,250". Then a strip of four counts (Valid, Warnings, Duplicates, Invalid), chips to show one status at a time, and a CMP-DataTable: Row, Name, WhatsApp, Status CMP-Badge, Notes (the `messages`). Below: CMP-Checkbox "Also import duplicates" (off); in normal mode CMP-Checkbox "Send the welcome message to these students" (on) with the line "{n} messages. They will take about {time} and finish around {finishes_at}." from EP-WA-12 called with `count` = n (when `minutes` is −1 the line reads "Sending is paused. Messages will wait."). "Import {n} students" (primary) is disabled when n is 0.
+  4. **Import.** An `import_uid` (UUID v4) is made on entering this step. The rows to import (valid and warning, plus duplicate when ticked), in their `normalised` form, go in chunks of 50, one after another. CMP-ProgressBar "Imported 350 of 1,180 (part 7 of 24)". At the end a summary: Imported, Skipped (a table of row and reason, and "Download skipped rows" as CSV), Messages queued; buttons "View students" and "Import another file".
+- **Phone layout** The stepper takes its phone form (`07`): one line, "Step 2 of 4 · Columns", over a progress bar. Tables become cards. Everything else is the same.
+- **Components** CMP-Stepper, CMP-Card, CMP-SegmentedControl, CMP-Switch, CMP-Dropzone, CMP-Select, CMP-DataTable, CMP-Badge, CMP-Checkbox, CMP-ProgressBar, CMP-Button, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Next (step 2 → 3) | primary | Sends `{ category, opening, rows }` per call of 200 rows | EP-STU-09 | Step 3 fills | A failed call is repeated up to 3 times (after 2, 5, 10 s); then "Checking stopped. Check the internet." with "Continue" |
+| Import {n} students | primary | Sends `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows }` per chunk of 50 | EP-STU-10 | Progress advances; final summary | A failed chunk is repeated up to 3 times (2, 5, 10 s); then "Import paused. Check the internet." with "Resume", which sends the same chunk again (safe by BR-IMP-06) |
+
+- **States** Reading the file: "Reading file…". File problems (texts below) show under the dropzone. Leaving the page during step 4 asks "The import is still running. Leave this page?". After a reload the import is not resumed; running the same file again marks the rows already imported as duplicates.
+- **Validation messages**
+
+| Case | Text |
+|---|---|
+| Wrong type | Choose a .csv or .xlsx file. |
+| No data rows | The file has no rows under the heading row. |
+| More than 2,000 rows | The file has more than 2,000 rows. Split it into smaller files. |
+| Name or WhatsApp not mapped | Choose the columns for Name and WhatsApp number. |
+| Row notes | The server's `messages` are shown as they come |
+
+- **Motion** M-list-stagger for the count strip. The progress bars change by `scaleX` (`08`, M-ring-draw); no other animation while importing.
+
+### SCR-STUDENT-PROFILE · `/b/:slug/students/:id?tab=`
+
+- **Purpose** Everything about one student, and every action on them.
+- **Roles** SA ST.
+- **Data** EP-STU-03 always. Per tab: Payments EP-PAY-01 with `student_id` and `opening=yes`; Classes EP-CLS-01; Messages EP-STU-15; Documents EP-STU-11; History EP-STU-14. Pickers: EP-GRP-01, EP-STF-01.
+- **Desktop layout** "Back to students" link. Header CMP-Card: CMP-Avatar 52 px, name, code, CMP-LPlate (its `licence` variant for Licence Only), payment status badge, stage badge, "Archived" badge when archived; under it WhatsApp number (opens `https://wa.me/91…`), enrolment date, instructor. Banners: red when `wa_invalid` ("This number is not on WhatsApp, so messages are not sent. Correct the number."); grey when archived ("Archived on {date}: {reason}"). Header actions at the right: "Record payment" (primary), "Edit" (secondary), and a "More" menu: "Refund", "Mark learner's test passed" (only when no pass date), "Set test date", "Do not message" (CMP-Switch), "Archive" or "Restore". CMP-Tabs: Overview, Payments, Classes (Learning only), Messages, Documents, History; the tab is kept in `?tab=`.
+  - **Overview.** Left: details list (every field of `Student`, "—" when empty). Right, cards in this order: Fee (total, paid, balance, status, "Remind" when the balance is above 0); Classes (Learning: CMP-ProgressRing `md`, hours done and left, status label, "Open classes"); Licence progress (the seven stages as CMP-Stepper `status` with the current one marked, "Learner's test passed on {date}", "Test date {date} ({n} days left)", and a CMP-Select "Change stage"); Group (the group's name as a link, or "Not in a group" with "Add to group"); Road Safety Class (the text of BR-SAF-08).
+  - **Payments.** A line "Total ₹… · Paid ₹… · Balance ₹…", buttons "Record payment" and "Refund". CMP-DataTable: Receipt no., Date, Type (Payment, Refund, with "Opening" badge when `opening`), Amount, Method, Reference, Recorded by, Status; a cancelled row shows its amount struck through, and the reason; actions "Receipt" and "Cancel".
+  - **Classes.** CMP-ProgressRing 160 px with the count, "−1" (secondary, lg) and "+1 class" (primary, lg), a CMP-DateField "Class date" (from the enrolment date to today) and a CMP-Select "Instructor" (default the assigned one). Secondary buttons "Correction" and "Change total classes". Below, CMP-Timeline of `ClassEntry` rows as in the SCR-MY-STUDENTS drawer.
+  - **Messages.** "Resend welcome" (secondary). CMP-DataTable: When, Type, Status badge (with attempts and the last error on hover), Text (first 60 characters; opens the whole text in CMP-WaPreview), actions by status as in SCR-WA-LOG.
+  - **Documents.** "Add document" (primary). A grid of CMP-Card: type, file name, size, date, who added it; "View" and "Delete".
+  - **History.** CMP-Timeline of `AuditEntry`: summary, who, when; a row opens to show the changed fields.
+- **Phone layout** The header stacks; "Record payment" stays visible, everything else is in "More". Tabs scroll sideways inside their own bar. Each tab's two columns become one. Tables become cards.
+- **Components** CMP-Card, CMP-Avatar, CMP-LPlate, CMP-Badge, CMP-Tabs, CMP-ProgressRing, CMP-Stepper, CMP-Select, CMP-DataTable, CMP-Timeline, CMP-WaPreview, CMP-Dropzone, CMP-Dialog, CMP-ConfirmDialog, CMP-Switch, CMP-Button, CMP-DateField, CMP-MoneyField, CMP-Textarea, CMP-LoadMore.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Record payment | primary | Opens SCR-PAYMENT-FORM for this student | EP-PAY-02 | See SCR-PAYMENT-FORM | — |
+| Refund → Save refund | primary | Dialog: "Paid so far ₹…. After the refund ₹…."; Amount, Method, Reason, Reference, Date (default today); sends them | EP-PAY-03 | Toast "Refund {receipt_no} saved." plus the message line of SCR-PAYMENT-FORM | `REFUND_EXCEEDS_PAID` text below |
+| Cancel (payment row) | danger-outline | The cancel dialog of SCR-PAYMENTS | EP-PAY-05 | As SCR-PAYMENTS | As SCR-PAYMENTS |
+| Remind | whatsapp, sm | Queues one balance reminder | EP-PAY-07 | Result texts of SCR-DUES | Toast |
+| Edit | secondary | Opens SCR-STUDENT-FORM | EP-STU-04 | — | — |
+| Change stage | CMP-Select | Sends `{ stage }` | EP-STU-04 | Toast "Stage changed to {label}." | Select returns |
+| Mark learner's test passed | — | Date dialog; sends `{ student_ids: [id], passed_on }` | EP-STU-07 | Toast "Marked as passed." and one of: "Added to {group}. Invite link queued." · "No batch period covers this date. Create one under Groups." · "Gender is missing, so no group was chosen." | Toast |
+| Set test date | — | The dialog of SCR-STUDENTS (test date and "Clear the test date"); sends `{ student_ids: [id], test_date }` | EP-STU-08 | Toast "Test date saved." | `TEST_BEFORE_30_DAYS` → confirm "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?" |
+| Do not message | CMP-Switch | Sends `{ wa_blocked }` | EP-STU-04 | Toast "No WhatsApp messages will be sent to this student." or "Messages are on again." | Switch returns |
+| Archive | danger-outline | Dialog "Archived students get no messages and cannot take payments or classes." with Reason | EP-STU-05 | Toast "Archived." | Text below |
+| Restore | secondary | Restores | EP-STU-06 | Toast "Restored." | Toast |
+| Add to group | secondary | Group picker and "Send the invite link now"; sends `{ student_ids: [id], send_invites }` to the chosen group | EP-GRP-05 | Toast "Added to {group}." | `GENDER_MISMATCH` → confirm |
+| +1 class | primary, lg | Sends `{ action: "complete", class_date, instructor_staff_id }` | EP-CLS-02 | As SCR-MY-STUDENTS | As SCR-MY-STUDENTS |
+| −1 | secondary, lg | Reason dialog; sends `{ action: "reduce", note }` | EP-CLS-02 | As SCR-MY-STUDENTS | As SCR-MY-STUDENTS |
+| Correction → Save | primary | Dialog: "Change by" (a whole number, negative to lower) and Reason; shows "Now {n}, after {m}"; sends `{ action: "correct", delta, note }` | EP-CLS-02 | Toast "Class count corrected to {m} of {total}." | Text below |
+| Change total classes → Save | primary | Dialog: new total and Reason; sends `{ total_classes, classes_change_reason }` | EP-STU-04 | Toast "Total classes is now {n}." | Text below |
+| Resend welcome | secondary | Sends `{ kind: "welcome", student_ids: [id], dry_run: false }` | EP-WA-11 | Toast "Welcome message queued." or, when the student is in `skipped`, the reason text of SCR-DUES | Toast |
+| Message row: Retry, Cancel, Mark as sent | sm | As SCR-WA-LOG | EP-WA-07, EP-WA-08, EP-WA-09 | As SCR-WA-LOG | As SCR-WA-LOG |
+| Add document → Upload | primary | Dialog: Type (Photo, ID proof, Address proof, Learner's licence, Medical certificate, Other) and a file; images are reduced to at most 1600 px on the long side, JPEG quality 80; upload with `purpose: "document"`, then attach with `{ kind, key, file_name }` | EP-FILE-01, then EP-STU-12 | Card appears; toast "Document added." | File texts below |
+| View (document) | ghost | Opens the file in a new tab | EP-FILE-02 | — | Toast "Could not open the file." |
+| Delete (document) | danger-outline | After confirm "Remove this document from the student?" | EP-STU-13 | Card disappears | Toast |
+
+- **States** Loading: header and tab skeletons. Unknown ID: SCR-NOT-FOUND. Per-tab empty texts: Payments "No payments yet." with "Record payment"; Classes "No classes marked yet. Press +1 class after the first class."; Messages "No messages for this student."; Documents "No documents yet." with "Add document"; History "Nothing recorded yet." An archived student shows every action except "Restore", "Refund", "View" and "Receipt" as disabled.
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Reason (any dialog) | Give a reason of at least 5 characters. |
+| Refund amount | Enter an amount from ₹1 up to the amount paid. |
+| `REFUND_EXCEEDS_PAID` | The refund is more than the amount paid. |
+| Change by | Enter a whole number other than 0. |
+| `CLASS_COUNT_OUT_OF_RANGE` | The count must stay between 0 and the total classes. |
+| New total | Enter a number from the classes already completed up to 100. |
+| Date passed | Choose a date from the enrolment date to today. |
+| Test date | The test date cannot be before the enrolment date. |
+| `FILE_TOO_LARGE` | The file is larger than 5 MB. |
+| `FILE_TYPE` | Use a photo (JPG, PNG, WebP) or a PDF. |
+
+- **Motion** M-tab-underline, M-ring-draw when the Overview or Classes tab opens, M-class-tick, M-course-complete, M-payment-saved (through SCR-PAYMENT-FORM), M-row-highlight on a new row, M-dialog.
+
+### SCR-PAYMENTS · `/b/:slug/payments`
+
+- **Purpose** Every payment and refund, with totals, receipts and cancelling (BR-FEE-02 to 09).
+- **Roles** SA ST.
+- **Data** EP-PAY-01 with the filters in the URL (default `from` and `to` = this month).
+- **Desktop layout** Header: "Payments", "Record payment" (primary). A strip of four figures from `totals`: Received, Refunded, Cancelled, Number of entries. CMP-FilterBar: search (`q`), from and to, Method (`method`), Type (Payment, Refund → `kind`), Cancelled (Show all, Only cancelled, Hide cancelled → `voided` = `all`, `yes`, `no`), CMP-Checkbox "Include opening figures" (`opening=yes`). CMP-DataTable: Receipt no.; Date; Student (name and code, link to the profile); Type badge; Amount (a refund shows a minus sign); Method and reference; Recorded by and time; Status ("Cancelled" badge with the reason; the amount struck through and the row's other text muted); actions "Receipt" (to `/b/:slug/payments/<id>/receipt`) and "Cancel".
+- **Phone layout** The figures in a 2 × 2 grid. Filters behind "Filters" except the search. Each payment is a card: amount large, student, receipt no., date, method, status; "Receipt" and "Cancel" at the bottom.
+- **Components** CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-DateField, CMP-Select, CMP-Checkbox, CMP-Dialog, CMP-Textarea, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Filters | — | Reload the list and totals | EP-PAY-01 | List updates | "Could not load payments." with "Try again" |
+| Record payment | primary | Opens SCR-PAYMENT-FORM with no student chosen | EP-PAY-02 | — | — |
+| Cancel → Cancel payment | danger-outline | Dialog "Cancel receipt {receipt_no} ({amount})? The student will be told on WhatsApp." with Reason; sends `{ reason }` | EP-PAY-05 | Toast by `message`: `queued` "Cancelled. The student has been told." · `original_cancelled` "Cancelled. Its message had not gone out yet, so nothing was sent." · `none` "Cancelled." · `off`, `no_sender`, `blocked`, `invalid_number` "Cancelled. No WhatsApp message was sent." | Texts below |
+
+- **States** Loading: skeleton rows. Empty: "No payments in this period." with "Record payment". With filters: "No payments match these filters." with "Clear filters".
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Reason | Give a reason of at least 5 characters. |
+| `ALREADY_VOIDED` | This entry is already cancelled. |
+| `VOID_WOULD_GO_NEGATIVE` | This payment cannot be cancelled because a refund was made after it. Cancel the refund first. |
+| `VOID_WOULD_EXCEED_FEE` | This refund cannot be cancelled because the amount paid would become more than the fee. |
+
+- **Motion** M-list-stagger on the first page, M-row-highlight on the changed row, M-dialog.
+
+### SCR-PAYMENT-FORM · dialog (`?pay=1`, `?pay=<student id>`) from Payments, Students, Dues, the profile and the dashboard
+
+- **Purpose** Record one payment and show its receipt (BR-FEE-02 to 05).
+- **Roles** SA ST.
+- **Data** Student picker: EP-DASH-04. The chosen student's money: EP-STU-03.
+- **Desktop layout** CMP-Dialog 640 px. Student\* (a search box that lists code, name and balance; fixed when opened for one student). A box with Total fee, Paid and Balance. Amount\* with two chips, "Full balance" and "Half of balance". Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other; starts on the value in `pm.lastMethod`, else Cash). Reference ("UPI reference or cheque number"). Date\* (default today; not after today; not before the enrolment date). Note (required when the date is more than 3 days back). The line "Balance after this payment: ₹…". Footer: "Cancel" (ghost), "Save payment" (primary).
+- **After saving** The dialog content is replaced by the saved view: receipt no., amount, Paid and Balance at their new values, the fee CMP-ProgressBar, the message line, and the buttons "Print receipt" (opens SCR-RECEIPT in a new tab), "Record another" and "Done".
+- **Phone layout** Bottom sheet; Amount uses the numeric keyboard; the footer is fixed.
+- **Components** CMP-Dialog, CMP-Select (`search` variant, the student picker), CMP-MoneyField, CMP-SegmentedControl, CMP-Input, CMP-DateField, CMP-Textarea, CMP-ProgressBar, CMP-Button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Student search | — | Finds students | EP-DASH-04 | Choices | "No student found." |
+| Choosing a student | — | Loads the totals | EP-STU-03 | Box fills | Toast |
+| Save payment | primary | Sends `{ amount_paise, method, reference, note, paid_on }` | EP-PAY-02 | Saved view; `pm.lastMethod` updated; message line: `queued` "The student will get a WhatsApp message." · `off` "Payment messages are switched off." · `no_sender` "No WhatsApp number is linked to this branch." · `blocked` "This student is marked Do not message." · `invalid_number` "This student's number is not on WhatsApp." | Texts below |
+
+- **States** A student with balance 0: the form is disabled with "This student has no balance to pay." An archived student: "This student is archived. Restore the student first."
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Student | Choose a student. |
+| Amount | Enter an amount of ₹1 or more. |
+| `AMOUNT_EXCEEDS_BALANCE` | The amount is more than the balance of {balance}. Enter {balance} or less. |
+| Method | Choose how it was paid. |
+| Date | The date cannot be after today. / The date cannot be before the enrolment date. |
+| `BACKDATE_NOTE_REQUIRED` | Add a note explaining why the date is more than 3 days back. |
+| `STUDENT_ARCHIVED` | This student is archived. Restore the student first. |
+
+- **Motion** M-dialog (M-sheet on phones), M-press, M-payment-saved when the saved view appears.
+
+### SCR-RECEIPT · `/b/:slug/payments/:id/receipt`
+
+- **Purpose** A printable receipt for one payment or refund.
+- **Roles** SA ST.
+- **Data** EP-PAY-04.
+- **Desktop layout** A toolbar (Back, "Print", "Share") above an A5 sheet (148 × 210 mm) centred on a grey background. The sheet: logo 56 px, branch name, address, phone; CMP-LaneDivider; the title "RECEIPT" or "REFUND RECEIPT"; receipt no. and date; student name, code, category and licence class; one line with the description ("Fee payment" or "Refund"), method with reference, and amount; then Total fee, Paid to date, Balance; "Received by {created_by_name}"; the footer "This is a computer-generated receipt." A cancelled entry carries the word CANCELLED diagonally across the sheet in red at 20% opacity and the line "Cancelled on {date} by {name}: {reason}".
+- **Phone layout** The sheet is scaled to the screen width. The toolbar buttons are CMP-IconButton (`dark` for Print, `ghost` for the others).
+- **Print** `print.css`: `@page { size: A5; margin: 10mm }`; the shell, the toolbar and the grey background are hidden; colours print as shown.
+- **Components** CMP-Button, CMP-IconButton, CMP-LaneDivider, CMP-Skeleton.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Page load | — | Reads the receipt | EP-PAY-04 | Sheet shown | SCR-NOT-FOUND for an unknown ID |
+| Print | primary | `window.print()` | — | The browser's print dialog (which can save as PDF) | — |
+| Share | secondary | `navigator.share` with the text "Receipt {receipt_no} · {amount} received on {DD-MM-YYYY} · Balance {balance} · {branch name}"; where sharing is not available, opens `https://wa.me/91{whatsapp}?text=…` with the same text | — | — | — |
+
+- **States** Loading: a sheet-shaped skeleton.
+- **Validation messages** None.
+- **Motion** None on the sheet. M-page on arrival.
+
+### SCR-DUES · `/b/:slug/dues`
+
+- **Purpose** Who still owes money, nearest test first; remind one or many (BR-FEE-10 to 14).
+- **Roles** SA ST.
+- **Data** EP-PAY-06 with `category`, `group_id`, `test_within_days`, `q` in the URL; EP-GRP-01 for the group filter.
+- **Desktop layout** Header: "Dues", the line "{students} students owe {outstanding}" from `totals`, and "Remind…" (whatsapp). CMP-FilterBar: search, category, group, "Test within" (Any time, 7 days, 14 days, 30 days). CMP-DataTable: checkbox; Student; Test date with a badge ("Test in 3 days" in amber when `test_soon`, "Test date passed" in red when `overdue`, "No test date" in grey); Balance; Paid of total; Last reminded (date, or "Never"); actions "Remind" and "Record payment".
+- **Phone layout** Cards with the balance large at the right, the test badge under the name, and the two actions.
+- **Remind dialog** Step 1, who: "Everyone with a balance", "One group" (with a group select) or "The {k} ticked students" (only when rows are ticked). "Check" runs the dry run. Step 2, the result: "{estimate.count} reminders will be sent."; "{n} skipped" opens a list of student and reason; the time line (texts below); buttons "Back" and "Send {count} reminders".
+- **Components** CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-Checkbox, CMP-Dialog, CMP-SegmentedControl, CMP-Select, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Filters | — | Reload | EP-PAY-06 | List updates | "Could not load dues." with "Try again" |
+| Remind (row) | whatsapp, sm | Queues one reminder | EP-PAY-07 | Toast by result: `queued` "Reminder queued for {name}." · `already_today` "{name} was already reminded today." · `blocked` "{name} is marked Do not message." · `invalid_number` "{name}'s number is not on WhatsApp." · `off` "Balance reminders are switched off." · `no_sender` "No WhatsApp number is linked to this branch." | `NO_BALANCE` "There is no balance to remind about." |
+| Check | secondary | Sends `{ scope, group_id, student_ids, dry_run: true }` | EP-PAY-08 | Step 2 | Toast |
+| Send {count} reminders | whatsapp | The same body with `dry_run: false` and a new key | EP-PAY-08 | Close; toast "{queued} reminders queued." | Toast |
+| Record payment (row) | secondary, sm | Opens SCR-PAYMENT-FORM for that student | EP-PAY-02 | — | — |
+
+- **Skipped reasons** `already_today` "Already reminded today" · `blocked` "Do not message" · `invalid_number` "Not on WhatsApp" · `archived` "Archived" · `no_balance` "No balance". Any other value is shown as it comes.
+- **Time line** From `estimate`: `minutes` = −1 → "Sending is paused. The messages will wait." · `spills_to_next_day` false → "Takes about {minutes shown as hours and minutes}. Finishes around {time}." · true → "Finishes on {date} around {time}."
+- **States** Loading: skeleton rows. Empty: CMP-EmptyState "Nobody owes anything. All fees are paid." With filters: "No dues match these filters."
+- **Validation messages** "Choose a group." · "Tick at least one student."
+- **Motion** M-count-up on the totals line, M-list-stagger, M-row-highlight on a reminded row, M-dialog.
+
+### SCR-GROUPS · `/b/:slug/groups`
+
+- **Purpose** Batch periods and their two WhatsApp groups (BR-GRP-01, 02, 08, 09).
+- **Roles** SA ST.
+- **Data** EP-GRP-01 (`archived` in the URL), refetched every 5 s while any group is `creating`; EP-SET-01 for the name pattern.
+- **Desktop layout** Header: "Groups", CMP-Checkbox "Show archived", "New batch period" (primary). A banner when `unplaced` is above 0: "{n} students passed the learner's test but are in no group." with "Show them" (to `/b/:slug/students?learners=passed&group_id=none`). Then one CMP-Card per batch period, newest first: the period ("1 Dec – 31 Dec 2026") and two tiles, Boys and Girls. A tile shows the group name, a status chip, "{member_count} members · {invited_count} invited" and its buttons.
+
+| `wa_status` | Chip | Buttons on the tile |
+|---|---|---|
+| `pending` | "Not created" | Open, Create on WhatsApp, Paste link |
+| `creating` | "Creating", with a spinner | Open |
+| `ready` | "Ready" | Open, Copy link, Archive |
+| `failed` | "Failed", with `wa_error` under it | Open, Try again, Paste link |
+| `manual` | "Link pasted" | Open, Copy link, Paste link, Archive |
+
+Chip tones are those of `07`, section 8.
+
+- **Phone layout** One card per period with the two tiles stacked.
+- **Components** CMP-Card, CMP-Badge, CMP-Button, CMP-Dialog, CMP-DateField, CMP-Input, CMP-Checkbox, CMP-ConfirmDialog, CMP-EmptyState, CMP-LaneDivider between periods.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| New batch period → Create | primary | Dialog: Start date, End date, and a preview of the two names built from `settings.groups.name_pattern`; sends `{ start_date, end_date }` | EP-GRP-02 | Toast "Two groups created."; when `placed` is above 0 a dialog: "{placed} students who already passed were placed in these groups. Open a group and press Send invites." with "Open Boys group" and "Open Girls group" | Texts below |
+| Create on WhatsApp, Try again | secondary | Queues the creation | EP-GRP-07 | Chip "Creating" | `WA_NO_SENDER` text below |
+| Paste link → Save | primary | Dialog with one field; sends `{ invite_link }` | EP-GRP-04 | Chip "Link pasted"; toast "Link saved. Waiting invites were queued." | Text below |
+| Archive | danger-outline | After confirm "Archived groups are hidden and get no new students."; sends `{ archived: true }` | EP-GRP-04 | Card moves out of the list | Toast |
+| Copy link | ghost | Copies `invite_link` | — | Toast "Link copied." | — |
+
+- **States** Loading: card skeletons. Empty: CMP-EmptyState "No batch period yet. Create one and the software makes a Boys group and a Girls group on WhatsApp." with "New batch period".
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| End date | The end date must be on or after the start date. |
+| Period length | A batch period can be at most 120 days. |
+| `GROUP_PERIOD_OVERLAP` | These dates overlap an existing batch period. |
+| Invite link | Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/ |
+| `WA_NO_SENDER` | No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone. |
+
+- **Motion** M-list-stagger, M-dialog, M-row-highlight on new cards. The spinner in "Creating" is the only moving thing while waiting.
+
+### SCR-GROUP-DETAIL · `/b/:slug/groups/:id`
+
+- **Purpose** Members of one group, their invites, and manual changes (BR-GRP-04 to 06).
+- **Roles** SA ST.
+- **Data** EP-GRP-03; pickers: EP-STU-01 (search, `status=active`), EP-GRP-01.
+- **Desktop layout** "Back to groups". Header CMP-Card: name, Boys or Girls badge, the period, the status chip of SCR-GROUPS, the invite link with "Copy", `wa_error` when failed. Buttons: "Send invites" (whatsapp), "Add students" (secondary), "Post in group" (secondary; opens the announce composer of SCR-WA-LOG with this group chosen), "Edit" (ghost). CMP-DataTable: checkbox; Student; WhatsApp; Added (date and "Passed learner's test" or "Added by staff"); Invite ("Queued 14 Dec, 10:32" or "Not sent"); actions "Resend", "Move", "Remove".
+- **Phone layout** Header stacked; buttons in a 2 × 2 grid; members as cards.
+- **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-Checkbox, CMP-Dialog, CMP-Input, CMP-Select, CMP-DateField, CMP-ConfirmDialog, CMP-Button, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Send invites | whatsapp | Dry run `{ resend: false, dry_run: true }` (members with no invite yet, or the ticked ones as `student_ids`), then the result step of the SCR-DUES remind dialog with "Send {count} invites", then `dry_run: false` | EP-GRP-08 | Toast "{queued} invite links queued." | `GROUP_NOT_READY` text below |
+| Resend (row) | ghost, sm | Sends `{ student_ids: [id], resend: true, dry_run: false }` | EP-GRP-08 | Toast "Invite queued for {name}." or, when skipped, "{name} was already sent an invite today." | Toast |
+| Add students → Add | primary | Dialog: search with multi-select (up to 200) and CMP-Checkbox "Send the invite link now"; sends `{ student_ids, send_invites }` | EP-GRP-05 | Toast "{added} added, {moved} moved from another group." | `GENDER_MISMATCH` → confirm "Some of these students do not match this group (Boys or Girls). Add anyway?" |
+| Move (row) | ghost, sm | Dialog: target group; sends `{ student_ids: [id], send_invites: true }` to the target group | EP-GRP-05 | Row leaves; toast "Moved to {group}." | Toast |
+| Remove (row) | danger-outline, sm | After confirm "Remove {name} from this group? This does not remove them from the WhatsApp group itself." | EP-GRP-06 | Row leaves | Toast |
+| Edit → Save | primary | Dialog: Name (editable only while the status is "Not created" or "Failed"), Start date, End date; sends the changed fields | EP-GRP-04 | Toast "Saved." | `GROUP_PERIOD_OVERLAP` text of SCR-GROUPS |
+
+- **States** Loading: skeletons. Unknown ID: SCR-NOT-FOUND. Empty: "No members yet. Students join when they are marked as having passed the learner's test, or add them here." with "Add students".
+- **Validation messages** `GROUP_NOT_READY`: "The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first." · Name: "Enter a group name (up to 60 characters)." · "Choose a group to move to."
+- **Motion** M-list-stagger, M-row-highlight, M-dialog.
+
+### SCR-SAFETY · `/b/:slug/safety-classes`
+
+- **Purpose** Plan Road Safety Classes and see past ones (BR-SAF-01, 02).
+- **Roles** SA ST.
+- **Data** EP-SAF-01 (`status`, `from`, `to` in the URL); EP-SET-01 (`safety_class` defaults); in the create dialog EP-GRP-01 and EP-SAF-10.
+- **Desktop layout** Header: the class name from `settings.safety_class.default_name`, "New class" (primary). Section "Upcoming": one CMP-Card per scheduled class with name, weekday and date, time, place, and three chips "Invited {n}", "Present {n}", "Absent {n}"; the card opens the detail. Section "Past": CMP-DataTable: Date, Name, Place, Invited, Present, Absent, Status badge (Done, Cancelled, Scheduled).
+- **Phone layout** Upcoming cards in one column; past classes as cards.
+- **Create dialog** Name (pre-filled); Date\* (today or later); Start time\*; Place (pre-filled from `default_place`); Note; Reminders: up to 4 rows "{n} days before at {time}" with add and remove, pre-filled from the settings, and under each row the moment it will go ("Sat 26 Dec, 6:00 pm") or "Ignored: this is after the class starts". Invitees in CMP-Tabs: "By group" (a checkbox list of non-archived groups with member counts) and "Pick students" (search, results from EP-SAF-10; students who have attended show "Attended 12 Dec" and are not ticked). CMP-Checkbox "Also invite students who have already attended" (off). A line "{n} students will be invited." Footer: "Cancel", "Create class" (primary).
+- **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-Dialog, CMP-Input, CMP-DateField, CMP-Tabs, CMP-Checkbox, CMP-Button, CMP-EmptyState, CMP-LoadMore.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Group ticks, student search | — | Lists students who can be invited | EP-SAF-10 | List and count update | "Could not load students." |
+| Create class | primary | Sends `{ name, class_date, start_time, place, note, reminders, group_ids, student_ids, include_attended }` | EP-SAF-02 | Open the detail page; toast "Class created. {invited} students invited." and, when `left_out` is not empty, "{n} left out because they already attended or are archived."; then the time line of SCR-DUES built from `estimate`, starting "Each reminder:" | Texts below |
+
+- **States** Loading: skeletons. Empty: CMP-EmptyState "No Road Safety Class yet. Create one and the invited students are reminded on WhatsApp." with "New class".
+- **Validation messages**
+
+| Field | Text |
+|---|---|
+| Date | Choose today or a later date. |
+| Start time | Enter the start time. |
+| Reminder days | Enter 0 to 7 days. |
+| Reminders | At most 4 reminders. |
+| Name | Enter a name (2 to 60 characters). |
+
+- **Motion** M-list-stagger, M-dialog (M-sheet on phones).
+
+### SCR-SAFETY-DETAIL · `/b/:slug/safety-classes/:id`
+
+- **Purpose** One class: invitees, reminders, attendance, changes (BR-SAF-02 to 09).
+- **Roles** SA ST.
+- **Data** EP-SAF-03. Expired reminders: EP-WA-06 with `status=expired`, `related_type=safety_class`, `related_id` = this class.
+- **Desktop layout** "Back". Header CMP-Card: name, weekday and date, time, place, note, status badge; buttons "Edit" (secondary), "Add students" (secondary), "Create next class" (secondary), "Cancel class" (danger-outline). Left column, 7 of 12: CMP-Card "Attendance" with the counts, "Mark all present" (ghost), and one row per invitee: name, code, phone, and a CMP-SegmentedControl Present / Absent (neither chosen means still invited); a row menu "Remove" while the student is still invited; "Save attendance" (primary) at the bottom, enabled when something changed. Right column, 5 of 12: CMP-Card "Reminders", one row per reminder: "1 day before at 6:00 pm (Sat 26 Dec)" with "Queued {n} · Sent {n} · Failed {n} · Expired {n}" from `reminders_sent`, or "Due in 3 h", or "Ignored: after the class starts"; CMP-Card "Reminder did not reach" listing each student whose reminder expired, with "Call" (`tel:`), "Open in WhatsApp" (the row's `manual_link`) and "Mark as sent".
+- **Phone layout** Header, then Attendance, then Reminders, then "Reminder did not reach". "Save attendance" is fixed at the bottom of the screen while there are unsaved marks.
+- **Components** CMP-Card, CMP-Badge, CMP-SegmentedControl, CMP-Button, CMP-Dialog, CMP-DateField, CMP-Input, CMP-Checkbox, CMP-ConfirmDialog, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Save attendance | primary | Sends only the changed rows as `{ marks: [{ student_id, status }] }` | EP-SAF-08 | Counts update; toast "Attendance saved."; the status becomes Done when nobody is left as invited | `ATTENDANCE_TOO_EARLY` text below |
+| Edit → Save | primary | Dialog with the fields of the create dialog except invitees. When any reminder has been queued and the date, time or place changed, show CMP-Checkbox "Tell the invited students about the change on WhatsApp" (ticked); sends the changed fields and `notify` | EP-SAF-04 | Toast "Saved." and, when `notified`, "{queued} students will be told." | `CLASS_NOT_EDITABLE` text below |
+| Cancel class → Cancel class | danger-outline | Dialog "Cancel this class? Reminders not yet sent are stopped." with CMP-Checkbox "Tell the invited students on WhatsApp" (ticked); sends `{ notify }` | EP-SAF-05 | Badge "Cancelled"; toast "Class cancelled." and the told count | Toast |
+| Add students → Add | primary | The invitee picker of SCR-SAFETY; sends `{ group_ids, student_ids, include_attended }` | EP-SAF-06 | Toast "{invited} students added." and the left-out count | Toast |
+| Remove (row) | danger-outline, sm | After confirm "Remove {name} from this class? Their reminders are stopped." | EP-SAF-07 | Row leaves | `INVITEE_MARKED` text below |
+| Create next class → Create | primary | Dialog: Date, Start time, and "{n} students who were absent or not marked will be invited."; sends `{ class_date, start_time }` | EP-SAF-09 | Open the new class; toast "Next class created with {invited} students." | Field texts of SCR-SAFETY |
+| Mark as sent | ghost, sm | Marks the expired reminder as sent by hand | EP-WA-09 | Row leaves the card | Toast |
+
+- **States** Loading: skeletons. Unknown ID: SCR-NOT-FOUND. No invitees: "Nobody is invited yet." with "Add students". Before the class date the attendance controls are disabled and the card says "Attendance opens on the class day." A cancelled class shows every control disabled except "Create next class".
+- **Validation messages**
+
+| Code | Text |
+|---|---|
+| `ATTENDANCE_TOO_EARLY` | Attendance can be marked from the class day. |
+| `CLASS_NOT_EDITABLE` | A cancelled or finished class cannot be changed. |
+| `INVITEE_MARKED` | This student is already marked. Change the mark instead. |
+
+- **Motion** M-list-stagger for the rows, M-row-highlight on saved rows, M-dialog.
+
+### SCR-MONEY · `/b/:slug/money?tab=`
+
+- **Purpose** Expenses, petrol and other income for a month (BR-TXN-01 to 07).
+- **Roles** SA ST.
+- **Data** EP-TXN-01 with `from` and `to` of the chosen month and the tab's filter; EP-TXN-05; EP-TXN-08 on the Petrol tab.
+- **Desktop layout** Header: "Expenses and income", month field (default this month), "Categories" (secondary), "Add entry" (primary; its label follows the tab: "Add expense", "Add petrol bill", "Add income"). CMP-Tabs:
+  - **Expenses** (`type=expense`): a strip with "Expenses {expense_paise}" and "Entries {count}"; CMP-FilterBar: search, category, CMP-Checkbox "Show cancelled" (`voided=all`). CMP-DataTable: Date, Category, Note, Method, Amount, Bill (a paperclip that opens the file), Entered by, actions "Edit" and "Cancel". Salary rows carry a "Salary" badge with the staff name and month, and their "Edit" opens the staff page.
+  - **Petrol** (`type=expense` and `category_id` = the category whose `system_key` is `petrol`): filter by vehicle (`vehicle_no`). Extra columns: Vehicle, Litres, Price per litre (amount ÷ litres), Odometer, Station.
+  - **Other income** (`type=income`): strip "Other income {income_paise}"; same table without the petrol columns.
+- **Phone layout** Tabs scroll in their own bar. Entries are cards: amount large, category, date, note, bill icon, and the two actions.
+- **Category manager (CMP-Drawer)** Two lists, Expense and Income. Each row: name (edit in place), CMP-Switch active, up and down buttons for the order. System categories (Salary, Petrol) show a lock and no controls. "Add category": name and type.
+- **Components** CMP-Tabs, CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-Drawer, CMP-Switch, CMP-Input, CMP-Select, CMP-Dialog, CMP-Textarea, CMP-Checkbox, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Month, tab, filters | — | Reload | EP-TXN-01 | List and strip update | "Could not load entries." with "Try again" |
+| Add entry, Edit | primary, ghost | Open SCR-TXN-FORM | EP-TXN-02, EP-TXN-03 | See SCR-TXN-FORM | — |
+| Bill icon | CMP-IconButton | Opens the file in a new tab | EP-FILE-02 | — | Toast "Could not open the file." |
+| Cancel → Cancel entry | danger-outline | Dialog "Cancel this entry of {amount}? It stays in the list as cancelled and leaves all totals." with Reason; sends `{ reason }` | EP-TXN-04 | Amount struck through, or the row hidden; toast "Entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
+| Add category → Add | primary | Sends `{ name, type }` | EP-TXN-06 | Row appears | `EXISTS` "A category with this name already exists." |
+| Category name, switch, order | — | Sends `{ name }`, `{ active }` or `{ sort_order }` | EP-TXN-07 | Saved in place | Control returns; toast |
+
+- **States** Loading: skeleton rows. Empty: Expenses "No expenses this month." with "Add expense"; Petrol "No petrol bills this month." with "Add petrol bill"; Other income "No other income this month." with "Add income".
+- **Validation messages** Reason: "Give a reason of at least 5 characters." · Category name: "Enter a name (2 to 40 characters)."
+- **Motion** M-tab-underline, M-list-stagger, M-row-highlight, M-drawer, M-dialog.
+
+### SCR-TXN-FORM · dialog on `/b/:slug/money`
+
+- **Purpose** Add or edit one expense, petrol bill or income entry.
+- **Roles** SA ST.
+- **Data** EP-TXN-05 (active categories of the type); EP-TXN-08 (petrol).
+- **Desktop layout** CMP-Dialog 640 px, titled by the tab. Category\* (active categories of the type, without Salary; fixed to Petrol on the Petrol tab); Amount\*; Date\* (default today, not after today); Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other); Note; Bill photo (a file field; a thumbnail and "Remove" after upload). When the category is Petrol, four more fields: Vehicle number\* (a box that suggests the vehicles of EP-TXN-08 and accepts a new one; typed text is upper-cased and spaces removed), Litres\* (up to 3 decimals), Odometer in km (with the hint "Last reading: 45,210 km on 12 Dec" for the chosen vehicle), Station. Footer: "Cancel", "Save".
+- **Phone layout** Bottom sheet. The bill field opens the camera (`capture="environment"`) or the gallery.
+- **Bill upload** On choosing a file: images are reduced to at most 1600 px on the long side at JPEG quality 80, then uploaded at once with `purpose: "bill"`; the returned `key` is kept in the form as `bill_key`. "Save" waits for a running upload.
+- **Components** CMP-Dialog, CMP-Select, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-Input, CMP-Dropzone, CMP-Button, CMP-ConfirmDialog.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Choosing a bill file | — | Uploads it | EP-FILE-01 | Thumbnail | File texts below; the field clears |
+| Save (new) | primary | Sends `{ type, category_id, amount_paise, txn_date, method, note, bill_key }` and, for petrol, `vehicle_no`, `litres_milli` (litres × 1000, rounded), `odometer_km`, `station` | EP-TXN-02 | Close; toast "Entry saved." | `ODOMETER_LOWER` → confirm "The odometer reading is lower than the last one for this vehicle. Save anyway?" |
+| Save (edit) | primary | Sends the changed fields | EP-TXN-03 | Close; toast "Saved." | `ALREADY_VOIDED` "A cancelled entry cannot be changed." |
+
+- **States** No active category of the type: "Add a category first." with a link that opens the category manager.
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Category | Choose a category. |
+| Amount | Enter an amount above ₹0. |
+| Date | The date cannot be after today. |
+| Method | Choose how it was paid. |
+| Vehicle number | Enter the vehicle number (4 to 12 letters and digits). |
+| Litres | Enter the litres (more than 0). |
+| Odometer | Enter a whole number of kilometres. |
+| `FILE_TOO_LARGE` | The file is larger than 5 MB. |
+| `FILE_TYPE` | Use a photo (JPG, PNG, WebP) or a PDF. |
+
+- **Motion** M-dialog (M-sheet on phones), M-press, M-success-check.
+
+### SCR-STAFF · `/b/:slug/staff`
+
+- **Purpose** Staff list and this month's salary position (BR-SAL-01 to 06).
+- **Roles** SA ST.
+- **Data** EP-STF-01 (`active` in the URL, default active only); EP-STF-08 with the chosen month.
+- **Desktop layout** Header: "Staff and salary", month field (default this month), "Add staff" (primary). A strip of four figures from EP-STF-08 `totals`: Payable, Paid, Pending, Bonus. CMP-DataTable: Name (with designation under it, an "Instructor" badge, an "Inactive" badge); Phone; Monthly salary; Payable; Paid; Pending (red when above 0); Students assigned (instructors); actions "Pay" and "Open".
+- **Phone layout** The strip as a 2 × 2 grid; staff as cards with Pending at the right and the two actions.
+- **Staff dialog** Name\*, Phone\*, Designation\*, CMP-Switch "Is an instructor", Monthly salary, Joining date, Address, Notes. Editing adds CMP-Switch "Active".
+- **Pay dialog** (also used on SCR-STAFF-DETAIL) Kind (CMP-SegmentedControl Salary / Advance / Bonus); Month (CMP-DateField `month`, default the page's month, from the joining month to next month); the line "Payable ₹… · Paid ₹… · Pending ₹…" for that month; Amount\* (pre-filled with the pending amount for Salary, empty otherwise); Method\*; Date\* (default today); Note. Footer: "Cancel", "Save payment".
+- **Components** CMP-DataTable, CMP-Badge, CMP-Dialog, CMP-Input, CMP-PhoneField, CMP-Switch, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-ConfirmDialog, CMP-Button, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Month, Active filter | — | Reload | EP-STF-01, EP-STF-08 | Table updates | "Could not load staff." with "Try again" |
+| Add staff → Save | primary | Sends the dialog fields | EP-STF-02 | Row appears; toast "Staff member added." | Field texts |
+| Save payment | primary | Sends `{ salary_kind, salary_month, amount_paise, method, txn_date, note }` | EP-STF-07 | Close; toast "{Salary, Advance or Bonus} of {amount} saved for {name}." | `SALARY_EXCEEDS_PAYABLE` → confirm "This makes the amount paid for {month} more than the payable amount. Save anyway?" · `STAFF_INACTIVE` → confirm "{name} is switched off. Pay anyway?" |
+
+- **States** Loading: skeleton rows. Empty: CMP-EmptyState "No staff yet. Add instructors and office staff here." with "Add staff".
+- **Validation messages**
+
+| Field | Text |
+|---|---|
+| Name | Enter the name (2 to 80 characters). |
+| Phone | Enter a 10-digit mobile number starting with 6, 7, 8 or 9. |
+| Designation | Enter the designation, for example Instructor. |
+| Monthly salary | Enter 0 or more. |
+| Amount | Enter an amount above ₹0. |
+| Month | Choose a month from the joining month to next month. |
+| Date | The date cannot be after today. |
+
+- **Motion** M-list-stagger, M-row-highlight, M-dialog, M-success-check.
+
+### SCR-STAFF-DETAIL · `/b/:slug/staff/:id`
+
+- **Purpose** One staff member: details, login, and salary month by month.
+- **Roles** SA ST.
+- **Data** EP-STF-03; EP-STF-05 with `year` (default this year).
+- **Desktop layout** "Back". Header CMP-Card: name, designation, phone, "Instructor" badge, joining date, address, notes; the login line ("Signs in as {email} · {role} · active", or "No login. The owner can add one under Users."); buttons "Pay" (primary) and "Edit" (secondary). For an instructor, a small CMP-Card "Students assigned: {n}" linking to `/b/:slug/students?instructor_id=<id>`. Then a year field and a CMP-DataTable, one row per month of `months`: Month; Payable (with a pencil button); Paid; Pending (red when above 0); Bonus; Note. A row opens to list its payments: Date, Kind, Amount, Method, Note, Entered by, with "Edit" and "Cancel".
+- **Phone layout** Header stacked; each month is a card that opens to its payments.
+- **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-IconButton, CMP-Dialog, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Year field | — | Reload | EP-STF-05 | Table updates | Toast |
+| Pay → Save payment | primary | The pay dialog of SCR-STAFF | EP-STF-07 | As SCR-STAFF | As SCR-STAFF |
+| Edit → Save | primary | The staff dialog of SCR-STAFF; switching "Active" off first asks "Switch off {name}? They stay in all records." | EP-STF-04 | Toast "Saved." | Field texts |
+| Payable pencil → Save | primary | Dialog: "Payable for {month}" and Note (required when the amount differs from the monthly salary); sends `{ payable_paise, note }` | EP-STF-06 | Row updates; toast "Payable amount saved." | Text below |
+| Payment row: Edit → Save | primary | Dialog: Amount, Date, Method, Note, Month; sends the changed fields | EP-TXN-03 | Toast "Saved." | `ALREADY_VOIDED` |
+| Payment row: Cancel | danger-outline | The cancel dialog of SCR-MONEY | EP-TXN-04 | Amount struck through; totals update | `ALREADY_VOIDED` |
+
+- **States** Loading: skeletons. Unknown ID: SCR-NOT-FOUND. A year before the joining year: "No months in this year."
+- **Validation messages** Payable: "Enter 0 or more." · Note: "Say why this month's payable amount differs from the monthly salary."
+- **Motion** M-list-stagger, M-row-highlight, M-dialog.
+
+### SCR-WA-LOG · `/b/:slug/whatsapp`
+
+- **Purpose** WhatsApp status, every message with its state, manual sending, announcements (BR-WA-12 to 18, BR-WA-49).
+- **Roles** SA ST.
+- **Data** EP-WA-01 refetched every 30 s; EP-WA-06 with the filters in the URL; in the composer EP-GRP-01 and EP-STU-01.
+- **Desktop layout** Status CMP-Card: sender label and phone; status CMP-Badge (as SCR-ADMIN-WA); paused badge with reason; "WhatsApp server online" or "offline" chip from `gateway_online`; CMP-Gauge `usage` ("Today {sent_today} of {per_day}") and a CMP-ProgressBar ("This hour {sent_this_hour} of {per_hour}"); "Sends between {send_from_min} and {send_to_min}" shown as clock times; three counts: Waiting, Failed in 24 h, Expired in 24 h. Buttons: "New announcement" (whatsapp), "Templates" (secondary), and for SA "Automation settings" (ghost). CMP-FilterBar: status chips (All, Waiting = `pending`, Sending = `leased`, Sent = `sent`, Sent by hand = `sent_manual`, Failed, Expired, Cancelled, Skipped); Type (the nine template kinds and Announcement); from and to; search. CMP-DataTable: When; To (student name and code, or the group name); Type; Status badge (attempts and `last_error` on hover); Text (first 60 characters, opening the whole text in CMP-WaPreview); Sent at, with a double tick when `delivered_at` is set; actions by status.
+
+| Status | Actions on the row |
+|---|---|
+| `pending` | Cancel · Open in WhatsApp · Mark as sent |
+| `failed`, `expired` | Retry · Open in WhatsApp · Mark as sent |
+| `leased`, `sent`, `sent_manual`, `cancelled`, `skipped` | none |
+
+"Open in WhatsApp" opens `manual_link` in a new tab and is shown only when `manual_link` is not null. For a group target it is replaced by "Copy text".
+
+- **Phone layout** The status card first with the meters stacked. Status chips scroll in their own bar. Messages as cards: recipient, type, status, the first two lines of text, and the actions.
+- **Announce composer (CMP-Dialog, 820 px)** Message (CMP-Textarea in the Malayalam font, up to 1,000 characters with a counter, and chips that insert `{student_name}`, `{branch_name}`, `{branch_phone}`). To: CMP-SegmentedControl "Chosen students" / "A group" / "All active students". "Chosen students" shows a search with multi-select (up to 200). "A group" shows a group select and CMP-Checkbox "Post once in the group chat instead of sending to each student" (enabled only when the group's status is Ready). CMP-WaPreview at the right shows the text for a sample student. "Check" (secondary) runs the dry run; then the result step of the SCR-DUES remind dialog with "Send to {count}". Opening the page with `?announce=group:<id>` opens the composer with that group chosen.
+- **Components** CMP-Card, CMP-Badge, CMP-Gauge, CMP-ProgressBar, CMP-FilterBar, CMP-DataTable, CMP-WaPreview, CMP-Dialog, CMP-Textarea, CMP-SegmentedControl, CMP-Select, CMP-Checkbox, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Filters | — | Reload the log | EP-WA-06 | List updates | "Could not load messages." with "Try again" |
+| Retry | secondary, sm | Puts the message back in the queue | EP-WA-07 | Status "Waiting"; toast "Queued again." | Toast |
+| Cancel | ghost, sm | Stops a waiting message | EP-WA-08 | Status "Cancelled" | Toast "This message is no longer waiting." and refetch |
+| Mark as sent | ghost, sm | Records that staff sent it by hand | EP-WA-09 | Status "Sent by hand" | Toast |
+| Check | secondary | Sends `{ body, scope, student_ids, group_id, to_group_chat, dry_run: true }` | EP-WA-10 | Result step | Texts below |
+| Send to {count} | whatsapp | The same body with `dry_run: false` and a new key | EP-WA-10 | Close; toast "{queued} messages queued." | Texts below |
+
+- **States** No sender (`sender` is null): the status card is replaced by CMP-EmptyState "No WhatsApp number is linked to this branch. Messages are not being sent." with, for SA, "Link a number" (to `/admin/whatsapp`) and, for ST, "Ask the owner to link a number." Loading: skeletons. Empty log: "No messages yet." With filters: "No messages match these filters."
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Message | Type the message (up to 1,000 characters). |
+| Chosen students | Choose at least one student. |
+| A group | Choose a group. |
+| `TEMPLATE_UNKNOWN_VARIABLE` | Only {student_name}, {branch_name} and {branch_phone} can be used in an announcement. |
+| `GROUP_NOT_READY` | This group has no WhatsApp chat linked by the software, so the message cannot be posted in it. Send to each student instead. |
+| `WA_NO_SENDER` | No WhatsApp number is linked to this branch. |
+
+- **Motion** M-gauge-sweep, M-list-stagger, M-row-highlight on a changed row, M-dialog.
+
+### SCR-WA-TEMPLATES · `/b/:slug/whatsapp/templates`
+
+- **Purpose** Read, edit and preview the nine Malayalam messages (BR-WA-20 to 26).
+- **Roles** SA edits. ST reads and previews.
+- **Data** EP-WA-02; EP-WA-04 for the preview, 500 ms after the last key.
+- **Desktop layout** Three columns on wide screens, two on desktop (the preview moves under the editor). Left, 260 px: the nine kinds with their English label and a dot with the word "On" or "Off". Middle: the label, the line "Sent when: …" (from 06, section 5.1), CMP-Switch "Send this message", a CMP-Textarea `ml` at least 8 lines tall (`07`), with "{n} of 1,000", a row of chips (one per name in the template's `variables`; a click inserts `{name}` at the cursor), "Last changed by {updated_by_name} on {date}", and the buttons "Save" (primary), "Reset to default" (ghost), "Copy from other branch" (secondary, shown when the user has more than one branch). Right: CMP-WaPreview with a control "Preview with: sample data / a student" (the second opens a student search).
+
+| `kind` | Label |
+|---|---|
+| `welcome` | Welcome |
+| `payment_received` | Payment received |
+| `payment_cancelled` | Payment cancelled |
+| `refund_issued` | Refund |
+| `fee_reminder` | Balance reminder |
+| `group_invite` | Group invite |
+| `safety_class_reminder` | Road Safety Class reminder |
+| `safety_class_changed` | Road Safety Class changed |
+| `safety_class_cancelled` | Road Safety Class cancelled |
+
+- **Staff view** The text is read-only, there are no buttons, and a line says "Only the owner can change these messages."
+- **Phone layout** The list of kinds first; choosing one opens the editor as its own view with a back arrow; the preview sits under the editor.
+- **Components** CMP-Card, CMP-Switch, CMP-Textarea, CMP-Badge `chip`, CMP-WaPreview, CMP-Button, CMP-Dialog, CMP-Checkbox, CMP-ConfirmDialog, CMP-Skeleton.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Typing, preview control | — | Renders the text being edited: `{ body, student_id }` | EP-WA-04 | Preview updates | The preview keeps its last text and shows "Preview not available." |
+| Save | primary | Sends `{ body, enabled }` | EP-WA-03 | Toast "Message saved." | `TEMPLATE_UNKNOWN_VARIABLE` text below |
+| Send this message switch | CMP-Switch | Saved together with "Save"; switching off first asks "Stop sending this message? Students will no longer get it." | EP-WA-03 | — | — |
+| Reset to default | ghost | After confirm, puts the default text for that kind from `packages/shared/src/template-defaults.ts` into the box. Nothing is saved until "Save" | — | — | — |
+| Copy from other branch → Copy | primary | Dialog: the other branch and a checkbox list of kinds, with "This replaces the wording here with the wording from {branch}." For each ticked kind: read the other branch's templates with `X-Branch` set to that branch, then save here with this branch's own on or off value | EP-WA-02, then EP-WA-03 per kind | Toast "{n} messages copied." | Toast naming the kinds that failed |
+
+- **States** Loading: skeletons. Leaving a changed, unsaved message asks "Discard changes to this message?".
+- **Validation messages** Body empty: "The message cannot be empty." · Over the limit: "The message is longer than 1,000 characters." · `TEMPLATE_UNKNOWN_VARIABLE`: "This message uses a name in braces that is not available here. Use only the chips shown above the text."
+- **Motion** None beyond the always-on transitions. The preview text changes without animation.
+
+### SCR-WA-SETTINGS · `/b/:slug/whatsapp/settings`
+
+- **Purpose** The four automation settings of this branch.
+- **Roles** SA.
+- **Data** EP-SET-01. Each card saves its own key with EP-SET-02.
+- **Desktop layout** Four CMP-Card in two columns, each with its own "Save" (primary, enabled when changed).
+  1. **Balance reminders** (`fee_reminder`): CMP-Switch "Remind students before their test"; "Days before the test" (number chips; add and remove; default 7, 3, 1); "Send at" (`type="time"`); the note "A student gets at most one balance reminder a day. A student with no test date is not reminded automatically."
+  2. **Road Safety Class** (`safety_class`): Default name; Default place; Reminders (up to 4 rows of days before and time).
+  3. **Welcome message** (`welcome`): CMP-Switch "Send a welcome message when a student is enrolled"; "Practice app link" (the MVD LEADS link by default) with "Restore the default link".
+  4. **Groups** (`groups`): "Group name pattern" with chips `{branch}` `{gender}` `{month}` `{year}` and a live example ("Pulikkal Boys Dec 2026"); "First member's number" with the help text "A staff number that the software adds as the first member when it creates a group. Leave empty to create groups with no other member."
+- **Phone layout** One column.
+- **Components** CMP-Card, CMP-Switch, CMP-Input, CMP-PhoneField, CMP-Badge `chip`, CMP-Button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Save (each card) | primary | Sends the whole value of that key to `/api/settings/<key>` | EP-SET-02 | Toast "Saved." | Field texts below |
+
+- **States** Loading: card skeletons. Leaving with an unsaved card asks "Discard changes?".
+- **Validation messages**
+
+| Field | Text |
+|---|---|
+| Days before the test | Use whole numbers from 0 to 30, at most 5 of them, each once. |
+| Send at | Enter a time. |
+| Default name | Enter a name (2 to 60 characters). |
+| Reminder days | Enter 0 to 7 days. |
+| Practice app link | Enter a link that starts with https:// |
+| Group name pattern | The pattern must contain {gender}, and the name it makes can be at most 60 characters. |
+| First member's number | Enter a 10-digit mobile number starting with 6, 7, 8 or 9, or leave it empty. |
+
+- **Motion** M-list-stagger for the cards.
+
+### SCR-REPORTS · `/b/:slug/reports`, `/b/:slug/reports/:kind`
+
+- **Purpose** Eleven reports with a date range, a CSV file and a print view.
+- **Roles** SA ST.
+- **Data** EP-REP-01 with `from`, `to` and the kind's filter. Filter choices: EP-GRP-01, EP-STF-01, EP-TXN-05, EP-TXN-08.
+- **Desktop layout** `/reports` is a grid of eleven CMP-Card, three per row, each with a title and one line:
+
+| `kind` | Title | Line | Extra filter |
+|---|---|---|---|
+| `collections` | Collections | Payments and refunds in a period | Method |
+| `dues` | Dues | Students who still owe money | Group, Category (no dates) |
+| `income-statement` | Income and expenses | Fee income, other income, expenses and net by month | — |
+| `expenses` | Expenses | Totals by category with every entry | Category |
+| `salary` | Salary | Payable, paid, pending and bonus by staff and month | Staff member |
+| `petrol` | Petrol | Litres, amount and cost per km by vehicle | Vehicle |
+| `students` | Enrolments | Students enrolled in a period | Category |
+| `classes` | Classes | Classes marked, by instructor | Instructor |
+| `voids` | Cancelled entries | Cancelled payments, refunds and entries, with who and why | — |
+| `messages` | WhatsApp messages | Counts by message type and status | — |
+| `safety-attendance` | Road Safety attendance | Invited, present and absent by class | — |
+
+  `/reports/:kind`: "Back to reports", the title, a CMP-Select of ranges (Today, This week, This month, Last month, Custom), from and to fields (enabled for Custom), the kind's extra filter, and the buttons "Export CSV" (secondary) and "Print" (secondary). Under it a CMP-DataTable `scroll` built from `columns` (`money` right-aligned as rupees, `number` right-aligned, `date` as `20 Dec 2026`, `text` left-aligned) with `totals` as the last row in bold.
+- **Ranges** Today = today to today. This week = Monday of this week to today. This month = the 1st to today. Last month = the 1st to the last day of last month. All in IST. The default is This month.
+- **Phone layout** The kind cards in one column. The report table scrolls sideways inside its own frame (the only screen where a table keeps its columns on a phone), with the first column fixed.
+- **Export CSV** Built in the browser from `columns` and `rows`: UTF-8 with a byte-order mark, a heading row of the labels, money as rupees with 2 decimals and no symbol, dates as `YYYY-MM-DD`, file name `{slug}-{kind}-{from}-to-{to}.csv`.
+- **Print** `window.print()` with `print.css`: A4 landscape, a heading with the branch name, report title, range and the time of printing, the table without the shell.
+- **Components** CMP-Card, CMP-DateField, CMP-Select, CMP-DataTable, CMP-Button, CMP-EmptyState, CMP-Skeleton.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Range, dates, filter | — | Loads the report | EP-REP-01 | Table updates | "Could not load the report." with "Try again" |
+| Export CSV | secondary | Saves the file from the rows already loaded | — | Toast "File saved." | — |
+| Print | secondary | Opens the print dialog | — | — | — |
+
+- **States** Loading: table skeleton. No rows: "Nothing to show for this period." An unknown kind in the URL: SCR-NOT-FOUND.
+- **Validation messages** "The end date must be on or after the start date."
+- **Motion** M-list-stagger for the kind cards. No animation in report tables.
+
+### SCR-SETTINGS · `/b/:slug/settings`
+
+- **Purpose** Branch details, class defaults, licence classes and their default fees.
+- **Roles** SA ST.
+- **Data** EP-SET-01. Each card saves its own key with EP-SET-02.
+- **Desktop layout** Three CMP-Card, each with its own "Save".
+  1. **Branch details** (`profile`): Name, Short name (used in WhatsApp group names), Address, Phone (shown in messages as `{branch_phone}`).
+  2. **Classes for new Learning students** (`class_defaults`): Number of classes, Hours per class, and the note "Applies to students enrolled from now on. Existing students keep their own total."
+  3. **Licence classes and default fees** (`licence_classes`): a table with Code (fixed once saved), Label, Licence Only fee, Learning fee ("0 means Learning is not offered for this class"), CMP-Switch Active; "Add class" adds a row. Rows are never deleted, only switched off.
+  For SA a line at the bottom links to "WhatsApp automation settings".
+- **Phone layout** One column; the licence class table becomes one card per class.
+- **Components** CMP-Card, CMP-Input, CMP-Textarea, CMP-MoneyField, CMP-Switch, CMP-DataTable, CMP-Button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Save (each card) | primary | Sends the whole value of that key | EP-SET-02 | Toast "Saved." | Field texts below |
+
+- **States** Loading: card skeletons. Leaving with an unsaved card asks "Discard changes?".
+- **Validation messages**
+
+| Field | Text |
+|---|---|
+| Name | Enter the branch name (2 to 80 characters). |
+| Short name | Enter a short name (2 to 20 characters). |
+| Phone | Enter a phone number (6 to 15 digits; spaces and + are allowed). |
+| Number of classes | Enter a number from 1 to 100. |
+| Hours per class | Enter a number from 1 to 12. |
+| Code | Use 2 to 12 capital letters, digits or underscores. Each code once. |
+| Label | Enter a label (2 to 40 characters). |
+| Fees | Enter 0 or more. |
+| Licence classes | Keep at least one class active. |
+
+- **Motion** M-list-stagger for the cards.
+
+### SCR-AUDIT · `/b/:slug/audit`
+
+- **Purpose** The branch's full record of who changed what.
+- **Roles** SA.
+- **Data** EP-AUD-01 with `from`, `to`, `action`, `entity`, `actor_id`, `q` in the URL (default the last 7 days).
+- **Desktop layout** CMP-FilterBar: date range, Action (the list in 12, section 6.1), search. CMP-DataTable: When, Who (name and role), Action, Student (link to the profile when there is one), Summary. A row opens to show each changed field with its old and new value from `before` and `after`.
+- **Phone layout** Cards with the same values; tap to open.
+- **Components** CMP-FilterBar, CMP-DateField, CMP-Select, CMP-DataTable, CMP-LoadMore, CMP-EmptyState.
+- **Actions** None that change data. CMP-LoadMore requests the next page of EP-AUD-01.
+- **States** Loading: skeleton rows. Empty: "Nothing recorded in this period." Error: "Could not load the activity log." with "Try again".
+- **Validation messages** "The end date must be on or after the start date."
+- **Motion** M-list-stagger on the first page only.
+
+### SCR-NOT-FOUND
+
+- **Purpose** Unknown path, unknown record, unknown branch slug, or a page the user may not see.
+- **Roles** Any.
+- **Data** None.
+- **Desktop layout** Inside the shell when signed in, alone otherwise: CMP-EmptyState with the title "Page not found", the text "This page does not exist, or it belongs to another branch.", and "Go to home" (primary) to the user's home, or "Go to sign-in" to `/admin/login` when not signed in.
+- **Phone layout** The same, centred.
+- **Components** CMP-EmptyState, CMP-Button.
+- **Actions** None that call the server.
+- **States** One state.
+- **Validation messages** None.
+- **Motion** M-page.
+
+### SCR-ERROR
+
+- **Purpose** Three failure views: an unexpected error in the page, the platform's daily limit, and no internet.
+- **Roles** Any.
+- **Data** EP-AUTH-06 for the connection check.
+- **Desktop layout**
+  - **Unexpected error** (React error boundary around each route): CMP-EmptyState "Something went wrong on this page.", the `request_id` when there is one, "Reload" (primary) and "Go to home" (secondary). The shell stays usable.
+  - **Daily limit** (any response with `SERVICE_LIMIT`): a full page without the shell: the logo, "The system has reached today's free usage limit. Contact the owner.", the line "It will work again after 5:30 am.", and "Try again" (secondary), which reloads the app.
+  - **Offline banner** (CMP-TopBar level, above every page): a red strip 40 px high with "No internet connection. Changes cannot be saved." It appears when the browser reports offline or a request gets no answer. While it shows, every button that saves is disabled, and the app asks EP-AUTH-06 every 10 s; the first success hides the strip, shows the toast "Back online." and refetches the queries on screen.
+- **Phone layout** The same; the offline strip is 32 px high with the text "No internet. Changes cannot be saved."
+- **Components** CMP-EmptyState, CMP-Button, CMP-Toast.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Connection check | — | Asks whether the server answers, every 10 s while offline | EP-AUTH-06 | Hide the strip, refetch | Keep the strip |
+| Reload, Try again | primary, secondary | `location.reload()` | — | — | — |
+
+- **States** As described.
+- **Validation messages** None.
+- **Motion** The offline strip slides in with M-toast timing. Nothing else moves.
+
+## 6. Cross-check: endpoints and the screens that call them
+
+Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway endpoints of section 6 are not called by the web app). A screen may call only the endpoints listed against it here.
+
+| Endpoint | Screens |
+|---|---|
+| EP-AUTH-01 | SCR-LOGIN |
+| EP-AUTH-02 | SCR-LOGIN (pasted code in the `.exe`; otherwise opened by the shell, `11`) |
+| EP-AUTH-03 | SCR-SHELL |
+| EP-AUTH-04 | SCR-SHELL |
+| EP-AUTH-05 | SCR-LOGIN |
+| EP-AUTH-06 | SCR-ERROR |
+| EP-ADM-01 | SCR-ADMIN-BRANCHES, SCR-ADMIN-USERS, SCR-ADMIN-WA |
+| EP-ADM-02 | SCR-ADMIN-BRANCHES |
+| EP-ADM-03 | SCR-ADMIN-BRANCHES, SCR-ADMIN-WA |
+| EP-ADM-04 | SCR-ADMIN-USERS |
+| EP-ADM-05 | SCR-ADMIN-USERS |
+| EP-ADM-06 | SCR-ADMIN-USERS |
+| EP-ADM-07 | SCR-ADMIN-OVERVIEW |
+| EP-ADM-08 | SCR-ADMIN-AUDIT |
+| EP-ADM-10 | SCR-ADMIN-WA, SCR-ADMIN-BRANCHES |
+| EP-ADM-11 | SCR-ADMIN-WA |
+| EP-ADM-12 | SCR-ADMIN-WA |
+| EP-ADM-13 | SCR-ADMIN-WA |
+| EP-ADM-14 | SCR-ADMIN-WA |
+| EP-ADM-15 | SCR-ADMIN-WA |
+| EP-ADM-16 | SCR-ADMIN-WA, SCR-ADMIN-OVERVIEW |
+| EP-ADM-17 | SCR-ADMIN-WA |
+| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS |
+| EP-SET-02 | SCR-SETTINGS, SCR-WA-SETTINGS |
+| EP-DASH-01 | SCR-DASH |
+| EP-DASH-02 | SCR-DASH-INSTRUCTOR |
+| EP-DASH-03 | SCR-SHELL |
+| EP-DASH-04 | SCR-SHELL, SCR-PAYMENT-FORM |
+| EP-STU-01 | SCR-STUDENTS, SCR-MY-STUDENTS, SCR-GROUP-DETAIL, SCR-WA-LOG |
+| EP-STU-02 | SCR-STUDENT-FORM |
+| EP-STU-03 | SCR-STUDENT-PROFILE, SCR-STUDENT-FORM, SCR-PAYMENT-FORM, SCR-MY-STUDENTS |
+| EP-STU-04 | SCR-STUDENT-FORM, SCR-STUDENT-PROFILE |
+| EP-STU-05 | SCR-STUDENT-PROFILE |
+| EP-STU-06 | SCR-STUDENT-PROFILE |
+| EP-STU-07 | SCR-STUDENTS, SCR-STUDENT-PROFILE |
+| EP-STU-08 | SCR-STUDENTS, SCR-STUDENT-PROFILE |
+| EP-STU-09 | SCR-BULK-IMPORT |
+| EP-STU-10 | SCR-BULK-IMPORT |
+| EP-STU-11 | SCR-STUDENT-PROFILE |
+| EP-STU-12 | SCR-STUDENT-PROFILE |
+| EP-STU-13 | SCR-STUDENT-PROFILE |
+| EP-STU-14 | SCR-STUDENT-PROFILE |
+| EP-STU-15 | SCR-STUDENT-PROFILE |
+| EP-CLS-01 | SCR-STUDENT-PROFILE, SCR-MY-STUDENTS |
+| EP-CLS-02 | SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-STUDENT-PROFILE |
+| EP-PAY-01 | SCR-PAYMENTS, SCR-STUDENT-PROFILE |
+| EP-PAY-02 | SCR-PAYMENT-FORM |
+| EP-PAY-03 | SCR-STUDENT-PROFILE |
+| EP-PAY-04 | SCR-RECEIPT |
+| EP-PAY-05 | SCR-PAYMENTS, SCR-STUDENT-PROFILE |
+| EP-PAY-06 | SCR-DUES |
+| EP-PAY-07 | SCR-DUES, SCR-DASH, SCR-STUDENT-PROFILE |
+| EP-PAY-08 | SCR-DUES, SCR-STUDENTS |
+| EP-GRP-01 | SCR-GROUPS, SCR-GROUP-DETAIL, SCR-STUDENTS, SCR-STUDENT-PROFILE, SCR-DUES, SCR-SAFETY, SCR-WA-LOG, SCR-REPORTS |
+| EP-GRP-02 | SCR-GROUPS |
+| EP-GRP-03 | SCR-GROUP-DETAIL |
+| EP-GRP-04 | SCR-GROUPS, SCR-GROUP-DETAIL |
+| EP-GRP-05 | SCR-GROUP-DETAIL, SCR-STUDENTS, SCR-STUDENT-PROFILE |
+| EP-GRP-06 | SCR-GROUP-DETAIL |
+| EP-GRP-07 | SCR-GROUPS |
+| EP-GRP-08 | SCR-GROUP-DETAIL |
+| EP-SAF-01 | SCR-SAFETY |
+| EP-SAF-02 | SCR-SAFETY |
+| EP-SAF-03 | SCR-SAFETY-DETAIL |
+| EP-SAF-04 | SCR-SAFETY-DETAIL |
+| EP-SAF-05 | SCR-SAFETY-DETAIL |
+| EP-SAF-06 | SCR-SAFETY-DETAIL |
+| EP-SAF-07 | SCR-SAFETY-DETAIL |
+| EP-SAF-08 | SCR-SAFETY-DETAIL |
+| EP-SAF-09 | SCR-SAFETY-DETAIL |
+| EP-SAF-10 | SCR-SAFETY, SCR-SAFETY-DETAIL |
+| EP-TXN-01 | SCR-MONEY |
+| EP-TXN-02 | SCR-TXN-FORM |
+| EP-TXN-03 | SCR-TXN-FORM, SCR-STAFF-DETAIL |
+| EP-TXN-04 | SCR-MONEY, SCR-STAFF-DETAIL |
+| EP-TXN-05 | SCR-MONEY, SCR-TXN-FORM, SCR-REPORTS |
+| EP-TXN-06 | SCR-MONEY |
+| EP-TXN-07 | SCR-MONEY |
+| EP-TXN-08 | SCR-MONEY, SCR-TXN-FORM, SCR-REPORTS |
+| EP-STF-01 | SCR-STAFF, SCR-STUDENTS, SCR-STUDENT-FORM, SCR-STUDENT-PROFILE, SCR-ADMIN-USERS, SCR-REPORTS |
+| EP-STF-02 | SCR-STAFF |
+| EP-STF-03 | SCR-STAFF-DETAIL |
+| EP-STF-04 | SCR-STAFF-DETAIL |
+| EP-STF-05 | SCR-STAFF-DETAIL |
+| EP-STF-06 | SCR-STAFF-DETAIL |
+| EP-STF-07 | SCR-STAFF, SCR-STAFF-DETAIL |
+| EP-STF-08 | SCR-STAFF |
+| EP-REP-01 | SCR-REPORTS |
+| EP-WA-01 | SCR-WA-LOG |
+| EP-WA-02 | SCR-WA-TEMPLATES |
+| EP-WA-03 | SCR-WA-TEMPLATES |
+| EP-WA-04 | SCR-WA-TEMPLATES |
+| EP-WA-06 | SCR-WA-LOG, SCR-SAFETY-DETAIL |
+| EP-WA-07 | SCR-WA-LOG, SCR-STUDENT-PROFILE |
+| EP-WA-08 | SCR-WA-LOG, SCR-STUDENT-PROFILE |
+| EP-WA-09 | SCR-WA-LOG, SCR-STUDENT-PROFILE, SCR-SAFETY-DETAIL |
+| EP-WA-10 | SCR-WA-LOG |
+| EP-WA-11 | SCR-STUDENT-PROFILE |
+| EP-WA-12 | SCR-BULK-IMPORT |
+| EP-FILE-01 | SCR-TXN-FORM, SCR-STUDENT-PROFILE |
+| EP-FILE-02 | SCR-MONEY, SCR-STUDENT-PROFILE |
+| EP-AUD-01 | SCR-AUDIT |
+
+Screens with no server call: SCR-NOT-FOUND.
+
+## 7. Where the values used on these screens are defined
+
+Limits and formats that the forms on these screens enforce are owned by the core files. This table says where each one lives.
+
+| Value | Defined in |
+|---|---|
+| Branch slug format | `03`, section 2 (`branches.slug`) |
+| Lengths of names and labels (sender label, category name, licence class label, Road Safety Class name, `profile.short_name`) | `12`, section 7 |
+| Licence class code format; `profile.phone` format; ranges of `class_defaults` and `fee_reminder` | `03`, section 3.1 |
+| Group name pattern must contain `{gender}` | `04`, BR-GRP-10 |
+| Reasons in `Queued.skipped[].reason` | `05`, section 3 (`SkipReason`) |
+| Default template texts for "Reset to default" | `packages/shared/src/template-defaults.ts`; drafts in `06`, section 6 |
+| Refusal to switch off the last Super Admin | `05`, `LAST_SUPER_ADMIN` |
+| Time estimate for any number of messages | `05`, EP-WA-12 |
+| Messages belonging to one Road Safety Class | `05`, EP-WA-06 (`related_type`, `related_id`) |
+| "This week" in report ranges | This file: Monday of the current week to today, IST |

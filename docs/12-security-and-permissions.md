@@ -1,0 +1,199 @@
+# 12 · Security and permissions
+
+## 1. Principles
+
+1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
+2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
+3. **Least data.** An instructor's responses contain no money, notes, documents or messages.
+4. **Nothing disappears.** Money rows, class rows and audit rows cannot be edited or deleted, by constraint.
+5. **No passwords.** Google sign-in only; only listed, active emails get in.
+6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session.
+
+## 2. Roles and what they can do
+
+Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is the same information grouped for people.
+
+| Capability | Super Admin | Branch Staff | Instructor |
+|---|---|---|---|
+| Sign in on own branch page | yes | yes | yes |
+| Sign in on `/admin/login`; switch branch | yes | no | no |
+| See both branches' overview | yes | no | no |
+| Manage users, branches | yes | no | no |
+| Link WhatsApp numbers, set limits, pause all | yes | no | no |
+| Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
+| Edit branch settings (`profile`, `class_defaults`, `licence_classes`) | yes | yes | no |
+| Students: list, add, edit, archive, import, documents | yes | yes | own students, read only, limited fields |
+| Mark learner's test passed, set test date | yes | yes | no |
+| Classes: +1 and −1 | yes | yes | own students |
+| Classes: correction, change total classes | yes | yes | no |
+| Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no |
+| Groups and invites | yes | yes | no |
+| Road Safety Class and attendance | yes | yes | no |
+| Expenses, petrol, other income, categories | yes | yes | no |
+| Staff list, salary | yes | yes | no |
+| Dashboard, reports | yes | yes (own branch) | own small dashboard |
+| WhatsApp: status, message log, retry, announce, resend | yes | yes | no |
+| Branch audit log (full) | yes | no | no |
+| Record history on a student's profile | yes | yes | no |
+
+"Own students" means `students.instructor_staff_id` equals the `staff_id` on the instructor's user. A request for any other student answers `403 FORBIDDEN`.
+
+## 3. Field-level rules
+
+| Rule | Detail |
+|---|---|
+| Instructor student shape | `StudentLite` only (`05`, section 3; BR-STU-13). Built by a separate mapper function, never by deleting fields from the full shape |
+| Instructor class history | Own students' `ClassEntry` rows, all fields |
+| Staff salary | Visible to Branch Staff of that branch. Instructors never see salary, including their own |
+| Central data in branch screens | A branch user sees names of users only where the branch row stored them (`created_by_name`). `EP-STF-03` shows a staff member's login email to staff |
+| Other branch | Nothing. Not names, not counts |
+
+## 4. Sign-in and session controls
+
+| Control | Value |
+|---|---|
+| Identity | Google ID token verified in the Worker: signature (Google JWKS, cached 1 hour), `iss`, `aud` = web client ID, `exp`, `email_verified` = true |
+| Allow list | `users.email` exact match (lower case) and `active` = 1 |
+| Login page rule | `02`, section 6.2. Wrong page gives no session |
+| Session token | 32 random bytes; SHA-256 hash stored; plain value only in the cookie or the Android secure store |
+| Cookie | `sid`; `HttpOnly; Secure; SameSite=Lax; Path=/`; no `Domain` attribute |
+| Lifetime | Web and `.exe` 7 days idle, Android 30 days idle |
+| Immediate cut-off | Deactivation, role change or branch change revokes every session of that user |
+| Sign-in rate | A Cloudflare rate-limiting rule on `/api/auth/*` (about 10 requests a minute per IP) where the plan and domain allow one (`15`, section 4; V-12). There are no passwords to guess, so this protects against load, not against break-in |
+| Desktop hand-off | Code 32 random bytes, hash stored, 120 seconds, single use, bound to the shell's `state`; redirect only to `http://127.0.0.1:<1024–65535>` |
+| Last Super Admin | Cannot be switched off or demoted (`EP-ADM-06`) |
+
+## 5. Threats and controls
+
+| # | Threat | Control | Test |
+|---|---|---|---|
+| S1 | Branch user reads or changes the other branch | Resolver from session; `X-Branch` mismatch → 403 and central audit row; lint rule on bindings | `T-ISO-*` for every branch endpoint |
+| S2 | Instructor calls money or other students' endpoints directly | `permissions.ts` check in `role.ts`; reach check in services | `T-ROLE-*` |
+| S3 | Stolen session cookie | `HttpOnly`, `Secure`, short idle life, revoke on deactivation, logout everywhere by switching the user off and on | `T-AUTH-*` |
+| S4 | Cross-site request forgery | `SameSite=Lax` plus `Origin` and `X-Requested-With` checks on every non-GET cookie request | `T-AUTH-07` |
+| S5 | Script injection | React escapes output; no `dangerouslySetInnerHTML`; template bodies and notes are plain text; strict Content-Security-Policy | `T-SEC-01` |
+| S6 | Guessing record IDs | IDs are scoped to the branch database; instructor reach check | `T-ROLE-*` |
+| S7 | Staff take cash and cancel the payment, or record a false refund | Student is told on WhatsApp (BR-WA-42, 43); cancellations report; audit log; rows immutable | `T-FEE-*` |
+| S8 | Staff quietly change a fee, a class total or an expense | Reason required and audited with before and after | `T-STU-*`, `T-TXN-*` |
+| S9 | Gateway secret leaks | It can only pull and ack; it cannot read students or money. Rotate by changing the Worker secret and the VPS variable | `T-GW-*` |
+| S10 | WhatsApp session files stolen from the VPS | Dedicated user, directory mode 700, key-only SSH, firewall with no inbound ports except SSH, unlink from the phone if suspected | Runbook `15` |
+| S11 | Malicious upload | Type and size checked from the bytes, random key, private bucket, served with `Content-Disposition` and `X-Content-Type-Options: nosniff` | `T-FILE-*` |
+| S12 | Message sent twice or to the wrong student | Unique `dedupe_key`; lease token; gateway journal; target taken from the student row at queue time | `T-WA-*` |
+| S13 | Runaway sending gets the number banned | Safety limits, automatic pause, pause-all switch | `T-WA-LIM-*` |
+| S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
+| S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
+| S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
+
+## 6. Audit log
+
+Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). `summary` is one plain sentence, for example "Recorded payment ₹3,000 (PLK-R-000123) for Rahul Kumar".
+
+### 6.1 Actions (branch database)
+
+| Area | Actions |
+|---|---|
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.category_change` `student.stage` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
+| Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
+| Fees | `payment.create` `payment.void` `refund.create` |
+| Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
+| Road Safety | `safety.create` `safety.update` `safety.cancel` `safety.copy` `safety.invitees_add` `safety.invitee_remove` `safety.attendance` |
+| Money | `transaction.create` `transaction.update` `transaction.void` `category.create` `category.update` |
+| Staff | `staff.create` `staff.update` `salary.payable_set` `salary.payment` |
+| Settings | `settings.update` `template.update` |
+| WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
+| Other | `import.commit` `reconcile.mismatch` |
+
+### 6.2 Actions (central `admin_audit_log`)
+
+`auth.login` `auth.login_refused` `branch.forbidden_attempt` `user.create` `user.update` `user.deactivate` `branch.create` `branch.update` `sender.create` `sender.update` `sender.link` `sender.logout` `sender.pause` `sender.pause_all` `sender.delete`
+
+### 6.3 Visible activity (dashboard "Recent activity", BR-DSH-03)
+
+`student.create` `student.archive` `student.learners_passed` `class.complete` `class.course_completed` `payment.create` `payment.void` `refund.create` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
+
+### 6.4 What is stored
+
+- `before_json` and `after_json` hold only the fields that changed.
+- Message bodies are not copied into the audit log (they are in `wa_outbox`).
+- Audit rows cannot be changed or deleted (trigger in `03`, section 3.10).
+
+## 7. Input validation
+
+| Rule | Detail |
+|---|---|
+| One schema per request | Zod, in `packages/shared/src/schemas`, strict mode. Used by the API to validate and by the forms to show errors |
+| Text | Trimmed. Names up to 80 characters, notes up to 500, reasons 5 to 200, addresses up to 200 |
+| Email | Trimmed, lower-cased on creation, 3 to 200 characters matching `/^[^\s@]+@[^\s@]+$/` (allows single-label local test addresses such as `owner@test` from `13` §2; D-062) |
+| Labels | Sender label, category name and licence class label 2 to 40 characters; Road Safety Class name 2 to 60; place up to 120; payment reference up to 60 |
+| Settings | Ranges in `03`, section 3.1 |
+| Numbers | Integers only for money, counts and IDs. Upper bounds on every amount (100,000,000 paise) |
+| Dates | Must parse as real calendar dates; range rules from `04` |
+| Lists | Maximum sizes stated in `05` (200 IDs, 50 or 200 import rows) |
+| SQL | Parameters only. No string-built SQL anywhere |
+
+## 8. Files
+
+| Rule | Value |
+|---|---|
+| Who uploads | Staff and Super Admin |
+| Size | Up to 5 MB after the client compresses images to at most 1600 px on the long side, JPEG quality 80 |
+| Types | JPEG, PNG, WebP, PDF, checked from the first bytes, not the name |
+| Storage key | `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch's own bucket |
+| Download | Only through `EP-FILE-02`, which reads only the resolved branch's bucket. No public links |
+| Deleting | Documents are marked deleted; the object stays for backup purposes |
+
+## 9. Secrets and configuration
+
+| Name | Where | Notes |
+|---|---|---|
+| `GATEWAY_SECRET` | Worker secret and VPS environment | 32 random bytes. Rotate together |
+| `GOOGLE_WEB_CLIENT_ID` | Worker variable, web build variable, Android config | Not secret, but must match everywhere |
+| `ENV` | Worker variable: `local`, `staging` or `production` | The test sign-in route (`05`, section 4) exists only when it is `local`. A test proves it is absent in the other two |
+| `SESSION_COOKIE_NAME`, `APP_ORIGIN` | Worker variables | |
+| Cloudflare API token | GitHub Actions secret | Scoped to this account's Workers, D1 and R2 |
+| Android signing keystore | EAS | Managed by Expo's build service |
+
+`.env` files, `.dev.vars`, `data/` on the VPS and any key file are in `.gitignore`. A pre-commit check refuses a commit that contains a string matching the gateway secret format.
+
+## 10. Response headers
+
+On every response from the Worker:
+
+```
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+X-Frame-Options: DENY
+Permissions-Policy: camera=(self), microphone=(), geolocation=()
+Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client;
+  frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/;
+  style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;
+  img-src 'self' data: blob: https://lh3.googleusercontent.com; font-src 'self'; object-src 'none'; base-uri 'self'
+```
+
+The Google lines are checked against Google's current Identity Services guidance when sign-in is built (`P1-T05`). API responses add `Cache-Control: no-store`.
+
+## 11. Personal data
+
+The system stores names, phone numbers, addresses, dates of birth and identity documents of students and staff.
+
+- Collected only for running the school; not shared with anyone else.
+- A student who leaves is archived, not deleted, because fee history must be kept. Their documents can be removed on request with `EP-STU-13`.
+- "Do not message" stops all WhatsApp to a student.
+- Backups contain personal data and are kept in a private bucket.
+- The owner is responsible for telling students that their number will receive WhatsApp messages from the school.
+
+## 12. Reviewer checklist
+
+The `isolation-and-money-reviewer` agent answers each of these with evidence after every phase.
+
+1. Is `middleware/branch.ts` still the only file that reads a branch binding?
+2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
+3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint?
+4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log` or `audit_log` other than the void update?
+5. Does any code write `students.paid_paise` or `students.completed_classes`?
+6. Can a business action fail because WhatsApp is unavailable?
+7. Can one message be sent twice, or after its cause was withdrawn?
+8. Do the caps, sending hours and pause switch hold when two pulls arrive at once?
+9. Is any secret present in a client bundle or in the repository?
+10. Do month totals equal the sum of their rows, and do both-branch totals equal the sum of the branches?

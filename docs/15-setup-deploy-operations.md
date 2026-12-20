@@ -1,0 +1,651 @@
+# 15 · Setup, deploy and operations
+
+Owner agent: `devops-release`. Architecture: `02`. Secrets list: `12`, section 9. Free-plan limits: `02`, section 10.
+
+Commands are written for a terminal in the repository root unless a folder is named. Where an option may differ between tool versions, the text says "check with `--help`". Nothing here is run until the owner has created the accounts in section 1 (`P1-T01`).
+
+## 1. What the owner must provide
+
+| # | Item | Needed for | When |
+|---|---|---|---|
+| 1 | Cloudflare account (free plan) | API, web app, databases, files | Before Phase 1 |
+| 2 | Google Cloud project | The "Sign in with Google" button | Before Phase 1 |
+| 3 | A web address: either a domain added to Cloudflare, or the free `workers.dev` address | `<APP_DOMAIN>` | Before Phase 1 (a domain is recommended, see 4.7) |
+| 4 | Name of the second branch | Replaces the placeholder `branch2` | Before Phase 1 |
+| 5 | Gmail address of the owner, and of each staff member and instructor | Logins | Owner: Phase 1. Others: before go-live |
+| 6 | Default fees per licence class | `settings.licence_classes` | Before Phase 2 ends |
+| 7 | A VPS: 1 GB RAM, 1 vCPU, 20 GB disk, Ubuntu 24.04 | WhatsApp gateway | Before Phase 4 |
+| 8 | WhatsApp SIM(s): one for both branches or one per branch, ideally numbers already used on WhatsApp for some time | Sending messages | Before Phase 4 |
+| 9 | A staff phone number per branch to be the first member of new WhatsApp groups | `settings.groups.first_member_phone` | Before Phase 5 |
+| 10 | The existing student sheet (Excel) with fee paid and classes done | Opening import | Before go-live |
+| 11 | A private GitHub repository | Source code and the weekly backup job | Before Phase 1 |
+| 12 | Google Play developer account | Play Store release | Later; not needed for the APK |
+
+## 2. Monthly cost
+
+Estimates; prices are checked on the day of purchase.
+
+| Item | Cost | Note |
+|---|---|---|
+| Cloudflare Workers, D1, R2 | ₹0 | Free plan; limits in `02`, section 10 |
+| VPS for WhatsApp | About ₹400 to ₹600 a month | The only fixed monthly cost |
+| Domain name | About ₹800 to ₹1,200 a year | Not needed if the `workers.dev` address is used |
+| Google sign-in | ₹0 | |
+| GitHub private repository and Actions | ₹0 | Free allowance is far above one weekly job |
+| Expo EAS builds and updates | ₹0 | Free plan has a monthly build allowance; verify the current number at build time |
+| Google Play developer account | US$25 once | Only for a Play Store release |
+| Cloudflare paid plan (optional) | US$5 a month | Only if a free limit is reached; no code change |
+| Code-signing certificate (optional) | Yearly fee, varies by vendor | Only to remove the Windows warning (`11`, section 9) |
+
+## 3. Google sign-in setup
+
+Done once in the Google Cloud console by the owner or `devops-release`. Menu names change from time to time; the items to create do not.
+
+1. Create a project, for example "Pulikkal Motor ERP".
+2. Configure the **OAuth consent screen**: user type External; app name "Pulikkal Motor"; support email; no extra scopes (only `openid`, `email`, `profile`). Publish it (status "In production") so any listed staff Gmail can sign in. Only users in the `users` table get past the API, whatever Google allows.
+3. Create an OAuth client of type **Web application**. Authorised JavaScript origins:
+   - `https://<APP_DOMAIN>`
+   - the staging address
+   - `http://localhost:5173` and `http://localhost`
+   No redirect URI is needed. Its client ID is `<GOOGLE_WEB_CLIENT_ID>`: set it as the Worker variable `GOOGLE_WEB_CLIENT_ID`, the web build variable, and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` for Android.
+4. Create an OAuth client of type **Android**: package name `in.pulikkalmotor.erp` and the SHA-1 of the signing key (from `eas credentials`). Add one Android client per signing key (development build, APK build, and later the Play Store signing key). This client only tells Google the app is allowed; the tokens the app sends still carry the **web** client ID (`02`, section 6.5).
+5. **No "Desktop app" client.** The `.exe` signs in on the web page in the system browser (`11`, section 5).
+
+## 4. Cloudflare setup
+
+Work in `apps/api`. Wrangler 4.20 or later is required (for `run_worker_first` as a list).
+
+### 4.1 Sign in
+
+```
+npx wrangler login
+npx wrangler whoami
+```
+
+### 4.2 Databases and buckets
+
+```
+npx wrangler d1 create pulikkal-central
+npx wrangler d1 create pulikkal-branch-pulikkal
+npx wrangler d1 create pulikkal-branch-branch2
+
+npx wrangler r2 bucket create pulikkal-files-pulikkal
+npx wrangler r2 bucket create pulikkal-files-branch2
+npx wrangler r2 bucket create pulikkal-backups
+```
+
+Each `d1 create` prints a `database_id`; copy it into `wrangler.jsonc`. A location hint for Asia can be given when creating (check with `npx wrangler d1 create --help`).
+
+Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pulikkal-branch-pulikkal-staging`, `pulikkal-branch-branch2-staging`, `pulikkal-files-pulikkal-staging`, `pulikkal-files-branch2-staging`. Production and staging use 6 of the 10 databases the free plan allows.
+
+### 4.3 `apps/api/wrangler.jsonc`
+
+```jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pulikkal-erp",
+  "main": "src/index.ts",
+  "compatibility_date": "<date of setup, 2025-04-01 or later>",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "APP_ORIGIN": "https://<APP_DOMAIN>",
+    "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
+    "SESSION_COOKIE_NAME": "sid"
+  },
+  "d1_databases": [
+    { "binding": "DB_CENTRAL",         "database_name": "pulikkal-central",         "database_id": "<id>", "migrations_dir": "migrations/central" },
+    { "binding": "DB_BRANCH_PULIKKAL", "database_name": "pulikkal-branch-pulikkal", "database_id": "<id>", "migrations_dir": "migrations/branch" },
+    { "binding": "DB_BRANCH_BRANCH2",  "database_name": "pulikkal-branch-branch2",  "database_id": "<id>", "migrations_dir": "migrations/branch" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES_PULIKKAL", "bucket_name": "pulikkal-files-pulikkal" },
+    { "binding": "FILES_BRANCH2",  "bucket_name": "pulikkal-files-branch2" }
+  ],
+  "env": {
+    "staging": {
+      "name": "pulikkal-erp-staging",
+      "assets": {
+        "directory": "../web/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"]
+      },
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "vars": {
+        "APP_ORIGIN": "https://<staging address>",
+        "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
+        "SESSION_COOKIE_NAME": "sid"
+      },
+      "d1_databases": [
+        { "binding": "DB_CENTRAL",         "database_name": "pulikkal-central-staging",         "database_id": "<id>", "migrations_dir": "migrations/central" },
+        { "binding": "DB_BRANCH_PULIKKAL", "database_name": "pulikkal-branch-pulikkal-staging", "database_id": "<id>", "migrations_dir": "migrations/branch" },
+        { "binding": "DB_BRANCH_BRANCH2",  "database_name": "pulikkal-branch-branch2-staging",  "database_id": "<id>", "migrations_dir": "migrations/branch" }
+      ],
+      "r2_buckets": [
+        { "binding": "FILES_PULIKKAL", "bucket_name": "pulikkal-files-pulikkal-staging" },
+        { "binding": "FILES_BRANCH2",  "bucket_name": "pulikkal-files-branch2-staging" }
+      ]
+    }
+  }
+}
+```
+
+Variables and bindings are not inherited by an environment, so the `staging` block repeats them. `assets` and `triggers` are repeated too so the file does not depend on inheritance rules.
+
+The binding names are fixed by `03`. `middleware/branch.ts` is the only code that reads the `DB_BRANCH_*` and `FILES_*` bindings (`02`, section 4).
+
+### 4.4 Secret
+
+```
+openssl rand -base64 32                       # make the value once; keep it for the VPS
+npx wrangler secret put GATEWAY_SECRET
+npx wrangler secret put GATEWAY_SECRET --env staging      # a different value
+```
+
+`GATEWAY_SECRET` is the only Worker secret. It is never written into `wrangler.jsonc`.
+
+### 4.5 Migrations
+
+Central first, then every branch database with the same branch files (`03`, section 7).
+
+```
+npx wrangler d1 migrations apply pulikkal-central --remote
+npx wrangler d1 migrations apply pulikkal-branch-pulikkal --remote
+npx wrangler d1 migrations apply pulikkal-branch-branch2 --remote
+```
+
+Staging: add `--env staging` and use the `-staging` database names.
+
+### 4.6 First Super Admin (seed command)
+
+The central seed migration creates the two `branches` rows. The first user is added by hand, once per environment:
+
+```
+pnpm --filter api seed:super-admin --email owner@gmail.com --name "Owner Name"
+pnpm --filter api seed:super-admin --email owner@gmail.com --name "Owner Name" --env staging
+```
+
+The script writes this statement to a temporary file and runs it with `npx wrangler d1 execute pulikkal-central --remote --file=<file>`:
+
+```sql
+INSERT INTO users (email, name, role, branch_id, staff_id, active, created_at)
+VALUES ('owner@gmail.com', 'Owner Name', 'super_admin', NULL, NULL, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+```
+
+The email is lower-cased. Every later user is added in the app (`EP-ADM-05`).
+
+### 4.7 Web address
+
+- **Domain on Cloudflare (recommended).** Add the domain to the Cloudflare account, then add to `wrangler.jsonc`: `"routes": [{ "pattern": "<APP_DOMAIN>", "custom_domain": true }]`.
+- **Free address.** Without a route the Worker is served at `https://pulikkal-erp.<account>.workers.dev`. That address is then `<APP_DOMAIN>`.
+
+### 4.8 Sign-in rate limit
+
+`12`, section 4 asks for 10 requests a minute per IP on `/api/auth/*`.
+
+1. Cloudflare dashboard → the domain → Security → WAF → Rate limiting rules → Create rule.
+2. Match: URI path starts with `/api/auth/`. Count by IP. Action: Block.
+3. Rate: 10 requests per minute. If the free plan offers only a 10-second window, use 5 requests per 10 seconds.
+
+Rate limiting rules belong to a domain. They are not available on a `workers.dev` address: verify at build time, and if the free address is used, enforce the limit in the Worker with Cloudflare's rate-limit binding instead.
+
+### 4.9 Check
+
+`https://<APP_DOMAIN>/api/health` (`EP-AUTH-06`) answers `{ "ok": true, … }` after the first deploy (section 6).
+
+## 5. Local development
+
+| Tool | Version |
+|---|---|
+| Node | 22 LTS (22.13 or later for the gateway) |
+| pnpm | Current, installed with `npm install -g pnpm` |
+| Wrangler | From the repository's dev dependencies (`npx wrangler`) |
+
+```
+pnpm install
+
+# API with local databases (SQLite files under apps/api/.wrangler)
+cd apps/api
+npx wrangler d1 migrations apply pulikkal-central --local
+npx wrangler d1 migrations apply pulikkal-branch-pulikkal --local
+npx wrangler d1 migrations apply pulikkal-branch-branch2 --local
+pnpm --filter api seed:super-admin --email you@gmail.com --name "You" --local
+npx wrangler dev                              # http://localhost:8787
+
+# Web app, in a second terminal
+pnpm --filter web dev                         # http://localhost:5173, proxies /api to http://localhost:8787
+
+# Tests
+pnpm test                                     # everything
+pnpm --filter api test                        # API only, runs in the Workers runtime with local D1
+```
+
+`apps/api/.dev.vars` (never committed) holds local values:
+
+```
+GATEWAY_SECRET=local-dev-secret
+APP_ORIGIN=http://localhost:5173
+```
+
+Google sign-in works on `http://localhost:5173` because that origin is listed in section 3. Use Chrome or Edge locally; they accept the `Secure` cookie on `localhost`.
+
+**Interface only, with no API** (frontend-first track, `17`):
+
+```
+pnpm dev:mock                                 # web app on the mock API, http://localhost:5173
+pnpm --filter web dev:mock --host             # the same, reachable from a phone on the same Wi-Fi
+pnpm --filter mobile start                    # Android app in mock mode: scan the code with Expo Go, or press a for an emulator
+pnpm e2e:mock                                 # end-to-end flows against mock mode
+```
+
+These need no Worker, no database, no Google client ID and no `.dev.vars` file. Nothing is uploaded: Expo's build service and an Expo account are not used in this track.
+
+**WhatsApp without a real number.** `apps/wa-gateway/.env` (never committed):
+
+```
+API_BASE_URL=http://localhost:8787/api
+GATEWAY_SECRET=local-dev-secret
+DATA_DIR=./.data
+LOG_LEVEL=debug
+MAX_JOBS=5
+WA_PROVIDER=fake
+```
+
+`pnpm --filter wa-gateway dev` then runs the gateway with `fake-provider.ts`: it reports every sender as connected, "sends" by writing a log line, and acks. `WA_PROVIDER` is `baileys` when unset. The fake provider is never used on the VPS.
+
+## 6. Deploying
+
+Deploys are made from a clean checkout of the main branch. Staging first, then production.
+
+| # | Step | Command (production; add `--env staging` and `-staging` names for staging) |
+|---|---|---|
+| 1 | Tests pass | `pnpm test` |
+| 2 | Migrations | Section 4.5, central then each branch |
+| 3 | Build the web app | `pnpm --filter web build` |
+| 4 | Deploy Worker and web app together | `cd apps/api && npx wrangler deploy` |
+| 5 | Smoke check | Open `/api/health`; sign in once; open the dashboard of each branch |
+
+Rules:
+
+- A migration must work with the Worker that is already live, because that Worker keeps serving between steps 2 and 4. Add columns and tables first; remove things only in a later release (`03`, section 7).
+- **Rollback:** `npx wrangler rollback` returns the Worker and its web app to the previous version (check with `npx wrangler rollback --help`). Migrations are forward-only and are not rolled back; this is why they must stay compatible with the previous version.
+- The `.exe` needs no release (`11`, section 10). Android screen changes go out with EAS Update (section 8).
+- The gateway is updated separately (section 7.7), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
+
+## 7. VPS for the WhatsApp gateway
+
+Ubuntu 24.04, 1 GB RAM. The gateway makes outbound HTTPS calls only; no port is opened for it.
+
+### 7.1 First login and users
+
+```bash
+# as root
+adduser deploy && usermod -aG sudo deploy
+mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/ && chown -R deploy:deploy /home/deploy/.ssh
+useradd --system --home /var/lib/wa-gateway --shell /usr/sbin/nologin wagw
+```
+
+`deploy` is the person's admin account. `wagw` runs the service and cannot log in.
+
+### 7.2 SSH keys only, firewall, updates
+
+```bash
+# /etc/ssh/sshd_config.d/10-hardening.conf
+PasswordAuthentication no
+PermitRootLogin no
+```
+
+```bash
+sudo systemctl restart ssh            # keep the current session open and test a new login first
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
+sudo ufw enable
+sudo apt update && sudo apt -y upgrade
+sudo apt -y install unattended-upgrades sqlite3 git
+```
+
+### 7.3 Node
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v                               # must print v22.13 or later
+sudo npm install -g pnpm
+```
+
+### 7.4 Code
+
+```bash
+sudo mkdir -p /opt/pulikkal && sudo chown deploy:deploy /opt/pulikkal
+git clone <repository address> /opt/pulikkal          # with a read-only deploy key
+cd /opt/pulikkal
+pnpm install --frozen-lockfile --filter wa-gateway...
+pnpm --filter wa-gateway build                        # produces apps/wa-gateway/dist/index.js
+```
+
+The repository holds no secrets, so a clone on the VPS is acceptable. The exact install and build commands are confirmed when the gateway package is created (verify at build time).
+
+### 7.5 Settings file
+
+`/etc/wa-gateway.env`:
+
+```
+API_BASE_URL=https://<APP_DOMAIN>/api
+GATEWAY_SECRET=<the value from section 4.4>
+DATA_DIR=/var/lib/wa-gateway
+LOG_LEVEL=info
+MAX_JOBS=5
+```
+
+```bash
+sudo chown root:root /etc/wa-gateway.env && sudo chmod 600 /etc/wa-gateway.env
+```
+
+### 7.6 Service
+
+`/etc/systemd/system/wa-gateway.service`:
+
+```ini
+[Unit]
+Description=Pulikkal Motor WhatsApp gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wagw
+Group=wagw
+WorkingDirectory=/opt/pulikkal/apps/wa-gateway
+EnvironmentFile=/etc/wa-gateway.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=5
+StateDirectory=wa-gateway
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`StateDirectory` creates `/var/lib/wa-gateway` owned by `wagw` with mode 700; it holds `sender-{id}.sqlite` and `journal.sqlite` (`06`, section 4.3).
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now wa-gateway
+systemctl status wa-gateway
+```
+
+The service starts by itself after a reboot and restarts 5 seconds after a crash.
+
+### 7.7 Logs and updates
+
+| Task | Command |
+|---|---|
+| Follow the log | `journalctl -u wa-gateway -f` |
+| Last hour | `journalctl -u wa-gateway --since "1 hour ago"` |
+| Limit log size | `/etc/systemd/journald.conf.d/size.conf` containing `[Journal]` and `SystemMaxUse=200M`, then `sudo systemctl restart systemd-journald` |
+| Update | `cd /opt/pulikkal && git pull && pnpm install --frozen-lockfile --filter wa-gateway... && pnpm --filter wa-gateway build && sudo systemctl restart wa-gateway` |
+
+A restart is safe: unsent jobs return to the queue after their 10-minute lease, and the journal stops a message from being sent twice (BR-WA-13, `06` section 4.3). Logs never contain message text; phone numbers show only the last 4 digits.
+
+### 7.8 Nightly copy of the session files
+
+`/usr/local/bin/wa-gateway-backup.sh` (mode 755):
+
+```sh
+#!/bin/sh
+set -eu
+dest=/var/backups/wa-gateway/$(date +%F)
+mkdir -p "$dest"
+for f in /var/lib/wa-gateway/*.sqlite; do
+  sqlite3 "$f" ".backup '$dest/$(basename "$f")'"
+done
+find /var/backups/wa-gateway -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
+```
+
+```bash
+sudo mkdir -p /var/backups/wa-gateway && sudo chown wagw:wagw /var/backups/wa-gateway && sudo chmod 700 /var/backups/wa-gateway
+echo '20 21 * * * wagw /usr/local/bin/wa-gateway-backup.sh' | sudo tee /etc/cron.d/wa-gateway-backup
+```
+
+Seven days are kept, on the VPS only. These files are the keys to the WhatsApp account and never leave the server. If the VPS is lost, the numbers are linked again by QR (one minute each).
+
+## 8. Android builds
+
+Work in `apps/mobile`. Screens and behaviour: `10`.
+
+```
+npm install -g eas-cli
+eas login
+eas build:configure
+```
+
+`eas.json` (keys checked against the EAS documentation at build time):
+
+```json
+{
+  "build": {
+    "development": { "developmentClient": true, "distribution": "internal", "channel": "development",
+                     "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<staging address>/api" } },
+    "preview":     { "distribution": "internal", "channel": "preview", "android": { "buildType": "apk" },
+                     "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<staging address>/api" } },
+    "production":  { "channel": "production", "autoIncrement": true,
+                     "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<APP_DOMAIN>/api" } }
+  }
+}
+```
+
+Each profile's `env` also sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`10`, section 2).
+
+| Purpose | Command | Result |
+|---|---|---|
+| Development build for test phones | `eas build --profile development --platform android` | APK with the developer menu; needed because Google sign-in does not run in Expo Go |
+| Trial build for staff, staging data | `eas build --profile preview --platform android` | APK shared by link |
+| Release build | `eas build --profile production --platform android` | App bundle for the Play Store. For a production APK before the Play Store, add a profile that copies `production` with `"android": { "buildType": "apk" }` |
+| Signing key fingerprint | `eas credentials` | SHA-1 to enter in section 3, step 4 |
+| Screen update without a new build | `eas update --channel production --message "what changed"` | Phones receive it at next launch (check flags with `eas update --help`) |
+
+A new build is needed only when a native library is added or the Expo SDK is upgraded.
+
+## 9. Backups and restore
+
+### 9.1 What exists
+
+| Layer | Covers | Keeps |
+|---|---|---|
+| D1 Time Travel (built in) | Each database, any minute | 7 days on the free plan |
+| Weekly export (below) | All three production databases as SQL files in `pulikkal-backups` | 12 weeks |
+| Gateway session copy (7.8) | WhatsApp link files | 7 days |
+
+Files in R2 (bill photos, documents) are **not** exported. Reasons: R2 already stores objects durably, the photos are supporting copies of paper the school keeps, and exporting several GB every week would be slow. This is an accepted risk; a copy job can be added later.
+
+### 9.2 Weekly export
+
+`.github/workflows/weekly-backup.yml`:
+
+```yaml
+name: weekly-backup
+on:
+  schedule:
+    - cron: "30 20 * * 6"        # Saturday 20:30 UTC = Sunday 02:00 IST
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global wrangler@4
+      - name: Export and upload
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          day=$(date -u +%F)
+          for db in pulikkal-central pulikkal-branch-pulikkal pulikkal-branch-branch2; do
+            wrangler d1 export "$db" --remote --output "$db.sql"
+            test -s "$db.sql"
+            gzip "$db.sql"
+            wrangler r2 object put "pulikkal-backups/$day/$db.sql.gz" --file "$db.sql.gz" --remote
+          done
+```
+
+- Repository secrets: `CLOUDFLARE_API_TOKEN` (permissions: D1 edit, Workers R2 Storage edit, for this account only) and `CLOUDFLARE_ACCOUNT_ID`.
+- It runs at night because an export blocks other requests to that database while it runs.
+- Keeping 12 weeks: an object lifecycle rule on `pulikkal-backups` that deletes objects after 84 days (Cloudflare dashboard → R2 → the bucket → Settings).
+- Flags of `r2 object put` are checked with `npx wrangler r2 object put --help`.
+- The backup files contain personal data. The bucket stays private and the repository stays private.
+
+### 9.3 Point-in-time restore (last 7 days)
+
+A restore overwrites the database in place.
+
+```
+npx wrangler d1 time-travel info pulikkal-branch-pulikkal
+npx wrangler d1 time-travel restore pulikkal-branch-pulikkal --timestamp=2026-12-20T04:30:00Z
+```
+
+The command prints a bookmark that undoes the restore. Time Travel cannot restore into a different database, so before overwriting, export the live database to a file (`npx wrangler d1 export <name> --remote --output before-restore.sql`); that file can be loaded into a scratch database to compare counts, or used to put the current state back. Use runbook 11.7.
+
+### 9.4 Restore drill (before go-live, then every 6 months)
+
+1. Download last week's file: `npx wrangler r2 object get pulikkal-backups/<date>/pulikkal-branch-pulikkal.sql.gz --file drill.sql.gz --remote`, then `gunzip drill.sql.gz`.
+2. `npx wrangler d1 create pulikkal-restore-test`
+3. `npx wrangler d1 execute pulikkal-restore-test --remote --file=drill.sql`
+4. Run on both the scratch and the live database and compare:
+   ```sql
+   SELECT 'students', COUNT(*) FROM students UNION ALL
+   SELECT 'payments', COUNT(*) FROM payments UNION ALL
+   SELECT 'class_log', COUNT(*) FROM class_log UNION ALL
+   SELECT 'transactions', COUNT(*) FROM transactions UNION ALL
+   SELECT 'paid_total', SUM(paid_paise) FROM students;
+   ```
+   Live numbers may be higher by what was entered since the export; nothing may be lower.
+5. `npx wrangler d1 delete pulikkal-restore-test`
+6. Write the date and result in `16-decisions-log.md`.
+
+**Verify in the first drill:** the export must create triggers after it inserts the rows. If triggers came first, importing payments would run them again and double the cached totals. If the drill shows that, restore by loading the file without its `CREATE TRIGGER` statements and then applying `branch/0002_triggers.sql`.
+
+## 10. Monitoring
+
+| How often | Look at | Where | Act when |
+|---|---|---|---|
+| Daily | Alerts (`BR-DSH-07`) | Dashboard of each branch, Super Admin overview | Any red alert |
+| Daily | WhatsApp sender status, sent today against the limit, gateway last pull | Admin → WhatsApp (`EP-ADM-10`) | Not connected, paused, or last pull older than 3 minutes |
+| Weekly | Worker requests per day (limit 100,000) | Cloudflare → Workers → `pulikkal-erp` → Metrics | Above 60,000 |
+| Weekly | D1 rows read (5,000,000 a day), rows written (100,000 a day), size (500 MB) per database | Cloudflare → D1 → each database → Metrics | Above 60% of any limit |
+| Weekly | R2 size (10 GB) | Cloudflare → R2 | Above 6 GB |
+| Weekly | Latest folder in `pulikkal-backups` is from last Sunday; the Action is green | R2, GitHub Actions | Missing |
+| Weekly | VPS disk and service | `df -h`, `systemctl status wa-gateway` | Disk above 80%, service not active |
+| Monthly | Cancelled payments report; audit log sample | Reports → `voids`; Audit | Anything unexplained |
+
+The first full check against the free limits is task `P8-T06`.
+
+## 11. Runbooks
+
+### 11.1 WhatsApp disconnected (`WA_DISCONNECTED`)
+1. Check the phone with that SIM: it has internet and WhatsApp opens.
+2. Admin → WhatsApp: read the sender's status.
+3. `disconnected`: wait 2 minutes; the gateway reconnects by itself. If not, restart it (11.3, step 3).
+4. `logged_out`: press **Link**, scan the QR with the phone (BR-WA-02), then un-pause the sender.
+5. Waiting messages go out by themselves inside the limits. For anything urgent meanwhile, use "Open in WhatsApp" on the message (BR-WA-18).
+
+### 11.2 Number banned
+1. Confirm on the phone: WhatsApp shows that the account is banned.
+2. Pause the sender. Do not keep relinking the same number.
+3. Ask for a review inside WhatsApp on the phone.
+4. Add a new sender, link a different SIM, and set its daily limit to 30 for the first week (BR-WA-39).
+5. Point the branch to the new sender (`EP-ADM-03`). Waiting messages follow it (BR-WA-04).
+6. Look at the `messages` report for what was being sent, and lower the limits.
+
+### 11.3 Gateway offline (`WA_GATEWAY_OFFLINE`)
+1. `ssh deploy@<VPS_HOST>`; if the server does not answer, restart it from the VPS provider's panel.
+2. `systemctl status wa-gateway` and `journalctl -u wa-gateway -n 100`.
+3. `sudo systemctl restart wa-gateway`.
+4. Common causes in the log: 401 from the API (wrong `GATEWAY_SECRET`, see 11.8), disk full (`df -h`), API address wrong.
+5. Confirm "last pull" on Admin → WhatsApp is under a minute old.
+
+### 11.4 Daily limit reached
+1. Nothing is lost: the rest goes out tomorrow from the start of sending hours.
+2. Send the few urgent ones by hand with "Open in WhatsApp".
+3. Raise `per_day` only in small steps over days (`EP-ADM-13`); a sudden jump is what gets numbers banned.
+
+### 11.5 A staff member left
+1. Admin → Users: switch the user off (`EP-ADM-06`). All their sessions end at once.
+2. In the branch: Staff → mark inactive (`EP-STF-04`).
+3. If they were an instructor: move their students to another instructor (`EP-STU-04`).
+4. Settle any pending salary (`EP-STF-07`).
+
+### 11.6 A wrong payment was recorded
+1. Open the payment's receipt → **Cancel** with the reason (`EP-PAY-05`, BR-FEE-06). The student is told (BR-WA-42).
+2. Record the correct payment (`EP-PAY-02`).
+3. Nobody edits the database by hand, ever.
+
+### 11.7 Restoring a database
+1. Tell staff to stop entering data. Super Admin presses **Pause all** for WhatsApp (`EP-ADM-16`).
+2. Decide the moment to return to and note what was entered after it (it must be re-entered).
+3. Within 7 days: section 9.3. Older: load the weekly file into a **new** database (9.4, steps 1 to 3), put its `database_id` in `wrangler.jsonc` in place of the damaged one, deploy.
+4. Check counts and one known student. Open the dashboard: no `RECONCILE_MISMATCH` alert after the next nightly check.
+5. Un-pause WhatsApp. Record what happened in `16-decisions-log.md`.
+
+### 11.8 Rotating `GATEWAY_SECRET`
+1. `openssl rand -base64 32`
+2. `npx wrangler secret put GATEWAY_SECRET` (in `apps/api`).
+3. On the VPS: edit `/etc/wa-gateway.env`, then `sudo systemctl restart wa-gateway`.
+4. Between steps 2 and 3 the gateway is refused and messages wait. Confirm "last pull" is fresh.
+
+### 11.9 Adding a third branch
+1. Create its database and bucket (4.2); add both bindings to `wrangler.jsonc` for production and staging.
+2. Apply the branch migrations to the new database (4.5); deploy.
+3. Super Admin adds the branch with slug, name, code prefix and the two binding names (`EP-ADM-02`); see `02`, section 4.4.
+4. Add its users; set its profile, fees and WhatsApp sender.
+5. Add the database to the weekly backup list (9.2). The Android app needs no change: it takes its branches from `EP-AUTH-04`.
+
+### 11.10 Free limit reached (`SERVICE_LIMIT`)
+1. Users see "The system has reached today's free usage limit". It clears by itself at 00:00 UTC (5:30 am IST).
+2. Cloudflare → D1 and Workers metrics: find which limit was hit.
+3. If it was Worker requests, raise the gateway's poll interval to 30 seconds (`02`, section 10).
+4. If it happens twice, move to the Cloudflare paid plan (US$5 a month) in the dashboard. No code change.
+
+## 12. Go-live order
+
+1. Staging passes the owner's acceptance script (`13`).
+2. Production databases, buckets, secret and migrations are in place; the owner is seeded as Super Admin (section 4).
+3. Production deploy and smoke check (section 6).
+4. Super Admin sets each branch's profile (name, short name, address, phone), licence classes and fees, class defaults; adds staff records and their logins.
+5. `data-migration` imports the existing students in opening mode for each branch (BR-IMP-07) and compares totals with the school's sheet.
+6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone.
+7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.
+8. Weekly backup has run once; the restore drill is done (9.4).
+9. The `.exe` is installed on office PCs and the APK on staff phones; each person signs in.
+10. First day: new students and payments go into the system. At closing, the owner compares the dashboard with cash in hand.
+11. After one week: raise WhatsApp limits step by step; check usage against the free limits (`P8-T06`).
+
+## 13. Points to verify at build time
+
+| # | Point |
+|---|---|
+| 1 | Wrangler option names: `d1 create` location hint, `d1 execute --file`, `d1 export --output`, `r2 object put` and `get` with `--remote`, `rollback` |
+| 2 | Which `wrangler.jsonc` keys an environment inherits (the example repeats everything to be safe) |
+| 3 | Free-plan rate limiting: the available time window, and that rules cannot be used on a `workers.dev` address |
+| 4 | That a rollback returns the web app assets together with the Worker |
+| 5 | Current names of the Google Cloud console menus |
+| 6 | The NodeSource install script still provides Node 22.13 or later on Ubuntu 24.04 |
+| 7 | The gateway's install and build commands in a pnpm workspace |
+| 8 | `eas.json` keys, `eas update` flags and the free build allowance |
+| 9 | The order of rows and triggers in a `wrangler d1 export` file (9.4) |
+| 10 | R2 lifecycle rule for 84-day deletion is available on the free plan |
+| 11 | All prices in section 2 |

@@ -1,0 +1,149 @@
+# 00 · Index and conventions
+
+Pulikkal Motor Driving School ERP: web software, Windows `.exe`, native Android app, one backend, two branches in separate databases, WhatsApp automation.
+
+This folder is the single source of truth. If code and a document disagree, the document wins until the document is changed (see "Changing a decision" below).
+
+## 1. Reading order
+
+| # | File | Read it when |
+|---|---|---|
+| 00 | `00-index.md` | First. Conventions, glossary, IDs |
+| 01 | `01-product-requirements.md` | To know what the product does and for whom |
+| 02 | `02-architecture.md` | Before writing any code |
+| 03 | `03-data-model.md` | Before touching a table, query or migration |
+| 04 | `04-business-rules.md` | Before implementing any behaviour |
+| 05 | `05-api-reference.md` | Before writing or calling an endpoint |
+| 06 | `06-whatsapp-automation.md` | Before touching anything that sends a message |
+| 07 | `07-design-system.md` | Before building any UI component |
+| 08 | `08-motion-and-react-bits.md` | Before adding any animation |
+| 09 | `09-web-app-screens.md` | Before building a web screen |
+| 10 | `10-mobile-app.md` | Before building an Android screen |
+| 11 | `11-desktop-app.md` | Before touching the `.exe` |
+| 12 | `12-security-and-permissions.md` | Before any route, and at every review |
+| 13 | `13-testing-and-qa.md` | Before calling a task done |
+| 14 | `14-build-plan.md` | To find the next task |
+| 15 | `15-setup-deploy-operations.md` | To set up, deploy, back up, restore |
+| 16 | `16-decisions-log.md` | To see why something is the way it is |
+| 17 | `17-frontend-first.md` | Before building any screen while the frontend-first track is open |
+| — | `agents/README.md` | To know which agent does what |
+
+## 2. Which file owns which fact
+
+A fact is written in exactly one place. Other files refer to it by ID.
+
+| Fact | Owner |
+|---|---|
+| Tables, columns, indexes, triggers, enums, ID formats | 03 |
+| Behaviour rules (`BR-…`) except WhatsApp | 04 |
+| WhatsApp rules (`BR-WA-…`), templates, gateway protocol | 06 |
+| Endpoint contracts (`EP-…`), error codes, data shapes, roles allowed on each endpoint | 05 |
+| Role principles, field visibility, threats, audit actions | 12 |
+| Tokens and components (`CMP-…`) | 07 |
+| Animation values | 08 |
+| Web screens (`SCR-…`) | 09 |
+| Android screens (`MOB-…`) | 10 |
+| Test cases (`T-…`) | 13 |
+| Tasks (`P#-T##`) | 14 |
+| Decisions (`D-…`) | 16 |
+| The mock API, mock mode in each app, the `[m]` mark | 17 |
+| Order of the frontend-first stages (`F##`) | 14, section 16 |
+
+## 3. ID scheme
+
+| Prefix | Meaning | Example |
+|---|---|---|
+| `BR-<AREA>-NN` | Business rule. Areas: `STU`, `CLS`, `FEE`, `GRP`, `SAF`, `TXN`, `SAL`, `IMP`, `DSH`, `WA` | `BR-FEE-02` |
+| `EP-<AREA>-NN` | Endpoint. Areas: `AUTH`, `ADM`, `SET`, `DASH`, `STU`, `CLS`, `PAY`, `GRP`, `SAF`, `TXN`, `STF`, `REP`, `WA`, `FILE`, `AUD`, `GW` | `EP-PAY-02` |
+| `SCR-<NAME>` | Web screen | `SCR-STUDENT-PROFILE` |
+| `MOB-<NAME>` | Android screen | `MOB-CLASS-TAP` |
+| `CMP-<Name>` | UI component | `CMP-Button` |
+| `M-<name>` | Motion pattern (`08`) | `M-class-tick` |
+| `T-<AREA>-NN` | Test case | `T-FEE-04` |
+| `P#-T##` | Build task (phase, task) | `P3-T05` |
+| `D-NNN` | Decision | `D-021` |
+| `F##` | Stage of the frontend-first track | `F09` |
+| `V-N` | Point to verify at build time (section 7) | `V-6` |
+
+IDs are never reused or renumbered. A removed item keeps its ID with the word "Removed" and the decision that removed it.
+
+## 4. Glossary
+
+| Term | Meaning |
+|---|---|
+| Branch | One physical school location with its own database and file bucket. Two exist: `pulikkal` and `branch2` (placeholder name until the owner gives the real one) |
+| Central database | Small database holding branches, users, sessions and WhatsApp senders. No student or money data |
+| Branch database | Holds everything about one branch: students, payments, classes, groups, staff, money, messages |
+| Super Admin | The owner. Sees both branches, manages users, WhatsApp numbers, templates and limits |
+| Branch Staff (`staff`) | Office staff of one branch. Everything inside that branch, including money |
+| Instructor | Sees only students assigned to them and marks classes. No money screens |
+| Licence Only | Student who uses the school only for the licence process |
+| Learning | Student who also takes driving classes: 25 classes of 4 hours by default |
+| Learner's test | The MVD learner's licence test. Students prepare with the MVD LEADS app |
+| Batch period | A start date and end date typed by staff. It produces two WhatsApp groups, one for male and one for female students |
+| Group | One WhatsApp group belonging to a batch period |
+| Road Safety Class | A mandatory class (not an exam), mostly on Wednesday or Sunday. Name is editable |
+| Test date | The student's driving test date. The full fee must be cleared before it |
+| Opening figure | Amount already paid or classes already done by a student who existed before go-live |
+| Sender | One WhatsApp number linked to the gateway |
+| Gateway | Node service on a VPS that holds the WhatsApp link and sends messages |
+| Outbox | Table of messages waiting to be sent, one per branch database |
+| Void / cancel | Marking a payment or transaction as cancelled with a reason. The row stays |
+| Business date | A calendar date in Indian Standard Time (UTC+5:30), written `YYYY-MM-DD` |
+| Paise | Money unit used in storage: 1 rupee = 100 paise, always an integer |
+| Mock API | A stand-in for the API that runs inside the app and answers with sample data (`17`). Used while the interface is built first, and afterwards in web component tests |
+| Mock mode | The web or Android app running on the mock API, with no server |
+| `[m]` | Mark in the build plan: the task works on the mock API and has not yet been checked on the real API |
+
+## 5. Writing conventions used in these files
+
+- Money in storage and in the API is integer paise in fields ending `_paise`. Screens show rupees as `₹5,000` (Indian grouping, no decimals when the amount is whole).
+- Dates that staff choose are business dates (`YYYY-MM-DD`, IST). Moments recorded by the system are UTC ISO strings ending in `Z`.
+- Phone numbers are stored as 10 digits without country code. WhatsApp targets add `91` in front.
+- `MUST` means the build is wrong without it. `SHOULD` means do it unless a written decision says otherwise.
+- Field and table names are written exactly as they must appear in code.
+
+## 6. Changing a decision
+
+1. Add a row to `16-decisions-log.md` with the next `D-` number, the date, the new decision and the reason.
+2. Edit the one file that owns the fact (table in section 2).
+3. Search the other files for the old value and fix any reference.
+4. If the change alters a table, an endpoint or a rule, add or update the matching test case in 13 and the task in 14.
+
+Agents do this through the `doc-change` skill. No agent changes behaviour in code first and documents it later.
+
+## 7. Verify at build time
+
+These points could not be confirmed from documentation. Each has a planned fallback, and the task that must settle it.
+
+| # | Point | Fallback | Settled in |
+|---|---|---|---|
+| V-1 | Whether WhatsApp accepts creating a group with no other member | Use the branch's `first_member_phone` setting as the first member | `P5-T02` |
+| V-2 | Maximum number of statements D1 accepts in one `batch()` | Import commits use chunks of 50 rows; lower the chunk size if rejected | `P2-T07` |
+| V-3 | Current Expo SDK version and its New Architecture default | Use the latest stable SDK on the day the mobile app is started | `P7-T01` |
+| V-4 | `read-excel-file` works in the Vite build for `.xlsx` import | Accept `.csv` only and tell staff to "Save as CSV" in Excel | `P2-T06` |
+| V-5 | Whether React Bits Pro components run on Vite (they are made for Next.js) | Not needed: Pro is reference only (D-031) | — |
+| V-6 | Whether Google sign-in from the system browser reliably redirects to `http://127.0.0.1:<port>` on locked-down office PCs | Show the hand-off code on screen for the user to paste into the app | `P1-T12` |
+| V-7 | `groupCreate` returns the group ID in `id` or `gid` in the installed Baileys version | Read both | `P5-T02` |
+| V-8 | How WhatsApp's 14-day (phone unused) and 30-day (device inactive) logout rules interact | Tell the owner to open WhatsApp on the phone at least once a week | `P4-T10` |
+| V-9 | Whether serving the web app as Worker static assets counts toward the 100,000 requests per day | No action unless the daily limit is approached; then move assets to Cloudflare Pages | `P8-T06` |
+| V-10 | Interface library details marked "(check)" in `07` and `08`: Tailwind 4 theme syntax, `@fontsource` and shadcn component names, some lucide icon names, each React Bits component's dependencies and reduced-motion support | Use the nearest equivalent and record what changed in the task report | Phase 1 design-system and motion tasks |
+| V-11 | Command flags and configuration keys listed as "verify at build time" at the end of `10`, `11` and `15` (Wrangler, Tauri 2, EAS, Expo plugins) | Check with the tool's own help or current documentation before running | The task that first uses each command |
+| V-12 | Whether a Cloudflare rate-limiting rule is available for `/api/auth/*` on the free plan and on a `workers.dev` address | Run without it until a custom domain is attached (`15`, section 4) | `P1-T01` |
+| V-13 | Whether a `wrangler d1 export` file creates triggers before inserting rows, which would double the cached totals on restore | The restore drill checks the caches first and, if needed, loads data before triggers (`15`, section 9) | The backup and restore-drill task in Phase 8 |
+| V-14 | Contrast ratios in `07` were worked out by hand | Re-run them with a contrast tool and adjust the darker text shades if any pair is below 4.5:1 | Phase 1 design-system tasks |
+| V-15 | Whether pnpm's default install layout works with the chosen Expo SDK | Set `node-linker=hoisted` in `.npmrc` | Decided in `P0-T01` before the first install; confirmed in `P7-T01` |
+| V-16 | Whether Vite and Metro leave the mock package out of a production or release bundle when the mode flag is not `mock` | Point the package name at an empty module outside mock mode (bundler alias) | `P0-T13` for the web, `P7-T01` for Android; case T-MOCK-03 |
+| V-17 | Whether every library of `10` section 2 except Google sign-in is present in Expo Go for the chosen SDK, so that mock mode runs there | Run mock mode in an emulator with a development build made from a copy of the repository in a path without spaces | `P7-T01` |
+| V-18 | Whether Expo loads `.env.development` for `expo start` | Put the same line in `.env.local`, which is not committed | `P7-T01` |
+| V-19 | Whether `adb shell wm size`, `adb shell wm density` and `adb shell settings put system font_scale` behave as written on the test phone or emulator | Use two real phones or two emulator profiles, and the phone's own font setting | `P7-T15` |
+| V-20 | Whether `pnpm --filter web` selects the package `@pulikkal/web` (a name given without its scope) | Write the full package name in the scripts and in `AGENTS.md` | `P0-T01` |
+
+## 8. Placeholders
+
+| Placeholder | Meaning | Who supplies it |
+|---|---|---|
+| `branch2` | Slug and name of the second branch | Owner |
+| `<APP_DOMAIN>` | Web address of the system, for example `app.example.in` | Owner (or the free `workers.dev` address) |
+| `<GOOGLE_WEB_CLIENT_ID>` | Google OAuth client ID of type "Web application" | Created in `P1-T01` |
+| `<VPS_HOST>` | Address of the WhatsApp server | Owner rents it before Phase 4 |

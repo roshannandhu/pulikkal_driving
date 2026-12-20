@@ -1,0 +1,119 @@
+# 01 · Product requirements
+
+## 1. Purpose
+
+Pulikkal Motor Driving School (since 2011) runs two branches. Today student records, fees, class counts, staff salary, petrol and WhatsApp messages are handled by hand. This system replaces that with one tool that:
+
+- keeps each branch's data in its own database, never mixed;
+- lets the owner see both branches from one place;
+- tells every student on WhatsApp what they paid and what they still owe;
+- shows how much money came in and went out each month.
+
+## 2. Who uses it
+
+| Role | Who | Devices | Can do |
+|---|---|---|---|
+| Super Admin (`super_admin`) | Owner | Web, `.exe`, Android | Everything in both branches; users; WhatsApp numbers, templates, limits |
+| Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money |
+| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class. No fees, no money, no other students |
+
+Students do not log in. They only receive WhatsApp messages.
+
+Exact permissions: `12-security-and-permissions.md`.
+
+## 3. Modules
+
+| # | Module | Summary |
+|---|---|---|
+| M1 | Sign-in and branches | Google sign-in button; a login page per branch; Super Admin switches between branches |
+| M2 | Students | Two types (Licence Only, Learning); single and bulk add; profile; documents; licence stages; learner's test passed; test date; archive |
+| M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; full history |
+| M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders |
+| M5 | Groups | Batch periods that create a male and a female WhatsApp group; placement after the learner's test; invite links |
+| M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
+| M7 | Money | Expenses by category, petrol log, other income |
+| M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |
+| M9 | Dashboards and reports | Branch dashboard, Super Admin overview of both branches, reports with CSV export and print |
+| M10 | WhatsApp automation | Linked numbers, templates in Malayalam, automatic and manual messages, safety limits, message log |
+| M11 | Administration | Users, branches, settings, audit history |
+
+## 4. User stories
+
+Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, file 09) that deliver it.
+
+### 4.1 Super Admin
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-A1 | I sign in with Google and see both branches side by side: students, income, expenses, net, pending fees | `EP-ADM-07`, `SCR-ADMIN-OVERVIEW` |
+| US-A2 | I open either branch and work in it exactly as its staff would | `SCR-SHELL` branch switcher |
+| US-A3 | I add a staff member's Gmail, choose role and branch, and can switch the account off at any time | `EP-ADM-05`, `EP-ADM-06`, `SCR-ADMIN-USERS` |
+| US-A4 | I link a WhatsApp number by scanning a QR code and choose which branch uses which number | `BR-WA-01..04`, `SCR-ADMIN-WA` |
+| US-A5 | I edit the wording of every WhatsApp message in Malayalam, preview it, and switch each one on or off | `BR-WA-20..24`, `SCR-WA-TEMPLATES` |
+| US-A6 | I set limits (per hour, per day, gap, hours) so the number is not banned, and I can pause everything with one switch | `BR-WA-30..38`, `SCR-ADMIN-WA` |
+| US-A7 | I see every cancelled payment and refund with who did it and why | `EP-REP-01` kind `voids`, `SCR-REPORTS` |
+| US-A8 | I see who changed what and when | `EP-AUD-01`, `SCR-AUDIT` |
+
+### 4.2 Branch Staff
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-S1 | I add a student as Licence Only or Learning in under a minute | `BR-STU-01..06`, `SCR-STUDENT-FORM` |
+| US-S2 | I add many students at once from an Excel or CSV file and see which rows are wrong before saving | `BR-IMP-01..09`, `SCR-BULK-IMPORT` |
+| US-S3 | I record a payment and the student gets a WhatsApp message with the amount, total paid and balance | `BR-FEE-02..05`, `SCR-PAYMENT-FORM` |
+| US-S4 | I cancel a wrong payment with a reason; the student is told | `BR-FEE-06` |
+| US-S5 | I see who still owes money, sorted by how close their test is, and remind one student or all of them | `BR-FEE-10..14`, `SCR-DUES` |
+| US-S6 | I mark students as "learner's test passed" and they are put in the right WhatsApp group and sent the link | `BR-STU-11`, `BR-GRP-03..04` |
+| US-S7 | I type a start and end date and the software creates the male and female WhatsApp groups | `BR-GRP-01..02`, `SCR-GROUPS` |
+| US-S8 | I create a Road Safety Class, the students are reminded personally, and I tick who came | `BR-SAF-01..09`, `SCR-SAFETY` |
+| US-S9 | I enter an expense or a petrol bill with a photo | `BR-TXN-01..07`, `SCR-MONEY` |
+| US-S10 | I pay a salary or an advance and see what is still pending for each staff member | `BR-SAL-01..06`, `SCR-STAFF` |
+| US-S11 | I see this month's income, expenses and net for my branch | `BR-DSH-01..06`, `SCR-DASH` |
+| US-S12 | I print or share a receipt | `SCR-RECEIPT` |
+
+### 4.3 Instructor
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-I1 | I see only my students with their class count | `BR-STU-13`, `MOB-MY-STUDENTS` |
+| US-I2 | After a class I tap +1 once and it is saved with my name and the time | `BR-CLS-02`, `MOB-CLASS-TAP` |
+| US-I3 | If I tapped by mistake I reduce by one and give a reason | `BR-CLS-04` |
+
+## 5. Requirements that apply everywhere
+
+| ID | Requirement |
+|---|---|
+| NFR-1 | A branch user can never read or change another branch's data. Proven by an automated test for every route (`T-ISO-…`) |
+| NFR-2 | Money and class counts can always be traced: nothing is edited silently or deleted |
+| NFR-3 | A payment, expense or class entry is saved even when WhatsApp is down |
+| NFR-4 | Every screen works from 360 px to 1920 px wide with no sideways scrolling |
+| NFR-5 | Screens appear within 2 seconds on a 4G phone; a tap gives visible feedback within 100 ms |
+| NFR-6 | All apps need internet. When offline they say so and never queue a money or class change silently |
+| NFR-7 | Runs on free plans (Cloudflare) plus one small VPS; documented behaviour when a free limit is near |
+| NFR-8 | The interface is in English. WhatsApp messages are in Malayalam |
+| NFR-9 | Weekly backups, and a restore that has been tried before go-live |
+| NFR-10 | Usable with keyboard only on desktop; text contrast at least 4.5:1; touch targets at least 44 px on phones |
+
+## 6. Out of scope for the first build
+
+| Item | Note |
+|---|---|
+| Student login or student app | Students only receive WhatsApp |
+| Vehicle register, insurance and service reminders | Petrol entries carry a vehicle number; nothing more |
+| Class timetable and slot booking | Only the count of completed classes is tracked |
+| Staff leave and attendance | — |
+| Official WhatsApp Cloud API | The sending code sits behind a provider interface so it can be added |
+| iOS app | Same Android code base later |
+| Push notifications | — |
+| Offline mode | — |
+| Dark theme | Light only (D-033) |
+| Reading or answering replies from students | Replies arrive on the phone as normal |
+| Online fee payment | Payments are recorded by staff |
+
+## 7. Success checks at go-live
+
+1. A staff member of one branch cannot open any record of the other branch, by any route.
+2. Recording a payment produces a WhatsApp message on a real phone within the safety limits.
+3. For a sample week, the dashboard's income and expenses equal a hand count.
+4. The existing student list is imported with opening paid amounts and class counts, and the totals match the school's own sheet.
+5. An instructor completes "open app, find student, +1 class" in under 10 seconds.

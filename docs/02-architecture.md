@@ -1,0 +1,357 @@
+# 02 · Architecture
+
+## 1. System at a glance
+
+```
+ Web browser            Windows .exe (Tauri shell)        Android app (Expo)
+ https://<APP_DOMAIN>   loads https://<APP_DOMAIN>        native screens
+        \                        |                              /
+         \---- cookie session ---+------ bearer token ---------/
+                                 |
+              Cloudflare Worker "pulikkal-erp"
+   ┌──────────────────────────────────────────────────────────────┐
+   │ static assets: the built web app (served without running code)│
+   │ /api/*  →  Hono app                                           │
+   │   error → security headers → session → role → BRANCH RESOLVER │
+   │   → module routes → services → database                       │
+   │ scheduled(): every 5 minutes → reminders, housekeeping        │
+   └───────┬─────────────────┬─────────────────────┬──────────────┘
+           │                 │                     │
+   D1 pulikkal-central   D1 pulikkal-branch-    D1 pulikkal-branch-
+   users, sessions,      pulikkal               branch2
+   branches, senders     (all branch data)      (identical schema)
+                         R2 pulikkal-files-     R2 pulikkal-files-
+                         pulikkal               branch2
+           ▲
+           │ HTTPS, outbound only, shared secret
+   WhatsApp gateway (Node 22 + Baileys) on a small VPS
+   one WhatsApp session per linked number
+```
+
+One Worker serves both the web app and the API from the same origin. That removes CORS and lets the web app and the `.exe` use an ordinary `HttpOnly` cookie.
+
+## 2. Technology choices
+
+| Part | Choice | Reason |
+|---|---|---|
+| Runtime | Cloudflare Workers (free plan) | No server to run; sits beside the databases |
+| API framework | Hono | Small, typed, made for Workers |
+| Databases | Cloudflare D1 (SQLite), three databases | Free, and each branch is a physically separate database |
+| Query layer | Drizzle ORM for typed queries; hand-reviewed SQL migration files | Types without hiding SQL; triggers are plain SQL |
+| Validation | Zod schemas in `packages/shared`, used by API, web and Android | One definition of every request and response |
+| Files | Cloudflare R2, one bucket per branch | Private, cheap, isolated |
+| Web | React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui primitives, React Router 7, TanStack Query 5, react-hook-form, Recharts, lucide icons, `motion`, `qrcode` (drawing the linking QR), `read-excel-file` (import, V-4) | See `07` and `08` |
+| Desktop | Tauri 2 shell that loads the live web app | Always the latest version; tiny installer |
+| Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query | Native app from TypeScript; iOS later from the same code |
+| WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
+| Tests | Vitest with the Workers pool (API), Vitest + Testing Library (web), Playwright (end to end) | See `13` |
+| Package manager | pnpm workspaces | One repository, shared code |
+| Dev tooling | ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, `@types/node` | Workspace lint, custom rules (`T-ISO-06`, S5), formatting, and Node/Vitest types (D-065) |
+
+Libraries deliberately not used: GSAP, three.js, any WebGL background, a server-side PDF or Excel generator, a date library, a global state library, an ORM migration generator that hides SQL.
+
+The complete dependency list of each app is in its own document: web in `07` and `08`, Android in `10` section 2, Windows in `11`, gateway in `06` section 12. A package named in none of them needs the `architect`'s approval and a row in `16`.
+
+## 3. Repository layout
+
+```
+/                               repository root (E:\IMP PROJECT 2\driving)
+├── AGENTS.md                   rules every AI agent loads
+├── CLAUDE.md                   imports AGENTS.md for Claude Code
+├── plan.md                     one-page overview
+├── docs/                       this specification
+├── .agents/                    Antigravity: agents, rules, skills
+├── .claude/agents/             Claude Code agent wrappers
+├── driving-school-demo/        old static demo, reference only, never deployed
+├── e2e/                        Playwright end-to-end tests
+├── ops/                        systemd unit, backup workflow helpers, go-live migration files
+├── package.json  pnpm-workspace.yaml  tsconfig.base.json  .gitignore  .editorconfig
+├── packages/
+│   ├── mock-api/               stand-in for the API: frontend-first track and web component tests (17)
+│   │   └── src/                handle.ts, install.ts, routes/, store.ts, seed.ts, controls.ts
+│   └── shared/
+│       └── src/
+│           ├── schemas/        Zod schemas, one file per module (students.ts, payments.ts …)
+│           ├── types.ts        types inferred from the schemas
+│           ├── client.ts       typed fetch client used by web and Android
+│           ├── errors.ts       error codes and English messages
+│           ├── permissions.ts  the permission table (single copy, used by API and tests)
+│           ├── money.ts        paise helpers, formatINR
+│           ├── phone.ts        cleanIndianPhone, isValidIndianPhone, formatPhoneDisplay
+│           ├── dates.ts        todayIST, addDays, monthOf, formatDate
+│           ├── status.ts       paymentStatus (BR-FEE-08), classStatus (BR-CLS-09)
+│           ├── templates.ts    WhatsApp template renderer (BR-WA-21..23)
+│           ├── template-defaults.ts  the nine default Malayalam template bodies (06 §6)
+│           ├── csv.ts          parseCSVText, autoMapHeaders, toCSV
+│           └── tokens.ts       colours, spacing, radii, durations for web and Android
+├── apps/
+│   ├── api/
+│   │   ├── wrangler.jsonc
+│   │   ├── migrations/central/NNNN_name.sql
+│   │   ├── migrations/branch/NNNN_name.sql
+│   │   ├── scripts/            seed and maintenance scripts
+│   │   ├── test/               isolation and role matrix suites, fixtures
+│   │   └── src/
+│   │       ├── index.ts        Hono app, route mounting, scheduled()
+│   │       ├── env.ts          binding types
+│   │       ├── middleware/     error.ts, headers.ts, session.ts, role.ts, branch.ts, idempotency.ts, gateway-auth.ts
+│   │       ├── db/             central.schema.ts, branch.schema.ts, client.ts
+│   │       ├── lib/            ids.ts, time.ts, google.ts, session.ts, r2.ts, audit.ts
+│   │       ├── modules/        auth/ admin/ settings/ dashboard/ students/ classes/ payments/
+│   │       │                   groups/ safety/ transactions/ staff/ reports/ files/ audit/
+│   │       │                   (each: routes.ts, service.ts, queries.ts, *.test.ts)
+│   │       └── wa/             outbox.ts, enqueue.ts, limits.ts, scheduler.ts, gateway.routes.ts, wa.routes.ts
+│   ├── web/
+│   │   ├── index.html  vite.config.ts  components.json
+│   │   └── src/
+│   │       ├── app/            router.tsx, providers.tsx, guards.tsx
+│   │       ├── components/ui/  design-system primitives (07)
+│   │       ├── components/motion/  animation primitives (08)
+│   │       ├── components/shell/   sidebar, top bar, bottom nav, branch switcher
+│   │       ├── dev/            developer pages, present only in development and mock mode (17)
+│   │       ├── features/<module>/  pages, components, hooks per module (09)
+│   │       ├── lib/            api.ts (client instance), format.ts
+│   │       └── styles/         tokens.css, globals.css
+│   ├── desktop/
+│   │   ├── src-tauri/          tauri.conf.json, capabilities/, src/main.rs
+│   │   └── loader/             index.html (offline and loading page)
+│   ├── mobile/
+│   │   ├── app.config.ts  eas.json
+│   │   └── app/                expo-router screens (10)
+│   └── wa-gateway/
+│       └── src/                index.ts, puller.ts, sessions.ts, provider.ts, baileys-provider.ts, journal.ts
+```
+
+Workspace package names are `@pulikkal/<folder>`: `@pulikkal/shared`, `@pulikkal/mock-api`, `@pulikkal/api`, `@pulikkal/web`, `@pulikkal/mobile`, `@pulikkal/desktop`, `@pulikkal/wa-gateway`. Commands such as `pnpm --filter web …` give the folder name only (V-20).
+
+Folder ownership by agent: `docs/agents/README.md`.
+
+## 4. Branch isolation
+
+This is the rule the whole design protects: **a request can reach exactly one branch database, chosen by the server from the session, and feature code cannot name a database.**
+
+### 4.1 Mechanism
+
+1. `wrangler.jsonc` binds `DB_CENTRAL`, `DB_BRANCH_PULIKKAL`, `DB_BRANCH_BRANCH2`, `FILES_PULIKKAL`, `FILES_BRANCH2`.
+2. The central `branches` table maps each branch to its `db_binding` and `r2_binding`.
+3. `middleware/branch.ts` (the **branch resolver**) is the only file that reads `c.env[binding]` for a branch. It runs on every route under the branch router and sets `c.var.db` (a Drizzle client) and `c.var.files` (an R2 bucket).
+4. Module code receives `c.var.db` and `c.var.files` only. A lint rule and a test forbid any file in `apps/api/src` other than `middleware/branch.ts` and `env.ts` from touching `DB_BRANCH_*` or `FILES_*` (`T-ISO-06`, D-065).
+
+### 4.2 How the branch is chosen
+
+| Session role | `X-Branch` header | Result |
+|---|---|---|
+| `staff`, `instructor` | absent | The user's own branch |
+| `staff`, `instructor` | equals own slug | The user's own branch |
+| `staff`, `instructor` | any other slug | `403 BRANCH_FORBIDDEN`, and a row in the central `admin_audit_log` |
+| `super_admin` | a valid active slug | That branch |
+| `super_admin` | absent or unknown | `400 BRANCH_REQUIRED` |
+
+The web app takes the slug from the URL (`/b/:slug/...`) and sends it as `X-Branch` on every request.
+
+### 4.3 The three places allowed to touch more than one branch
+
+| Place | What it does | Constraint |
+|---|---|---|
+| `EP-ADM-07` overview | Reads summary numbers from each branch and adds them in memory | Read only. Super Admin only |
+| `scheduled()` | Loops over branches; each iteration uses one branch database | No data moves between iterations |
+| Gateway pull and ack (`EP-GW-01`, `EP-GW-02`) | Reads and updates the outbox of each branch served by a sender | Each job carries its branch slug; an ack updates only that branch |
+
+No code path copies a row from one branch database to another. Copying WhatsApp templates between branches is done by the browser: read from one branch, save to the other, as two ordinary requests.
+
+### 4.4 Adding a branch
+
+1. Create a D1 database and an R2 bucket; add the two bindings to `wrangler.jsonc`; run the branch migrations on the new database; deploy.
+2. Super Admin adds the branch (`EP-ADM-02`) with its slug, name, code prefix and the two binding names. The API refuses a binding name that does not exist in the running Worker.
+
+## 5. Request lifecycle
+
+```
+request /api/...
+  1 error.ts        wraps everything; turns thrown AppError into the JSON error shape
+  2 headers.ts      security headers; for cookie-authenticated non-GET: Origin and X-Requested-With check
+  3 session.ts      cookie `sid` or Authorization: Bearer → central `sessions` + `users` → c.var.user
+                    (rejects missing, expired, revoked, inactive user)
+  4 role.ts         looks up the route ID in permissions.ts → 403 FORBIDDEN if the role is not listed
+  5 branch.ts       branch routes only → c.var.branch, c.var.db, c.var.files
+  6 idempotency.ts  routes marked idempotent → replays return the stored result
+  7 route handler   validates input with the shared Zod schema → calls the service
+  8 service         business rules; builds one db.batch([...]) so all writes commit together,
+                    including the audit row and any outbox row
+  9 response        mapped to the role's data shape (instructors never receive money fields)
+```
+
+A `db.batch()` is one SQLite transaction: if any statement fails, none take effect. Every write operation that touches more than one row MUST be a single batch.
+
+## 6. Signing in
+
+### 6.1 Identity
+
+- Only Google sign-in. No passwords are stored.
+- The Super Admin adds a person's Google email, role and branch in the central `users` table. An email that is not listed, or is inactive, is refused.
+- The first Super Admin is inserted by a seed command (`15`, section 4).
+
+### 6.2 Login pages
+
+| URL | Accepts |
+|---|---|
+| `/b/pulikkal/login` | Staff and instructors of `pulikkal`, and Super Admins |
+| `/b/branch2/login` | Staff and instructors of `branch2`, and Super Admins |
+| `/admin/login` | Super Admins only |
+| `/desktop-login` | Opened in the system browser by the `.exe`; shows the same button, then hands off |
+| Android app (no page; `login_slug` = `app`) | Any listed, active user. The server places them in their own branch, so the phone shows one sign-in button and no branch choice |
+
+A branch user who signs in on another branch's page gets "This account belongs to another branch" and no session.
+
+### 6.3 Web flow
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant G as Google
+  participant A as API
+  participant C as Central DB
+  B->>G: Google button (Identity Services)
+  G-->>B: ID token (JWT)
+  B->>A: POST /api/auth/google {credential, login_slug, client:"web"}
+  A->>G: fetch signing keys (cached)
+  A->>A: verify signature, iss, aud = web client ID, exp, email_verified
+  A->>C: find active user by email; check login_slug rule
+  A->>C: insert session (token hash)
+  A-->>B: Set-Cookie sid=…; HttpOnly; Secure; SameSite=Lax + {user}
+```
+
+### 6.4 Windows `.exe` flow (system-browser hand-off)
+
+Google refuses sign-in inside an embedded window, so the shell borrows the system browser once.
+
+```mermaid
+sequenceDiagram
+  participant S as Tauri shell
+  participant W as Shell webview
+  participant B as System browser
+  participant A as API
+  W->>S: user clicks "Sign in with Google"
+  S->>S: start listener on http://127.0.0.1:PORT, make random STATE
+  S->>B: open https://<APP_DOMAIN>/desktop-login?port=PORT&state=STATE&slug=…
+  B->>A: Google sign-in, then POST /api/auth/google {client:"desktop", state}
+  A-->>B: {handoff_code}  (120 s, single use, bound to STATE)
+  B->>S: redirect http://127.0.0.1:PORT/?code=…&state=STATE
+  S->>S: check STATE matches
+  S->>W: navigate to /api/auth/desktop/finish?code=…&state=STATE
+  W->>A: GET finish
+  A-->>W: Set-Cookie sid=… ; 302 to the app
+```
+
+The browser tab then shows "You can close this tab". The redirect target is always `http://127.0.0.1:<port>` with a numeric port from 1024 to 65535; nothing else is accepted.
+
+### 6.5 Android flow
+
+`@react-native-google-signin/google-signin` is configured with the **web** client ID, so the ID token's audience is the web client ID. The app posts it to `EP-AUTH-01` with `client:"android"` and `login_slug:"app"` and receives a session token, stored with `expo-secure-store` and sent as `Authorization: Bearer`.
+
+### 6.6 Sessions
+
+| Property | Value |
+|---|---|
+| Token | 32 random bytes, base64url. Only its SHA-256 hash is stored |
+| Lifetime | Web and desktop: 7 days after last use. Android: 30 days after last use |
+| Sliding | `last_seen_at` and `expires_at` are updated at most once per hour per session |
+| Revocation | Logout, user deactivated, role or branch changed: all that user's sessions are revoked at once |
+| Check | Every request reads the session and the user from the central database |
+
+## 7. Data flow for a payment
+
+```mermaid
+sequenceDiagram
+  participant U as Staff (web)
+  participant A as API
+  participant D as Branch DB
+  participant GW as Gateway (VPS)
+  participant WA as WhatsApp
+  U->>A: POST /api/students/42/payments  (Idempotency-Key)
+  A->>D: batch: counter+1, insert payment (trigger updates students.paid_paise),<br/>insert audit_log, insert wa_outbox(payment_received)
+  D-->>A: committed
+  A-->>U: 200 {payment, student}
+  loop every 15 s
+    GW->>A: POST /api/gateway/pull
+    A->>A: limits check (hour, day, hours, paused)
+    A->>D: lease pending rows by priority
+    A-->>GW: jobs
+    GW->>WA: send, wait random gap
+    GW->>A: POST /api/gateway/ack {uid, sent}
+    A->>D: mark sent
+  end
+```
+
+If the gateway is offline the payment is already saved; the message waits in the outbox.
+
+## 8. Scheduled work
+
+One cron trigger, `*/5 * * * *` (the free plan allows five). Each run, for each active branch:
+
+| Step | Work | Rule |
+|---|---|---|
+| 1 | Return expired leases to `pending` | BR-WA-13 |
+| 2 | Mark messages past `expires_at` as `expired` | BR-WA-17 |
+| 3 | Enqueue due fee reminders | BR-WA-44 |
+| 4 | Enqueue due Road Safety Class reminders | BR-WA-47 |
+| 5 | Once a day at 03:00 IST: compare cached totals with the ledgers; delete expired sessions and hand-offs; delete send counts older than 60 days | BR-DSH-06 |
+
+Every step is safe to run twice (unique keys and `INSERT OR IGNORE`).
+
+## 9. Environments
+
+| Name | Worker | Databases | Purpose |
+|---|---|---|---|
+| `local` | `wrangler dev` | Local SQLite files created by Wrangler | Development and automated tests |
+| `staging` | `pulikkal-erp-staging` | Three D1 databases with `-staging` suffix | Owner's trial run, WhatsApp tests with a spare number |
+| `production` | `pulikkal-erp` | `pulikkal-central`, `pulikkal-branch-pulikkal`, `pulikkal-branch-branch2` | Live |
+
+Staging and production together use 6 of the 10 databases the free plan allows.
+
+Mock mode (`17`) is not an environment. The web or Android app answers its own requests from sample data and needs no Worker and no database.
+
+## 10. Free-plan limits and what happens near them
+
+| Limit (Cloudflare free) | Value | Expected use | When it is approached |
+|---|---|---|---|
+| D1 database size | 500 MB each | A few MB a year per branch | Upgrade to the 5 USD plan (10 GB each); no code change |
+| D1 rows read | 5,000,000 a day | Under 200,000 a day by design (cached totals, indexed lists) | Dashboard shows "usage high" from Cloudflare analytics; upgrade |
+| D1 rows written | 100,000 a day | Under 5,000 a day | Same |
+| D1 queries per request | 50 (a batch counts as one) | Under 10 per request | A test fails if a route exceeds 20 |
+| Worker requests | 100,000 a day | About 15,000 a day (staff use + gateway polling every 15 s) | Raise the gateway poll interval to 30 s; upgrade |
+| Worker CPU per request | 10 ms | Typical request under 5 ms of CPU | Reports paginate; imports are chunked |
+| Cron triggers | 5 | 1 | — |
+| R2 storage | 10 GB | Under 1 GB a year with compressed images | Delete documents of students archived over 2 years, or upgrade |
+
+When D1's daily limit is exceeded, queries fail until 00:00 UTC. The web app shows a full-page message ("The system has reached today's free usage limit. Contact the owner.") for error code `SERVICE_LIMIT`.
+
+## 11. Backups and recovery
+
+| Layer | What | Retention |
+|---|---|---|
+| D1 Time Travel | Point-in-time restore of any database, built in | 7 days (free) |
+| Weekly export | A scheduled GitHub Action runs `wrangler d1 export` on all three databases and uploads the SQL files to the private R2 bucket `pulikkal-backups` | 12 weeks |
+| Gateway sessions | The gateway's SQLite auth files are copied nightly to a second folder on the VPS | 7 days |
+
+A restore overwrites the database in place, so the runbook (`15`, section 9) restores into a scratch database first and compares counts.
+
+## 12. Deployment
+
+- `pnpm --filter web build` produces `apps/web/dist`; the Worker serves it as static assets with `not_found_handling: "single-page-application"` and `run_worker_first: ["/api/*"]`.
+- `wrangler deploy` publishes the Worker and assets together, so the web app and API can never be out of step.
+- Migrations run before deploy: central first, then each branch database, with the same branch migration files.
+- The `.exe` needs no release for normal changes because it loads the live site.
+- The Android app receives screen changes through EAS Update; a new store or APK build is needed only when native code changes.
+- The gateway is deployed to the VPS as a systemd service (`15`, section 7).
+
+## 13. Risks and their controls
+
+| Risk | Control |
+|---|---|
+| Cross-branch leak through a coding mistake | Resolver is the only access path; lint rule; isolation test over every route; reviewer agent |
+| WhatsApp number banned or logged out | Safety limits, one message at enrolment, personalised text, pause switch, manual "Open in WhatsApp" fallback, provider interface |
+| Staff take cash and cancel the payment | Student is told on WhatsApp; cancellations report for the Super Admin; audit log |
+| Lost session files on the VPS | Nightly copy; relinking by QR takes one minute |
+| Free-plan limits | Section 10 |
+| Google sign-in fails in the `.exe` | Hand-off code can be pasted by hand (V-6) |

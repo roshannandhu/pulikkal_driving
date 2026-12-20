@@ -1,0 +1,120 @@
+import { z } from 'zod';
+import { isValidCalendarDate } from '../dates';
+import { ERRORS, type ErrorCode } from '../errors';
+
+export const roleSchema = z.enum(['super_admin', 'staff', 'instructor']);
+export const methodSchema = z.enum(['cash', 'upi', 'bank', 'other']);
+export const clientKindSchema = z.enum(['web', 'desktop', 'android']);
+
+/**
+ * Accepts standard email addresses and single-label local test addresses (e.g. owner@test in docs/13 §2).
+ */
+export const emailSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(200)
+  .regex(/^[^\s@]+@[^\s@]+$/, 'Enter a valid email address');
+
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected date in YYYY-MM-DD format')
+  .refine(isValidCalendarDate, 'Invalid calendar date');
+
+export const monthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected month in YYYY-MM format');
+
+export const positiveIntIdSchema = z.number().int().positive();
+
+export const refSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    name: z.string(),
+  })
+  .strict();
+
+export const studentRefSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    code: z.string(),
+    name: z.string(),
+    whatsapp: z.string(),
+  })
+  .strict();
+
+export const branchRefSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    slug: z.string(),
+    name: z.string(),
+    code_prefix: z.string(),
+  })
+  .strict();
+
+export const userSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    email: emailSchema,
+    name: z.string(),
+    role: roleSchema,
+    branch_slug: z.string().nullable(),
+    staff_id: positiveIntIdSchema.nullable(),
+    picture_url: z.string().nullable(),
+    active: z.boolean(),
+    last_login_at: z.string().nullable(),
+  })
+  .strict();
+
+export const confirmItemSchema = z
+  .object({
+    code: z.string(),
+    message: z.string(),
+    data: z.record(z.unknown()).optional(),
+  })
+  .strict();
+
+const errorCodeKeys = Object.keys(ERRORS) as [ErrorCode, ...ErrorCode[]];
+
+export const errorCodeSchema = z.enum(errorCodeKeys);
+
+export const apiErrorBodySchema = z
+  .object({
+    error: z
+      .object({
+        code: z.string(),
+        message: z.string(),
+        fields: z.record(z.string()).optional(),
+        confirm: z.array(confirmItemSchema).optional(),
+        entity: z.string().optional(),
+        request_id: z.string().optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export function createListResponseSchema<T extends z.ZodTypeAny>(itemSchema: T) {
+  return z
+    .object({
+      items: z.array(itemSchema),
+      next_cursor: z.string().nullable(),
+    })
+    .strict();
+}
+
+export const auditEntrySchema = z
+  .object({
+    id: positiveIntIdSchema,
+    at: z.string(),
+    actor_name: z.string(),
+    actor_role: z.string(),
+    action: z.string(),
+    entity: z.string(),
+    entity_id: z.number().int().nullable(),
+    student: studentRefSchema.nullable(),
+    summary: z.string(),
+    before: z.record(z.unknown()).nullable(),
+    after: z.record(z.unknown()).nullable(),
+    client: z.string().nullable(),
+  })
+  .strict();

@@ -1,0 +1,437 @@
+# 10 · Android app
+
+Native Android app in `apps/mobile`, built with Expo (React Native). Owner agent: `mobile-builder`. Endpoints are in `05`, rules in `04` and `06`, tokens in `07`, motion values in `08`. This file owns the Android screens (`MOB-…`).
+
+All sizes here are **dp**, React Native's layout unit (the Android equivalent of the web's px). Component sizes in `07` are for the web; this file gives the Android sizes. Colours, radii, spacing and motion values are the shared tokens.
+
+## 1. Purpose and scope
+
+The app is for daily work on a phone: instructors mark classes, staff add students, take payments, enter expenses with a bill photo, mark attendance.
+
+| On Android | Web only (the app shows "Open the web app for this") |
+|---|---|
+| Sign in, dashboard, both-branch overview | WhatsApp templates, linking a number, safety limits, pause |
+| Students: list, search, profile, add, edit basic details | Bulk import, archive and restore, fee change, category change, "Do not message", clearing a test date, the Messages and History tabs |
+| Classes: +1 and −1 | Class correction, changing total classes |
+| Payments: record, receipt, share, cancel; dues; reminders | Refunds |
+| Expenses, petrol and other income with photo; cancel an entry | Editing an entry, expense categories |
+| Staff salary: view, pay salary, advance, bonus | Adding or editing staff, changing a month's payable |
+| Groups: list, new batch period, members, send invites, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
+| Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
+| WhatsApp: status, message log, retry, "Open in WhatsApp" | Announcements, resending templates |
+| Documents: add a photo, view photos | PDF documents, deleting a document |
+| — | Reports and export, users, branches, settings, audit log |
+
+iOS is out of scope for the first build (`01`, section 6). Avoid Android-only APIs where a cross-platform one exists.
+
+## 2. Stack
+
+| Need | Choice | Note |
+|---|---|---|
+| Framework | Expo, latest stable SDK on the day the app is started | V-3, settled in `P7-T01` |
+| Routing | `expo-router` (file-based) | Brings `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` |
+| Language | TypeScript, strict | |
+| Server data | TanStack Query 5 | Settings in section 9 |
+| API client, schemas, helpers, tokens | `packages/shared` (`client.ts`, `schemas/`, `errors.ts`, `money.ts`, `phone.ts`, `dates.ts`, `tokens.ts`) | No business rule is re-written in the app |
+| Animation | `react-native-reanimated` 4 with `react-native-worklets` | Needs the New Architecture |
+| Rings and icons | `react-native-svg` | |
+| Haptics | `expo-haptics` | |
+| Session token | `expo-secure-store` | Also holds the small "reduce motion" and "last branch" flags |
+| Google sign-in | `@react-native-google-signin/google-signin` | Native code: needs a development build, not Expo Go |
+| Camera and gallery | `expo-image-picker` | |
+| Image resize | `expo-image-manipulator` | |
+| Receipt PDF and share | `expo-print`, `expo-sharing` | |
+| Request IDs | `expo-crypto` (`randomUUID`) | For `Idempotency-Key` |
+| Date fields | `@react-native-community/datetimepicker` | Native Android date dialog |
+| Fonts | `expo-font` with Barlow Condensed and Inter files in `assets/fonts` | Malayalam uses the phone's system font (verify at build time on a test phone) |
+| Styling | Plain `StyleSheet` with the shared tokens | |
+
+Not used: NativeWind, Moti, Skia, a state library, a form library (forms are small; values are checked with the shared Zod schemas), a network-status library (section 8).
+
+Build-time settings (in `eas.json` per profile, read through `process.env`):
+
+| Name | Example | Meaning |
+|---|---|---|
+| `EXPO_PUBLIC_API_BASE_URL` | `https://<APP_DOMAIN>/api` | API address |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | `<GOOGLE_WEB_CLIENT_ID>` | Same value as the Worker's `GOOGLE_WEB_CLIENT_ID` |
+| `EXPO_PUBLIC_API_MODE` | `mock`, or not set | `mock` runs the app on the mock API with no server (`17`, section 4). Never set in a build profile |
+
+## 3. Folder structure
+
+```
+apps/mobile/
+├── app.config.ts            name, package in.pulikkalmotor.erp, icons, plugins, portrait only
+├── eas.json                 build profiles (15, section 8)
+├── assets/fonts/            BarlowCondensed-*.ttf, Inter-*.ttf
+├── app/
+│   ├── _layout.tsx          providers, font loading, session gate
+│   ├── login.tsx                            MOB-LOGIN
+│   ├── (admin)/overview.tsx                 MOB-ADMIN-OVERVIEW
+│   ├── (staff)/
+│   │   ├── _layout.tsx                      guard: staff, or super_admin with a chosen branch
+│   │   ├── (tabs)/index.tsx                 MOB-HOME
+│   │   ├── (tabs)/students.tsx              MOB-STUDENTS
+│   │   ├── (tabs)/payments.tsx              MOB-DUES
+│   │   ├── (tabs)/money.tsx                 MOB-MONEY
+│   │   ├── (tabs)/more.tsx                  MOB-MORE
+│   │   ├── students/new.tsx                 MOB-STUDENT-FORM (add)
+│   │   ├── students/[id]/index.tsx          MOB-STUDENT-PROFILE
+│   │   ├── students/[id]/edit.tsx           MOB-STUDENT-FORM (edit)
+│   │   ├── students/[id]/pay.tsx            MOB-PAYMENT-FORM
+│   │   ├── students/[id]/classes.tsx        MOB-CLASS-TAP
+│   │   ├── payments/[id].tsx                MOB-RECEIPT
+│   │   ├── money/new.tsx                    MOB-TXN-FORM
+│   │   ├── staff/index.tsx, staff/[id].tsx  MOB-STAFF
+│   │   ├── groups/index.tsx, groups/[id].tsx    MOB-GROUPS
+│   │   ├── safety/index.tsx, safety/[id].tsx    MOB-SAFETY
+│   │   └── whatsapp.tsx                     MOB-WA-STATUS
+│   └── (instructor)/
+│       ├── _layout.tsx                      guard: instructor
+│       ├── (tabs)/index.tsx                 MOB-MY-STUDENTS
+│       ├── (tabs)/more.tsx                  MOB-MORE
+│       └── students/[id].tsx                MOB-CLASS-TAP
+└── src/
+    ├── api.ts               shared client + token, X-Client, X-Branch, error handling (section 9)
+    ├── session.ts           token in secure store, current user, current branch
+    ├── ui/                  Button, Card, Field, DateField, Ring, Gauge, Badge, Sheet, Toast, Skeleton, EmptyState, Banner
+    ├── motion/              the M- patterns of 08 written with Reanimated
+    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts
+```
+
+`MOB-CLASS-TAP`, `MOB-MORE` and `MOB-STUDENT-FORM` are single components used from more than one route.
+
+## 4. Signing in
+
+1. `MOB-LOGIN` shows one "Sign in with Google" button. There is no branch choice on the phone: the server places each user in their own branch, and a Super Admin on the overview.
+2. `GoogleSignin.configure({ webClientId: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID })`. Because the **web** client ID is used, the ID token's audience is the web client ID, which is what the API accepts (`02`, section 6.5).
+3. `GoogleSignin.signIn()` returns the ID token (`data.idToken`; verify the response shape in the installed version at build time).
+4. `EP-AUTH-01` with `{ credential, login_slug: "app", client: "android" }`. The value `app` is accepted only from the Android client and admits any listed, active user.
+5. The answer's `token` goes to `expo-secure-store`. `EP-AUTH-04` then gives the user and their branches.
+6. Route by role: `super_admin` → `MOB-ADMIN-OVERVIEW`; `staff` → `MOB-HOME`; `instructor` → `MOB-MY-STUDENTS`.
+7. In mock mode and in development builds `MOB-LOGIN` also shows the local sign-in list of `17`, section 4. The Google sign-in library is loaded only when a real sign-in starts.
+
+Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A Super Admin's branch requests also carry `X-Branch: <slug>` for the branch chosen in the app. Sign-out calls `EP-AUTH-03`, calls `GoogleSignin.signOut()`, and deletes the token. Any `401 UNAUTHENTICATED` deletes the token and returns to `MOB-LOGIN` with "Please sign in again". The session lasts 30 days after last use.
+
+## 5. Navigation
+
+| Role | Bottom tabs | Reached from More |
+|---|---|---|
+| `staff` | Home (`MOB-HOME`) · Students (`MOB-STUDENTS`) · Payments (`MOB-DUES`) · Money (`MOB-MONEY`) · More (`MOB-MORE`) | `MOB-STAFF`, `MOB-GROUPS`, `MOB-SAFETY`, `MOB-WA-STATUS` |
+| `instructor` | My students (`MOB-MY-STUDENTS`) · More (`MOB-MORE`) | — |
+| `super_admin` | Starts on `MOB-ADMIN-OVERVIEW`. Tapping a branch opens the five staff tabs for that branch | As staff, plus "Switch branch" back to the overview |
+
+For a Super Admin every tab header shows a branch chip with the branch name; tapping it returns to `MOB-ADMIN-OVERVIEW`. Tab bar height 64, labels 11, icons 22, active colour `colors.red`. The Android back button follows the stack; on a tab root it leaves the app.
+
+## 6. Screens
+
+Texts in quotes are examples; final wording comes from `content-writer` and `packages/shared/src/errors.ts`. Motion IDs are defined in `08`.
+
+### MOB-LOGIN
+- **Purpose** Sign in with Google. **Roles** public.
+- **Data** `EP-AUTH-01`, `EP-AUTH-04`.
+- **Layout** `colors.black` background; roundel logo 120; "Pulikkal Motor" in Barlow Condensed 28; Google button 48 high, full width; app version at the bottom.
+- **States** Button shows a spinner while signing in. Errors shown under the button by code: `NOT_REGISTERED`, `USER_INACTIVE`, `GOOGLE_TOKEN_INVALID`, `RATE_LIMITED`, and "No internet connection". A cancelled Google dialog shows nothing.
+- **Motion** `M-login-intro` in its Android form: the logo fades in once (`duration.slow`). No background animation.
+
+### MOB-HOME
+- **Purpose** Today's picture for branch staff. **Roles** staff, super_admin.
+- **Data** `EP-DASH-01` (current month), `EP-DASH-03`.
+- **Layout** Header with branch name → alert strip (up to 3 alerts; "View all" opens a sheet with all of them) → four figure cards in a 2 × 2 grid: Fee income, Expenses, Net, Outstanding → collection gauge (`collection_ratio`) → quick actions: Add student, Record payment, Add expense → "Test soon, balance due" (first 5 of `tests_soon`, "See all" → `MOB-DUES`) → Recent activity (first 5 of `activity`).
+- **Actions**
+
+| Action | Goes to / endpoint | Feedback |
+|---|---|---|
+| Pull down | Refetch both | Spinner |
+| Tap an alert | `TEST_SOON_DUE` → `MOB-DUES`; `NO_INSTRUCTOR`, `WA_INVALID_NUMBERS` → `MOB-STUDENTS` with that filter; any other `WA_…` → `MOB-WA-STATUS`; `PASSED_NO_GROUP`, `GROUP_FAILED` → `MOB-GROUPS`; any other alert shows its message only | — |
+| Record payment | Student search (`EP-DASH-04`) → `MOB-PAYMENT-FORM` | — |
+- **States** Loading: `M-skeleton` cards. Error: message with Retry. No alerts: the strip is hidden.
+- **Motion** `M-count-up` on the four figures and `M-gauge-sweep` on the gauge, once per screen load, not on refetch.
+
+### MOB-ADMIN-OVERVIEW
+- **Purpose** Both branches side by side. **Roles** super_admin.
+- **Data** `EP-ADM-07` (`month`).
+- **Layout** Month stepper → combined card (fee income, expenses, net, outstanding) → one card per branch (same four figures, active students, number of alerts) → WhatsApp card per sender (label, status, sent today of daily limit) → "Cancelled payments this month" (count and amount).
+- **Actions** Tap a branch card: set the current branch, open the staff tabs. Pull down: refetch. Sender management is web only.
+- **States** Skeleton; error with Retry (the overview arrives as one answer, so it loads or fails as a whole).
+- **Motion** `M-count-up` once per load; `M-list-stagger` on the cards.
+
+### MOB-MY-STUDENTS
+- **Purpose** The instructor's list. The most used screen: it must open in under 2 seconds and reach a +1 in two taps. **Roles** instructor.
+- **Data** `EP-DASH-02` (stats and `items: StudentLite[]`). Nothing with money is requested.
+- **Layout** Title "My students" → four small stats (students, marked today, this month, almost done) → search field → list. Row (72 high): ring 44 showing `completed/total`, name (16, weight 600), code and licence class (13, `colors.textMuted`), progress label (BR-CLS-09), chevron. Order: not completed first, then by name.
+- **Actions**
+
+| Action | Does | Feedback |
+|---|---|---|
+| Type in search | Filters the loaded list by name, code or phone, in memory | Instant |
+| Pull down | Refetch `EP-DASH-02` | Spinner |
+| Tap a row | Open `MOB-CLASS-TAP` | `M-press` |
+- **States** Loading: 6 `M-skeleton` rows. Empty: "No students are assigned to you yet. Ask the office." Search with no match: "No student matches". Error: Retry.
+- **Motion** `M-list-stagger` on first load; `M-ring-draw` on visible rings.
+
+### MOB-CLASS-TAP
+- **Purpose** Add or reduce one class for one student. **Roles** instructor (own students), staff, super_admin.
+- **Data** `EP-STU-03`, `EP-CLS-01`.
+- **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done" → "Reduce by 1" button: 48 high, outline → history list (date, kind, who, note, count after).
+- **Actions**
+
+| Action | Endpoint | Request | Feedback |
+|---|---|---|---|
+| +1 | `EP-CLS-02` | `{ action: "complete", class_date }` + `Idempotency-Key` | Button disabled with a spinner until the answer. On 200: `M-class-tick` with its haptic (`08`, section 8), toast "Class 13 of 25 saved", new history row |
+| Same-day confirmation | `EP-CLS-02` again | Same body plus `confirm: ["SAME_DAY_CLASS"]`, with a new key | Sheet: "A class is already marked for this date. Add another?" with "Go back" and "Continue anyway" (BR-CLS-07) |
+| Reduce by 1 | `EP-CLS-02` | `{ action: "reduce", note }` + key | Sheet with a reason field; Confirm enabled at 5 characters (BR-CLS-04). On 200: ring steps back, toast "Reduced to 11 of 25" |
+| Answer has `completed_course: true` | — | — | `M-course-complete`, success haptic, banner "Course completed" (BR-CLS-10) |
+| Call / WhatsApp | `tel:` and `https://wa.me/91…` links | — | Opens the phone or WhatsApp |
+- **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `STUDENT_ARCHIVED`: buttons disabled with a note.
+- **Validation** Reason trimmed, 5 to 200 characters. Date limited by the control.
+- **Motion** `M-press` on both buttons; `M-class-tick`; `M-course-complete`; `M-sheet`; `M-toast`.
+
+### MOB-STUDENTS
+- **Purpose** Find a student. **Roles** staff, super_admin.
+- **Data** `EP-STU-01` with `q`, `category`, `payment`, `instructor_id`, `group_id`, `wa`, `limit=50`, `cursor`.
+- **Layout** Search field → chips: All, Licence Only, Learning, Balance due → list. Row (72): initials avatar 40, name, code and licence class, L-plate badge for Learning; right side: balance in `colors.red`, or "Paid" in `colors.successText`; Learning rows add a ring 28. Round "+" button (56) bottom right → `MOB-STUDENT-FORM`.
+- **Actions** Search (300 ms after typing stops); chip filters; scroll to load the next page; pull down to refetch; tap → `MOB-STUDENT-PROFILE`.
+- **States** Skeleton rows; "No students yet. Tap + to add the first one."; "No student matches"; error with Retry. A warning dot marks `wa_invalid`.
+- **Motion** `M-list-stagger` on first page only.
+
+### MOB-STUDENT-PROFILE
+- **Purpose** Everything about one student, and the actions on them. **Roles** staff, super_admin.
+- **Data** `EP-STU-03`; tabs: `EP-PAY-01` with `student_id` and `opening=yes`, `EP-CLS-01`, `EP-STU-11`.
+- **Layout** Header card (name, code, category badge, stage, call and WhatsApp icons) → money card (total fee, paid, balance, status label BR-FEE-08) → for Learning: class card with ring 64 and "Open class counter" → details (licence class, enrolled, learner's test passed on, test date, group, Road Safety status BR-SAF-08, instructor) → tabs Payments · Classes · Documents.
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| Record payment | → `MOB-PAYMENT-FORM` | — |
+| Send balance reminder | `EP-PAY-07` (key) | Toast by result: queued, `already_today`, `off`, `no_sender`, `blocked`, `invalid_number`. Hidden when the balance is 0 |
+| Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026, invite queued" or "Passed. No group covers this date" |
+| Set test date | `EP-STU-08` `{ student_ids: [id], test_date }` (key) | Date dialog. Soft rule `TEST_BEFORE_30_DAYS` → confirm sheet |
+| Edit details | → `MOB-STUDENT-FORM` (edit) | — |
+| Add document | Choose the kind (photo, ID proof, address proof, learner's licence, medical, other) → camera or gallery → compress (section 7) → `EP-FILE-01` (`purpose: document`) → `EP-STU-12` `{ kind, key, file_name }` | Progress on the tile, then the photo appears |
+| Tap a payment | → `MOB-RECEIPT` | — |
+- **States** Skeleton; `NOT_FOUND` → "Student not found" with Back. Archived student: grey banner "Archived", all action buttons hidden. Image documents load from `EP-FILE-02` with the bearer header; PDF documents show "Open on the web app".
+- **Motion** `M-ring-draw`; `M-count-up` on the balance once per load.
+
+### MOB-STUDENT-FORM
+- **Purpose** Add a student, or edit basic details. **Roles** staff, super_admin.
+- **Data** `EP-SET-01` (`licence_classes`, `class_defaults`), `EP-STF-01?instructors=1`, `EP-STU-02` (add), `EP-STU-04` (edit).
+- **Layout (add)** Step 1: two large cards, "Licence Only" and "Learning". Step 2: name → WhatsApp number (number keypad) → gender (Male / Female) → licence class → enrolment date (default today) → total fee (pre-filled from class and category, editable) → instructor (Learning, optional) → "Amount paid now" with method and reference (optional) → "More details": other phone, date of birth, address, application number, notes. Save button fixed at the bottom, 48 high.
+- **Layout (edit)** Name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes (BR-STU-07). Fee, class totals, category and "Do not message" are web only.
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| Save (add) | `EP-STU-02` (key) | On 200: toast "Student added" plus the message result; go to `MOB-STUDENT-PROFILE` |
+| Duplicate number | `EP-STU-02` again with `confirm: ["DUPLICATE_PHONE"]` | Sheet listing the students who share the number (from `error.confirm[0].data`), with "Go back" and "Continue anyway" |
+| Save (edit) | `EP-STU-04` | Toast "Saved"; back to the profile |
+- **Validation** Same Zod schema as the API. Shown under each field: name 2 to 80 characters; phone must be a 10-digit Indian mobile (BR-STU-03); enrolment date not after today; fee 0 or more; amount paid now from ₹1 to the total fee. A Learning student cannot pick a class whose Learning fee is 0 (those classes are hidden). Server `fields` errors are placed on the same fields.
+- **Motion** `M-press`; `M-sheet`.
+
+### MOB-PAYMENT-FORM
+- **Purpose** Record one payment in under 15 seconds. **Roles** staff, super_admin.
+- **Data** `EP-STU-03` (for the balance), `EP-PAY-02`.
+- **Layout** Student name and code → "Balance ₹5,000" in Barlow Condensed 32 → amount field (number keypad, 32) with chips "Full balance" and "Half" → method: Cash · UPI · Bank · Other → reference (shown for UPI and Bank) → date (default today) → note → button "Save ₹3,000", 56 high.
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| Save | `EP-PAY-02` `{ amount_paise, method, reference?, note?, paid_on }` (key) | Button disabled with spinner. On 200: `M-payment-saved`, success haptic, open `MOB-RECEIPT` |
+- **Validation** Amount from ₹1 to the balance; two decimals at most; converted to paise with `toPaise` from `packages/shared`. Date not after today and not before the enrolment date; more than 3 days back needs a note (BR-FEE-02).
+- **States** `AMOUNT_EXCEEDS_BALANCE`: refetch the balance and show the message. `BACKDATE_NOTE_REQUIRED`: focus the note. `STUDENT_ARCHIVED`: message and Back.
+- **Motion** `M-press`; `M-payment-saved`.
+
+### MOB-RECEIPT
+- **Purpose** Show, share, print or cancel one payment. **Roles** staff, super_admin.
+- **Data** `EP-PAY-04`.
+- **Layout** Receipt card: branch name, address, phone; receipt number; date; student code and name; licence class; amount (Barlow Condensed 36); method and reference; total fee, paid so far, balance; "Recorded by". A cancelled payment shows a red "CANCELLED" band with the reason. Below: one line "WhatsApp: message queued" (or the other results) → buttons Share · Print · Done. Menu: Cancel payment.
+- **Actions**
+
+| Action | Does | Feedback |
+|---|---|---|
+| Share | `receipt.ts` builds the receipt HTML → `expo-print` makes a PDF file → `expo-sharing` opens the share sheet | Spinner on the button |
+| Print | `expo-print` print dialog with the same HTML | — |
+| Cancel payment | Sheet with a reason (5 characters or more) → `EP-PAY-05` | Card shows CANCELLED; toast with the message result |
+- **States** `ALREADY_VOIDED`, `VOID_WOULD_GO_NEGATIVE`: show the server message.
+- **Motion** `M-success-check` when opened straight after saving.
+
+### MOB-DUES
+- **Purpose** The Payments tab: who owes, and what came in. **Roles** staff, super_admin.
+- **Data** Segment "Dues": `EP-PAY-06`. Segment "Received": `EP-PAY-01` (`from` = first of this month, `to` = today, changeable).
+- **Layout (Dues)** Totals: students and outstanding amount → button "Remind all" → list ordered as BR-FEE-14. Row: name, code, balance in red; test date with an amber "Test in 3 days" (`test_soon`) or red "Test date passed" (`overdue`); "Reminded 18 Dec 2026" when set; buttons Remind and Pay.
+- **Layout (Received)** Totals from `totals` → list of payments; a cancelled one with its amount struck through; refunds marked "Refund". Button "Record payment" → student search → `MOB-PAYMENT-FORM`.
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| Remind (one row) | `EP-PAY-07` (key) | Toast by result |
+| Remind all, step 1 | `EP-PAY-08` `{ scope: "all", dry_run: true }` | Sheet: "42 students. About 1 h 30 min, finishing 12:10 pm. 3 left out" with the reasons (BR-WA-38) |
+| Remind all, step 2 | `EP-PAY-08` `{ scope: "all", dry_run: false }` (new key) | Toast "42 reminders queued" |
+| Pay | → `MOB-PAYMENT-FORM` | — |
+| Tap a received payment | → `MOB-RECEIPT` | — |
+- **States** Empty dues: "No pending fees". An estimate of `minutes` = −1 shows "Sending is paused".
+- **Motion** `M-list-stagger` first load; `M-sheet`.
+
+### MOB-MONEY
+- **Purpose** Expenses and other income of the month. **Roles** staff, super_admin.
+- **Data** `EP-TXN-01` (`from`, `to` of the chosen month, `type`, `category_id`), `EP-TXN-05`.
+- **Layout** Month stepper → totals: Expenses, Other income → chips: All, Expenses, Income, Petrol → list. Row: category, note, date, amount, a clip icon when a bill is attached. Round "+" button → `MOB-TXN-FORM`.
+- **Actions** Tap a row: sheet with every field, the bill image (`EP-FILE-02`), and "Cancel entry" (reason → `EP-TXN-04`). Editing is web only.
+- **States** Empty: "No entries this month". Cancelled entries are hidden (the web list can show them).
+- **Motion** `M-count-up` on totals once per load.
+
+### MOB-TXN-FORM
+- **Purpose** Enter an expense, a petrol bill or other income, with a photo. **Roles** staff, super_admin.
+- **Data** `EP-TXN-05` (active categories), `EP-TXN-08` (vehicles), `EP-FILE-01`, `EP-TXN-02`.
+- **Layout** Type: Expense · Other income → category chips (the Salary category is not offered, BR-TXN-03) → amount → date (default today) → method → note → bill photo: "Take photo" / "Choose photo". Petrol adds: vehicle number (known vehicles as chips, or type a new one), litres, odometer (optional), station (optional).
+- **Actions**
+
+| Step | Endpoint | Feedback |
+|---|---|---|
+| Photo chosen | Compress (section 7) | Thumbnail with a remove button |
+| Save, with photo | `EP-FILE-01` (`purpose: bill`), then `EP-TXN-02` with `bill_key` (key) | "Uploading photo…" then "Saved" |
+| Save, no photo | `EP-TXN-02` (key) | "Saved" |
+| Odometer lower than last reading | `EP-TXN-02` again with `confirm: ["ODOMETER_LOWER"]` | Confirm sheet |
+- **Validation** Amount above 0; date not after today; petrol needs a vehicle number (4 to 12 letters and digits, stored upper case without spaces) and litres above 0 (BR-TXN-02). Litres are sent as `litres_milli` = litres × 1000.
+- **States** Photo upload failed: "Photo could not be uploaded" with Retry and "Save without photo". Nothing is saved until the user chooses. `FILE_TOO_LARGE`, `FILE_TYPE`: show the message.
+- **Motion** `M-success-check` on save.
+
+### MOB-STAFF
+- **Purpose** See and pay salaries. **Roles** staff, super_admin.
+- **Data** `EP-STF-08` (`month`), `EP-STF-05` (one staff member, `year`), `EP-STF-07`.
+- **Layout** Month stepper → totals: payable, paid, pending → rows: name, designation, pending amount. Detail: months of the year with payable, paid, pending, bonus and the payments under each. Button "Pay".
+- **Actions** Pay: sheet with kind (Salary · Advance · Bonus), month (default current), amount (default the pending amount for Salary), method, date, note → `EP-STF-07` (key). Soft rules `SALARY_EXCEEDS_PAYABLE` and `STAFF_INACTIVE` → confirm sheet.
+- **States** No staff: "Add staff on the web app".
+- **Motion** `M-sheet`; `M-success-check`.
+
+### MOB-GROUPS
+- **Purpose** Batch periods and their WhatsApp groups. **Roles** staff, super_admin.
+- **Data** `EP-GRP-01`, `EP-GRP-03`, `EP-GRP-02`, `EP-GRP-07`, `EP-GRP-08`.
+- **Layout** Note "Passed, no group: 4" when `unplaced` > 0 (opens `MOB-STUDENTS` filtered `group_id=none`) → groups by period: name, Boys or Girls badge, dates, status chip (Not created, Creating, Ready, Failed, Link pasted), members and invited counts. Detail: members with "Invited 14 Dec 2026" or "Not invited".
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| New batch period | `EP-GRP-02` `{ start_date, end_date }` (key) | Sheet with two dates. Toast "2 groups created, 3 students placed". `GROUP_PERIOD_OVERLAP` → message |
+| Send invites | `EP-GRP-08` with `{ resend: false, dry_run: true }`, then with `dry_run: false` | Sheet with count and time estimate, then toast. `GROUP_NOT_READY` → message |
+| Share link | Android share sheet with `invite_link` | — |
+| Try again (failed group) | `EP-GRP-07` | Chip becomes "Creating" |
+- **States** Empty: "No batch periods yet". A `Creating` group refetches every 15 seconds while the screen is open.
+- **Motion** `M-list-stagger`; `M-sheet`.
+
+### MOB-SAFETY
+- **Purpose** Mark who came to a Road Safety Class. **Roles** staff, super_admin.
+- **Data** `EP-SAF-01`, `EP-SAF-03`, `EP-SAF-08`.
+- **Layout** List: upcoming first; name, date, time, place, counts invited / present / absent, status chip. Detail: class header → search → invitee rows (60 high) with two buttons, Present and Absent (each 44 × 88) → "Mark all present" → "Save attendance" fixed at the bottom.
+- **Actions** Tapping Present or Absent changes the row locally. Save sends only the changed rows: `EP-SAF-08` `{ marks }` → toast "Attendance saved". Leaving with unsaved marks asks "Discard changes?".
+- **States** Before the class date the buttons are disabled with "Attendance opens on the class date" (`ATTENDANCE_TOO_EARLY`). Cancelled class: read only. Reminder counts from `reminders_sent` are shown as "Reminders: 38 sent, 2 failed".
+- **Motion** `M-press` on the two buttons.
+
+### MOB-WA-STATUS
+- **Purpose** Is WhatsApp working, and what is waiting or failed. **Roles** staff, super_admin.
+- **Data** `EP-WA-01`, `EP-WA-06` (`status`).
+- **Layout** Status card: sender label and number, status chip, pause reason, "42 of 150 today", "7 of 30 this hour", sending hours, gateway online or offline → queue counts → segments Waiting · Failed · Expired · Sent → message rows (student, kind, time). Tap: sheet with the full text and actions.
+- **Actions**
+
+| Action | Endpoint | When |
+|---|---|---|
+| Open in WhatsApp | Opens `manual_link` | Any row to a phone that is not sent (BR-WA-18) |
+| Mark as sent | `EP-WA-09` | After sending by hand |
+| Try again | `EP-WA-07` | `failed`, `expired` |
+| Cancel | `EP-WA-08` | `pending` |
+- **States** No sender: "No WhatsApp number is linked for this branch. The owner links it on the web app."
+- **Motion** `M-sheet`.
+
+### MOB-MORE
+- **Purpose** Account and the less-used areas. **Roles** all.
+- **Layout** Profile (name, email, role, branch) → for staff and Super Admin: Staff and salary, Groups, Road Safety Class, WhatsApp → Super Admin only: Switch branch → "Reduce animations" switch → app version → Sign out.
+- **Actions** Sign out: confirm sheet → `EP-AUTH-03` → `MOB-LOGIN`.
+- **Mock mode** A "Mock controls" group is added (`17`, section 4).
+
+## 7. Camera and photos
+
+1. Ask for camera permission the first time "Take photo" is pressed, with the reason "To photograph bills and documents". If refused, offer "Choose photo" and a link to the phone's settings.
+2. Resize with `expo-image-manipulator` so the longer side is at most 1600, save as JPEG quality 80 (`12`, section 8).
+3. Upload as `multipart/form-data` to `EP-FILE-01` with `purpose`. A file over 5 MB after compression is refused before upload.
+4. Use the returned `key` in `EP-TXN-02` (`bill_key`) or `EP-STU-12`.
+
+## 8. No internet
+
+- A request that fails with a network error sets the app "offline". A red banner "No internet connection" appears under the header on every screen.
+- While offline, every button that saves money, a class, attendance or a message is disabled. Lists keep showing the last loaded data with "Last updated 10:42 am".
+- The app calls `EP-AUTH-06` every 10 seconds and when it returns to the foreground; the first success clears the offline state and refetches the visible screen.
+- **Nothing is queued silently.** Mutations use `retry: 0` and `networkMode: "always"`, so a save either reaches the server now or fails with a visible message (NFR-6). Verify this behaviour on a phone in aeroplane mode at build time.
+
+## 9. Requests and errors
+
+| Topic | Rule |
+|---|---|
+| Query defaults | `staleTime` 30 s; one retry for queries; refetch when the app returns to the foreground |
+| Idempotency | Every request marked Idem in `05` sends `Idempotency-Key` and follows the client rule of `05`, section 1. `action-key.ts` makes one UUID when the form opens or the button is first pressed; the same key is sent again only when no answer came; after any answer the next submission uses a new key (BR-GEN-07) |
+| `409 IDEMPOTENCY_CONFLICT` | Wait 1 second and resend with the same key, up to 3 times |
+| `409 CONFIRM_REQUIRED` | Confirm sheet with the text for each code and the buttons "Go back" and "Continue anyway". "Continue anyway" resends with `confirm: [codes]` (BR-GEN-04) |
+| `400 VALIDATION` | Messages from `error.fields` under the matching fields |
+| `401 UNAUTHENTICATED` | Section 4 |
+| `403 FORBIDDEN`, `BRANCH_FORBIDDEN` | Toast with the message; go back one screen |
+| `503 SERVICE_LIMIT` | Full-screen message "The system has reached today's free usage limit. Contact the owner." with Retry |
+| `500 INTERNAL` | Toast "Something went wrong" with the `request_id` |
+| Double taps | A saving button is disabled from press until the answer |
+| Any other rule code (409 or 422) | The screen's own text for that code when it gives one, otherwise `error.message` |
+| Leaving with unsaved changes | A form or sheet whose fields were changed asks "Discard changes?" before it closes or goes back |
+| Field limits | Those of the shared schemas and of the same form in `09`. Where a screen here names fewer limits, the others still apply |
+
+## 10. Motion on Android
+
+Values (durations, easings, distances) are owned by `08`. Android implements these patterns with Reanimated and the shared `duration` tokens: `M-press`, `M-list-stagger`, `M-count-up`, `M-ring-draw`, `M-gauge-sweep`, `M-success-check`, `M-class-tick`, `M-payment-saved`, `M-course-complete`, `M-sheet`, `M-toast`, `M-skeleton`, `M-login-intro`. The Android form of each is in `08`, section 8.
+
+- Only `transform` and `opacity` are animated, plus the SVG stroke of the ring, the gauge and the check mark (`08`, P-3).
+- Haptics as `08`, section 8: medium impact when a class is saved, light when one is reduced, success on a saved payment and on a completed course, error on a refused save.
+- Reduced motion: when the phone's "Remove animations" setting is on (Reanimated's reduced-motion hook; verify its name at build time) or the in-app switch is on, every pattern becomes an instant change and count-ups show the final number.
+- No animation runs on list rows beyond the first 8.
+
+## 11. Accessibility
+
+- Touch targets at least 44 × 44; the +1 button at least 64 high.
+- Every icon-only button has an `accessibilityLabel`.
+- Text scales with the phone's font size up to 130% (`maxFontSizeMultiplier={1.3}`); no text is clipped at 130% on a 360-wide phone.
+- Contrast at least 4.5:1 for text; red is never the only signal (labels accompany colours).
+- Portrait only.
+
+## 12. Testing
+
+| Check | Devices |
+|---|---|
+| Every screen and sheet | Small phone 360 × 640 and large phone 412 × 915, font size 100% and 130% |
+| Instructor flow: open app → student → +1 | Under 10 seconds on a low-cost phone (`01`, section 7) |
+| Aeroplane mode | Banner appears; no save is possible; nothing is sent later by itself |
+| Session | Expired token returns to `MOB-LOGIN` |
+| Isolation | A staff user of one branch sees only that branch after signing in; a request sent with the other branch's slug in `X-Branch` is refused (`BRANCH_FORBIDDEN`) |
+
+Test cases are listed in `13`.
+
+## 13. Build and release
+
+| Item | Value |
+|---|---|
+| Package name | `in.pulikkalmotor.erp` (placeholder until the owner confirms) |
+| Minimum Android | Android 7 or later (the chosen Expo SDK sets the exact minimum; verify at build time) |
+| Development | EAS development build installed on test phones (Google sign-in does not work in Expo Go). Mock mode alone runs in Expo Go (`17`, section 4) |
+| Trial | EAS `preview` profile: an APK pointed at staging, shared by link or file |
+| First release | A profile copied from `production` with `buildType` `apk` (`15`, section 8) |
+| Later | EAS `production` profile: an app bundle for the Play Store |
+| Screen changes | EAS Update: staff get them the next time they open the app. A new build is needed only when a native library is added or the SDK changes |
+| Google setup | An Android OAuth client with this package name and each signing key's SHA-1 must exist (`15`, section 3) |
+
+Commands and profiles: `15`, section 8.
+
+## 14. Verify at build time
+
+| # | Point |
+|---|---|
+| 1 | Expo SDK version and its New Architecture default (V-3) |
+| 2 | Google sign-in: config plugin options for an Android-only build and the shape of the `signIn()` result |
+| 3 | Malayalam text renders with the system font when Inter is the app font |
+| 4 | Name of Reanimated's reduced-motion hook in the installed version |
+| 5 | Mutations do not pause and resend by themselves when the phone is offline |
+| 6 | `expo-print` renders the receipt HTML with the right fonts |
+| 7 | React Native `Image` sends the bearer header for `EP-FILE-02` |
+| 8 | Minimum Android version of the chosen SDK |

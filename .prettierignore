@@ -1,0 +1,8 @@
+driving-school-demo/
+docs/
+dist/
+node_modules/
+pnpm-lock.yaml
+coverage/
+.wrangler/
+.expo/

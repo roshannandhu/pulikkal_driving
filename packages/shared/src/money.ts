@@ -1,0 +1,75 @@
+/**
+ * Money helpers for integer paise.
+ * Zero floating-point arithmetic is used on paise values.
+ */
+
+const VALID_RUPEES_RE = /^\d+(?:\.\d{1,2})?$/;
+
+/**
+ * Convert typed rupee text (for example "5,000", "₹5000.50", "12.5") into integer paise.
+ * Returns null if the text is empty, negative, has more than 2 decimal places, or is unsafe.
+ */
+export function toPaise(rupeesText: string): number | null {
+  if (typeof rupeesText !== 'string') return null;
+
+  let cleaned = rupeesText.trim();
+  if (cleaned.startsWith('₹')) {
+    cleaned = cleaned.slice(1).trim();
+  }
+  cleaned = cleaned.replaceAll(',', '').replaceAll(/\s+/g, '');
+
+  if (!VALID_RUPEES_RE.test(cleaned)) {
+    return null;
+  }
+
+  const [wholePart, fracPart = ''] = cleaned.split('.');
+  const paiseDigits = fracPart.padEnd(2, '0');
+  const combined = `${wholePart}${paiseDigits}`.replace(/^0+(?=\d)/, '');
+
+  const value = Number(combined);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
+function groupIndianDigits(digits: string): string {
+  if (digits.length <= 3) return digits;
+  const lastThree = digits.slice(-3);
+  let rest = digits.slice(0, -3);
+  const groups: string[] = [];
+  while (rest.length > 2) {
+    groups.unshift(rest.slice(-2));
+    rest = rest.slice(0, -2);
+  }
+  if (rest.length > 0) {
+    groups.unshift(rest);
+  }
+  return `${groups.join(',')},${lastThree}`;
+}
+
+export interface FormatINROptions {
+  showSymbol?: boolean;
+}
+
+/**
+ * Format integer paise using Indian digit grouping.
+ * Whole rupee amounts omit decimals ("₹5,000"); non-zero paise show 2 decimals ("₹5,000.50").
+ */
+export function formatINR(paise: number, options?: FormatINROptions): string {
+  if (!Number.isInteger(paise) || !Number.isSafeInteger(paise)) {
+    throw new RangeError(`Expected integer paise, received: ${String(paise)}`);
+  }
+
+  const showSymbol = options?.showSymbol ?? true;
+  const isNegative = paise < 0;
+  const abs = Math.abs(paise);
+  const rupees = Math.trunc(abs / 100);
+  const remainder = abs % 100;
+
+  const grouped = groupIndianDigits(String(rupees));
+  const amount = remainder === 0 ? grouped : `${grouped}.${String(remainder).padStart(2, '0')}`;
+  const symbol = showSymbol ? '₹' : '';
+
+  return isNegative ? `-${symbol}${amount}` : `${symbol}${amount}`;
+}

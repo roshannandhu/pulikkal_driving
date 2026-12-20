@@ -1,0 +1,216 @@
+# 04 · Business rules
+
+Every behaviour of the system that is not WhatsApp sending. WhatsApp rules are `BR-WA-…` in `06`. Table and column names are from `03`. Error codes are listed in `05`, section 4.
+
+## 0. Rules that apply to every area
+
+| ID | Rule |
+|---|---|
+| BR-GEN-01 | "Today" is the business date in Indian Standard Time |
+| BR-GEN-02 | Every change is one `db.batch()`: the data rows, the `audit_log` row and any `wa_outbox` row commit together or not at all |
+| BR-GEN-03 | Money and class rows are never edited or deleted. A mistake is cancelled (void) or corrected with a new row that names who and why |
+| BR-GEN-04 | **Soft rules.** Some checks warn instead of blocking. The API answers `409 CONFIRM_REQUIRED` with a list of codes; the screen shows them and the user may resend with `confirm: [codes]`. Soft-rule codes: `DUPLICATE_PHONE`, `SAME_DAY_CLASS`, `GENDER_MISMATCH`, `TEST_BEFORE_30_DAYS`, `ODOMETER_LOWER`, `SALARY_EXCEEDS_PAYABLE`, `STAFF_INACTIVE` |
+| BR-GEN-05 | A reason typed by a user is trimmed and must be at least 5 characters |
+| BR-GEN-06 | Archived students are read-only: no payment, no class, no message, no group placement. They can be restored |
+| BR-GEN-07 | Requests that create money, class or message rows carry an `Idempotency-Key`; repeating the request returns the first result and creates nothing |
+
+## 1. Students (`BR-STU`)
+
+| ID | Rule |
+|---|---|
+| BR-STU-01 | A student gets a code `{prefix}-{5 digits}` from the `student` counter at creation (03, section 5). One sequence serves both categories. The code never changes |
+| BR-STU-02 | Required: `name` (2 to 80 characters), `whatsapp`, `category`, `gender`, `licence_class` (an active code in `settings.licence_classes`), `enrol_date` (not after today, not more than 365 days back), `total_fee_paise` (0 to 100,000,000). A Learning student cannot take a licence class whose `fee_learning_paise` is 0 |
+| BR-STU-03 | Phone numbers are cleaned before checking: remove everything except digits; if 12 digits starting `91` drop the `91`; if 11 digits starting `0` drop the `0`. The result must match `^[6-9][0-9]{9}$`. Applies to `whatsapp`, `alt_phone` and staff phones |
+| BR-STU-04 | Soft rule `DUPLICATE_PHONE`: if another active student has the same `whatsapp`, the answer lists those students (code, name, category) and asks for confirmation. Siblings may share a number |
+| BR-STU-05 | Defaults at creation: `total_fee_paise` is pre-filled from the licence class and category and may be changed before saving. Learning: `total_classes` and `hours_per_class` are copied from `settings.class_defaults`. Licence Only: both 0. `stage` = `enrolled`. `instructor_staff_id` is optional |
+| BR-STU-06 | The creation request may carry one initial payment (1 rupee up to the total fee, method, optional reference). It is saved in the same batch with `paid_on` = `enrol_date` and gets a receipt number. The welcome message reports it; no separate payment message is sent (BR-WA-40) |
+| BR-STU-07 | Staff may edit: name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes. Each edit stores the changed fields' old and new values in `audit_log`. Changing `whatsapp` sets `wa_invalid` to 0 |
+| BR-STU-08 | Changing `total_fee_paise` needs `fee_change_reason`. The new fee cannot be lower than `paid_paise` (`FEE_BELOW_PAID`): refund first. No message is sent |
+| BR-STU-09 | Category change. Licence Only to Learning: allowed; `total_classes` and `hours_per_class` are set from `settings.class_defaults`. Learning to Licence Only: allowed only when `completed_classes` = 0 (`HAS_CLASSES`); class fields become 0 and the instructor is cleared. The fee is not changed automatically |
+| BR-STU-10 | Archive needs a reason. Effects: BR-GEN-06; hidden from default lists; pending messages for the student are skipped when their turn comes. Restore returns the student to `active` with all history |
+| BR-STU-11 | **Learner's test passed.** For one or many students with a `passed_on` date (not after today, not before `enrol_date`): set `learners_passed_on`; if `stage` is `enrolled` or `learners_applied`, set it to `learners_passed`; then place the student in a group (BR-GRP-03). Students who already have a pass date are reported as skipped. Clearing the pass date returns a `learners_passed` stage to `enrolled` and leaves group membership as it is |
+| BR-STU-12 | **Test date and stages.** `test_date` may be set for one or many students; it cannot be before `enrol_date`. Setting it moves `stage` to `test_scheduled` when the stage is `enrolled`, `learners_applied`, `learners_passed` or `test_failed`. Clearing it moves `test_scheduled` back to `learners_passed` (if a pass date exists) or `enrolled`. Soft rule `TEST_BEFORE_30_DAYS` when there is no pass date or the test is less than 30 days after it. Staff set `test_passed`, `test_failed` and `licence_issued` by hand. Stage diagram below |
+| BR-STU-13 | **Instructor's view.** An instructor sees only active Learning students whose `instructor_staff_id` equals the instructor's own `staff.id`, and only these fields: `id`, `code`, `name`, `whatsapp`, `alt_phone`, `gender`, `licence_class`, `stage`, `test_date`, `total_classes`, `hours_per_class`, `completed_classes`. No fee, payment, note, document, message or history |
+| BR-STU-14 | `wa_blocked` ("Do not message") is a staff switch. While it is 1 nothing is queued for the student and pending rows are cancelled. `wa_invalid` is set when the gateway reports the number is not on WhatsApp; while it is 1 nothing is queued and lists show a warning. It clears when the number is edited |
+
+Stage diagram:
+
+```
+enrolled → learners_applied → learners_passed → test_scheduled → test_passed → licence_issued
+                                   ▲                  │  ▲
+                                   │                  ▼  │ (new test date)
+                                   └──────────── test_failed
+```
+
+Staff may also move a stage by hand in either direction; every move is audited.
+
+## 2. Classes (`BR-CLS`)
+
+| ID | Rule |
+|---|---|
+| BR-CLS-01 | Classes exist only for active Learning students |
+| BR-CLS-02 | **Complete a class** adds one `class_log` row with `kind` = `class`, `delta` = +1. Allowed for the assigned instructor, staff and Super Admin. `class_date` defaults to today; an instructor may choose today or yesterday; staff may choose any date from `enrol_date` to today. `instructor_staff_id` on the row is the tapping instructor's staff ID, or for staff the student's assigned instructor unless another is chosen |
+| BR-CLS-03 | The count cannot pass `total_classes` (`CLASS_COUNT_OUT_OF_RANGE`). The +1 button is disabled at the limit |
+| BR-CLS-04 | **Reduce** adds a row with `kind` = `reduce`, `delta` = −1 and a reason. Allowed for the assigned instructor, staff and Super Admin. The count cannot go below 0 |
+| BR-CLS-05 | **Correction** (staff and Super Admin only) adds a row with `kind` = `correction` and any non-zero `delta` that keeps the count between 0 and `total_classes`, with a reason |
+| BR-CLS-06 | **Extra classes.** Staff may raise or lower `total_classes` (never below `completed_classes`, never above 100) with `classes_change_reason`. Audited |
+| BR-CLS-07 | Soft rule `SAME_DAY_CLASS`: a second `class` row for the same student and `class_date` asks for confirmation |
+| BR-CLS-08 | Every tap sends an `Idempotency-Key`. The button stays disabled until the answer arrives |
+| BR-CLS-09 | Progress label: 0 completed = "Not started"; completed = total = "Completed"; completed ≥ 80% of total (rounded down) = "Almost completed"; otherwise "In progress". Hours done = `completed_classes × hours_per_class` |
+| BR-CLS-10 | When the count reaches `total_classes`, an audit row `class.course_completed` is written and the screen shows the completion moment (08). No WhatsApp message |
+
+Example: total 25, hours 4. After 12 completions the student shows 12/25, 48 h done, 13 classes (52 h) left, "In progress". At 20 it becomes "Almost completed".
+
+## 3. Fees (`BR-FEE`)
+
+| ID | Rule |
+|---|---|
+| BR-FEE-01 | Balance = `total_fee_paise − paid_paise`. It is always computed and can never be typed |
+| BR-FEE-02 | **Payment.** Amount from 100 paise up to the balance (`AMOUNT_EXCEEDS_BALANCE`). Student must be active. `method` required; `reference` optional, up to 60 characters. `paid_on` is not after today and not before `enrol_date`; if it is more than 3 days back a note is required (`BACKDATE_NOTE_REQUIRED`) |
+| BR-FEE-03 | Each payment and refund gets the next receipt number (03, section 5) |
+| BR-FEE-04 | One batch writes: counter, payment, audit, message to the student (BR-WA-41), idempotency row |
+| BR-FEE-05 | The answer carries the saved payment and the student's new totals so the screen can show the receipt at once |
+| BR-FEE-06 | **Cancel (void).** Staff and Super Admin, with a reason. A cancelled payment cannot be cancelled again (`ALREADY_VOIDED`). The row stays, struck through, and its receipt shows CANCELLED. The cache is reversed by trigger. Guards: cancelling a payment may not make the paid total negative (`VOID_WOULD_GO_NEGATIVE`); cancelling a refund may not push the paid total above the fee (`VOID_WOULD_EXCEED_FEE`). If the payment's own message is still unsent it is cancelled and nothing else is sent; otherwise the student gets the cancellation message (BR-WA-42). Opening rows never produce a message |
+| BR-FEE-07 | **Refund.** Staff and Super Admin. Amount up to `paid_paise` (`REFUND_EXCEEDS_PAID`), a method and a reason. Allowed for archived students. Gets a receipt number. The student gets the refund message (BR-WA-43) |
+| BR-FEE-08 | Payment status label: total fee 0 = "No fee"; paid ≥ total = "Paid"; paid > 0 = "Partially paid"; otherwise "Pending" |
+| BR-FEE-09 | **Fee income of a period** = payments (kind `payment`, not cancelled, `opening` = 0, `paid_on` in the period) minus refunds (not cancelled, `paid_on` in the period). Reports always show the position as of now, so cancelling an old payment lowers that old month |
+| BR-FEE-10 | **Automatic reminder.** While a balance remains, the student is reminded a set number of days before `test_date` (BR-WA-44). No test date, no automatic reminder |
+| BR-FEE-11 | **Manual reminder** for one student: staff and Super Admin; student active with a balance (BR-WA-45) |
+| BR-FEE-12 | **Bulk reminder**: scope `all` (every active student with a balance), `group` (members of one group) or `students` (ticked). A dry run returns the count, the skipped students with reasons and the time estimate before anything is queued (BR-WA-45) |
+| BR-FEE-13 | A student receives at most one balance reminder per business date, whatever its source |
+| BR-FEE-14 | **Dues list**: active students with balance > 0, ordered by `test_date` (earliest first, no date last) then by balance (largest first). Flags: `test_soon` when the test is 0 to 7 days away; `overdue` when the test date has passed |
+
+Example: fee ₹10,000. Payments ₹3,000 and ₹2,000 give paid ₹5,000, balance ₹5,000, "Partially paid". A payment of ₹6,000 is refused. Cancelling the ₹2,000 payment gives paid ₹3,000, balance ₹7,000, and the student is told.
+
+## 4. Groups (`BR-GRP`)
+
+| ID | Rule |
+|---|---|
+| BR-GRP-01 | **Batch period.** Staff give `start_date` and `end_date` (1 to 120 days). The period may not overlap any non-archived group (`GROUP_PERIOD_OVERLAP`). Two groups are created, `male` and `female`, named by BR-GRP-10. If the branch has a connected sender each group gets a `create_group` job and `wa_status` = `creating`; otherwise `pending` |
+| BR-GRP-02 | The gateway's answer sets `wa_status` to `ready` (with `wa_group_jid` and `invite_link`) or `failed` (with `wa_error`). Staff may retry a failed or pending group, or paste an invite link from a group made on the phone, which sets `manual` |
+| BR-GRP-03 | **Placement.** When a student is marked as passed, they join the non-archived group with the same gender whose period contains `passed_on`. A student already in a group stays there. If no group matches, or gender is empty, the student is "unplaced" and appears in the alerts |
+| BR-GRP-04 | **Invite.** When a member is added to a `ready` or `manual` group the invite message is queued (BR-WA-46). If the group is not ready yet, invites are queued for all members without `invite_sent_at` when it becomes ready |
+| BR-GRP-05 | Staff may add, move or remove members by hand. Adding a student who is in another group moves them. Soft rule `GENDER_MISMATCH` when the student's gender differs from the group's |
+| BR-GRP-06 | Staff may resend an invite; a student gets at most one invite per business date |
+| BR-GRP-07 | After `end_date` nothing is placed automatically (the date test in BR-GRP-03). The group can still be used for manual adds and as an audience |
+| BR-GRP-08 | Creating a batch period also places already-passed, unplaced students whose pass date is inside it. Their invites are not queued automatically; the answer gives the number placed and staff press "Send invites" |
+| BR-GRP-09 | The name can be changed only while `wa_status` is `pending` or `failed`. Dates can be changed within the overlap rule; members are not re-evaluated. An archived group is ignored for placement and hidden by default |
+| BR-GRP-10 | Name = `settings.groups.name_pattern` with `{branch}` = `settings.profile.short_name`, `{gender}` = "Boys" or "Girls", `{month}` = three-letter month of `start_date`, `{year}` = four-digit year. Example: "Pulikkal Boys Dec 2026". Maximum 60 characters. The pattern must contain `{gender}`, so the two groups of a period never share a name |
+
+Example: batch 1 to 31 December. A male student marked passed on 14 December joins "Pulikkal Boys Dec 2026" and receives its link. A female student marked passed on 2 January joins nothing until a January batch exists; she shows under "Passed, no group".
+
+## 5. Road Safety Class (`BR-SAF`)
+
+| ID | Rule |
+|---|---|
+| BR-SAF-01 | Create with `name` (default from `settings.safety_class.default_name`), `class_date` (today or later), `start_time`, optional `place` and `note`, and up to 4 reminders, each `days_before` 0 to 7 with a time (defaults from settings) |
+| BR-SAF-02 | Invitees are added by group and by individual student. Archived students are left out. Students with a `present` row in any class are left out unless `include_attended` is true. Adding someone already invited changes nothing |
+| BR-SAF-03 | Each invitee gets personal reminders at the configured times (BR-WA-47) |
+| BR-SAF-04 | **Attendance.** From the class date onward, staff mark each invitee `present` or `absent` (or back to `invited`). When no row is `invited` the class becomes `done`; changing a mark back reopens it |
+| BR-SAF-05 | **Create next class from this one** makes a new class with a new date and time and the same name, place and reminders, and invites the students who were `absent` or still `invited` in the source. `copied_from_id` records the source |
+| BR-SAF-06 | If date, time or place changes after a reminder for the class was queued, `change_stamp` increases by 1, unsent reminders are cancelled and reminders are scheduled again from the new time. With `notify: true` every invitee still `invited` gets the change message (BR-WA-48) |
+| BR-SAF-07 | **Cancel** sets `status` = `cancelled` and cancels unsent reminders. With `notify: true` invitees still `invited` get the cancellation message (BR-WA-48) |
+| BR-SAF-08 | A student's Road Safety status is: "Attended on {date}" (latest `present`), else "Invited for {date}" (next scheduled class), else "Not attended" |
+| BR-SAF-09 | An invitee still `invited` can be removed (their unsent reminders are cancelled). A marked invitee cannot be removed; change the mark |
+
+## 6. Money (`BR-TXN`)
+
+| ID | Rule |
+|---|---|
+| BR-TXN-01 | An entry has `type` (`expense` or `income`), an active category of the same type, an amount above 0, `txn_date` not after today, a method, an optional note and an optional bill photo |
+| BR-TXN-02 | **Petrol** (category with `system_key` = `petrol`) also needs `vehicle_no` (stored upper case without spaces, 4 to 12 characters) and `litres_milli` > 0. `odometer_km` and `station` are optional. Soft rule `ODOMETER_LOWER` when the reading is below the latest reading for that vehicle |
+| BR-TXN-03 | Salary entries are created only through the salary endpoint (`EP-STF-07`). The general endpoint refuses the salary category (`USE_SALARY_ENDPOINT`) |
+| BR-TXN-04 | Staff may edit an entry that is not cancelled: amount, date, method, category (same type, never to or from salary), note, bill, petrol fields. Old and new values go to `audit_log` |
+| BR-TXN-05 | Cancel with a reason. The row stays and is left out of every total |
+| BR-TXN-06 | **Period totals.** Expenses = non-cancelled `expense` rows with `txn_date` in the period. Other income = non-cancelled `income` rows. Total income = fee income (BR-FEE-09) + other income. Net = total income − expenses |
+| BR-TXN-07 | Categories can be added, renamed, reordered and switched off (hidden from new entries, kept in history). System categories cannot be renamed or switched off. No category is ever deleted |
+
+## 7. Salary (`BR-SAL`)
+
+| ID | Rule |
+|---|---|
+| BR-SAL-01 | Payable for a staff member and month = `salary_months.payable_paise` if a row exists, otherwise `staff.monthly_salary_paise`. The row is created when staff edit the payable amount (with a note, for example a deduction) or when the first salary or advance for that month is recorded |
+| BR-SAL-02 | Paid for the month = non-cancelled `transactions` for that staff member and `salary_month` with `salary_kind` `salary` or `advance`. Pending = payable − paid, never below 0 |
+| BR-SAL-03 | A bonus (`salary_kind` = `bonus`) is an expense but does not count toward paid or pending |
+| BR-SAL-04 | Soft rule `SALARY_EXCEEDS_PAYABLE` when a salary or advance would make paid greater than payable |
+| BR-SAL-05 | `salary_month` may be any month from the staff member's joining month to next month |
+| BR-SAL-06 | Changing `monthly_salary_paise` affects only months that have no `salary_months` row. Soft rule `STAFF_INACTIVE` when paying someone who is switched off |
+
+Example: salary ₹18,000. On the 10th an advance of ₹5,000 for December; on the 31st a salary payment of ₹13,000 for December. Paid ₹18,000, pending ₹0. A deduction of ₹1,000 is entered by setting December's payable to ₹17,000 with a note; pending then shows ₹0 and the last payment would have been ₹12,000.
+
+## 8. Bulk import (`BR-IMP`)
+
+| ID | Rule |
+|---|---|
+| BR-IMP-01 | The browser reads `.csv` and `.xlsx` files (V-4). First row is headers. At most 2,000 data rows |
+| BR-IMP-02 | Columns: `name`*, `whatsapp`*, `gender`, `alt_phone`, `licence_class`, `enrol_date`, `instructor`, `total_fee`, `licence_app_no`, `address`, `dob`, `notes`. Opening mode adds `amount_paid`, `classes_done`, `learners_passed_on`, `test_date`. Headers are matched by the synonym table below; staff can correct the mapping |
+| BR-IMP-03 | The server checks each row with the single-add rules and these defaults: no licence class = first active class; no enrolment date = today; dates accepted as `YYYY-MM-DD`, `DD-MM-YYYY` or `DD/MM/YYYY`; no fee = the default for that class and category; gender accepts m, f, male, female, boy, girl in any case, and may be empty (warning: cannot be placed in a group); instructor is matched by exact name (ignoring case) among instructors, and an unknown name gives a warning and leaves the student unassigned |
+| BR-IMP-04 | Duplicates: a phone equal to an active student's, or repeated earlier in the file, marks the row `duplicate`. Duplicates are skipped unless staff tick "include duplicates" |
+| BR-IMP-05 | Row status: `valid`, `warning` (imported, with notes), `duplicate`, `invalid` (never imported, with reasons) |
+| BR-IMP-06 | Commit is sent in chunks of 50 rows with one `import_uid` and each row's number. The server checks again and inserts. Sending a chunk twice inserts nothing twice |
+| BR-IMP-07 | **Opening mode** (for students who existed before go-live): `amount_paid` becomes one payment with `opening` = 1, method `other`, note "Opening balance", `paid_on` = `enrol_date`; `classes_done` becomes one `class_log` row of kind `opening`; pass date and test date are stored and the stage set to match. No group placement and no WhatsApp message of any kind |
+| BR-IMP-08 | Normal mode has a "send welcome message" tick, on by default. The preview shows how many messages and how long they will take (BR-WA-38) |
+| BR-IMP-09 | The `bulk_imports` row keeps the counts. The answer lists every skipped row with its reason. One audit row `import.commit` |
+
+Header synonyms (compare lower case with everything except letters and digits removed; the header must contain the synonym):
+
+| Field | Synonyms |
+|---|---|
+| `name` | name, student |
+| `whatsapp` | whatsapp, mobile, phone, number |
+| `alt_phone` | alt, secondary, other |
+| `gender` | gender, sex |
+| `licence_class` | licence, license, class, type |
+| `enrol_date` | enrol, enroll, joining, admission, date |
+| `instructor` | instructor, trainer |
+| `total_fee` | totalfee, fee |
+| `amount_paid` | paid, amountpaid |
+| `classes_done` | classesdone, completed, classes |
+| `learners_passed_on` | learner, llpass |
+| `test_date` | test |
+| `licence_app_no` | application, appno |
+
+A header is given to the first field in this order that it matches and that is still free: `alt_phone`, `amount_paid`, `classes_done`, `learners_passed_on`, `test_date`, `total_fee`, `licence_app_no`, `enrol_date`, `instructor`, `gender`, `licence_class`, `whatsapp`, `name`.
+
+## 9. Dashboards and alerts (`BR-DSH`)
+
+| ID | Rule |
+|---|---|
+| BR-DSH-01 | **Month figures** for a branch: fee income, other income, expenses, net (BR-FEE-09, BR-TXN-06), each with last month's value for comparison |
+| BR-DSH-02 | **Now figures**: active students by category; outstanding = sum of balances of active students; collection ratio = sum of `paid_paise` ÷ sum of `total_fee_paise` over active students (0 when there are no fees); classes completed this month (sum of `class_log.delta` with `class_date` in the month); salary pending this month; up to 10 students with a test in the next 7 days and a balance |
+| BR-DSH-03 | **Recent activity**: the last 15 `audit_log` rows whose action is in the visible list (12, section 6) |
+| BR-DSH-04 | **Instructor dashboard**: number of my students; classes I marked today and this month; my students at 80% or more; my students with progress |
+| BR-DSH-05 | **Super Admin overview**: BR-DSH-01 and the main BR-DSH-02 numbers for each branch, their sums, each sender's status and usage today, cancelled payments this month (count and amount) and any reconcile alert |
+| BR-DSH-06 | **Nightly check** of the two caches (03, section 6). A mismatch is logged and alerted, never auto-corrected |
+| BR-DSH-07 | **Alerts** are computed on request, not stored. List below |
+
+| Alert code | Shown to | Condition |
+|---|---|---|
+| `WA_NO_SENDER` | staff, super_admin | The branch has no sender |
+| `WA_DISCONNECTED` | staff, super_admin | The branch's sender status is not `connected` |
+| `WA_GATEWAY_OFFLINE` | staff, super_admin | The gateway has not pulled for more than 3 minutes |
+| `WA_PAUSED` | staff, super_admin | The sender is paused (with the reason) |
+| `WA_FAILED` | staff, super_admin | Messages with status `failed` in the last 24 hours (count) |
+| `WA_EXPIRED` | staff, super_admin | Messages that expired unsent in the last 24 hours (count) |
+| `WA_QUEUE_LONG` | staff, super_admin | More pending messages than the sender's daily limit |
+| `WA_INVALID_NUMBERS` | staff, super_admin | Active students with `wa_invalid` = 1 (count) |
+| `TEST_SOON_DUE` | staff, super_admin | Students with a test within 7 days and a balance (count) |
+| `PASSED_NO_GROUP` | staff, super_admin | Passed students in no group (count) |
+| `GROUP_FAILED` | staff, super_admin | A group whose WhatsApp creation failed |
+| `NO_INSTRUCTOR` | staff, super_admin | Active Learning students with no instructor (count) |
+| `RECONCILE_MISMATCH` | super_admin | The nightly check found a difference |
+
+## 10. Demo behaviours that change
+
+| Demo (`driving-school-demo/`) | New rule |
+|---|---|
+| A payment could exceed the fee | Refused (BR-FEE-02) |
+| No duplicate check when adding by hand | Soft rule (BR-STU-04) |
+| Bulk import gave a row with no instructor to the first instructor | Left unassigned (BR-IMP-03) |
+| Admin correction reason checked only by the browser | Checked by the server and by a database constraint (BR-CLS-05) |
+| Dates computed in UTC | IST business dates (BR-GEN-01) |
+| Payments, class history and messages kept in browser storage | Database, with audit |
+| "Simulate send" for WhatsApp, could log twice | Real outbox with a unique key per message (BR-WA-11) |
+| Separate ID sequences per category (`PK-LO`, `PK-LR`) | One sequence (BR-STU-01) |
+| Reception role | Replaced by Branch Staff, who also handle money |
+| School name "Pural Kerala Motor" | Pulikkal Motor Driving School |
