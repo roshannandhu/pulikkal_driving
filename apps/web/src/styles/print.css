@@ -1,0 +1,81 @@
+/* Print rules for SCR-RECEIPT (A5 portrait) and SCR-REPORTS (A4 landscape).
+ * Specification: docs/09-web-app-screens.md (SCR-RECEIPT, SCR-REPORTS). */
+
+@page receipt {
+  size: A5 portrait;
+  margin: 10mm;
+}
+
+@page report {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    background: var(--color-white) !important;
+    color: var(--color-text) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Hide app shell, navigation, toolbars, toasts, and interactive chrome */
+  .no-print,
+  [data-shell-chrome='true'],
+  [data-sonner-toaster],
+  aside,
+  nav {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-receipt,
+  .print-receipt *,
+  .print-report,
+  .print-report * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-receipt {
+    page: receipt;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: var(--color-white) !important;
+  }
+
+  .print-report {
+    page: report;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .print-report table {
+    width: 100% !important;
+    border-collapse: collapse;
+  }
+
+  .print-report thead {
+    display: table-header-group;
+  }
+
+  .print-report tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

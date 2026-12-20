@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './print.css';
 
 html,
 body {
@@ -69,6 +70,59 @@ body {
 .ui-input-inner:focus,
 .ui-input-inner:focus-visible {
   outline: none;
+}
+
+/* CMP-LaneDivider stripes (docs/07 §5.3: 16 px dash, 12 px gap, 2 px thick) */
+.ui-lane-divider-h {
+  height: 2px;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--color-border) 0 16px,
+    transparent 16px 28px
+  );
+}
+
+.ui-lane-divider-h-dark {
+  height: 2px;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.12) 0 16px,
+    transparent 16px 28px
+  );
+}
+
+.ui-lane-divider-v {
+  width: 2px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--color-border) 0 16px,
+    transparent 16px 28px
+  );
+}
+
+.ui-lane-divider-v-dark {
+  width: 2px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.12) 0 16px,
+    transparent 16px 28px
+  );
+}
+
+/* CMP-WaPreview dotted chat background (docs/07 §5.3: 16 px dotted grid on whatsappChat) */
+.ui-wa-chat-bg {
+  background-color: var(--color-whatsapp-chat);
+  background-image: radial-gradient(rgba(17, 19, 24, 0.08) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Hide scrollbars inside horizontal scrolling phone tab bars */
+.ui-no-scrollbar {
+  scrollbar-width: none;
+}
+
+.ui-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .ui-interactive-card {

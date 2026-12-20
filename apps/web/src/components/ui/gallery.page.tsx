@@ -39,6 +39,7 @@ import { Card, CardBody, CardHeader, CardTitle } from './Card';
 import { Checkbox } from './Checkbox';
 import { DateField } from './DateField';
 import { EmptyState } from './EmptyState';
+import { GalleryPart2Section } from './gallery-part2.section';
 import { IconButton } from './IconButton';
 import { Input } from './Input';
 import { LPlate } from './LPlate';
@@ -145,13 +146,13 @@ export function ComponentsGalleryPage() {
         <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-secondary">
-              Pulikkal Motor Driving School · Design system part 1
+              Pulikkal Motor Driving School · Design system (parts 1 &amp; 2)
             </p>
             <h1 className="mt-1 font-display text-[24px] font-bold uppercase leading-[1.15] tracking-[0.02em] text-text md:text-[28px]">
               Component gallery
             </h1>
             <p className="mt-1 text-[14px] text-text-secondary">
-              Every Stage F04 button, field, badge, and card in all variants, sizes, and states.
+              Every button, field, badge, card, dialog, table, ring, gauge, WhatsApp preview, and QR code in all variants and states.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
@@ -762,6 +763,9 @@ export function ComponentsGalleryPage() {
             </CardBody>
           </Card>
         </section>
+
+        {/* Stage F05 components */}
+        <GalleryPart2Section />
       </div>
     </main>
   );
