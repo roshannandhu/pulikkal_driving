@@ -1,43 +1,72 @@
-import { useQuery } from '@tanstack/react-query';
-import { type RouteObject, createBrowserRouter } from 'react-router';
-import { api } from '../lib/api';
+import { type QueryClient } from '@tanstack/react-query';
+import { type Role } from '@pulikkal/shared';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import {
+  AdminShellLayout,
+  BranchShellLayout,
+  NotFoundRoute,
+  RequireRole,
+  RequireSession,
+  RootRedirect,
+} from './guards';
+import { HomePlaceholderPage } from '../features/dashboard/pages/home-placeholder.page';
+import { NotFoundPage } from '../features/errors/pages/not-found.page';
+import { appStatus } from '../lib/app-status';
+import { loginPathForPathname } from '../lib/branch-url';
 
-function PlaceholderPage() {
-  const healthQuery = useQuery({
-    queryKey: ['health'],
-    queryFn: () => api.epAuth06(),
-    retry: false,
-  });
+const SA: readonly Role[] = ['super_admin'];
+const SA_ST: readonly Role[] = ['super_admin', 'staff'];
+const IN_ONLY: readonly Role[] = ['instructor'];
 
+function redirectToInstructorOrOwnBranch(args: {
+  role: Role;
+  branchSlug: string | null;
+  urlSlug?: string;
+}) {
+  if (args.role === 'instructor') {
+    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
+  }
+  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}`;
+}
+
+function redirectSaStToStudents(args: {
+  role: Role;
+  branchSlug: string | null;
+  urlSlug?: string;
+}) {
+  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}/students`;
+}
+
+function redirectWaSettings(args: {
+  role: Role;
+  branchSlug: string | null;
+  urlSlug?: string;
+}) {
+  if (args.role === 'instructor') {
+    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
+  }
+  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}/whatsapp`;
+}
+
+function redirectAudit(args: {
+  role: Role;
+  branchSlug: string | null;
+  urlSlug?: string;
+}) {
+  if (args.role === 'instructor') {
+    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
+  }
+  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}`;
+}
+
+function guardedNotFound(
+  allowed: readonly Role[],
+  redirectTo: (args: { role: Role; branchSlug: string | null; urlSlug?: string }) => string,
+) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-bg p-8 text-center">
-      <div className="mb-7 h-28 w-28 overflow-hidden rounded-full">
-        <img
-          src="/brand/logo-256.webp"
-          alt="Pulikkal Motor Driving School logo"
-          width={112}
-          height={112}
-          className="h-full w-full object-cover"
-        />
-      </div>
-      <h1 className="font-display text-[28px] font-bold uppercase tracking-[0.02em] text-text">
-        Pulikkal Motor Driving School
-      </h1>
-      <p className="mt-2 text-sm text-text-secondary">Since 2011</p>
-      <div
-        className={`mt-6 rounded-sm border bg-surface px-4 py-2 text-sm shadow-xs ${
-          healthQuery.isError
-            ? 'border-red-border text-danger-text'
-            : 'border-border text-text-secondary'
-        }`}
-        role="status"
-      >
-        {healthQuery.isPending && 'Checking server connection…'}
-        {healthQuery.isSuccess && `Server answered · ${healthQuery.data.time}`}
-        {healthQuery.isError &&
-          `Could not reach the server: ${healthQuery.error instanceof Error ? healthQuery.error.message : 'Request failed.'}`}
-      </div>
-    </main>
+    <RequireRole allowed={allowed} redirectTo={redirectTo}>
+      <NotFoundPage />
+    </RequireRole>
   );
 }
 
@@ -47,9 +76,13 @@ const devRoutes: RouteObject[] = isDevOrMock
   ? [
       {
         path: '/dev',
+        element: <Navigate to="/dev/mock" replace />,
+      },
+      {
+        path: '/dev/mock',
         lazy: async () => {
-          const { DevPlaceholderPage } = await import('../dev/dev-placeholder.page');
-          return { Component: DevPlaceholderPage };
+          const { MockControlsPage } = await import('../dev/mock-controls.page');
+          return { Component: MockControlsPage };
         },
       },
       {
@@ -69,10 +102,175 @@ const devRoutes: RouteObject[] = isDevOrMock
     ]
   : [];
 
-export const router = createBrowserRouter([
-  {
-    path: '/',
-    element: <PlaceholderPage />,
-  },
-  ...devRoutes,
-]);
+export function buildRoutes(): RouteObject[] {
+  return [
+    {
+      path: '/',
+      element: <RootRedirect />,
+    },
+    {
+      path: '/admin/login',
+      lazy: async () => {
+        const { LoginPage } = await import('../features/auth/pages/login.page');
+        return { Component: () => <LoginPage variant="admin" /> };
+      },
+    },
+    {
+      path: '/b/:slug/login',
+      lazy: async () => {
+        const { LoginPage } = await import('../features/auth/pages/login.page');
+        return { Component: () => <LoginPage variant="branch" /> };
+      },
+    },
+    {
+      path: '/desktop-login',
+      lazy: async () => {
+        const { LoginPage } = await import('../features/auth/pages/login.page');
+        return { Component: () => <LoginPage variant="desktop" /> };
+      },
+    },
+    {
+      path: '/admin',
+      element: (
+        <RequireSession>
+          <AdminShellLayout />
+        </RequireSession>
+      ),
+      children: [
+        { index: true, element: <HomePlaceholderPage area="admin" /> },
+        { path: 'branches', element: <NotFoundPage /> },
+        { path: 'users', element: <NotFoundPage /> },
+        { path: 'whatsapp', element: <NotFoundPage /> },
+        { path: 'audit', element: <NotFoundPage /> },
+        { path: '*', element: <NotFoundPage /> },
+      ],
+    },
+    {
+      path: '/b/:slug',
+      element: (
+        <RequireSession>
+          <BranchShellLayout />
+        </RequireSession>
+      ),
+      children: [
+        { index: true, element: <HomePlaceholderPage area="branch" /> },
+        {
+          path: 'my-students',
+          element: guardedNotFound(IN_ONLY, redirectSaStToStudents),
+        },
+        {
+          path: 'students',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'students/import',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'students/:id',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'payments',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'payments/:id/receipt',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'dues',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'groups',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'groups/:id',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'safety-classes',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'safety-classes/:id',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'money',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'staff',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'staff/:id',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'whatsapp',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'whatsapp/templates',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'whatsapp/settings',
+          element: guardedNotFound(SA, redirectWaSettings),
+        },
+        {
+          path: 'reports',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'reports/:kind',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'settings',
+          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+        },
+        {
+          path: 'audit',
+          element: guardedNotFound(SA, redirectAudit),
+        },
+        { path: '*', element: <NotFoundPage /> },
+      ],
+    },
+    ...devRoutes,
+    {
+      path: '*',
+      element: <NotFoundRoute />,
+    },
+  ];
+}
+
+export const router = createBrowserRouter(buildRoutes());
+
+/**
+ * Connects mid-session 401 UNAUTHENTICATED responses to cache clearing and
+ * redirect to the right login page with ?next=<current path> (docs/09 §2.3).
+ */
+export function registerUnauthenticatedRedirect(queryClient: QueryClient): () => void {
+  const handler = () => {
+    const loc = router.state.location;
+    const pathname = loc.pathname;
+    if (
+      pathname === '/admin/login' ||
+      pathname === '/desktop-login' ||
+      /^\/b\/[^/]+\/login\/?$/.test(pathname)
+    ) {
+      return;
+    }
+    queryClient.clear();
+    const loginPath = loginPathForPathname(pathname);
+    const next = encodeURIComponent(`${pathname}${loc.search}`);
+    void router.navigate(`${loginPath}?next=${next}`, { replace: true });
+  };
+  appStatus.setUnauthenticatedHandler(handler);
+  return () => appStatus.setUnauthenticatedHandler(null);
+}

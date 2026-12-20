@@ -8,8 +8,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import './styles/globals.css';
-import { AppProviders } from './app/providers';
-import { router } from './app/router';
+import { AppProviders, createAppQueryClient } from './app/providers';
+import { registerUnauthenticatedRedirect, router } from './app/router';
 
 const MOCK_USER_STORAGE_KEY = 'pm.mock.user';
 
@@ -40,9 +40,12 @@ async function bootstrap() {
     });
   }
 
+  const queryClient = createAppQueryClient();
+  registerUnauthenticatedRedirect(queryClient);
+
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <AppProviders>
+      <AppProviders queryClient={queryClient}>
         <RouterProvider router={router} />
       </AppProviders>
     </StrictMode>,

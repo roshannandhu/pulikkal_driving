@@ -15,10 +15,12 @@ function ToastBody({
   id,
   kind,
   message,
+  detail,
 }: {
   id: string | number;
   kind: ToastKind;
   message: string;
+  detail?: string;
 }) {
   const Icon = kind === 'success' ? CheckCircle2 : kind === 'error' ? AlertCircle : Info;
   // info uses the infoBorder token on black for high icon contrast (>12:1).
@@ -35,7 +37,10 @@ function ToastBody({
       )}
     >
       <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', iconTone)} aria-hidden="true" />
-      <p className="min-w-0 flex-1 break-words">{message}</p>
+      <div className="min-w-0 flex-1 break-words">
+        <p>{message}</p>
+        {detail && <p className="mt-0.5 text-[12px] text-text-subtle">{detail}</p>}
+      </div>
       <button
         type="button"
         aria-label="Dismiss"
@@ -83,10 +88,13 @@ export const toast = {
       duration: 3400,
     });
   },
-  error(message: string) {
-    return sonnerToast.custom((id) => <ToastBody id={id} kind="error" message={message} />, {
-      duration: Infinity,
-    });
+  error(message: string, detail?: string) {
+    return sonnerToast.custom(
+      (id) => <ToastBody id={id} kind="error" message={message} detail={detail} />,
+      {
+        duration: Infinity,
+      },
+    );
   },
   dismiss(id?: string | number) {
     sonnerToast.dismiss(id);
