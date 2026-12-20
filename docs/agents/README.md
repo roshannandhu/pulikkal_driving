@@ -54,7 +54,8 @@ An agent edits only what it owns. Two agents never own the same path.
 | `apps/api/src/middleware/**`, `apps/api/src/modules/auth/**`, `apps/api/src/lib/session.ts`, `apps/api/src/lib/google.ts` | `auth-security-builder` |
 | `apps/api/src/wa/**` | `whatsapp-automation` |
 | `apps/api/src/**` (everything else), `apps/api/src/index.ts` | `api-builder` |
-| `apps/api/test/**`, `e2e/**` | `qa-tester` |
+| `apps/api/test/**`, `e2e/**` | `qa-tester`. One exception: the builder of a screen adds that screen's entries to `e2e/screens.ts` (D-070) |
+| `.opencode/**`, `opencode.json` | `architect` |
 | `apps/wa-gateway/**` | `gateway-builder` |
 | `apps/web/src/components/ui/**`, `apps/web/src/styles/**`, `apps/web/components.json` | `design-system-builder` |
 | `apps/web/src/components/motion/**` | `motion-builder` |
@@ -121,6 +122,8 @@ Checker report (saved as `docs/reports/phase-<N>-<agent>.md`): findings most ser
 **Claude Code.** The same agents are in `.claude/agents/`. `CLAUDE.md` imports `AGENTS.md`.
 
 **Frontend-first track.** While it is open (`docs/14-build-plan.md` section 16) the work is run one stage at a time with the prompts in `frontend-prompt.md`. The apps run on the mock API (`docs/17-frontend-first.md`), and a screen task is marked `[m]` until it has passed on the real API.
+
+**OpenCode (D-069).** OpenCode reads `AGENTS.md` by itself. With a small model no sub-agents are used: the remaining frontend stages are cut into steps in Part B of `frontend-prompt.md`, and the user types `/step next` (the command is `.opencode/commands/step.md`), one step in one new session. A step names one role; the model reads that role's brief here and keeps to its folders. A step never changes `docs/` except to tick boxes and write reports: when two documents disagree it stops and reports, and the user takes the question to a stronger tool acting as `architect`. The checker roles have no browser in OpenCode: `responsive-checker` uses the scripted screen check (`docs/17-frontend-first.md` section 3), and the stage's last step writes each checker's findings as a section of `docs/reports/frontend-F##.md`.
 
 **Running several at once.** Tasks without a dependency between them can run in parallel only when they belong to different owners, because owners do not share folders. Use separate worktrees for parallel builders.
 

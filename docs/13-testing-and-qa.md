@@ -13,7 +13,7 @@ What is tested, with what, and the numbered cases that prove each rule. Rules ar
 | End to end | Playwright, three projects: 360 × 740, 768 × 1024, 1280 × 800 | `wrangler dev` serving the built web app and the API with the test seed (`pnpm e2e`). During the frontend-first track: mock mode with the `seed` data set (`pnpm e2e:mock`, `17` section 3) | The main flows work in a real browser at phone, tablet and desktop width |
 | Gateway (`apps/wa-gateway`) | Vitest (Node) with `fake-provider.ts` and fake timers | The puller against a local API | Journal, gaps, expiry, disconnect handling, logs |
 | Android | Manual device script (section 9) | APK on one small and one large phone against staging | Screens, camera, sign-in, haptics |
-| Responsive and accessibility | `responsive-checker` agent with the browser, plus axe | The running web app | Section 8 |
+| Responsive and accessibility | The scripted screen check (`e2e/responsive.spec.ts`, Playwright with axe, D-070), then the `responsive-checker` agent with the browser, or the owner's eyes where the tool has no browser | The running web app | Section 8 |
 | WhatsApp on real phones | Manual plan (section 7) | Staging with a spare number | Real delivery, limits, recovery |
 
 Rules for all automated tests:
@@ -398,6 +398,17 @@ Needs: staging, the VPS gateway, a spare SIM already on WhatsApp (the sender), t
 ## 8. Responsive and accessibility checklist
 
 Run by `responsive-checker` on every screen, for every role that can open it, at **360, 768, 1280 and 1920 px**. A screenshot is saved for every failure.
+
+**Scripted part (D-070).** `pnpm e2e:mock` runs `e2e/responsive.spec.ts` over the entries of `e2e/screens.ts` at 360, 768, 1024, 1280 and 1920 px (`17` section 3). It covers four checks of the table below and saves a picture of every case in `docs/reports/screens/`:
+
+| Check | What the script does |
+|---|---|
+| T-UI-01 | Compares `scrollWidth` with `innerWidth` |
+| T-UI-02 | For a screen inside the app frame: bottom navigation below 768 px, the menu button from 768 to 1023 px, the fixed sidebar from 1024 px. Dialogs as bottom sheets are not covered |
+| T-UI-03 | Below 768 px, measures the area in which each control can be hit: its own box with any invisible padding, or else the control together with its label (a checkbox row). Neighbours that lie over the area make it fail. Left out: a link inside a sentence, and a control drawn for screen readers only |
+| T-UI-16 | Runs axe on the screen as it first appears. A dialog, a drawer or a menu is scanned only by a component test that opens it |
+
+Every other check, and "does it look right", stays with `responsive-checker` or the owner. A screen is not passed on the script alone.
 
 | ID | Check | Pass when |
 |---|---|---|

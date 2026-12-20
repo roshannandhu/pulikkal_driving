@@ -48,6 +48,7 @@ A fact is written in exactly one place. Other files refer to it by ID.
 | Decisions (`D-…`) | 16 |
 | The mock API, mock mode in each app, the `[m]` mark | 17 |
 | Order of the frontend-first stages (`F##`) | 14, section 16 |
+| The steps of a stage (`F##-S##`), when the track is run in steps | `frontend-prompt.md`, Part B; ticks in `docs/reports/frontend-steps.md` |
 
 ## 3. ID scheme
 
@@ -63,6 +64,7 @@ A fact is written in exactly one place. Other files refer to it by ID.
 | `P#-T##` | Build task (phase, task) | `P3-T05` |
 | `D-NNN` | Decision | `D-021` |
 | `F##` | Stage of the frontend-first track | `F09` |
+| `F##-S##` | Step of a stage (D-069) | `F09-S03` |
 | `V-N` | Point to verify at build time (section 7) | `V-6` |
 
 IDs are never reused or renumbered. A removed item keeps its ID with the word "Removed" and the decision that removed it.

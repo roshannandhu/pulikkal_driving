@@ -1,0 +1,125 @@
+/**
+ * The screens the scripted check opens (e2e/responsive.spec.ts).
+ *
+ * To cover a new screen, add one entry here. Add a second entry with `data: 'empty'` for a list
+ * screen, so its empty state is checked too. Run one screen with:
+ *
+ *   pnpm e2e:mock --grep SCR-DUES
+ */
+
+/** The sample users of docs/13 §2. */
+export const USERS = {
+  owner: 'owner@test',
+  staff: 'staff.a@test',
+  instructor: 'instructor.a@test',
+} as const;
+
+export type UserKey = keyof typeof USERS;
+
+/** Widths of docs/13 §8, plus the smallest window of the Windows app (docs/11 §3). */
+export const SIZES = [
+  { width: 360, height: 740 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 700 },
+  { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
+] as const;
+
+export interface ScreenCase {
+  /** Screen ID from docs/09 (or DEV-… for a developer page). Used with --grep. */
+  id: string;
+  /** Short label that tells two cases of one screen apart. It becomes part of the screenshot name. */
+  name: string;
+  /** Address to open. */
+  path: string;
+  /** Who is signed in. `null` means nobody. */
+  as: UserKey | null;
+  /** Selector that is visible once the screen has finished rendering. */
+  ready: string;
+  /** `true` when the screen sits inside the app frame: sidebar and bottom navigation are checked by width. */
+  frame?: boolean;
+  /** Mock data set (docs/17 §2.5). Leave out for the default, `demo`. */
+  data?: 'demo' | 'seed' | 'empty';
+  /**
+   * `false` skips the touch-target check. Only for the motion gallery, whose replay buttons and
+   * test switch are developer controls. Never set it on a product screen.
+   */
+  touch?: false;
+}
+
+const DESKTOP_STATE = 'e2e-state-0123456789-0123456789-0123456789-0123456789';
+
+export const SCREENS: ScreenCase[] = [
+  // Stage F07
+  {
+    id: 'SCR-LOGIN',
+    name: 'admin',
+    path: '/admin/login',
+    as: null,
+    ready: '[data-testid="local-sign-in-panel"]',
+  },
+  {
+    id: 'SCR-LOGIN',
+    name: 'branch',
+    path: '/b/pulikkal/login',
+    as: null,
+    ready: '[data-testid="local-sign-in-panel"]',
+  },
+  {
+    id: 'SCR-LOGIN',
+    name: 'desktop',
+    path: `/desktop-login?port=43210&slug=pulikkal&state=${DESKTOP_STATE}`,
+    as: null,
+    ready: '[data-testid="local-sign-in-panel"]',
+  },
+  {
+    id: 'SCR-LOGIN',
+    name: 'desktop-bad-address',
+    path: '/desktop-login',
+    as: null,
+    ready: 'text=/desktop app/i',
+  },
+  {
+    id: 'SCR-SHELL',
+    name: 'owner',
+    path: '/admin',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-SHELL',
+    name: 'staff',
+    path: '/b/pulikkal',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-SHELL',
+    name: 'instructor',
+    path: '/b/pulikkal',
+    as: 'instructor',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-NOT-FOUND',
+    name: 'signed-in',
+    path: '/b/pulikkal/no-such-page',
+    as: 'staff',
+    ready: 'text=/Page not found/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-NOT-FOUND',
+    name: 'signed-out',
+    path: '/no-such-page',
+    as: null,
+    ready: 'text=/Page not found/i',
+  },
+  { id: 'DEV-MOCK', name: 'controls', path: '/dev/mock', as: 'staff', ready: 'h1' },
+  // Every component in every variant: the touch check here guards every screen built from them.
+  { id: 'DEV-COMPONENTS', name: 'gallery', path: '/dev/components', as: null, ready: 'h1' },
+  { id: 'DEV-MOTION', name: 'gallery', path: '/dev/motion', as: null, ready: 'h1', touch: false },
+];

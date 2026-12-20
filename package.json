@@ -11,12 +11,13 @@
     "e2e:mock": "playwright test --config=e2e/playwright.mock.config.ts",
     "test": "vitest run",
     "lint": "eslint .",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --if-present typecheck && tsc --noEmit -p e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.13.0",
     "eslint": "^9.22.0",
     "eslint-plugin-react-hooks": "^5.2.0",

@@ -26,7 +26,7 @@ Product code. When a test exposes a defect, report it to the orchestrator with t
 4. A test asserts the stored state, not only the response: after a payment, check `payments`, `students.paid_paise`, `audit_log` and `wa_outbox`.
 5. Time is controlled. Tests set "now" explicitly, including IST date boundaries (23:30 UTC is already the next business date) and month ends.
 6. WhatsApp tests use the fake gateway. Nothing in the automated suites contacts WhatsApp.
-7. End-to-end tests run at 360, 768 and 1280 px and sign in through the test route that exists only when `ENV=local`. During the frontend-first track the same specs run on the mock API with `pnpm e2e:mock` (`docs/17` section 3); a pass there proves the screens, not the backend.
+7. End-to-end tests run at 360, 768 and 1280 px and sign in through the test route that exists only when `ENV=local`. During the frontend-first track the same specs run on the mock API with `pnpm e2e:mock` (`docs/17` section 3); a pass there proves the screens, not the backend. The Playwright set-up is `e2e/playwright.mock.config.ts` (D-070): it already runs the scripted screen check (`e2e/responsive.spec.ts`, the list in `e2e/screens.ts`, the helpers in `e2e/support.ts`). The flows of `docs/13` section 10 go in `e2e/flows/`, as three more projects in that config, one per width.
 8. A flaky test is a defect. Do not retry it into passing; find the cause or report it.
 9. When a defect is fixed, the test that caught it stays.
 10. Report results as numbers: suites run, tests passed, failed, skipped. Never "all good".

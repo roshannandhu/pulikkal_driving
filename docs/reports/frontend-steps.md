@@ -1,0 +1,176 @@
+# Frontend steps
+
+The steps of Part B of `frontend-prompt.md`, in order. `/step next` takes the first line that starts with `- [ ]`.
+
+| Mark | Meaning |
+|---|---|
+| `- [ ]` | Not done |
+| `- [x]` | Done. The date is at the end of the line |
+| `- [!]` | Blocked. The reason is at the end of the line. Nothing below it is started until it is cleared |
+
+A step marked ★ is hard for a small model.
+
+## F07 · Login, app frame and navigation (finishing)
+
+- [ ] F07-S01 · Save what exists and record the starting numbers
+- [ ] F07-S02 · Fix three faults the screen check found in the app frame
+- [ ] F07-S03 · Fix two faults the screen check found in the components
+- [ ] F07-S04 · Make five components big enough to tap on a phone
+- [ ] F07-S05 ★ · Load the animation features after the first screen
+- [ ] F07-S06 · One shared helper for screen tests, and the missing test of SCR-ERROR
+- [ ] F07-S07 · Check stage F07, write its report, mark its tasks
+
+## F08 · Students, import and branch settings
+
+- [ ] F08-S01 · Schemas and client functions: student shapes, list, add, edit, archive, search
+- [ ] F08-S02 · Schemas and client functions: test dates, import, documents, history
+- [ ] F08-S03 · Schemas and client functions: settings, staff records, files
+- [ ] F08-S04 ★ · Mock data: the sample students, staff and settings of both branches
+- [ ] F08-S05 · Mock routes: students list, add, read, edit, archive, restore, search
+- [ ] F08-S06 · Mock routes: test date, import, documents, history, settings, staff, files
+- [ ] F08-S07 · CSV reading, header matching and CSV writing
+- [ ] F08-S08 · Reading a chosen .csv or .xlsx file into rows
+- [ ] F08-S09 · SCR-STUDENTS, part 1: the list, its filters and its three states
+- [ ] F08-S10 · SCR-STUDENTS, part 2: ticking rows and the selection bar
+- [ ] F08-S11 · The search box in the top bar (CMP-CommandMenu)
+- [ ] F08-S12 · SCR-STUDENT-FORM, part 1: adding a student
+- [ ] F08-S13 · SCR-STUDENT-FORM, part 2: editing a student
+- [ ] F08-S14 · SCR-STUDENT-PROFILE, part 1: header, actions and the Overview tab
+- [ ] F08-S15 · SCR-STUDENT-PROFILE, part 2: the Documents and History tabs
+- [ ] F08-S16 · SCR-BULK-IMPORT, part 1: the file and the columns
+- [ ] F08-S17 · SCR-BULK-IMPORT, part 2: the check and the import
+- [ ] F08-S18 · SCR-SETTINGS
+- [ ] F08-S19 · Check stage F08, write its report, mark its tasks
+
+## F09 · Classes and fees
+
+- [ ] F09-S01 · Schemas and client functions: classes, payments, refunds, cancelling, receipt, dues
+- [ ] F09-S02 · Schemas and client functions: the two dashboards
+- [ ] F09-S03 · Mock: classes, with the class history behind each sample student
+- [ ] F09-S04 · Mock: payments, refunds, cancelling, the receipt and dues
+- [ ] F09-S05 · Mock: the two dashboards
+- [ ] F09-S06 · SCR-MY-STUDENTS, part 1: the cards and "+1 class"
+- [ ] F09-S07 · SCR-MY-STUDENTS, part 2: "−1", the class date and the student drawer
+- [ ] F09-S08 · SCR-DASH-INSTRUCTOR, and the branch home chosen by role
+- [ ] F09-S09 · The Classes tab of the student profile
+- [ ] F09-S10 · SCR-PAYMENT-FORM, part 1: recording a payment
+- [ ] F09-S11 · SCR-PAYMENT-FORM, part 2: the saved view, refund and cancel
+- [ ] F09-S12 · SCR-PAYMENTS, and the Payments tab of the profile
+- [ ] F09-S13 · SCR-RECEIPT
+- [ ] F09-S14 · SCR-DUES, without the remind actions
+- [ ] F09-S15 · SCR-DASH, first version
+- [ ] F09-S16 · Wire the payment and class controls that stage F08 left out
+- [ ] F09-S17 · Check stage F09, write its report, mark its tasks
+
+## F10 · WhatsApp screens
+
+- [ ] F10-S01 · Schemas and client functions: WhatsApp numbers and their limits
+- [ ] F10-S02 · Schemas and client functions: templates, status, message log, estimate
+- [ ] F10-S03 · The template renderer
+- [ ] F10-S04 · Mock: WhatsApp numbers, linking and limits
+- [ ] F10-S05 · Mock: templates, status, the message log and the estimate
+- [ ] F10-S06 · SCR-ADMIN-WA, part 1: the numbers page
+- [ ] F10-S07 · SCR-ADMIN-WA, part 2: linking a number, and its limits
+- [ ] F10-S08 · SCR-WA-TEMPLATES, part 1: the list and the editor
+- [ ] F10-S09 · SCR-WA-TEMPLATES, part 2: the preview and the phone layout
+- [ ] F10-S10 · SCR-WA-LOG
+- [ ] F10-S11 · The Messages tab of the profile, and the import's time estimate
+- [ ] F10-S12 · Check stage F10, write its report, mark its tasks
+
+## F11 · Groups, Road Safety Class, reminders and announcements
+
+- [ ] F11-S01 · Schemas and client functions: groups
+- [ ] F11-S02 · Schemas and client functions: Road Safety Class, reminders, announcements
+- [ ] F11-S03 · Mock: groups, and "learner's test passed"
+- [ ] F11-S04 · Mock: Road Safety Class, reminders, announcements, resending
+- [ ] F11-S05 · SCR-GROUPS
+- [ ] F11-S06 · SCR-GROUP-DETAIL
+- [ ] F11-S07 · Students list: "Mark learner's test passed", "Set test date", the Group filter
+- [ ] F11-S08 · "Add to group" and "Remind" on the list, and the same actions on the profile
+- [ ] F11-S09 · SCR-SAFETY
+- [ ] F11-S10 · SCR-SAFETY-DETAIL, part 1: the header and its actions
+- [ ] F11-S11 · SCR-SAFETY-DETAIL, part 2: attendance and reminders
+- [ ] F11-S12 · Reminders on SCR-DUES and on the dashboard
+- [ ] F11-S13 · SCR-WA-SETTINGS
+- [ ] F11-S14 · The announcement composer
+- [ ] F11-S15 · Check stage F11, write its report, mark its tasks
+
+## F12 · Money, staff, the full dashboard and reports
+
+- [ ] F12-S01 · Schemas and client functions: expenses, income, categories, vehicles
+- [ ] F12-S02 · Schemas and client functions: salary, reports, alerts, owner overview, activity log
+- [ ] F12-S03 · Mock: expenses, petrol, other income, categories, vehicles
+- [ ] F12-S04 · Mock: salary, alerts, the owner overview and the activity log
+- [ ] F12-S05 ★ · Mock: the eleven reports
+- [ ] F12-S06 · SCR-MONEY
+- [ ] F12-S07 · SCR-TXN-FORM
+- [ ] F12-S08 · The category manager
+- [ ] F12-S09 · SCR-STAFF
+- [ ] F12-S10 · SCR-STAFF-DETAIL
+- [ ] F12-S11 · SCR-DASH in full
+- [ ] F12-S12 · The alerts bell and the alerts drawer
+- [ ] F12-S13 · SCR-REPORTS, part 1: the grid and a report's table
+- [ ] F12-S14 · SCR-REPORTS, part 2: export and print
+- [ ] F12-S15 · Check stage F12, write its report, mark its tasks
+
+## F13 · The owner's area
+
+- [ ] F13-S01 · SCR-ADMIN-BRANCHES
+- [ ] F13-S02 · SCR-ADMIN-USERS
+- [ ] F13-S03 · SCR-ADMIN-AUDIT and SCR-AUDIT
+- [ ] F13-S04 · SCR-ADMIN-OVERVIEW
+- [ ] F13-S05 · Check stage F13, write its report, mark its tasks
+
+## F14 · The whole web app: checks and fixes
+
+- [ ] F14-S01 · End-to-end flows T-E2E-01 to T-E2E-05
+- [ ] F14-S02 · End-to-end flows T-E2E-06 to T-E2E-10
+- [ ] F14-S03 · End-to-end flows T-E2E-11 to T-E2E-14
+- [ ] F14-S04 · Every screen, every role, every width
+- [ ] F14-S05 · Wording review
+- [ ] F14-S06 · Roles, branches, money, and code against the documents
+- [ ] F14-S07 · Fix the findings (run this step again until none is left)
+- [ ] F14-S08 · First-load size
+- [ ] F14-S09 · Check stage F14, write its report, mark its tasks
+
+## F15 · Android: set-up, component kit, sign-in and navigation
+
+- [ ] F15-S01 ★ · The Expo project, in mock mode
+- [ ] F15-S02 · Component kit, part 1: the plain components
+- [ ] F15-S03 · Component kit, part 2: ring, gauge, sheet, toast and the motion patterns
+- [ ] F15-S04 · MOB-LOGIN, the session and the no-internet banner
+- [ ] F15-S05 · Navigation by role
+- [ ] F15-S06 · MOB-HOME and MOB-MORE
+- [ ] F15-S07 · Check stage F15 with the owner
+
+## F16 · Android: instructor screens, students and payments
+
+- [ ] F16-S01 · MOB-MY-STUDENTS
+- [ ] F16-S02 · MOB-CLASS-TAP
+- [ ] F16-S03 · MOB-STUDENTS
+- [ ] F16-S04 · MOB-STUDENT-PROFILE
+- [ ] F16-S05 · MOB-STUDENT-FORM
+- [ ] F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT
+- [ ] F16-S07 · MOB-DUES
+- [ ] F16-S08 · Check stage F16 with the owner
+
+## F17 · Android: money, staff, groups, Road Safety Class, WhatsApp, owner overview
+
+- [ ] F17-S01 · MOB-MONEY
+- [ ] F17-S02 · MOB-TXN-FORM
+- [ ] F17-S03 · MOB-STAFF
+- [ ] F17-S04 · MOB-GROUPS
+- [ ] F17-S05 · MOB-SAFETY
+- [ ] F17-S06 · MOB-WA-STATUS
+- [ ] F17-S07 · MOB-ADMIN-OVERVIEW
+- [ ] F17-S08 · Check stage F17 with the owner
+
+## F18 · The whole Android app: checks and fixes
+
+- [ ] F18-S01 · The device script, as a sheet for the owner
+- [ ] F18-S02 · Android reviews, and the fixes from the owner's sheet
+- [ ] F18-S03 · Check stage F18 with the owner
+
+## F19 · Summary and hand-over
+
+- [ ] F19-S01 · The summary page

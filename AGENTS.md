@@ -4,7 +4,7 @@ Web software, Windows `.exe`, native Android app and one backend for a driving s
 
 **Nothing is built by guessing.** The specification is in `docs/`. Start at `docs/00-index.md`.
 
-**Build order.** The frontend-first track is open: the web app and the Android app are built first, on a mock API with sample data. Stages: `docs/14-build-plan.md` section 16. Mock API and the `[m]` mark: `docs/17-frontend-first.md`. Prompt for each stage: `frontend-prompt.md`.
+**Build order.** The frontend-first track is open: the web app and the Android app are built first, on a mock API with sample data. Stages: `docs/14-build-plan.md` section 16. Mock API and the `[m]` mark: `docs/17-frontend-first.md`. Prompt for each stage: `frontend-prompt.md`. From stage F07 the work is run in small steps (Part B of that file): type `/step next` in OpenCode, or follow `.opencode/commands/step.md`. Finished steps are ticked in `docs/reports/frontend-steps.md`.
 
 ## The twelve rules
 

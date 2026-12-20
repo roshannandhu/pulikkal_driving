@@ -2,7 +2,7 @@
 
 The owner decided to build the interface before the backend (D-057): the web app of `09` (which the Windows `.exe` also shows) and the Android app of `10`. Until the API exists, both run on a **mock API** with sample data.
 
-This file owns three things: the mock API, mock mode in each app, and the `[m]` mark. The order of work is in `14` section 16. The prompts that run each stage in Antigravity are in `frontend-prompt.md` at the repository root.
+This file owns three things: the mock API, mock mode in each app, and the `[m]` mark. The order of work is in `14` section 16. The prompts are in `frontend-prompt.md` at the repository root: Part A runs a whole stage in Antigravity; Part B runs the stages from F07 on as small steps in OpenCode (D-069).
 
 Outside development and mock mode, nothing here changes what a screen looks like or does. `07` to `10` still decide that.
 
@@ -142,6 +142,8 @@ Dates written as "today + n" in `13` section 2 are worked out from the device's 
 - CMP-Button primary "Sign in". It calls the test route with `{ email, client: "web" }`. Success is handled exactly like a successful `EP-AUTH-01`. Errors use the text table of SCR-LOGIN.
 - In mock mode Google's script is not loaded and Google's button is not drawn; the panel takes its place. In local development against the real local API both are shown.
 
+**Scripted screen check (D-070).** `pnpm e2e:mock` also runs `e2e/responsive.spec.ts`. It opens every entry of `e2e/screens.ts` (screen ID, address, signed-in user, data set) at 360, 768, 1024, 1280 and 1920 px, checks T-UI-01, T-UI-02, T-UI-03 and T-UI-16 of `13` section 8, and saves a picture of each case as `docs/reports/screens/<screen ID>-<name>-<width>.png` (the folder is not committed). The builder of a screen adds its entries: one for each role that may open it, and one with the `empty` data set for a list screen. One screen is run with `pnpm e2e:mock --grep SCR-DUES`. The check starts its own dev server on port 5183 and drives the Chrome installed on the computer.
+
 **End-to-end tests on the mock.** `pnpm e2e:mock` runs the Playwright projects of `13` section 1 against `pnpm dev:mock` with data `seed`, speed `instant` and the browser clock fixed. The specs are the ones that later run against the real API with `pnpm e2e`; only the address they open differs. They sign in by calling the test route from the page.
 
 ## 4. Mock mode in the Android app
@@ -150,7 +152,7 @@ Dates written as "today + n" in `13` section 2 are worked out from the device's 
 |---|---|
 | Switch | The app is in mock mode when `EXPO_PUBLIC_API_MODE` is `mock`. During this track `apps/mobile/.env.development` sets it, so `pnpm --filter mobile start` opens in mock mode **(check)**. The file holds only that line and is committed |
 | Install | `apps/mobile/src/api.ts`, before the first request, under the same condition: load `@pulikkal/mock-api` and call `installMockApi()` |
-| Google library | `@react-native-google-signin/google-signin` is loaded inside the function that starts a real sign-in, never at the top of a file. Mock mode therefore runs in Expo Go, with no development build (D-059) **(check)** |
+| Google library | `@react-native-google-signin/google-signin` is loaded inside the function that starts a real sign-in, never at the top of a file. Mock mode therefore runs in Expo Go, with no development build (D-059) **(check)**. While this track is open the library is not installed at all: the function that starts a real sign-in is a stub, and the library is added with real sign-in in the backend track |
 | Local sign-in | MOB-LOGIN, in mock mode or when `__DEV__` is true: under the Google button, a list of the users of `13` section 2. In mock mode the Google button is shown but disabled. Tapping one calls the test route with `{ email, client: "android" }`; the returned `token` goes to secure storage and the app continues as in `10` section 4, step 5 |
 | Mark | "Mock data" badge in every tab header |
 | Controls | MOB-MORE shows a "Mock controls" group in mock mode: Data, Speed, Offline, Fail next (code from a list), Reset data |
@@ -175,11 +177,20 @@ Evidence for `[m]`:
 4. Web: the screens were walked as every role that may open them at 360 and 1280 px. Android: on a small and a large screen size.
 5. The report lists what could not be seen on the mock and why.
 
+Where the tool that runs the task has no browser (the OpenCode steps of D-069), the evidence is given this way instead:
+
+| Point | Evidence without a browser |
+|---|---|
+| 2 and 3 | Component tests that carry out each Actions row and show each failure text and each list state on the mock API, using its controls. A row or text no test reaches is listed in the report as not seen |
+| 4 | The scripted screen check of section 3 passes for every entry of the task's screens, and the report names the saved pictures for the owner to look at |
+| What a script cannot judge | Whether the screen looks right, long content, keyboard order, and every Android screen: the owner looks, using the "Look at it yourself" list of the stage. The report says plainly that nobody has looked yet |
+
 Rules:
 
 - Inside this track, a dependency on an API task counts as met when the mock routes for its endpoints exist, and a dependency on a phase gate is ignored. Dependencies on other tasks of the track count as met by `[m]` or `[x]`.
 - For a phase gate, `[m]` counts as open.
-- Stage reports are `docs/reports/frontend-F##.md` (written by the `orchestrator`); a checker's report for a stage is `docs/reports/frontend-F##-<agent>.md`.
+- Stage reports are `docs/reports/frontend-F##.md` (written by the `orchestrator`); a checker's report for a stage is `docs/reports/frontend-F##-<agent>.md`. When a stage is run in steps (D-069), its last step writes the checker findings as sections of the stage report, one section per checker role, and no separate checker files.
+- The list of steps, with a tick for each finished one, is `docs/reports/frontend-steps.md`.
 
 ## 6. From `[m]` to `[x]`
 
