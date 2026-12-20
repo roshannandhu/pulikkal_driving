@@ -1,0 +1,90 @@
+import type { EndpointId, ErrorCode, Role } from '@pulikkal/shared';
+import type { z } from 'zod';
+import type { BranchStore, MockStore } from '../store';
+import type { StoredUser } from '../seed';
+
+export interface MockRequest {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body?: unknown;
+}
+
+export interface MockAnswer {
+  status: number;
+  headers?: Record<string, string>;
+  body?: unknown;
+}
+
+export interface RouteContext {
+  params: Record<string, string>;
+  query: unknown;
+  body: unknown;
+  user: StoredUser | null;
+  branch: BranchStore | null;
+  store: MockStore;
+  now: Date;
+  client: string | null;
+}
+
+export interface RouteEntry {
+  /** Endpoint ID from docs/05. `null` only for the local test sign-in route. */
+  ep: EndpointId | null;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  path: string;
+  public?: boolean;
+  branchScoped?: boolean;
+  request?: z.ZodTypeAny;
+  query?: z.ZodTypeAny;
+  response?: z.ZodTypeAny;
+  status?: number;
+  run(context: RouteContext): unknown | Promise<unknown>;
+}
+
+export class MockHttpError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode;
+  readonly fields?: Record<string, string>;
+  readonly confirm?: { code: string; message: string; data?: Record<string, unknown> }[];
+
+  constructor(options: {
+    status: number;
+    code: ErrorCode;
+    message: string;
+    fields?: Record<string, string>;
+    confirm?: { code: string; message: string; data?: Record<string, unknown> }[];
+  }) {
+    super(options.message);
+    this.name = 'MockHttpError';
+    this.status = options.status;
+    this.code = options.code;
+    this.fields = options.fields;
+    this.confirm = options.confirm;
+  }
+}
+
+/**
+ * Contract helper for Stage F08/F09 branch routes:
+ * guarantees instructor answers never contain money fields (any key ending `_paise`).
+ */
+export function assertNoMoneyFieldsForInstructor(role: Role | undefined, payload: unknown): void {
+  if (role !== 'instructor' || payload == null) return;
+  const seen = new Set<object>();
+  function walk(value: unknown, path: string): void {
+    if (value == null || typeof value !== 'object') return;
+    if (seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      value.forEach((item, idx) => walk(item, `${path}[${idx}]`));
+      return;
+    }
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (key.endsWith('_paise')) {
+        throw new Error(`Instructor response leaked money field at ${path}.${key}`);
+      }
+      walk(val, `${path}.${key}`);
+    }
+  }
+  walk(payload, '$');
+}

@@ -109,4 +109,32 @@ describe('typed API client (P0-T08)', () => {
     const result = await client.epAuth03();
     expect(result).toBeUndefined();
   });
+
+  it('keeps /api/test/session in its own test-session helper module', async () => {
+    const { requestTestSession } = await import('./test-session');
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({
+        user: {
+          id: 1,
+          email: 'owner@test',
+          name: 'Owner',
+          role: 'super_admin',
+          branch_slug: null,
+          staff_id: null,
+          picture_url: null,
+          active: true,
+          last_login_at: null,
+        },
+        home: '/admin',
+      }),
+    );
+    const result = await requestTestSession(
+      { client: 'web', fetch: mockFetch, validateResponses: true },
+      { email: 'owner@test', client: 'web' },
+    );
+    expect(result.home).toBe('/admin');
+    const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/test/session');
+    expect((init.headers as Record<string, string>)['X-Requested-With']).toBe('pulikkal');
+  });
 });

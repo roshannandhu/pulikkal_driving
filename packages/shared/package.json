@@ -11,6 +11,7 @@
     "./tokens": "./src/tokens.ts",
     "./permissions": "./src/permissions.ts",
     "./client": "./src/client.ts",
+    "./test-session": "./src/test-session.ts",
     "./types": "./src/types.ts",
     "./schemas/common": "./src/schemas/common.ts",
     "./schemas/auth": "./src/schemas/auth.ts",

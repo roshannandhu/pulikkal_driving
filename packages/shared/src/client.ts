@@ -11,7 +11,6 @@ import {
   healthResponseSchema,
   meResponseSchema,
   publicBranchResponseSchema,
-  testSessionResponseSchema,
 } from './schemas/auth';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
 import type {
@@ -32,8 +31,6 @@ import type {
   HealthResponse,
   MeResponse,
   PublicBranchResponse,
-  TestSessionRequest,
-  TestSessionResponse,
   User,
 } from './types';
 
@@ -96,7 +93,7 @@ function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
 }
 
-function buildApiErrorFromPayload(status: number, payload: unknown): ApiError {
+export function buildApiErrorFromPayload(status: number, payload: unknown): ApiError {
   const parsed = apiErrorBodySchema.safeParse(payload);
   if (parsed.success) {
     const err = parsed.data.error;
@@ -211,18 +208,6 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/auth/google',
         body,
         schema: authGoogleResponseSchema,
-        requestOptions,
-      });
-    },
-    testSession(
-      body: TestSessionRequest,
-      requestOptions?: RequestOptions,
-    ): Promise<TestSessionResponse> {
-      return request({
-        method: 'POST',
-        path: '/api/test/session',
-        body,
-        schema: testSessionResponseSchema,
         requestOptions,
       });
     },

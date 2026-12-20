@@ -7,6 +7,8 @@
   },
   "scripts": {
     "dev": "pnpm --filter @pulikkal/web dev",
+    "dev:mock": "pnpm --filter @pulikkal/web dev:mock",
+    "e2e:mock": "playwright test --config=e2e/playwright.mock.config.ts",
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
