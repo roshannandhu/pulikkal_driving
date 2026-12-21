@@ -1,5 +1,6 @@
 import { colors, radius } from '@pulikkal/shared/tokens';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { type StyleProp, type ViewStyle } from 'react-native';
+import { SkeletonPulse } from '../motion/SkeletonPulse';
 
 export interface SkeletonProps {
   width?: number | `${number}%`;
@@ -10,24 +11,16 @@ export interface SkeletonProps {
 
 export function Skeleton({ width = '100%', height = 16, circle = false, style }: SkeletonProps) {
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+    <SkeletonPulse
       style={[
-        styles.base,
         {
           width,
           height,
           borderRadius: circle ? radius.full : radius.sm,
+          backgroundColor: colors.muted,
         },
         style,
       ]}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  base: {
-    backgroundColor: colors.muted,
-  },
-});

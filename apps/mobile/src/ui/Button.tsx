@@ -2,13 +2,13 @@ import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { PressScale } from '../motion/PressScale';
 import { fontFamily } from './fonts';
 
 export type ButtonVariant =
@@ -57,15 +57,6 @@ const VARIANT_BG: Record<ButtonVariant, string> = {
   whatsapp: colors.whatsapp,
 };
 
-const VARIANT_PRESSED_BG: Record<ButtonVariant, string> = {
-  primary: colors.redPressed,
-  dark: colors.blackHover,
-  secondary: colors.muted,
-  ghost: colors.muted,
-  'danger-outline': colors.redSoft,
-  whatsapp: colors.whatsappPressed,
-};
-
 const VARIANT_BORDER: Record<ButtonVariant, string> = {
   primary: 'transparent',
   dark: 'transparent',
@@ -100,18 +91,18 @@ export function Button({
   const textColor = VARIANT_TEXT[variant];
 
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         {
           minHeight: SIZE_HEIGHT[size],
           paddingHorizontal: SIZE_PADDING_H[size],
-          backgroundColor: pressed && !isDisabled ? VARIANT_PRESSED_BG[variant] : VARIANT_BG[variant],
+          backgroundColor: VARIANT_BG[variant],
           borderColor: VARIANT_BORDER[variant],
           borderWidth: variant === 'secondary' || variant === 'danger-outline' ? 1 : 0,
         },
@@ -143,7 +134,7 @@ export function Button({
           </Text>
         </View>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
