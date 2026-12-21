@@ -144,7 +144,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F14B-S05 · Profile: "Add extra classes" and "Collected by" — 2026-12-21
 - [x] F14B-S06 · Payments: "Cash with instructors" and "Mark received"; staff detail: "Cash handed in" — 2026-12-21
 - [x] F14B-S07 · End-to-end flow T-E2E-15 and the screen check — 2026-12-21
-- [ ] F14B-S08 · Check stage F14B, write its report, mark its tasks
+- [x] F14B-S08 · Check stage F14B, write its report, mark its tasks — 2026-12-21
 
 ## F15 · Android: set-up, component kit, sign-in and navigation
 
