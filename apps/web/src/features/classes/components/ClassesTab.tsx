@@ -1,6 +1,6 @@
 import { ApiError, todayIST, type Student } from '@pulikkal/shared';
 import { CalendarCheck } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ClassTick } from '../../../components/motion/ClassTick';
 import { Badge } from '../../../components/ui/Badge';
 import { CLASS_STATUS_BADGE } from '../../../components/ui/badge-tones';
@@ -28,12 +28,13 @@ import { ReduceClassDialog } from './reduce-class.dialog';
 export interface ClassesTabProps {
   slug: string;
   student: Student;
+  keys: IdempotencyKeys;
 }
 
 /**
  * Classes tab on SCR-STUDENT-PROFILE (docs/09 §5), rendered for Learning students (staff/owner).
  */
-export function ClassesTab({ slug, student }: ClassesTabProps) {
+export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
   const isOffline = useIsOffline();
   const isArchived = student.status === 'archived';
   const today = todayIST();
@@ -55,7 +56,6 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   const settingsQuery = useSettings(slug);
   const markMutation = useMarkClass(slug);
   const updateStudentMutation = useUpdateStudent(slug, student.id);
-  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const defaultExtraFeePaise =
     settingsQuery.data?.licence_classes?.find((c) => c.code === student.licence_class)
@@ -81,15 +81,16 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   async function handlePlusOne(confirm?: string[]) {
     if (isOffline || isArchived || markMutation.isPending) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'plusOne', (key) =>
+      const body = {
+        action: 'complete' as const,
+        class_date: classDate,
+        ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+        ...(confirm ? { confirm } : {}),
+      };
+      const res = await sendWithKey(keys, 'plusOne:' + student.id, body, (key) =>
         markMutation.mutateAsync({
           studentId: student.id,
-          body: {
-            action: 'complete',
-            class_date: classDate,
-            ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-            ...(confirm ? { confirm } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );
@@ -120,15 +121,16 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   }
 
   async function handleReduce(note: string) {
-    const res = await sendWithKey(idemKeys.current, 'reduce', (key) =>
+    const body = {
+      action: 'reduce' as const,
+      note,
+      class_date: classDate,
+      ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+    };
+    const res = await sendWithKey(keys, 'reduce:' + student.id, body, (key) =>
       markMutation.mutateAsync({
         studentId: student.id,
-        body: {
-          action: 'reduce',
-          note,
-          class_date: classDate,
-          ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-        },
+        body,
         idempotencyKey: key,
       }),
     );
@@ -138,16 +140,17 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   }
 
   async function handleCorrect(delta: number, note: string) {
-    const res = await sendWithKey(idemKeys.current, 'correct', (key) =>
+    const body = {
+      action: 'correct' as const,
+      delta,
+      note,
+      class_date: classDate,
+      ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+    };
+    const res = await sendWithKey(keys, 'correct:' + student.id, body, (key) =>
       markMutation.mutateAsync({
         studentId: student.id,
-        body: {
-          action: 'correct',
-          delta,
-          note,
-          class_date: classDate,
-          ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-        },
+        body,
         idempotencyKey: key,
       }),
     );
@@ -298,6 +301,7 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
         slug={slug}
         student={student}
         defaultFeePaise={defaultExtraFeePaise}
+        keys={keys}
       />
 
       <ClassCorrectionDialog

@@ -36,7 +36,6 @@ export function LearnersPassedDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setPassedOn(todayIST());
       setError(undefined);
       setResult(null);
@@ -50,9 +49,10 @@ export function LearnersPassedDialog({
     }
     setError(undefined);
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = { student_ids: studentIds, passed_on: passedOn };
+      const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         mutation.mutateAsync({
-          body: { student_ids: studentIds, passed_on: passedOn },
+          body,
           idempotencyKey: key,
         }),
       );

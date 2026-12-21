@@ -123,12 +123,17 @@ export function GroupDetailPage() {
   async function handleResend(member: GroupMember) {
     if (!group) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'resend:' + member.student.id, (key) =>
-        sendInvitesMutation.mutateAsync({
-          id: group.id,
-          body: { student_ids: [member.student.id], resend: true, dry_run: false },
-          idempotencyKey: key,
-        }),
+      const body = { student_ids: [member.student.id], resend: true, dry_run: false };
+      const res = await sendWithKey(
+        idemKeys.current,
+        'resend:' + group.id + ':' + member.student.id,
+        body,
+        (key) =>
+          sendInvitesMutation.mutateAsync({
+            id: group.id,
+            body,
+            idempotencyKey: key,
+          }),
       );
       if (res.queued > 0) {
         toast.success(`Invite queued for ${member.student.name}.`);
@@ -149,12 +154,17 @@ export function GroupDetailPage() {
     const targetId = Number(moveGroupId);
     const targetName = otherGroups.find((g) => g.id === targetId)?.name ?? 'group';
     try {
-      await sendWithKey(idemKeys.current, 'move:' + targetId + ':' + moveTarget.student.id, (key) =>
-        addMembersMutation.mutateAsync({
-          id: targetId,
-          body: { student_ids: [moveTarget.student.id], send_invites: true },
-          idempotencyKey: key,
-        }),
+      const body = { student_ids: [moveTarget.student.id], send_invites: true };
+      await sendWithKey(
+        idemKeys.current,
+        'move:' + targetId + ':' + moveTarget.student.id,
+        body,
+        (key) =>
+          addMembersMutation.mutateAsync({
+            id: targetId,
+            body,
+            idempotencyKey: key,
+          }),
       );
       toast.success(`Moved to ${targetName}.`);
       setMoveTarget(null);

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { apiErrorBodySchema } from './common';
 import {
   bulkCommitRequestSchema,
   bulkValidateRequestSchema,
   createStudentDocumentRequestSchema,
   createStudentRequestSchema,
+  duplicatePhoneConfirmItemSchema,
   learnersPassedRequestSchema,
   searchQuerySchema,
   studentLiteSchema,
@@ -184,5 +186,64 @@ describe('instructor shape money (BR-STU-13, D-073)', () => {
     expect(
       studentLiteSchema.safeParse({ ...sampleStudentLite, balance_paise: undefined }).success,
     ).toBe(false);
+  });
+});
+
+describe('student name length (BR-STU-02, MOB-STUDENT-FORM)', () => {
+  const createBase = {
+    category: 'learning' as const,
+    whatsapp: '9847011223',
+    gender: 'male' as const,
+    licence_class: 'LMV',
+    enrol_date: '2026-12-20',
+    total_fee_paise: 950000,
+  };
+
+  it('takes a name of 2 to 80 characters on create and on update', () => {
+    for (const name of ['Al', 'A'.repeat(80)]) {
+      expect(createStudentRequestSchema.safeParse({ ...createBase, name }).success).toBe(true);
+      expect(updateStudentRequestSchema.safeParse({ name }).success).toBe(true);
+    }
+  });
+
+  it('refuses a name of 1 character or 81 characters on create and on update', () => {
+    for (const name of ['A', 'A'.repeat(81)]) {
+      expect(createStudentRequestSchema.safeParse({ ...createBase, name }).success).toBe(false);
+      expect(updateStudentRequestSchema.safeParse({ name }).success).toBe(false);
+    }
+  });
+});
+
+describe('DUPLICATE_PHONE confirm item (BR-STU-04, D-088)', () => {
+  const item = {
+    code: 'DUPLICATE_PHONE',
+    message: 'Please confirm DUPLICATE_PHONE before continuing.',
+    data: { students: [{ code: 'PLK-00002', name: 'Ameer Khan', category: 'learning' }] },
+  };
+
+  it('lists the active students with the same number, each with code, name and category', () => {
+    expect(duplicatePhoneConfirmItemSchema.safeParse(item).success).toBe(true);
+    expect(duplicatePhoneConfirmItemSchema.safeParse({ ...item, data: { students: [] } }).success).toBe(true);
+    expect(duplicatePhoneConfirmItemSchema.safeParse({ ...item, data: {} }).success).toBe(false);
+    expect(
+      duplicatePhoneConfirmItemSchema.safeParse({
+        ...item,
+        data: { students: [{ code: 'PLK-00002', name: 'Ameer Khan' }] },
+      }).success,
+    ).toBe(false);
+    expect(
+      duplicatePhoneConfirmItemSchema.safeParse({
+        ...item,
+        data: { students: [{ code: 'PLK-00002', name: 'Ameer Khan', category: 'staff' }] },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('still fits the API error body, whose confirm items stay open', () => {
+    expect(
+      apiErrorBodySchema.safeParse({
+        error: { code: 'CONFIRM_REQUIRED', message: 'Confirm to continue', confirm: [item] },
+      }).success,
+    ).toBe(true);
   });
 });

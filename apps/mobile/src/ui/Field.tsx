@@ -29,6 +29,7 @@ export interface FieldProps {
   accessibilityLabel?: string;
   containerStyle?: StyleProp<ViewStyle>;
   onBlur?: () => void;
+  onFocus?: () => void;
 }
 
 export function Field({
@@ -49,6 +50,7 @@ export function Field({
   accessibilityLabel,
   containerStyle,
   onBlur,
+  onFocus,
 }: FieldProps) {
   const [focused, setFocused] = useState(false);
 
@@ -88,7 +90,10 @@ export function Field({
           autoCapitalize={autoCapitalize}
           accessibilityLabel={accessibilityLabel ?? label}
           maxFontSizeMultiplier={1.3}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onFocus?.();
+          }}
           onBlur={() => {
             setFocused(false);
             onBlur?.();

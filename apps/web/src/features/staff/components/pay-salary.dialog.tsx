@@ -70,7 +70,6 @@ export function PaySalaryDialog({
 
   useEffect(() => {
     if (!open || !staff) return;
-    idemKeys.current.clear();
     setKind('salary');
     setSalaryMonth(initialMonth || monthOf(todayIST()));
     setAmountPaise(pendingPaise > 0 ? pendingPaise : null);
@@ -111,18 +110,19 @@ export function PaySalaryDialog({
     if (!staff || !validate() || amountPaise === null) return;
     setFormError(null);
     try {
-      await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = {
+        salary_kind: kind,
+        salary_month: salaryMonth,
+        amount_paise: amountPaise,
+        method,
+        txn_date: txnDate,
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(confirm ? { confirm } : {}),
+      };
+      await sendWithKey(idemKeys.current, 'paySalary:' + staff.id, body, (key) =>
         payMutation.mutateAsync({
           staffId: staff.id,
-          body: {
-            salary_kind: kind,
-            salary_month: salaryMonth,
-            amount_paise: amountPaise,
-            method,
-            txn_date: txnDate,
-            ...(note.trim() ? { note: note.trim() } : {}),
-            ...(confirm ? { confirm } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

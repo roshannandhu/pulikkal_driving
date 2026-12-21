@@ -32,7 +32,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { useIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api';
 import { STUDENT_FORM_RULE_MESSAGES } from '../labels';
@@ -67,6 +67,8 @@ export interface StudentFormDialogProps {
   mode: 'create' | 'edit';
   studentId?: number | null;
   onSaved?: (student: Student) => void;
+  /** The key map of the page that opens this dialog, so the create key survives closing (D-084). */
+  keys: IdempotencyKeys;
 }
 
 function formatDuplicateMessage(items: ConfirmItem[]): SoftRuleItem[] {
@@ -104,10 +106,10 @@ export function StudentFormDialog({
   mode,
   studentId = null,
   onSaved,
+  keys,
 }: StudentFormDialogProps) {
   const navigate = useNavigate();
   const isOffline = useIsOffline();
-  const idempotency = useIdempotencyKey();
 
   const settingsQuery = useSettings(slug);
   const instructorsQuery = useStaff(slug, { instructors: '1', active: '1' });
@@ -180,7 +182,6 @@ export function StudentFormDialog({
     setPendingCreatePayload(null);
     submittingRef.current = false;
     if (mode === 'create') {
-      idempotency.rotate();
       setCategory(null);
       setFeeTouched(false);
       reset({
@@ -289,11 +290,12 @@ export function StudentFormDialog({
     submittingRef.current = true;
     setRuleError(null);
     try {
-      const result = await createMutation.mutateAsync({
-        body: payload,
-        idempotencyKey: idempotency.getKey(),
-      });
-      idempotency.rotateAfterServerResponse();
+      const result = await sendWithKey(keys, 'createStudent', payload, (key) =>
+        createMutation.mutateAsync({
+          body: payload,
+          idempotencyKey: key,
+        }),
+      );
       const msgLine =
         result.message === 'queued'
           ? 'Welcome message queued.'
@@ -312,7 +314,6 @@ export function StudentFormDialog({
         navigate(`/b/${slug}/students/${result.student.id}`);
       }
     } catch (err) {
-      idempotency.rotateAfterServerResponse();
       handleApiError(err, {
         ruleMessages: STUDENT_FORM_RULE_MESSAGES,
         onFieldErrors: (fields) => {

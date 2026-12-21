@@ -70,9 +70,10 @@ export function RemindManyDialog({
     }
     setValidationError(null);
     try {
-      const res = await sendWithKey(idemKeys.current, 'check', (key) =>
+      const body = buildBody(true);
+      const res = await sendWithKey(idemKeys.current, 'check', body, (key) =>
         remindMutation.mutateAsync({
-          body: buildBody(true),
+          body,
           idempotencyKey: key,
         }),
       );
@@ -94,7 +95,6 @@ export function RemindManyDialog({
       setShowSkipped(false);
       return;
     }
-    idemKeys.current.clear();
     if (fixedScopeToStudents && studentIds.length > 0 && !autoCheckedRef.current) {
       autoCheckedRef.current = true;
       setStep('result');
@@ -108,9 +108,10 @@ export function RemindManyDialog({
   async function handleSend() {
     if (!dryRunResult) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+      const body = buildBody(false);
+      const res = await sendWithKey(idemKeys.current, 'send', body, (key) =>
         remindMutation.mutateAsync({
-          body: buildBody(false),
+          body,
           idempotencyKey: key,
         }),
       );

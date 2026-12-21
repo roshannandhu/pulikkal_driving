@@ -15,16 +15,16 @@ export interface ExtraClassDialogProps {
   onOpenChange: (open: boolean) => void;
   slug: string;
   student: StudentLite;
+  keys: IdempotencyKeys;
 }
 
 /**
  * Instructor "Extra classes for {name}" dialog (docs/09 SCR-MY-STUDENTS, BR-CLS-11, D-073).
  * Instructors cannot change fee_per_class_paise; only `{ count }` is sent.
  */
-export function ExtraClassDialog({ open, onOpenChange, slug, student }: ExtraClassDialogProps) {
+export function ExtraClassDialog({ open, onOpenChange, slug, student, keys }: ExtraClassDialogProps) {
   const isOffline = useIsOffline();
   const addMutation = useAddExtraClasses(slug);
-  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const inFlightRef = useRef(false);
 
   const [countRaw, setCountRaw] = useState('1');
@@ -36,7 +36,6 @@ export function ExtraClassDialog({ open, onOpenChange, slug, student }: ExtraCla
       setCountRaw('1');
       setFieldError(undefined);
       setRuleError(null);
-      idemKeys.current.clear();
     }
   }, [open, student.id]);
 
@@ -63,10 +62,11 @@ export function ExtraClassDialog({ open, onOpenChange, slug, student }: ExtraCla
 
     inFlightRef.current = true;
     try {
-      const res = await sendWithKey(idemKeys.current, 'extraClasses', (key) =>
+      const body = { count: parsedCount };
+      const res = await sendWithKey(keys, 'extraClasses:' + student.id, body, (key) =>
         addMutation.mutateAsync({
           studentId: student.id,
-          body: { count: parsedCount },
+          body,
           idempotencyKey: key,
         }),
       );

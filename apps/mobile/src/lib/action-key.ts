@@ -1,6 +1,8 @@
 import { ApiError } from '@pulikkal/shared';
 import * as Crypto from 'expo-crypto';
 
+// One entry per unanswered request body (D-082, D-084): the slot and body text map to the
+// Idempotency-Key that body got first. ponytail: not pruned; entries end with the screen.
 export type ActionKeyMap = Map<string, string>;
 
 export function createActionKey(): string {
@@ -11,42 +13,58 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// The body as JSON with the keys of every object sorted, so the same fields in another order match.
+function stableBody(body: unknown): string {
+  return JSON.stringify(body, (_name, value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return Object.fromEntries(keys.map((k) => [k, record[k]]));
+  });
+}
+
 /**
- * Sends a mutation using an Idempotency-Key per docs/05 §1 and docs/10 §9:
- * - Creates one UUID when first pressed and reuses it only after no answer (network failure).
- * - Rotates/clears after any server answer (success or HTTP error).
+ * Sends a mutation with an Idempotency-Key (docs/05 §1, docs/10 §9, D-082, D-084).
+ * - A key belongs to one unanswered request body. A changed body gets a new key. A body that
+ *   changes back to an earlier one before any answer reuses the key it got first.
+ * - The key is kept across closing and reopening a sheet, because the map lives in the screen.
+ * - It is dropped only on a success, or on a 4xx answer other than 408 Request Timeout and 409
+ *   IDEMPOTENCY_CONFLICT (ApiError status 400 to 499), and only for its own body. A 5xx, a network
+ *   error, a 408 and a 409 IDEMPOTENCY_CONFLICT keep it, also when the automatic repeats end with
+ *   that conflict.
  * - Waits 1 second and retries with the same key up to 3 times on 409 IDEMPOTENCY_CONFLICT.
  */
 export async function sendWithActionKey<T>(
   map: ActionKeyMap,
   slot: string,
+  body: unknown,
   fn: (key: string) => Promise<T>,
 ): Promise<T> {
-  let key = map.get(slot);
-  if (!key) {
-    key = createActionKey();
-    map.set(slot, key);
-  }
+  const id = JSON.stringify([slot, stableBody(body)]);
+  const key = map.get(id) ?? createActionKey();
+  map.set(id, key);
 
   for (let attempt = 0; attempt <= 3; attempt += 1) {
     try {
       const result = await fn(key);
-      map.delete(slot);
+      map.delete(id);
       return result;
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'IDEMPOTENCY_CONFLICT' && attempt < 3) {
+        const conflict = err.status === 409 && err.code === 'IDEMPOTENCY_CONFLICT';
+        if (conflict && attempt < 3) {
           await wait(1000);
           continue;
         }
-        map.delete(slot);
+        // Final 4xx answers drop the key, except 408 (a time-out, D-084). The conflict (also after the
+        // repeats) and 5xx keep it.
+        if (err.status >= 400 && err.status < 500 && err.status !== 408 && !conflict) map.delete(id);
         throw err;
       }
-      // Network error (no answer): keep the same key for the next explicit press.
+      // Network error: no answer, so the entry stays for the next press.
       throw err;
     }
   }
 
-  map.delete(slot);
   throw new Error('Could not complete request.');
 }

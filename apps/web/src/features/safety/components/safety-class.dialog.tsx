@@ -69,7 +69,6 @@ export function SafetyClassDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeys.current.clear();
     setError(null);
     setInviteTab('groups');
     setSelectedGroups(new Set());
@@ -184,19 +183,20 @@ export function SafetyClassDialog({
         return;
       }
 
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = {
+        name: trimmedName,
+        class_date: classDate,
+        start_time: startTime,
+        ...(place.trim() ? { place: place.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+        reminders,
+        ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
+        ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
+        include_attended: includeAttended,
+      };
+      const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         createMutation.mutateAsync({
-          body: {
-            name: trimmedName,
-            class_date: classDate,
-            start_time: startTime,
-            ...(place.trim() ? { place: place.trim() } : {}),
-            ...(note.trim() ? { note: note.trim() } : {}),
-            reminders,
-            ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
-            ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
-            include_attended: includeAttended,
-          },
+          body,
           idempotencyKey: key,
         }),
       );

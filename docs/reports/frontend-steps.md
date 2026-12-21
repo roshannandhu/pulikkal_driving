@@ -158,11 +158,11 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 ## F16 · Android: instructor screens, students and payments
 
-- [ ] F16-S01 · MOB-MY-STUDENTS
-- [ ] F16-S02 · MOB-CLASS-TAP
-- [ ] F16-S03 · MOB-STUDENTS
-- [ ] F16-S04 · MOB-STUDENT-PROFILE
-- [ ] F16-S05 · MOB-STUDENT-FORM
+- [x] F16-S01 · MOB-MY-STUDENTS — 2026-12-21 (typecheck and Android export pass; not committed. Owner checks device step 9 in Expo Go. Decisions: the balance line keeps balance_paise > 0 (same as web); the list fades in on first load only; the ring labels keep 1.3 and shrink to fit, minimumFontScale 0.55)
+- [x] F16-S02 · MOB-CLASS-TAP — 2026-12-21 (typecheck, Android export, lint and the 4 key-rule tests pass; not committed. Call and WhatsApp are 44 dp icon buttons (D-080); a save's key follows its request body (D-082). Open: how long a key lasts when a request got no answer and the sheet is closed and reopened. Asked of the architect, because a repeat could record a payment twice. Owner checks device step 10 in Expo Go.)
+- [x] F16-S03 · MOB-STUDENTS — 2026-12-21 (typecheck, Android export and lint pass; not committed. Licence Only rows show the licence-card badge (docs/07 line 170, docs/09 line 64). The glyph is hand-drawn, so check it at 20 px. Owner checks device step 3 in Expo Go. A row tap opens students/<id>, which F16-S04 builds)
+- [x] F16-S04 · MOB-STUDENT-PROFILE — 2026-12-21 (typecheck, Android export, lint and the vitest tests for lib pass; not committed. Add document and the picture call are in, with the packages approved under D-085. Left out, as the card says: Record payment and the receipt (F16-S06), Edit details (F16-S05). Open: whether the document upload may be retried (D-086, asked of the architect); the picture limit's exact value; the Expo Go check that both packages load in mock mode (owner). Profile wording is in the batch for the content writer, at the end of F16)
+- [x] F16-S05 · MOB-STUDENT-FORM — 2026-12-21 (typecheck, Android export, lint and student-form tests pass; owner checks device step 4 in Expo Go)
 - [ ] F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT
 - [ ] F16-S07 · MOB-DUES
 - [ ] F16-S08 · Check stage F16 with the owner

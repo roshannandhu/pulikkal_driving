@@ -55,7 +55,7 @@ Look at:          pnpm --filter @pulikkal/mobile start (scan QR code in Expo Go)
 
 - Reuses `@pulikkal/shared` (`createApiClient`, Zod schemas, `formatINR`, `formatDate`, `monthOf`, `todayIST`, `ERRORS`, `ApiError`), `@pulikkal/shared/tokens` (`colors`, `space`, `radius`, `typeScale`, `duration`, `ease`), `@pulikkal/shared/test-session`, and `@pulikkal/mock-api` without copying any shared file.
 - `apps/mobile/src/api.ts` sets `X-Client: android`, reads bearer token from `expo-secure-store` only (`src/session.ts`), clears token on `401 UNAUTHENTICATED`, handles `503 SERVICE_LIMIT`, polls `EP-AUTH-06` every 10 s while offline and on foreground return, and configures mutations with `retry: 0` and `networkMode: 'always'`.
-- `apps/mobile/src/lib/action-key.ts` uses `expo-crypto` `randomUUID()` and follows the `docs/05` §1 idempotency key rule (reuse only on network error; retry up to 3× on `IDEMPOTENCY_CONFLICT`).
+- `apps/mobile/src/lib/action-key.ts` uses `expo-crypto` `randomUUID()` and follows the `docs/05` §1 idempotency key rule (reuse only on network error; retry up to 3× on `IDEMPOTENCY_CONFLICT`). Superseded by D-084 (`docs/16`). Current rule: a key is kept for one request body until a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it, and a 5xx, a 408, a time-out, no answer or a 409 `IDEMPOTENCY_CONFLICT` keeps it, while a changed body gets a new key (D-082).
 - Zero `google-signin` references anywhere in `apps/mobile`. Zero NativeWind, Moti, Skia, state library, or form library added.
 - Zero raw hex colours outside `app.config.ts` (`#111318` adaptive icon background). Zero inline `_paise` arithmetic.
 - Cold-start mock initialization is verified in both `bootstrapSession()` and `login.tsx` (`observedFetch`).

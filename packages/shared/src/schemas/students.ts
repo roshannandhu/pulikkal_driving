@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   auditEntrySchema,
+  confirmItemSchema,
   createListResponseSchema,
   estimateSchema,
   isoDateSchema,
@@ -184,7 +185,7 @@ export const initialPaymentRequestSchema = z
 export const createStudentRequestSchema = z
   .object({
     category: studentCategorySchema,
-    name: z.string().trim().min(2).max(120),
+    name: z.string().trim().min(2).max(80),
     whatsapp: z.string().trim().min(10).max(20),
     gender: studentGenderSchema,
     licence_class: z.string().trim().min(2).max(12),
@@ -209,6 +210,25 @@ export const createStudentResponseSchema = z
   })
   .strict();
 
+// D-088, BR-STU-04: the CONFIRM_REQUIRED item DUPLICATE_PHONE on EP-STU-02 carries the active students
+// who have the same number. The other confirm items keep the open confirmItemSchema.
+export const duplicatePhoneConfirmItemSchema = confirmItemSchema.extend({
+  code: z.literal('DUPLICATE_PHONE'),
+  data: z
+    .object({
+      students: z.array(
+        z
+          .object({
+            code: z.string(),
+            name: z.string(),
+            category: studentCategorySchema,
+          })
+          .strict(),
+      ),
+    })
+    .strict(),
+});
+
 export const studentDetailResponseSchema = z.union([
   z.object({ student: studentSchema }).strict(),
   z.object({ student: studentLiteSchema }).strict(),
@@ -216,7 +236,7 @@ export const studentDetailResponseSchema = z.union([
 
 export const updateStudentRequestSchema = z
   .object({
-    name: z.string().trim().min(2).max(120).optional(),
+    name: z.string().trim().min(2).max(80).optional(),
     whatsapp: z.string().trim().min(10).max(20).optional(),
     alt_phone: z.string().trim().max(20).nullable().optional(),
     gender: studentGenderSchema.nullable().optional(),

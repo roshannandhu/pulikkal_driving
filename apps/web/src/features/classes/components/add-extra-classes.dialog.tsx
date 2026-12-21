@@ -2,7 +2,6 @@ import {
   ApiError,
   extraClassesSummary,
   formatINR,
-  sumPaise,
   type Student,
 } from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +22,7 @@ export interface AddExtraClassesDialogProps {
   slug: string;
   student: Student;
   defaultFeePaise: number;
+  keys: IdempotencyKeys;
 }
 
 /**
@@ -34,10 +34,10 @@ export function AddExtraClassesDialog({
   slug,
   student,
   defaultFeePaise,
+  keys,
 }: AddExtraClassesDialogProps) {
   const isOffline = useIsOffline();
   const addMutation = useAddExtraClasses(slug);
-  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const inFlightRef = useRef(false);
 
   const [countRaw, setCountRaw] = useState('1');
@@ -53,7 +53,6 @@ export function AddExtraClassesDialog({
       setCountError(undefined);
       setFeeError(undefined);
       setRuleError(null);
-      idemKeys.current.clear();
     }
   }, [open, student.id, defaultFeePaise]);
 
@@ -90,16 +89,21 @@ export function AddExtraClassesDialog({
 
     inFlightRef.current = true;
     try {
-      const res = await sendWithKey(idemKeys.current, 'addExtraClasses', (key) =>
+      const body = { count: parsedCount, fee_per_class_paise: feePaise };
+      const res = await sendWithKey(keys, 'addExtraClasses:' + student.id, body, (key) =>
         addMutation.mutateAsync({
           studentId: student.id,
-          body: { count: parsedCount, fee_per_class_paise: feePaise },
+          body,
           idempotencyKey: key,
         }),
       );
-      const newTotalFee = sumPaise([student.money.total_fee_paise, res.added_fee_paise]);
+      // The answer carries the fee after this change for staff (D-087); no figure is worked out here.
+      const feeText =
+        res.total_fee_paise === undefined
+          ? `Fee +${formatINR(res.added_fee_paise)}.`
+          : `The fee is now ${formatINR(res.total_fee_paise)}.`;
       toast.success(
-        `${parsedCount} extra ${parsedCount === 1 ? 'class' : 'classes'} added. The fee is now ${formatINR(newTotalFee)}. ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`,
+        `${parsedCount} extra ${parsedCount === 1 ? 'class' : 'classes'} added. ${feeText} ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`,
       );
       onOpenChange(false);
     } catch (err) {

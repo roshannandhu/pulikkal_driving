@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   balanceAfter,
+  balanceAfterNotBelowZero,
+  exceedsPaise,
   extraClassesSummary,
   formatINR,
   paiseToWholeRupees,
@@ -81,6 +83,33 @@ describe('money helpers', () => {
     expect(balanceAfter(500000, 200000)).toBe(300000);
     expect(balanceAfter(500000, 500000)).toBe(0);
     expect(() => balanceAfter(500.5, 100)).toThrow(RangeError);
+  });
+
+  it('computes balanceAfterNotBelowZero as the balance left after an amount', () => {
+    expect(balanceAfterNotBelowZero(500000, 200000)).toBe(300000);
+    expect(balanceAfterNotBelowZero(500000, 500000)).toBe(0);
+    expect(balanceAfterNotBelowZero(500000, 0)).toBe(500000);
+  });
+
+  it('computes balanceAfterNotBelowZero with a floor of zero', () => {
+    expect(balanceAfterNotBelowZero(500000, 600000)).toBe(0);
+    expect(balanceAfterNotBelowZero(0, 100)).toBe(0);
+  });
+
+  it('refuses non-integer paise in balanceAfterNotBelowZero', () => {
+    expect(() => balanceAfterNotBelowZero(500.5, 100)).toThrow(RangeError);
+    expect(() => balanceAfterNotBelowZero(500000, 100.5)).toThrow(RangeError);
+  });
+
+  it('says an amount is over a limit only when it is above the limit', () => {
+    expect(exceedsPaise(600000, 500000)).toBe(true);
+    expect(exceedsPaise(500000, 500000)).toBe(false);
+    expect(exceedsPaise(400000, 500000)).toBe(false);
+  });
+
+  it('refuses non-integer paise in exceedsPaise', () => {
+    expect(() => exceedsPaise(500000.5, 500000)).toThrow(RangeError);
+    expect(() => exceedsPaise(500000, 500000.5)).toThrow(RangeError);
   });
 
   it('computes percentChange and hides delta when previous is 0', () => {

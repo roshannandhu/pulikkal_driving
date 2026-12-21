@@ -75,4 +75,17 @@ describe('EP-CLS-03 extra classes (BR-CLS-11, D-073)', () => {
       }).success,
     ).toBe(true);
   });
+
+  it('takes an optional total fee for staff and the Super Admin, never negative or fractional (D-087)', () => {
+    const answer = {
+      progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, class_status: 'in_progress' },
+      added_fee_paise: 100000,
+      balance_paise: 650000,
+      message: 'queued',
+    };
+    expect(epCls03ResponseSchema.safeParse({ ...answer, total_fee_paise: 1050000 }).success).toBe(true);
+    expect(epCls03ResponseSchema.safeParse(answer).success).toBe(true);
+    expect(epCls03ResponseSchema.safeParse({ ...answer, total_fee_paise: -1 }).success).toBe(false);
+    expect(epCls03ResponseSchema.safeParse({ ...answer, total_fee_paise: 1.5 }).success).toBe(false);
+  });
 });

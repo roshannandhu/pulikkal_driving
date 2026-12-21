@@ -52,22 +52,17 @@ export function useInstructorClassActions(slug: string) {
     setBusyStudentId(student.id);
     const classDate = explicitDate ?? resolveClassDate();
     try {
-      // docs/09 SCR-MY-STUDENTS: after no answer, the next tap on this student reuses the key
-      // for 2 minutes.
-      const res = await sendWithKey(
-        idemKeys.current,
-        'plusOne:' + student.id,
-        (key) =>
-          markMutation.mutateAsync({
-            studentId: student.id,
-            body: {
-              action: 'complete',
-              class_date: classDate,
-              ...(confirm ? { confirm } : {}),
-            },
-            idempotencyKey: key,
-          }),
-        { maxAgeMs: 120_000 },
+      const body = {
+        action: 'complete' as const,
+        class_date: classDate,
+        ...(confirm ? { confirm } : {}),
+      };
+      const res = await sendWithKey(idemKeys.current, 'plusOne:' + student.id, body, (key) =>
+        markMutation.mutateAsync({
+          studentId: student.id,
+          body,
+          idempotencyKey: key,
+        }),
       );
       setDirectionMap((prev) => ({ ...prev, [student.id]: 'up' }));
       if (res.completed_course) {
@@ -107,10 +102,11 @@ export function useInstructorClassActions(slug: string) {
 
   async function runReduce(student: StudentLite, note: string) {
     const classDate = resolveClassDate();
-    const res = await sendWithKey(idemKeys.current, 'reduce:' + student.id, (key) =>
+    const body = { action: 'reduce' as const, note, class_date: classDate };
+    const res = await sendWithKey(idemKeys.current, 'reduce:' + student.id, body, (key) =>
       markMutation.mutateAsync({
         studentId: student.id,
-        body: { action: 'reduce', note, class_date: classDate },
+        body,
         idempotencyKey: key,
       }),
     );
@@ -120,6 +116,7 @@ export function useInstructorClassActions(slug: string) {
 
   return {
     isOffline,
+    keys: idemKeys.current,
     dateChoice,
     setDateChoice,
     busyStudentId,
@@ -298,6 +295,7 @@ export function MyStudentsPage() {
       {actions.collectStudent && (
         <CollectDialog
           open={Boolean(actions.collectStudent)}
+          keys={actions.keys}
           onOpenChange={(open) => {
             if (!open) actions.setCollectStudent(null);
           }}
@@ -311,6 +309,7 @@ export function MyStudentsPage() {
       {actions.extraClassStudent && (
         <ExtraClassDialog
           open={Boolean(actions.extraClassStudent)}
+          keys={actions.keys}
           onOpenChange={(open) => {
             if (!open) actions.setExtraClassStudent(null);
           }}

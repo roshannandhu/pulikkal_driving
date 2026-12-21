@@ -37,7 +37,6 @@ export function AddToGroupDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setGroupId('');
       setSendInvites(true);
       setError(undefined);
@@ -56,14 +55,15 @@ export function AddToGroupDialog({
     setError(undefined);
     const id = Number(groupId);
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = {
+        student_ids: studentIds,
+        send_invites: sendInvites,
+        ...(confirmed ? { confirm: confirmed } : {}),
+      };
+      const res = await sendWithKey(idemKeys.current, 'addToGroup:' + id, body, (key) =>
         addMutation.mutateAsync({
           id,
-          body: {
-            student_ids: studentIds,
-            send_invites: sendInvites,
-            ...(confirmed ? { confirm: confirmed } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

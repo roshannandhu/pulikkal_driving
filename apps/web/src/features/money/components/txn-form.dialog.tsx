@@ -102,7 +102,6 @@ export function TxnFormDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeys.current.clear();
     setErrors({});
     setFormError(null);
     setUploadError(null);
@@ -237,19 +236,20 @@ export function TxnFormDialog({
         });
         toast.success('Saved.');
       } else {
-        await sendWithKey(idemKeys.current, 'submit', (key) =>
+        const body = {
+          type,
+          category_id: Number(categoryId),
+          amount_paise: amountPaise,
+          txn_date: txnDate,
+          method,
+          ...(note.trim() ? { note: note.trim() } : {}),
+          ...(billKey ? { bill_key: billKey } : {}),
+          ...petrolFields,
+          ...(confirm ? { confirm } : {}),
+        };
+        await sendWithKey(idemKeys.current, 'submit', body, (key) =>
           createMutation.mutateAsync({
-            body: {
-              type,
-              category_id: Number(categoryId),
-              amount_paise: amountPaise,
-              txn_date: txnDate,
-              method,
-              ...(note.trim() ? { note: note.trim() } : {}),
-              ...(billKey ? { bill_key: billKey } : {}),
-              ...petrolFields,
-              ...(confirm ? { confirm } : {}),
-            },
+            body,
             idempotencyKey: key,
           }),
         );

@@ -1,7 +1,8 @@
 import {
   addDays,
   ApiError,
-  balanceAfter,
+  balanceAfterNotBelowZero,
+  exceedsPaise,
   formatINR,
   todayIST,
   type Method,
@@ -23,7 +24,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { useIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { getLastPaymentMethod, setLastPaymentMethod } from '../../../lib/storage';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { useStudent, useStudentSearch } from '../../students/api';
@@ -52,6 +53,8 @@ export interface PaymentFormDialogProps {
   slug: string;
   /** Fixed student ID when opened via ?pay=<id>, or null when opened via ?pay=1 (picker mode). */
   fixedStudentId: number | null;
+  /** The key map of this form, owned by AppShell so that it survives closing the dialog (D-084). */
+  keys: IdempotencyKeys;
 }
 
 /**
@@ -62,9 +65,9 @@ export function PaymentFormDialog({
   onOpenChange,
   slug,
   fixedStudentId,
+  keys,
 }: PaymentFormDialogProps) {
   const isOffline = useIsOffline();
-  const idem = useIdempotencyKey();
   const recordMutation = useRecordPayment(slug);
   const inFlightRef = useRef(false);
 
@@ -101,9 +104,7 @@ export function PaymentFormDialog({
       setFieldErrors({});
       setRuleError(null);
       setSavedSnapshot(null);
-      idem.rotate();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fixedStudentId]);
 
   const searchQuery = useStudentSearch(slug, searchText);
@@ -122,8 +123,8 @@ export function PaymentFormDialog({
 
   const previewBalance =
     student && amountPaise !== null && amountPaise > 0
-      ? balanceAfter(student.money.balance_paise, amountPaise)
-      : student?.money.balance_paise ?? null;
+      ? balanceAfterNotBelowZero(student.money.balance_paise, amountPaise)
+      : student ? balanceAfterNotBelowZero(student.money.balance_paise, 0) : null;
 
   const studentOptions = (searchQuery.data?.items ?? []).map((s) => ({
     value: String(s.id),
@@ -141,7 +142,7 @@ export function PaymentFormDialog({
     }
     if (amountPaise === null || amountPaise < 100) {
       errs.amount = 'Enter an amount of ₹1 or more.';
-    } else if (student && amountPaise > student.money.balance_paise) {
+    } else if (student && exceedsPaise(amountPaise, student.money.balance_paise)) {
       const bal = formatINR(student.money.balance_paise);
       setRuleError(`The amount is more than the balance of ${bal}. Enter ${bal} or less.`);
       return;
@@ -166,25 +167,26 @@ export function PaymentFormDialog({
     const oldBalancePaise = student!.money.balance_paise;
     const totalFeePaise = student!.money.total_fee_paise;
 
+    const body = {
+      amount_paise: amountPaise!,
+      method,
+      ...(reference.trim() ? { reference: reference.trim() } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+      paid_on: paidOn,
+    };
     inFlightRef.current = true;
     try {
-      const res = await recordMutation.mutateAsync({
-        studentId: student!.id,
-        body: {
-          amount_paise: amountPaise!,
-          method,
-          ...(reference.trim() ? { reference: reference.trim() } : {}),
-          ...(note.trim() ? { note: note.trim() } : {}),
-          paid_on: paidOn,
-        },
-        idempotencyKey: idem.getKey(),
-      });
-      idem.rotateAfterServerResponse();
+      const res = await sendWithKey(keys, 'payment:' + slug + ':' + student!.id, body, (key) =>
+        recordMutation.mutateAsync({
+          studentId: student!.id,
+          body,
+          idempotencyKey: key,
+        }),
+      );
       setLastPaymentMethod(method);
       setSavedSnapshot({ res, oldPaidPaise, oldBalancePaise, totalFeePaise });
     } catch (err) {
       if (err instanceof ApiError) {
-        idem.rotateAfterServerResponse();
         const bal = student ? formatINR(student.money.balance_paise) : '';
         handleApiError(err, {
           ruleMessages: {
@@ -212,7 +214,6 @@ export function PaymentFormDialog({
       setSelectedStudentId(null);
       setSearchText('');
     }
-    idem.rotate();
   }
 
   const formContent = (
@@ -316,7 +317,7 @@ export function PaymentFormDialog({
                 error={fieldErrors.amount}
                 help={
                   previewBalance !== null
-                    ? `Balance after this payment: ${formatINR(Math.max(0, previewBalance))}`
+                    ? `Balance after this payment: ${formatINR(previewBalance)}`
                     : undefined
                 }
               />

@@ -35,7 +35,6 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setSearch('');
       setSelected(new Set());
       setSendInvites(true);
@@ -75,14 +74,15 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
   async function submit(confirmed?: string[]) {
     if (selected.size === 0) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = {
+        student_ids: [...selected],
+        send_invites: sendInvites,
+        ...(confirmed ? { confirm: confirmed } : {}),
+      };
+      const res = await sendWithKey(idemKeys.current, 'addStudents:' + group.id, body, (key) =>
         addMutation.mutateAsync({
           id: group.id,
-          body: {
-            student_ids: [...selected],
-            send_invites: sendInvites,
-            ...(confirmed ? { confirm: confirmed } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

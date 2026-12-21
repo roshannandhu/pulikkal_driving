@@ -1,6 +1,7 @@
 import {
   ApiError,
-  balanceAfter,
+  balanceAfterNotBelowZero,
+  exceedsPaise,
   formatINR,
   todayIST,
   type Method,
@@ -17,7 +18,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { useIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useRecordRefund } from '../api';
 import {
   PAYMENT_METHOD_OPTIONS,
@@ -30,14 +31,14 @@ export interface RefundDialogProps {
   onOpenChange: (open: boolean) => void;
   slug: string;
   student: Student;
+  keys: IdempotencyKeys;
 }
 
 /**
  * Refund dialog opened from SCR-STUDENT-PROFILE (docs/09 §5).
  */
-export function RefundDialog({ open, onOpenChange, slug, student }: RefundDialogProps) {
+export function RefundDialog({ open, onOpenChange, slug, student, keys }: RefundDialogProps) {
   const isOffline = useIsOffline();
-  const idem = useIdempotencyKey();
   const refundMutation = useRecordRefund(slug);
   const today = todayIST();
 
@@ -58,15 +59,13 @@ export function RefundDialog({ open, onOpenChange, slug, student }: RefundDialog
       setPaidOn(todayIST());
       setFieldErrors({});
       setRuleError(null);
-      idem.rotate();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const paidSoFar = student.money.paid_paise;
   const afterRefund =
     amountPaise !== null && amountPaise > 0
-      ? Math.max(0, balanceAfter(paidSoFar, amountPaise))
+      ? balanceAfterNotBelowZero(paidSoFar, amountPaise)
       : paidSoFar;
 
   async function handleSubmit() {
@@ -75,7 +74,7 @@ export function RefundDialog({ open, onOpenChange, slug, student }: RefundDialog
     const errs: Record<string, string> = {};
     if (amountPaise === null || amountPaise < 100) {
       errs.amount = 'Enter an amount from ₹1 up to the amount paid.';
-    } else if (amountPaise > paidSoFar) {
+    } else if (exceedsPaise(amountPaise, paidSoFar)) {
       setRuleError('The refund is more than the amount paid.');
       return;
     }
@@ -87,26 +86,27 @@ export function RefundDialog({ open, onOpenChange, slug, student }: RefundDialog
       return;
     }
 
+    const body = {
+      amount_paise: amountPaise!,
+      method,
+      reason: reason.trim(),
+      ...(reference.trim() ? { reference: reference.trim() } : {}),
+      paid_on: paidOn,
+    };
     try {
-      const res = await refundMutation.mutateAsync({
-        studentId: student.id,
-        body: {
-          amount_paise: amountPaise!,
-          method,
-          reason: reason.trim(),
-          ...(reference.trim() ? { reference: reference.trim() } : {}),
-          paid_on: paidOn,
-        },
-        idempotencyKey: idem.getKey(),
-      });
-      idem.rotateAfterServerResponse();
+      const res = await sendWithKey(keys, 'refund:' + student.id, body, (key) =>
+        refundMutation.mutateAsync({
+          studentId: student.id,
+          body,
+          idempotencyKey: key,
+        }),
+      );
       toast.success(
         `Refund ${res.payment.receipt_no} saved. ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`,
       );
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) {
-        idem.rotateAfterServerResponse();
         handleApiError(err, {
           ruleMessages: PAYMENT_RULE_MESSAGES,
           onRuleError: setRuleError,

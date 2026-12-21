@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { buildRoutes } from './app/router';
+import { toast } from './components/ui/Toast';
 import { appStatus } from './lib/app-status';
 
 let currentMockEmail: string | null = null;
@@ -50,6 +51,7 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
   });
 
   afterEach(() => {
+    toast.dismiss();
     globalThis.Request = OriginalRequest;
     globalThis.fetch = originalFetch;
     appStatus.resetForTests(false);

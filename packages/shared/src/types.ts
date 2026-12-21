@@ -169,6 +169,7 @@ import type {
   createStudentRequestSchema,
   createStudentResponseSchema,
   documentKindSchema,
+  duplicatePhoneConfirmItemSchema,
   estimateSchema,
   importRowSchema,
   importRowStatusSchema,
@@ -277,6 +278,7 @@ export type StudentsListResponse = z.infer<typeof studentsListResponseSchema>;
 export type InitialPaymentRequest = z.infer<typeof initialPaymentRequestSchema>;
 export type CreateStudentRequest = z.infer<typeof createStudentRequestSchema>;
 export type CreateStudentResponse = z.infer<typeof createStudentResponseSchema>;
+export type DuplicatePhoneConfirmItem = z.infer<typeof duplicatePhoneConfirmItemSchema>;
 export type StudentDetailResponse = z.infer<typeof studentDetailResponseSchema>;
 export type UpdateStudentRequest = z.infer<typeof updateStudentRequestSchema>;
 export type StudentStaffResponse = z.infer<typeof studentStaffResponseSchema>;

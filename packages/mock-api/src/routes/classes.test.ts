@@ -119,6 +119,7 @@ describe('mock class routes (F09-S03)', () => {
       },
       added_fee_paise: 100000,
       balance_paise: 650000,
+      total_fee_paise: 1050000,
       message: 'queued',
     });
 
@@ -163,5 +164,42 @@ describe('mock class routes (F09-S03)', () => {
     ).items.find((s) => s.id === 4);
     expect(a04Lite?.balance_paise).toBe(650000);
     expect(a04Lite?.extra_class_fee_paise).toBe(50000);
+  });
+
+  it('EP-CLS-03 gives staff the fee after the extra classes and an instructor no total key (D-087)', async () => {
+    const staffHeaders = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
+    const instHeaders = { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' };
+
+    // A04: fee 950,000 paise plus two extra classes at 50,000 paise each = 1,050,000 paise
+    const staff = await handle({
+      method: 'POST',
+      path: '/api/students/4/extra-classes',
+      query: {},
+      headers: staffHeaders,
+      body: { count: 2 },
+    });
+    expect(staff.status).toBe(200);
+    expect((staff.body as { total_fee_paise: number }).total_fee_paise).toBe(1050000);
+
+    const stored = await handle({
+      method: 'GET',
+      path: '/api/students/4',
+      query: {},
+      headers: staffHeaders,
+    });
+    expect(
+      (stored.body as { student: { money: { total_fee_paise: number } } }).student.money.total_fee_paise,
+    ).toBe(1050000);
+
+    // A02 belongs to instructor A: the answer has no total_fee_paise key at all
+    const inst = await handle({
+      method: 'POST',
+      path: '/api/students/2/extra-classes',
+      query: {},
+      headers: instHeaders,
+      body: { count: 1 },
+    });
+    expect(inst.status).toBe(200);
+    expect('total_fee_paise' in (inst.body as object)).toBe(false);
   });
 });

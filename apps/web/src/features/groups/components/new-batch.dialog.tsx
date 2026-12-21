@@ -46,7 +46,6 @@ export function NewBatchDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setStartDate(todayIST());
       setEndDate(addDays(todayIST(), 29));
       setError(null);
@@ -68,9 +67,10 @@ export function NewBatchDialog({
       return;
     }
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = { start_date: startDate, end_date: endDate };
+      const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         createMutation.mutateAsync({
-          body: { start_date: startDate, end_date: endDate },
+          body,
           idempotencyKey: key,
         }),
       );

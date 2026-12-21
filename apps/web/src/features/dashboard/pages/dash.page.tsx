@@ -76,7 +76,7 @@ export function DashPage() {
 
   async function handleRemind(studentId: number, studentName: string) {
     try {
-      const res = await sendWithKey(idemKeys.current, 'remind:' + studentId, (key) =>
+      const res = await sendWithKey(idemKeys.current, 'remind:' + studentId, null, (key) =>
         remindMutation.mutateAsync({
           studentId,
           idempotencyKey: key,

@@ -8,7 +8,7 @@ import {
   type StudentsQuery,
 } from '@pulikkal/shared';
 import { BellOff, IndianRupee, Plus, TriangleAlert, UploadCloud, Users } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
@@ -30,6 +30,7 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { type IdempotencyKeys } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
 import { RemindManyDialog } from '../../payments/components/remind-many.dialog';
@@ -66,6 +67,7 @@ function isStudentRow(val: unknown): val is StudentRow {
  * SCR-STUDENTS (docs/09 §5): Student list, URL-backed filters, three states, and row selection.
  */
 export function StudentsPage() {
+  const createKeys = useRef<IdempotencyKeys>(new Map());
   const { slug = '' } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -643,6 +645,7 @@ export function StudentsPage() {
       {(isNewOpen || editId !== null) && (
         <StudentFormDialog
           open={isNewOpen || editId !== null}
+          keys={createKeys.current}
           onOpenChange={(open) => {
             if (!open) closeFormDialog();
           }}

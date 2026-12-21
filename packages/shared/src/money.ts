@@ -106,6 +106,29 @@ export function balanceAfter(balancePaise: number, amountPaise: number): number 
 }
 
 /**
+ * Balance left after an amount, never below zero (D-078): `balanceAfter` with a floor of 0, so an
+ * amount above the figure gives 0, not a negative number. Screens use it for "Balance after this
+ * payment" and for the paid figure after a refund.
+ */
+export function balanceAfterNotBelowZero(balancePaise: number, amountPaise: number): number {
+  return Math.max(0, balanceAfter(balancePaise, amountPaise));
+}
+
+/**
+ * True when an amount is above a limit, both in integer paise (D-078). Screens use it for the amount
+ * checks that docs/09 names: an amount above the balance, and a refund above the amount paid.
+ */
+export function exceedsPaise(amountPaise: number, limitPaise: number): boolean {
+  if (!Number.isInteger(amountPaise) || !Number.isSafeInteger(amountPaise)) {
+    throw new RangeError(`Expected integer paise for amount, received: ${String(amountPaise)}`);
+  }
+  if (!Number.isInteger(limitPaise) || !Number.isSafeInteger(limitPaise)) {
+    throw new RangeError(`Expected integer paise for limit, received: ${String(limitPaise)}`);
+  }
+  return amountPaise > limitPaise;
+}
+
+/**
  * Whole rupees of an amount in paise, rounded, for chart bars and axes only. Money text is always
  * shown with formatINR, never with this.
  */

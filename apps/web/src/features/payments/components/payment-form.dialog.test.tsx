@@ -3,6 +3,9 @@ import { controls } from '@pulikkal/mock-api';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
+// Load the route and the lazy dialog at file load, so a test's wait does not pay for them.
+import '../../students/pages/students.page';
+import './payment-form.dialog';
 
 describe('SCR-PAYMENT-FORM (F09-S10, F09-S11)', () => {
   setupMockApp('seed');

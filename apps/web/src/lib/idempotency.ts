@@ -1,5 +1,4 @@
 import { ApiError } from '@pulikkal/shared';
-import { useCallback, useRef, useState } from 'react';
 
 /**
  * Generates a UUID v4 idempotency key (docs/09 §2, docs/05 §1).
@@ -58,66 +57,57 @@ export async function withIdempotencyRetry<T>(
   }
 }
 
-/** Keys that still wait for an answer, by action (for example "submit" or "remind:12"). */
-export type IdempotencyKeys = Map<string, { key: string; madeAt: number }>;
+/**
+ * The Idempotency-Key of each request that has no definite answer yet, keyed by the action and the
+ * body text (docs/05 section 1, D-084). Create it once with `useRef(new Map())` in an owner that stays
+ * mounted (a page, or AppShell), so the key survives closing and reopening a dialog.
+ */
+export type IdempotencyKeys = Map<string, string>;
+
+/** JSON with object keys in sorted order, so the same body always gives the same text. */
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
+    const record = v as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map((k) => [k, record[k]]));
+  });
+}
 
 /**
- * Sends one request with the key of its action (docs/05 section 1). The key is made at the first send.
- * It is sent again only when the request got no answer (a network failure or a time-out). After any
- * answer from the server, success or error, the key is dropped and the next send gets a new one.
- * `maxAgeMs` limits how long a key waits for a retry (the "+1 class" tap keeps it 2 minutes, docs/09
- * SCR-MY-STUDENTS). Clear the store when a form opens.
+ * Sends one request with the key of its action and body (docs/05 section 1, D-082, D-084).
+ * - The key is made at the first send of a body and kept for that body until a definite answer, also
+ *   when the form is closed and opened again. A changed body gets its own key. A body that changes
+ *   back to an earlier one before any answer reuses the key it got first.
+ * - It is dropped only on a success, or on a 4xx answer other than 408 and IDEMPOTENCY_CONFLICT.
+ *   A 5xx, a 408 Request Timeout, a 409 IDEMPOTENCY_CONFLICT and a network error keep it.
+ * The action names the entity (for example "collect:12"), because the body may not.
  */
 export async function sendWithKey<T>(
   keys: IdempotencyKeys,
   action: string,
+  body: unknown,
   send: (key: string) => Promise<T>,
-  options: { maxAgeMs?: number } = {},
 ): Promise<T> {
-  let entry = keys.get(action);
-  const expired =
-    entry !== undefined &&
-    options.maxAgeMs !== undefined &&
-    Date.now() - entry.madeAt >= options.maxAgeMs;
-  if (entry === undefined || expired) {
-    entry = { key: createIdempotencyKey(), madeAt: Date.now() };
-    keys.set(action, entry);
+  const id = JSON.stringify([action, stableStringify(body)]);
+  let key = keys.get(id);
+  if (key === undefined) {
+    key = createIdempotencyKey();
+    keys.set(id, key);
   }
-  const { key } = entry;
   try {
     const result = await send(key);
-    keys.delete(action);
+    keys.delete(id);
     return result;
   } catch (err) {
-    if (err instanceof ApiError) keys.delete(action);
+    if (
+      err instanceof ApiError &&
+      err.status >= 400 &&
+      err.status < 500 &&
+      err.status !== 408 &&
+      err.code !== 'IDEMPOTENCY_CONFLICT'
+    ) {
+      keys.delete(id);
+    }
     throw err;
   }
-}
-
-/**
- * Manages one idempotency key per form open or tap.
- * Keeps the same key when a request gets no server answer; rotates after any server answer.
- */
-export function useIdempotencyKey() {
-  const [key, setKey] = useState<string>(() => createIdempotencyKey());
-  const keyRef = useRef(key);
-  keyRef.current = key;
-
-  const rotate = useCallback(() => {
-    const next = createIdempotencyKey();
-    keyRef.current = next;
-    setKey(next);
-    return next;
-  }, []);
-
-  const rotateAfterServerResponse = useCallback(() => {
-    return rotate();
-  }, [rotate]);
-
-  return {
-    key,
-    getKey: () => keyRef.current,
-    rotate,
-    rotateAfterServerResponse,
-  };
 }

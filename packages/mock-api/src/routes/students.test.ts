@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { duplicatePhoneConfirmItemSchema } from '@pulikkal/shared';
 import { controls } from '../controls';
 import { handle } from '../handle';
-import { setRememberedUserEmail, setStoreClock } from '../store';
+import { getStore, setRememberedUserEmail, setStoreClock } from '../store';
 
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 const STAFF_HEADERS = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
@@ -272,5 +273,43 @@ describe('F08-S05 & F08-S06 student routes', () => {
     expect(body.rows[0].normalised.licence_class).toBe('LMV');
     expect(body.rows[1].status).toBe('warning');
     expect(body.rows[1].messages).toContain('Gender is missing.');
+  });
+
+  it('D-088: the DUPLICATE_PHONE confirm item lists the active students with the same number, from the seed', async () => {
+    const seedStudent = getStore().branches.get('pulikkal')!.students.find((s) => s.id === 2)!;
+    controls.set({ failNext: { on: 'save', code: 'CONFIRM_REQUIRED', soft: ['DUPLICATE_PHONE'] } });
+    const createWith = (whatsapp: string) =>
+      handle({
+        method: 'POST',
+        path: '/api/students',
+        query: {},
+        headers: STAFF_HEADERS,
+        body: {
+          category: 'learning',
+          name: 'Second Phone',
+          whatsapp,
+          gender: 'male',
+          licence_class: 'LMV',
+          enrol_date: '2026-12-20',
+          total_fee_paise: 1000000,
+        },
+      });
+
+    // Student 2 has the number 9847011202; the request writes it with +91 and spaces
+    const match = await createWith('+91 98470 11202');
+    expect(match.status).toBe(409);
+    const item = (match.body as { error: { confirm: unknown[] } }).error.confirm[0];
+    expect(duplicatePhoneConfirmItemSchema.safeParse(item).success).toBe(true);
+    expect(item).toMatchObject({
+      code: 'DUPLICATE_PHONE',
+      data: {
+        students: [{ code: seedStudent.code, name: seedStudent.name, category: seedStudent.category }],
+      },
+    });
+
+    // Student 9 has the number 9847011209 and is archived in the seed, so nobody is listed
+    const archived = await createWith('9847011209');
+    const archivedError = (archived.body as { error: { confirm: { data: { students: unknown[] } }[] } }).error;
+    expect(archivedError.confirm[0].data.students).toEqual([]);
   });
 });

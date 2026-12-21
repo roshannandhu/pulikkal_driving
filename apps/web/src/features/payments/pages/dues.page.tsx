@@ -74,7 +74,7 @@ export function DuesPage() {
 
   async function handleRemindRow(row: DuesItem) {
     try {
-      const res = await sendWithKey(idemKeys.current, 'remind:' + row.id, (key) =>
+      const res = await sendWithKey(idemKeys.current, 'remind:' + row.id, null, (key) =>
         remindMutation.mutateAsync({
           studentId: row.id,
           idempotencyKey: key,

@@ -63,6 +63,8 @@ export const epCls03ResponseSchema = z
     progress: classProgressSchema,
     added_fee_paise: z.number().int().min(0),
     balance_paise: z.number().int().min(0),
+    // D-087: staff and the Super Admin only; an instructor's answer has no total (D-073).
+    total_fee_paise: z.number().int().min(0).optional(),
     message: messageResultSchema,
   })
   .strict();

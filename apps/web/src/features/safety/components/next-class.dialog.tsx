@@ -35,7 +35,6 @@ export function NextClassDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setClassDate(todayIST());
       setStartTime(sourceClass.start_time);
       setError(null);
@@ -53,10 +52,11 @@ export function NextClassDialog({
       return;
     }
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = { class_date: classDate, start_time: startTime };
+      const res = await sendWithKey(idemKeys.current, 'nextClass:' + sourceClass.id, body, (key) =>
         copyMutation.mutateAsync({
           id: sourceClass.id,
-          body: { class_date: classDate, start_time: startTime },
+          body,
           idempotencyKey: key,
         }),
       );

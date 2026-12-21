@@ -74,7 +74,6 @@ export function AnnouncementDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeys.current.clear();
     setStep('compose');
     setBody('');
     setScope(initialGroupId ? 'group' : 'all_active');
@@ -180,9 +179,10 @@ export function AnnouncementDialog({
       return;
     }
     try {
-      const res = await sendWithKey(idemKeys.current, 'check', (key) =>
+      const body = buildPayload(true);
+      const res = await sendWithKey(idemKeys.current, 'check', body, (key) =>
         announceMutation.mutateAsync({
-          body: buildPayload(true),
+          body,
           idempotencyKey: key,
         }),
       );
@@ -197,9 +197,10 @@ export function AnnouncementDialog({
     if (!dryRunResult) return;
     setErrorText(null);
     try {
-      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+      const body = buildPayload(false);
+      const res = await sendWithKey(idemKeys.current, 'send', body, (key) =>
         announceMutation.mutateAsync({
-          body: buildPayload(false),
+          body,
           idempotencyKey: key,
         }),
       );

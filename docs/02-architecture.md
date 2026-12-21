@@ -44,7 +44,7 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Desktop | Tauri 2 shell that loads the live web app | Always the latest version; tiny installer |
 | Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query | Native app from TypeScript; iOS later from the same code |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
-| Tests | Vitest with the Workers pool (API), Vitest + Testing Library + `axe-core` (web, D-067), Playwright (end to end) | See `13` |
+| Tests | Vitest with the Workers pool (API), Vitest + Testing Library + `axe-core` (web, D-067), Vitest for the pure modules of `apps/mobile/src/lib` (D-079), Playwright (end to end) | See `13` |
 | Package manager | pnpm workspaces | One repository, shared code |
 | Dev tooling | ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, `@types/node` | Workspace lint, custom rules (`T-ISO-06`, S5), formatting, and Node/Vitest types (D-065) |
 

@@ -279,7 +279,7 @@ export function StudentProfilePage() {
   async function handleRemind() {
     if (!student) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'remind:' + student.id, (key) =>
+      const res = await sendWithKey(idemKeys.current, 'remind:' + student.id, null, (key) =>
         remindMutation.mutateAsync({
           studentId: student.id,
           idempotencyKey: key,
@@ -301,9 +301,10 @@ export function StudentProfilePage() {
   async function handleResendWelcome() {
     if (!student) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'welcome', (key) =>
+      const body = { kind: 'welcome' as const, student_ids: [student.id], dry_run: false };
+      const res = await sendWithKey(idemKeys.current, 'welcome', body, (key) =>
         sendTemplateMutation.mutateAsync({
-          body: { kind: 'welcome', student_ids: [student.id], dry_run: false },
+          body,
           idempotencyKey: key,
         }),
       );
@@ -681,7 +682,7 @@ export function StudentProfilePage() {
           {
             value: 'classes',
             label: 'Classes',
-            content: <ClassesTab slug={slug} student={student} />,
+            content: <ClassesTab slug={slug} student={student} keys={idemKeys.current} />,
           },
         ]
       : []),
@@ -1032,6 +1033,7 @@ export function StudentProfilePage() {
       {editOpen && (
         <StudentFormDialog
           open={editOpen}
+          keys={idemKeys.current}
           onOpenChange={setEditOpen}
           slug={slug}
           mode="edit"
@@ -1042,6 +1044,7 @@ export function StudentProfilePage() {
       {refundOpen && (
         <RefundDialog
           open={refundOpen}
+          keys={idemKeys.current}
           onOpenChange={setRefundOpen}
           slug={slug}
           student={student}

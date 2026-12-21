@@ -25,7 +25,7 @@ For each task: the screen's section in `docs/09`, the endpoints it lists in `doc
 3. Send `X-Branch` from the URL slug on every request made under `/b/:slug`. Calls under `/admin` send none, except where `docs/09` says a screen names a branch for one call.
 4. No business rule in a component. Balances, statuses and totals come from the API or from shared helpers.
 5. Forms use react-hook-form with the shared Zod schema. Validation messages are the exact texts in `docs/09`.
-6. A dialog that creates money, class or message rows follows the key rule of `docs/05` section 1: one `Idempotency-Key` when it opens, the same key again only when no answer came, a new key after any answer.
+6. A dialog that creates money, class or message rows follows the key rule of `docs/05` section 1: one `Idempotency-Key` per request body, kept across closing and reopening, and a changed body gets a new key (D-084, D-082). A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it. A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first.
 7. Handle `409 CONFIRM_REQUIRED` with the confirm dialog and resend with `confirm`. Handle `401` by returning to the login page, and `SERVICE_LIMIT` with the full-page message.
 8. Every list has loading (skeleton), empty (text and at most two actions) and error states. Every money or class action shows what it did.
 9. Hide what the role cannot use, and never rely on that for safety.

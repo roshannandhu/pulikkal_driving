@@ -1,10 +1,11 @@
 import type { BranchRef, User } from '@pulikkal/shared';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
 import { useAlerts } from '../../features/dashboard/api';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
 import { homeForUser } from '../../lib/branch-url';
+import { type IdempotencyKeys } from '../../lib/idempotency';
 import { BottomNav } from './BottomNav';
 import { OfflineBanner } from './OfflineBanner';
 import { Sidebar } from './Sidebar';
@@ -35,6 +36,7 @@ export interface AppShellProps {
  * SCR-SHELL (docs/09 §5): wraps every signed-in route.
  */
 export function AppShell({ area, user, slug, branches }: AppShellProps) {
+  const payKeys = useRef<IdempotencyKeys>(new Map());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -163,6 +165,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
             }}
             slug={slug}
             fixedStudentId={fixedPayStudentId}
+            keys={payKeys.current}
           />
         </Suspense>
       )}

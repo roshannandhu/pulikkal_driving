@@ -291,10 +291,13 @@ export const classRoutes: RouteEntry[] = [
         client,
       });
 
+      // D-087: staff and the Super Admin get the fee after this change; an instructor's answer omits it (D-073).
+      const seesTotal = user?.role === 'staff' || user?.role === 'super_admin';
       return {
         progress,
         added_fee_paise: addedFeePaise,
         balance_paise: money.balance_paise,
+        ...(seesTotal ? { total_fee_paise: money.total_fee_paise } : {}),
         message,
       };
     },

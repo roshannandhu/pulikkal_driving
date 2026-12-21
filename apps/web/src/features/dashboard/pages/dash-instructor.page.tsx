@@ -175,6 +175,7 @@ export function DashInstructorPage() {
       {actions.collectStudent && (
         <CollectDialog
           open={Boolean(actions.collectStudent)}
+          keys={actions.keys}
           onOpenChange={(open) => {
             if (!open) actions.setCollectStudent(null);
           }}
@@ -188,6 +189,7 @@ export function DashInstructorPage() {
       {actions.extraClassStudent && (
         <ExtraClassDialog
           open={Boolean(actions.extraClassStudent)}
+          keys={actions.keys}
           onOpenChange={(open) => {
             if (!open) actions.setExtraClassStudent(null);
           }}

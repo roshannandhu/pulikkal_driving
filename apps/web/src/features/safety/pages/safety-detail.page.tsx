@@ -150,14 +150,15 @@ export function SafetyDetailPage() {
   async function handleAddInvitees() {
     if (!cls || (selectedGroups.size === 0 && selectedStudents.size === 0)) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'addInvitees', (key) =>
+      const body = {
+        ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
+        ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
+        include_attended: includeAttended,
+      };
+      const res = await sendWithKey(idemKeys.current, 'addInvitees:' + cls.id, body, (key) =>
         addInviteesMutation.mutateAsync({
           id: cls.id,
-          body: {
-            ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
-            ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
-            include_attended: includeAttended,
-          },
+          body,
           idempotencyKey: key,
         }),
       );

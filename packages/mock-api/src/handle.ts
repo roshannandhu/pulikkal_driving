@@ -1,4 +1,4 @@
-import { errorMessage, errorStatus, isRoleAllowed } from '@pulikkal/shared';
+import { cleanIndianPhone, errorMessage, errorStatus, isRoleAllowed } from '@pulikkal/shared';
 import type { ZodError } from 'zod';
 import { controls } from './controls';
 import { ROUTES } from './routes/index';
@@ -124,6 +124,17 @@ function extractConfirmedCodes(body: unknown): string[] | undefined {
   return undefined;
 }
 
+/** D-088, BR-STU-04: the active students of the branch named by X-Branch whose number is in the request. */
+function duplicatePhoneStudents(request: MockRequest): { code: string; name: string; category: string }[] {
+  const whatsapp = (request.body as { whatsapp?: unknown } | null | undefined)?.whatsapp;
+  const branch = getStore().branches.get(getHeader(request.headers, 'x-branch') ?? '');
+  if (!branch || typeof whatsapp !== 'string') return [];
+  const phone = cleanIndianPhone(whatsapp);
+  return branch.students
+    .filter((s) => s.status === 'active' && s.whatsapp === phone)
+    .map((s) => ({ code: s.code, name: s.name, category: s.category }));
+}
+
 /**
  * Pure request handler executing the exact seven steps of docs/17 §2.2.
  * No fetch, no DOM, no storage.
@@ -155,7 +166,7 @@ export async function handleWithRoutes(
           confirm: failRule.soft.map((code) => ({
             code,
             message: `Please confirm ${code} before continuing.`,
-            data: {},
+            data: code === 'DUPLICATE_PHONE' ? { students: duplicatePhoneStudents(request) } : {},
           })),
         },
       );

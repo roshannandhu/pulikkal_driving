@@ -49,18 +49,18 @@ export function SendInvitesDialog({
     }
     if (dryRunStartedRef.current) return;
     dryRunStartedRef.current = true;
-    idemKeys.current.clear();
 
     setLoadingDryRun(true);
     setDryRunError(null);
-    sendWithKey(idemKeys.current, 'dryRun', (key) =>
+    const body = {
+      ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
+      resend: false,
+      dry_run: true,
+    };
+    sendWithKey(idemKeys.current, 'dryRun:' + group.id, body, (key) =>
       sendMutation.mutateAsync({
         id: group.id,
-        body: {
-          ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
-          resend: false,
-          dry_run: true,
-        },
+        body,
         idempotencyKey: key,
       }),
     )
@@ -85,14 +85,15 @@ export function SendInvitesDialog({
   async function handleConfirmSend() {
     if (!dryRunResult) return;
     try {
-      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+      const body = {
+        ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
+        resend: false,
+        dry_run: false,
+      };
+      const res = await sendWithKey(idemKeys.current, 'send:' + group.id, body, (key) =>
         sendMutation.mutateAsync({
           id: group.id,
-          body: {
-            ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
-            resend: false,
-            dry_run: false,
-          },
+          body,
           idempotencyKey: key,
         }),
       );

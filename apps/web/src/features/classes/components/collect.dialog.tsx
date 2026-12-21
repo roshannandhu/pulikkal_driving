@@ -1,6 +1,6 @@
 import {
   ApiError,
-  balanceAfter,
+  balanceAfterNotBelowZero,
   formatINR,
   type CollectFeeMethod,
   type StudentLite,
@@ -29,15 +29,15 @@ export interface CollectDialogProps {
   onOpenChange: (open: boolean) => void;
   slug: string;
   student: StudentLite;
+  keys: IdempotencyKeys;
 }
 
 /**
  * Instructor "Collect from {name}" dialog (docs/09 SCR-MY-STUDENTS, BR-FEE-15, D-073).
  */
-export function CollectDialog({ open, onOpenChange, slug, student }: CollectDialogProps) {
+export function CollectDialog({ open, onOpenChange, slug, student, keys }: CollectDialogProps) {
   const isOffline = useIsOffline();
   const collectMutation = useCollectFee(slug);
-  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const inFlightRef = useRef(false);
 
   const [amountPaise, setAmountPaise] = useState<number | null>(null);
@@ -53,13 +53,12 @@ export function CollectDialog({ open, onOpenChange, slug, student }: CollectDial
       setReference('');
       setFieldError(undefined);
       setRuleError(null);
-      idemKeys.current.clear();
     }
   }, [open, student.id]);
 
   const previewBalance =
     amountPaise !== null && amountPaise >= 0
-      ? Math.max(0, balanceAfter(student.balance_paise, amountPaise))
+      ? balanceAfterNotBelowZero(student.balance_paise, amountPaise)
       : null;
 
   async function handleSave() {
@@ -74,14 +73,15 @@ export function CollectDialog({ open, onOpenChange, slug, student }: CollectDial
 
     inFlightRef.current = true;
     try {
-      const res = await sendWithKey(idemKeys.current, 'collect', (key) =>
+      const body = {
+        amount_paise: amountPaise,
+        method,
+        ...(method === 'upi' && reference.trim() ? { reference: reference.trim() } : {}),
+      };
+      const res = await sendWithKey(keys, 'collect:' + student.id, body, (key) =>
         collectMutation.mutateAsync({
           studentId: student.id,
-          body: {
-            amount_paise: amountPaise,
-            method,
-            ...(method === 'upi' && reference.trim() ? { reference: reference.trim() } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

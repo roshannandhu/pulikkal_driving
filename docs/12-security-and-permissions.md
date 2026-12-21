@@ -141,7 +141,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Rule | Value |
 |---|---|
 | Who uploads | Staff and Super Admin |
-| Size | Up to 5 MB after the client compresses images to at most 1600 px on the long side, JPEG quality 80 |
+| Size | Up to 5 MB (5,242,880 bytes, the limit of `EP-FILE-01` in `05` section 17) after the client compresses images to at most 1600 px on the long side, JPEG quality 80 |
 | Types | JPEG, PNG, WebP, PDF, checked from the first bytes, not the name |
 | Storage key | `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch's own bucket |
 | Download | Only through `EP-FILE-02`, and the branch's UPI QR picture through `EP-SET-03` (D-073); both read only the resolved branch's bucket. No public links |

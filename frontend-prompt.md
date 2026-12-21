@@ -1743,9 +1743,9 @@ MOB-CLASS-TAP (P7-T05) · instructor for own students, staff, owner
 - The large ring with the count, the hours line, the date choice (chips Today and Yesterday for an
   instructor; a date field for staff), the +1 button (full width, at least the height docs/10 gives),
   "Reduce by 1", the history.
-- +1: one key per press, the button disabled until the answer; then M-class-tick, the haptic and the
+- +1: one key per request body (the class date), kept across closing and reopening, and a changed date gets a new key (D-084, D-082), the button disabled until the answer; then M-class-tick, the haptic and the
   toast. The same-day confirm sheet. "Reduce by 1" with a reason. M-course-complete when the answer
-  says so.
+  says so. A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it.
 - The disabled states and the three error cases of the screen's "States" line.
 MOB-STUDENTS (P7-T06) · staff, owner
 - Search (300 ms after typing stops), the four chips, rows with the L-plate, balance in red or "Paid",
@@ -2157,7 +2157,7 @@ The model reads this section at the start of every step. The twelve rules of `AG
 11. **Stay in your role's folders.** Your card names one role. Change only that role's folders (table below). If another folder needs a change, do not make it: write it under "Needs" in your report. A card may allow one named exception.
 12. **Smallest change.** Change only what the card asks for. Edit the lines that must change; never rewrite a whole existing file. Do not rename, reformat or tidy other code. Add no feature, option or setting the card does not name.
 13. **"Left out" means left out.** A control listed under "Left out" is built by a later step. Do not build it, and do not draw a switched-off copy of it.
-14. **Money.** Amounts are whole paise in fields ending `_paise`. Never add, subtract or compare amounts in a screen: totals, balances and statuses come from the API answer. Show an amount with `formatINR` from `@pulikkal/shared`. Rupees become paise in one place only, inside CMP-MoneyField.
+14. **Money.** Amounts are whole paise in fields ending `_paise`. A screen never adds, subtracts or compares amounts itself: that arithmetic is written once in `packages/shared/src/money.ts`, with unit tests, and a screen calls it only for a preview or a check that `docs/09` or `docs/10` names. A screen may compare an amount with zero only to choose a label, or to show, hide or disable a line, a button or a field. Every saved or shown result (totals, balances, statuses, receipt amounts) comes from the API answer or from a refetch, never from a figure the screen computed. A preview is labelled as a before-saving figure and is replaced by the answer. Show an amount with `formatINR` from `@pulikkal/shared`. Rupees become paise in one place only, inside CMP-MoneyField.
 15. **Branch and roles.** Never put a branch in a request body or a query: `apps/web/src/lib/api.ts` sets the `X-Branch` header from the address. An instructor never sees an amount and never calls a money endpoint.
 16. **No sub-agents and no skills.** Do not start another agent or a task tool. Do not load a skill. Your procedure is the recipe your card names.
 17. **Commands.** This folder's path has spaces: put it in quotes whenever you type it. Use `pnpm`, never `npm install` or `yarn`. Never run: `git push`, `git reset`, `git clean`, `git restore`, `git checkout` on a file, `git stash`, `git commit --no-verify`, `rm -rf`, `eas`, `expo login`. Never start `pnpm dev` or `pnpm dev:mock`: they never end, and the checks start their own server.
@@ -2353,7 +2353,7 @@ Everything is under `apps/web/src`.
 7. Actions. One row of the screen's "Actions" table is one mutation hook.
    - On an error call `handleApiError(error, context)`. Put the screen's own texts in `ruleMessages` (`{ AMOUNT_EXCEEDS_BALANCE: 'the text from docs/09' }`). `onFieldErrors` puts each message under its field. `onRuleError` shows the message inside the dialog, above the buttons.
    - `onConfirmRequired(items)`: open CMP-ConfirmDialog titled "Please confirm", with the screen's text for each code and the buttons "Go back" and "Continue anyway". "Continue anyway" sends the same request again with `confirm: items.map((item) => item.code)` added to the body.
-   - An endpoint marked "Idem" in `docs/05`: take `const idem = useIdempotencyKey()` when the dialog opens. Send with `withIdempotencyRetry(() => api.epPay02(id, body, { idempotencyKey: idem.getKey() }))`. After any answer from the server, success or `ApiError`, call `idem.rotateAfterServerResponse()`. When no answer came (the error is not an `ApiError`), keep the key for the next try.
+   - An endpoint marked "Idem" in `docs/05`: take `const idem = useIdempotencyKey()` when the dialog first opens. Send with `withIdempotencyRetry(() => api.epPay02(id, body, { idempotencyKey: idem.getKey() }))`. Keep one key per request body across closing and reopening, call `idem.rotateAfterServerResponse()` only when the key is dropped, and give a changed body a new key (D-084, D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it.
    - The saving button shows its loading state and is disabled while the request runs. It is also disabled while `useIsOffline()` from `lib/app-status` is true.
    - Never change a number on screen before the answer arrives. Never retry a failed save by itself.
    - After success: the toast text of the Actions row (`toast` from `components/ui/Toast`), then what the row says happens next.
@@ -4332,7 +4332,7 @@ Build:
 - `MyStudentCard`: the line "Balance ₹…" when `balance_paise` is above 0 (`formatINR`); for a completed student, the button "Add extra class" (primary, lg) instead of the disabled "+1 class".
 - `MyStudentDrawer`: the balance, then "Collect" (primary, hidden at balance 0) and "Add extra class" (secondary).
 - `features/settings/components/PaymentQr.tsx` with a hook `usePaymentQr` in `features/settings/api.ts`: reads EP-SET-01, fetches EP-SET-03 only when `payment_qr.file_key` is set, shows the picture with the caption "Scan to pay", and shows nothing on 404 or when none is set. Step F14B-S04 reuses it.
-- `features/classes/components/collect.dialog.tsx`: the fields and texts of the row "Collect → Save"; Cash / UPI; with UPI, `PaymentQr` and the optional reference; "Balance after" with `balanceAfter` from `@pulikkal/shared`; the key through `sendWithKey` of `lib/idempotency.ts`, one per opening; the message line of SCR-PAYMENT-FORM (reuse the function the payment form uses).
+- `features/classes/components/collect.dialog.tsx`: the fields and texts of the row "Collect → Save"; Cash / UPI; with UPI, `PaymentQr` and the optional reference; "Balance after" with `balanceAfter` from `@pulikkal/shared`; the key through `sendWithKey` of `lib/idempotency.ts`, one key per request body, kept across closing and reopening, and a changed body gets a new key (D-084, D-082); the message line of SCR-PAYMENT-FORM (reuse the function the payment form uses). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it.
 - `features/classes/components/extra-class.dialog.tsx`: Number of classes 1 to 20 (default 1) and the line of the row "Add extra class → Add", with the amounts from `extraClassesSummary`; `sendWithKey`.
 - Hooks `useCollectFee` (EP-PAY-09) and `useAddExtraClasses` (EP-CLS-03) in `features/classes/api.ts`, with the invalidations of `docs/09` section 2. Add `cash` to `lib/query-keys.ts`.
 - SCR-DASH-INSTRUCTOR shows the same cards, so it gets the controls with no other change: check it.
@@ -4566,13 +4566,14 @@ Commit: `P7-T05: Android my students`
 <!-- STEP F16-S02 -->
 #### F16-S02 · MOB-CLASS-TAP
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T05 (part 2 of 2)
+Decisions: D-080 (the Call and WhatsApp buttons are icon buttons), D-082 (a changed body gets a new key).
 Read only: `docs/10-mobile-app.md` `### MOB-CLASS-TAP`, `## 10. Motion on Android` · `docs/05-api-reference.md` `## 9. Classes (branch)` (with `EP-CLS-03`), the rows `EP-PAY-09` and `EP-SET-03` · `docs/04-business-rules.md` `## 2. Classes` (with `BR-CLS-11`), the row `BR-FEE-15` · `docs/13-testing-and-qa.md` section 9, step 10.
 Build, as one component `ClassTapScreen` used by `app/(instructor)/students/[id].tsx` and `app/(staff)/students/[id]/classes.tsx`:
 - The large ring with the count, the hours line, the date choice (the chips Today and Yesterday for an instructor; a date field for staff), the +1 button (full width, at least 64 high), "Reduce by 1", the history.
 - +1: one key at the press, the button disabled until the answer, nothing changes before the answer; then M-class-tick, the medium haptic and the toast. `CONFIRM_REQUIRED` with `SAME_DAY_CLASS` opens the confirm sheet. "Reduce by 1" asks for a reason. M-course-complete when the answer says `completed_course`.
 - The disabled states and the three error cases of the screen's "States" line.
-- For an instructor (D-073): under "Reduce by 1", the balance and "Collect" (hidden at 0), a sheet with the amount and "Full balance", Cash or UPI, with UPI the branch QR picture from EP-SET-03 when EP-SET-01 says `payment_qr.file_key` is set (nothing otherwise) and an optional reference; EP-PAY-09 with one key per opening of the sheet (`expo-crypto` `randomUUID`); the success haptic and the toast of `docs/10`.
-- "Add extra class": a sheet with a stepper from 1 to 20 and the line of `docs/10` (amounts from `extraClassesSummary` of `@pulikkal/shared`); EP-CLS-03 with `{ count }`; one key per opening. When the course is completed, it stands in the +1 place with the same size and colour.
+- For an instructor (D-073): under "Reduce by 1", the balance and "Collect" (hidden at 0), a sheet with the amount and "Full balance", Cash or UPI, with UPI the branch QR picture from EP-SET-03 when EP-SET-01 says `payment_qr.file_key` is set (nothing otherwise) and an optional reference; EP-PAY-09 with one key per request body, kept across closing and reopening the sheet, and a changed body gets a new key (D-084, D-082) (`expo-crypto` `randomUUID`); the success haptic and the toast of `docs/10`. A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it.
+- "Add extra class": a sheet with a stepper from 1 to 20 and the line of `docs/10` (amounts from `extraClassesSummary` of `@pulikkal/shared`); EP-CLS-03 with `{ count }`; one key per request body, kept across closing and reopening, and a changed body gets a new key (D-084, D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it. When the course is completed, it stands in the +1 place with the same size and colour.
 Files: create `apps/mobile/src/screens/ClassTapScreen.tsx`, `app/(staff)/students/[id]/classes.tsx` · change `app/(instructor)/students/[id].tsx`.
 Imitate: `apps/mobile/app/(instructor)/(tabs)/index.tsx`.
 Left out: class correction and changing the total: web only. A typed fee per extra class: web only.
@@ -4595,6 +4596,7 @@ Commit: `P7-T06: Android students list`
 <!-- STEP F16-S04 -->
 #### F16-S04 · MOB-STUDENT-PROFILE
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T06 (part 2 of 2)
+Decisions: D-080 (the Call and WhatsApp buttons are icon buttons), D-078 (the balance label shows only on a zero test), D-079 (gives this card a Vitest test for image.ts).
 Read only: `docs/10-mobile-app.md` `### MOB-STUDENT-PROFILE`, `## 7. Camera and photos` · `docs/05-api-reference.md` `### EP-STU-03`, rows `EP-PAY-01`, `EP-PAY-07`, `EP-STU-07`, `EP-STU-08`, `EP-STU-11`, `EP-STU-12`, `EP-FILE-01` · `docs/13-testing-and-qa.md` section 9, step 5.
 Install: `pnpm --filter @pulikkal/mobile exec expo install expo-image-picker expo-image-manipulator`.
 Build, at `app/(staff)/students/[id]/index.tsx`:
@@ -4605,7 +4607,7 @@ Build, at `app/(staff)/students/[id]/index.tsx`:
 Files: create `apps/mobile/app/(staff)/students/[id]/index.tsx`, `src/lib/image.ts`.
 Imitate: `apps/mobile/app/(staff)/(tabs)/students.tsx`.
 Left out: archive and restore, fee change, category change, "Do not message", the Messages and History tabs, deleting a document, PDF documents: web only.
-Done when: typecheck and the `expo export` pass. Under "Not seen": device script step 5; and that in mock mode an uploaded photo is shown as the mock's placeholder picture.
+Done when: typecheck and the `expo export` pass, and the Vitest test `apps/mobile/src/lib/image.test.ts` passes (D-079). Under "Not seen": device script step 5; and that in mock mode an uploaded photo is shown as the mock's placeholder picture.
 Commit: `P7-T06: Android student profile`
 <!-- END STEP F16-S04 -->
 
@@ -4617,7 +4619,7 @@ Build, as one component `StudentFormScreen` used by `app/(staff)/students/new.ts
 - Add: step 1 the two large cards; step 2 the fields in the order `docs/10` gives, "More details", and Save fixed at the bottom, above the keyboard.
 - Edit: only the fields `docs/10` lists. Fee, class totals, category and "Do not message" stay on the web.
 - Values are checked with the shared schemas of the endpoint. No form library.
-- `CONFIRM_REQUIRED` with `DUPLICATE_PHONE` opens the confirm sheet. EP-STU-02 uses one key for each opening of the form.
+- `CONFIRM_REQUIRED` with `DUPLICATE_PHONE` opens the confirm sheet. EP-STU-02 keeps one key for the same request body until a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it: a 409 `CONFIRM_REQUIRED` drops it, and "Continue anyway", which sends a changed body, gets a new key (D-082, D-084).
 - A changed form asks "Discard changes?" before going back.
 Files: create `apps/mobile/src/screens/StudentFormScreen.tsx`, `app/(staff)/students/new.tsx`, `app/(staff)/students/[id]/edit.tsx`.
 Imitate: `apps/mobile/app/(staff)/students/[id]/index.tsx`.
@@ -4629,6 +4631,7 @@ Commit: `P7-T07: Android student form`
 <!-- STEP F16-S06 -->
 #### F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T08
+Decisions: D-078 (the balance after the payment comes from money.ts), D-079 (a Vitest test for receipt.ts).
 Read only: `docs/10-mobile-app.md` `### MOB-PAYMENT-FORM`, `### MOB-RECEIPT` · `docs/05-api-reference.md` rows `EP-PAY-02`, `EP-PAY-04`, `EP-PAY-05`, `EP-SET-03` · `docs/04-business-rules.md` `## 3. Fees` · `docs/13-testing-and-qa.md` section 9, steps 6 and 7.
 Install: `pnpm --filter @pulikkal/mobile exec expo install expo-print expo-sharing`.
 Build:
@@ -4638,7 +4641,7 @@ Build:
 Files: create the two route files and `apps/mobile/src/lib/receipt.ts`.
 Imitate: `apps/mobile/src/screens/StudentFormScreen.tsx`.
 Left out: refunds: web only.
-Done when: typecheck and the `expo export` pass. Under "Not seen": device script steps 6 and 7 (a double tap on Save gives one payment; the receipt is offered to share).
+Done when: typecheck and the `expo export` pass, and the Vitest test `apps/mobile/src/lib/receipt.test.ts` passes (D-079). Under "Not seen": device script steps 6 and 7 (a double tap on Save gives one payment; the receipt is offered to share).
 Commit: `P7-T08: Android payment form and receipt`
 <!-- END STEP F16-S06 -->
 
@@ -4788,13 +4791,14 @@ Commit: `P7-T15: device script sheet for the owner`
 <!-- STEP F18-S02 -->
 #### F18-S02 · Android reviews, and the fixes from the owner's sheet
 Recipe: none (this card is complete) · Role: `isolation-and-money-reviewer`, `code-reviewer`, then `mobile-builder` · Task: P7-T15
+Decisions: D-079 (Vitest tests for action-key.ts and online.ts), D-082 (a changed body gets a new key).
 Read only: `docs/agents/isolation-and-money-reviewer.md` · `docs/agents/code-reviewer.md` · `docs/10-mobile-app.md` `## 1. Purpose and scope` (the "Web only" column), `## 9.`, `## 11.` · the owner's filled sheet `docs/reports/frontend-F18-qa-tester.md`.
 Do:
 1. As `isolation-and-money-reviewer`, by reading and by search: as instructor no amount on any screen but own students' balances, extra class fees and the receipt of a collection, and no money endpoint called other than EP-PAY-09 and EP-CLS-03, within BR-FEE-15 and BR-CLS-11 (D-073); a staff member's requests name no other branch; the token is kept only in secure storage and "Sign out" deletes it; every money and class request carries an idempotency key and its button is disabled until the answer. Write `docs/reports/frontend-F18-isolation-and-money-reviewer.md`.
 2. As `code-reviewer`: `apps/mobile` against `docs/10`: screen texts, validation, endpoints, nothing from the "Web only" list built, nothing copied from `packages/shared`, no library outside `docs/10` section 2. Write `docs/reports/frontend-F18-code-reviewer.md`.
 3. As `mobile-builder`: for every `must fix` of the two reports, and every row the owner marked as failed on the sheet, make the smallest change. List each fix in `docs/reports/frontend-F18-fixes.md` with a line starting `- [x]`. A row the owner has not filled in yet is not a finding.
 4. If the owner's sheet is still empty, do points 1 and 2 only, do not tick this step, and say "Waiting for the owner's sheet".
-Done when: the two reports exist; every `must fix` and every failed row has a `- [x]` line; typecheck and the `expo export` pass.
+Done when: the two reports exist; every `must fix` and every failed row has a `- [x]` line; typecheck and the `expo export` pass; the Vitest tests `apps/mobile/src/lib/action-key.test.ts` and `apps/mobile/src/lib/online.test.ts` pass (D-079).
 Commit: `P7-T15: Android reviews and fixes`
 <!-- END STEP F18-S02 -->
 

@@ -171,7 +171,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-CLASS-TAP
 - **Purpose** Add or reduce one class for one student; for an instructor also take a fee and add extra classes (D-073). **Roles** instructor (own students), staff, super_admin.
-- **Data** `EP-STU-03`, `EP-CLS-01`; the UPI QR: `EP-SET-01` (`payment_qr`) and `EP-SET-03`.
+- **Data** `EP-STU-03`, `EP-CLS-01`; the UPI QR: `EP-SET-01` (`payment_qr`) and `EP-SET-03`. The fee per class (D-081): for an instructor, `extra_class_fee_paise` of the `StudentLite` (`EP-STU-03`); for staff and the Super Admin, `extra_class_fee_paise` of the student's licence class in `EP-SET-01` (`licence_classes`). The app never sends `fee_per_class_paise`, so the server uses the licence class's fee (`05` section 9, EP-CLS-03). After a save, every figure shown comes from the answer or from the refetch of the student.
 - **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done"; when the course is completed, "Add extra class" takes its place with the same size and colour → "Reduce by 1" button: 48 high, outline → "Balance ₹5,000" with the "Collect" button (outline, 48 high; instructor only; hidden when the balance is 0) → "Add extra class" button (outline, 48 high; hidden while it stands in the +1 place) → history list (date, kind, who, note, count after).
 - **Actions**
 
@@ -179,10 +179,10 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 |---|---|---|---|
 | +1 | `EP-CLS-02` | `{ action: "complete", class_date }` + `Idempotency-Key` | Button disabled with a spinner until the answer. On 200: `M-class-tick` with its haptic (`08`, section 8), toast "Class 13 of 25 saved", new history row |
 | Same-day confirmation | `EP-CLS-02` again | Same body plus `confirm: ["SAME_DAY_CLASS"]`, with a new key | Sheet: "A class is already marked for this date. Add another?" with "Go back" and "Continue anyway" (BR-CLS-07) |
-| Reduce by 1 | `EP-CLS-02` | `{ action: "reduce", note }` + key | Sheet with a reason field; Confirm enabled at 5 characters (BR-CLS-04). On 200: ring steps back, toast "Reduced to 11 of 25" |
+| Reduce by 1 | `EP-CLS-02` | `{ action: "reduce", note }` + key, kept for the same note until a definite answer, also across closing and reopening (D-084) | Sheet with a reason field; Confirm enabled at 5 characters (BR-CLS-04). On 200: ring steps back, toast "Reduced to 11 of 25" |
 | Answer has `completed_course: true` | — | — | `M-course-complete`, success haptic, banner "Course completed" (BR-CLS-10) |
-| Collect (instructor) | `EP-PAY-09` | `{ amount_paise, method: "cash" \| "upi", reference? }` + one key per opening of the sheet | Sheet "Collect from Rahul": balance, amount (number keypad) with the chip "Full balance", Cash · UPI; with UPI the branch QR picture (240 wide, "Scan to pay") when one is set, nothing when none is set, and an optional UPI reference; button "Save ₹2,000", 56 high. On 200: success haptic, toast "₹2,000 received · receipt PLK-R-000123", the balance updates (BR-FEE-15) |
-| Add extra class | `EP-CLS-03` | `{ count }` + one key per opening of the sheet | Sheet "Extra classes for Rahul": a stepper from 1 to 20 (default 1) and the line "₹500 per class · ₹500 added to the fee · new total 26"; Confirm. On 200: the ring's total updates, toast "1 extra class added" (BR-CLS-11). The fee per class is never typed on Android |
+| Collect (instructor) | `EP-PAY-09` | `{ amount_paise, method: "cash" \| "upi", reference? }` + one key for the same amount, method and reference, kept until a definite answer, also when the sheet is closed and opened again (D-084) | Sheet "Collect from Rahul": balance, amount (number keypad) with the chip "Full balance", Cash · UPI; with UPI the branch QR picture (240 wide, "Scan to pay") when one is set, nothing when none is set, and an optional UPI reference; button "Save ₹2,000", 56 high. On 200: success haptic, toast "₹2,000 received · receipt PLK-R-000123", the balance updates (BR-FEE-15) |
+| Add extra class | `EP-CLS-03` | `{ count }` + one key for the same count, kept until a definite answer, also when the sheet is closed and opened again (D-084) | Sheet "Extra classes for Rahul": a stepper from 1 to 20 (default 1) and the line "₹500 per class · ₹500 added to the fee · new total 26"; Confirm. On 200: the ring's total updates, toast "1 extra class added" (BR-CLS-11). The fee per class is never typed on Android |
 | Call / WhatsApp | `tel:` and `https://wa.me/91…` links | — | Opens the phone or WhatsApp |
 - **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. Collect and Add extra class are disabled while offline and while their request is pending. `AMOUNT_EXCEEDS_BALANCE`: refetch the balance and show the server message. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `STUDENT_ARCHIVED`: buttons disabled with a note.
 - **Validation** Reason trimmed, 5 to 200 characters. Date limited by the control.
@@ -191,7 +191,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-STUDENTS
 - **Purpose** Find a student. **Roles** staff, super_admin.
 - **Data** `EP-STU-01` with `q`, `category`, `payment`, `instructor_id`, `group_id`, `wa`, `limit=50`, `cursor`.
-- **Layout** Search field → chips: All, Licence Only, Learning, Balance due → list. Row (72): initials avatar 40, name, code and licence class, L-plate badge for Learning; right side: balance in `colors.red`, or "Paid" in `colors.successText`; Learning rows add a ring 28. Round "+" button (56) bottom right → `MOB-STUDENT-FORM`.
+- **Layout** Search field → chips: All, Licence Only, Learning, Balance due → list. Row (72): initials avatar 40, name, code and licence class, L-plate badge for Learning, and the black licence-card badge for Licence Only (the licence variant of CMP-LPlate, `07` section 4, `09` Student marker); right side: balance in `colors.red`, or "Paid" in `colors.successText`; Learning rows add a ring 28. Round "+" button (56) bottom right → `MOB-STUDENT-FORM`.
 - **Actions** Search (300 ms after typing stops); chip filters; scroll to load the next page; pull down to refetch; tap → `MOB-STUDENT-PROFILE`.
 - **States** Skeleton rows; "No students yet. Tap + to add the first one."; "No student matches"; error with Retry. A warning dot marks `wa_invalid`.
 - **Motion** `M-list-stagger` on first page only.
@@ -218,7 +218,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **Purpose** Add a student, or edit basic details. **Roles** staff, super_admin.
 - **Data** `EP-SET-01` (`licence_classes`, `class_defaults`), `EP-STF-01?instructors=1`, `EP-STU-02` (add), `EP-STU-04` (edit).
 - **Layout (add)** Step 1: two large cards, "Licence Only" and "Learning". Step 2: name → WhatsApp number (number keypad) → gender (Male / Female) → licence class → enrolment date (default today) → total fee (pre-filled from class and category, editable) → instructor (Learning, optional) → "Amount paid now" with method and reference (optional) → "More details": other phone, date of birth, address, application number, notes. Save button fixed at the bottom, 48 high.
-- **Layout (edit)** Name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes (BR-STU-07). Fee, class totals, category and "Do not message" are web only.
+- **Layout (edit)** Name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes (BR-STU-07). The stage is a picker of the seven stages of `03` section 3.3, labelled as `07` section 8 gives them (Enrolled, Learner's applied, Learner's passed, Test on {test date}, Test failed, Test passed, Licence issued), and the test stage reads "Test on —" when no test date is set; staff may move the stage in either direction (BR-STU-12). Fee, class totals, category and "Do not message" are web only.
 - **Actions**
 
 | Action | Endpoint | Feedback |
@@ -226,7 +226,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Save (add) | `EP-STU-02` (key) | On 200: toast "Student added" plus the message result; go to `MOB-STUDENT-PROFILE` |
 | Duplicate number | `EP-STU-02` again with `confirm: ["DUPLICATE_PHONE"]` | Sheet listing the students who share the number (from `error.confirm[0].data`), with "Go back" and "Continue anyway" |
 | Save (edit) | `EP-STU-04` | Toast "Saved"; back to the profile |
-- **Validation** Same Zod schema as the API. Shown under each field: name 2 to 80 characters; phone must be a 10-digit Indian mobile (BR-STU-03); enrolment date not after today; fee 0 or more; amount paid now from ₹1 to the total fee. A Learning student cannot pick a class whose Learning fee is 0 (those classes are hidden). Server `fields` errors are placed on the same fields.
+- **Validation** Same Zod schema as the API. Shown under each field: name 2 to 80 characters; phone must be a 10-digit Indian mobile (BR-STU-03); enrolment date not after today; fee 0 or more; amount paid now from ₹1 to the total fee. The upper limit is checked with `exceedsPaise` from `packages/shared` (D-078, D-088); the server's `AMOUNT_EXCEEDS_BALANCE` stays the final check. A Learning student cannot pick a class whose Learning fee is 0 (those classes are hidden). Server `fields` errors are placed on the same fields.
 - **Motion** `M-press`; `M-sheet`.
 
 ### MOB-PAYMENT-FORM
@@ -353,7 +353,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 1. Ask for camera permission the first time "Take photo" is pressed, with the reason "To photograph bills and documents". If refused, offer "Choose photo" and a link to the phone's settings.
 2. Resize with `expo-image-manipulator` so the longer side is at most 1600, save as JPEG quality 80 (`12`, section 8).
-3. Upload as `multipart/form-data` to `EP-FILE-01` with `purpose`. A file over 5 MB after compression is refused before upload.
+3. Upload as `multipart/form-data` to `EP-FILE-01` with `purpose`. A file over 5 MB (5,242,880 bytes, the limit of `EP-FILE-01` in `05` section 17) after compression is refused before upload.
 4. Use the returned `key` in `EP-TXN-02` (`bill_key`) or `EP-STU-12`.
 
 ## 8. No internet
@@ -368,7 +368,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Topic | Rule |
 |---|---|
 | Query defaults | `staleTime` 30 s; one retry for queries; refetch when the app returns to the foreground |
-| Idempotency | Every request marked Idem in `05` sends `Idempotency-Key` and follows the client rule of `05`, section 1. `action-key.ts` makes one UUID when the form opens or the button is first pressed; the same key is sent again only when no answer came; after any answer the next submission uses a new key (BR-GEN-07) |
+| Idempotency | Every request marked Idem in `05` sends `Idempotency-Key` and follows the client rule of `05`, section 1. `action-key.ts` makes one UUID when the form opens or the button is first pressed and keeps it for the same body until a definite answer, also across closing and reopening the form (D-084); the same key is sent again only while there is no definite answer (no answer, a time-out, a 408, a 5xx or IDEMPOTENCY_CONFLICT); after a success or a 4xx refusal other than 408 and IDEMPOTENCY_CONFLICT the next submission uses a new key (BR-GEN-07). A changed body always gets a new key (D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. |
 | `409 IDEMPOTENCY_CONFLICT` | Wait 1 second and resend with the same key, up to 3 times |
 | `409 CONFIRM_REQUIRED` | Confirm sheet with the text for each code and the buttons "Go back" and "Continue anyway". "Continue anyway" resends with `confirm: [codes]` (BR-GEN-04) |
 | `400 VALIDATION` | Messages from `error.fields` under the matching fields |

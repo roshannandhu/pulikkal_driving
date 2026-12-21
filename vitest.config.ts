@@ -7,7 +7,11 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['packages/**/*.test.ts', 'ops/**/*.test.ts'],
+          include: [
+            'packages/**/*.test.ts',
+            'ops/**/*.test.ts',
+            'apps/mobile/src/lib/**/*.test.ts',
+          ],
         },
       },
       'apps/web/vitest.config.ts',

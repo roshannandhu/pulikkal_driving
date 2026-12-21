@@ -58,7 +58,6 @@ export function MarkReceivedDialog({
       setReceiptsError(null);
       setDateError(undefined);
       setRuleError(null);
-      idemKeys.current.clear();
     }
   }, [open, item]);
 
@@ -99,14 +98,15 @@ export function MarkReceivedDialog({
 
     inFlightRef.current = true;
     try {
-      const res = await sendWithKey(idemKeys.current, 'markReceived', (key) =>
+      const body = {
+        instructor_staff_id: item.instructor.id,
+        payment_ids: paymentIds,
+        received_on: receivedOn,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      };
+      const res = await sendWithKey(idemKeys.current, 'markReceived', body, (key) =>
         markMutation.mutateAsync({
-          body: {
-            instructor_staff_id: item.instructor.id,
-            payment_ids: paymentIds,
-            received_on: receivedOn,
-            ...(note.trim() ? { note: note.trim() } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

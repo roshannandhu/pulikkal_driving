@@ -9,7 +9,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | Authentication | Web and `.exe`: cookie `sid` (`HttpOnly; Secure; SameSite=Lax; Path=/`). Android: `Authorization: Bearer <token>`. Gateway: `Authorization: Bearer <GATEWAY_SECRET>` on `/api/gateway/*` only |
 | Branch | Branch routes (sections 7 to 17) need a branch. The client sends `X-Branch: <slug>`. Resolution rules: `02`, section 4.2 |
 | Cross-site protection | A non-GET request authenticated by cookie must carry `X-Requested-With: pulikkal` and an `Origin` equal to `https://<APP_DOMAIN>`; otherwise `403 CSRF` |
-| Idempotency | Endpoints marked **Idem** require `Idempotency-Key: <uuid v4>`. A repeat with the same key returns the first result with header `Idempotent-Replay: true`. **Client rule, for every app:** make one key when the form opens or the action is first pressed; send the same key again only when the request got no answer (a network failure or a time-out) and for the automatic repeat after `IDEMPOTENCY_CONFLICT`; after any answer from the server, success or error, the next submission uses a new key |
+| Idempotency | Endpoints marked **Idem** require `Idempotency-Key: <uuid v4>`. A repeat with the same key returns the first result with header `Idempotent-Replay: true`. **Client rule, for every app:** make one key for an action when its form opens or the action is first pressed, and keep it for the same request body until the server gives a definite answer (a success, or a refusal with a 4xx code other than 408 and `IDEMPOTENCY_CONFLICT`), also when the form is closed and opened again (D-084); send the same key again only while there is no definite answer (a network failure, a time-out, a 408, a 5xx or `IDEMPOTENCY_CONFLICT`) and for the automatic repeat after `IDEMPOTENCY_CONFLICT`; after a success or a 4xx refusal other than 408 and `IDEMPOTENCY_CONFLICT`, the next submission uses a new key. A changed body is a new request, so when the body differs from the one that got no answer, the next submission uses a new key (D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. |
 | Soft rules | BR-GEN-04. Body may contain `confirm: string[]`. Missing confirmations answer `409 CONFIRM_REQUIRED` |
 | Money | Integer paise in fields ending `_paise` |
 | Dates | Business dates `YYYY-MM-DD`; months `YYYY-MM`; moments UTC ISO with `Z`; times `HH:MM` |
@@ -289,7 +289,7 @@ The response lists every sender in the central database, including ones the gate
 **Roles** SA ST.
 **Body** `{ category, name, whatsapp, gender, licence_class, enrol_date, total_fee_paise, alt_phone?, dob?, address?, licence_app_no?, instructor_staff_id?, notes?, initial_payment?: { amount_paise, method, reference? }, confirm? }`
 **200** `{ student: Student, payment: Payment | null, message: MessageResult }`
-**Errors** `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`) `AMOUNT_EXCEEDS_BALANCE`.
+**Errors** `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`; its item's `data` is `{ students: { code, name, category }[] }`, the active students with the same `whatsapp`, BR-STU-04) `AMOUNT_EXCEEDS_BALANCE`.
 **Rules** BR-STU-01..06, BR-WA-40.
 
 ### EP-STU-03 · `GET /api/students/:id`
@@ -311,7 +311,7 @@ The response lists every sender in the central database, including ones the gate
 | EP-STU-09 | `POST /api/students/bulk/validate` | SA ST | `{ category, opening: boolean, rows: ImportRow[] (max 200 per call) }` | `{ rows: { row_no, status: "valid"\|"warning"\|"duplicate"\|"invalid", messages: string[], normalised: ImportRow }[], summary: { valid, warning, duplicate, invalid } }` | BR-IMP-03..05. The time estimate for the welcome messages (BR-IMP-08) comes from EP-WA-12 |
 | EP-STU-10 | `POST /api/students/bulk/commit` | SA ST | `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows: ImportRow[] (max 50 per call) }` | `{ imported: number, skipped: { row_no, reason }[], queued: number }` | BR-IMP-06..09. Safe to repeat for the same `import_uid` and rows |
 | EP-STU-11 | `GET /api/students/:id/documents` | SA ST | — | `{ items: { id, kind, file_name, mime, size_bytes, key, created_at, created_by_name }[] }` | |
-| EP-STU-12 | `POST /api/students/:id/documents` | SA ST | `{ kind, key, file_name }` (`key` from EP-FILE-01) | the document | |
+| EP-STU-12 | `POST /api/students/:id/documents` | SA ST | `{ kind, key, file_name }` (`key` from EP-FILE-01) | the document | A repeat after a lost answer may add a second document row, which SA or ST delete with EP-STU-13; this endpoint is not Idem (D-086). |
 | EP-STU-13 | `DELETE /api/students/:id/documents/:docId` | SA ST | — | 204 | Sets `deleted_at`; the file stays in storage |
 | EP-STU-14 | `GET /api/students/:id/history` | SA ST | `?cursor=` | list of `AuditEntry` | Rows with this `student_id` |
 | EP-STU-15 | `GET /api/students/:id/messages` | SA ST | `?cursor=` | list of `OutboxItem` | |
@@ -339,7 +339,7 @@ Import values arrive as the text found in the file. Money is typed in rupees the
 ### EP-CLS-03 · `POST /api/students/:id/extra-classes` · Idem
 **Roles** SA ST IN (own students; an instructor may not send `fee_per_class_paise`). D-073.
 **Body** `{ count: number /* 1 to 20 */, fee_per_class_paise?: number /* SA ST only; default: the licence class's extra_class_fee_paise */ }`
-**200** `{ progress: ClassProgress, added_fee_paise: number, balance_paise: number, message: MessageResult }`
+**200** `{ progress: ClassProgress, added_fee_paise: number, balance_paise: number, message: MessageResult }`; SA and ST also get `total_fee_paise: number`, the student's fee after this change, and an instructor's answer has no total (D-073, D-087).
 **Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` (the new total would pass 100) `FORBIDDEN` (another instructor's student, or an instructor sent `fee_per_class_paise`) `VALIDATION`.
 **Rules** BR-CLS-11, BR-WA-62.
 
@@ -465,7 +465,7 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 | ID | Method and path | Roles | Body / query | 200 | Notes |
 |---|---|---|---|---|---|
-| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill` \| `payment_qr`) | `{ key, mime, size_bytes }` | Max 5 MB. Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`; `payment_qr` takes pictures only (BR-FEE-16). Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. `FILE_TOO_LARGE` `FILE_TYPE` |
+| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill` \| `payment_qr`) | `{ key, mime, size_bytes }` | Max 5 MB, which is exactly 5 × 1024 × 1024 = 5,242,880 bytes (shown on the screens as "5 MB"; D-086). Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`; `payment_qr` takes pictures only (BR-FEE-16). Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. Not Idem (D-086): a repeat may store a second file that no row uses. `FILE_TOO_LARGE` `FILE_TYPE` |
 | EP-FILE-02 | `GET /api/files/*key` | SA ST | — | the file, `Cache-Control: private, max-age=300` | Served only from the resolved branch's bucket. `NOT_FOUND` |
 | EP-AUD-01 | `GET /api/audit` | SA | `from, to, action, entity, actor_id, q` | list of `AuditEntry` | The branch's full audit log |
 

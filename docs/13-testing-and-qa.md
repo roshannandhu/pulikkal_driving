@@ -13,6 +13,7 @@ What is tested, with what, and the numbered cases that prove each rule. Rules ar
 | End to end | Playwright, three projects: 360 × 740, 768 × 1024, 1280 × 800 | `wrangler dev` serving the built web app and the API with the test seed (`pnpm e2e`). During the frontend-first track: mock mode with the `seed` data set (`pnpm e2e:mock`, `17` section 3) | The main flows work in a real browser at phone, tablet and desktop width |
 | Gateway (`apps/wa-gateway`) | Vitest (Node) with `fake-provider.ts` and fake timers | The puller against a local API | Journal, gaps, expiry, disconnect handling, logs |
 | Android | Manual device script (section 9) | APK on one small and one large phone against staging | Screens, camera, sign-in, haptics |
+| Android logic (`apps/mobile/src/lib`) | Vitest, the workspace runner (D-079) | Pure modules only: the idempotency key rule, the offline state, the receipt HTML, the photo size limits; no React Native rendering | Rules that would fail silently; the screens keep the device script above |
 | Responsive and accessibility | The scripted screen check (`e2e/responsive.spec.ts`, Playwright with axe, D-070), then the `responsive-checker` agent with the browser, or the owner's eyes where the tool has no browser | The running web app | Section 8 |
 | WhatsApp on real phones | Manual plan (section 7) | Staging with a spare number | Real delivery, limits, recovery |
 
@@ -362,7 +363,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 
 | ID | Proves | Given | When | Expected |
 |---|---|---|---|---|
-| T-FILE-01 | `EP-FILE-01`, S11 | — | Upload a 1 MB JPEG as `document`; a file of 5 MB plus 1 byte; a program renamed `.jpg`; a PDF | Key `document/2026/12/{uuid}.jpg` in the branch bucket; `422 FILE_TOO_LARGE`; `422 FILE_TYPE`; accepted |
+| T-FILE-01 | `EP-FILE-01`, S11 | — | Upload a 1 MB JPEG as `document`; a file of 5,242,880 bytes plus 1 byte; a program renamed `.jpg`; a PDF | Key `document/2026/12/{uuid}.jpg` in the branch bucket; `422 FILE_TOO_LARGE`; `422 FILE_TYPE`; accepted |
 | T-FILE-02 | `EP-FILE-02` | An uploaded file | Staff downloads; an instructor downloads; an unknown key | Bytes with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and `Content-Disposition`; `403 FORBIDDEN`; `404 NOT_FOUND` |
 | T-FILE-03 | `12` §8 | A 4,000 px photo | Choose it in the bill field | The uploaded image is at most 1600 px on its long side |
 | T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 8 settings keys, 11 categories, 10 templates |

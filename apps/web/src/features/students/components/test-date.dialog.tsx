@@ -36,7 +36,6 @@ export function TestDateDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeys.current.clear();
       setTestDate('');
       setClearDate(false);
       setError(undefined);
@@ -51,13 +50,14 @@ export function TestDateDialog({
     }
     setError(undefined);
     try {
-      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+      const body = {
+        student_ids: studentIds,
+        test_date: clearDate ? null : testDate,
+        ...(confirmed ? { confirm: confirmed } : {}),
+      };
+      const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         mutation.mutateAsync({
-          body: {
-            student_ids: studentIds,
-            test_date: clearDate ? null : testDate,
-            ...(confirmed ? { confirm: confirmed } : {}),
-          },
+          body,
           idempotencyKey: key,
         }),
       );

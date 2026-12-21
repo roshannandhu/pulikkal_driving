@@ -289,7 +289,7 @@ Selection controls (checkbox, switch, segmented control) are black when on. Red 
 5. Server errors are handled as `09`, section 2.3 says: `VALIDATION` puts each `fields` message under its field; a rule code shows its text inside the dialog, above the buttons; `CONFIRM_REQUIRED` opens CMP-ConfirmDialog.
 6. Numbers are typed into text fields with the right `inputmode`; no spinner arrows.
 7. Leaving an edited form asks "Discard changes?".
-8. A form that creates money, class or message rows makes an `Idempotency-Key` when it opens and follows the client rule of `05`, section 1: the same key again only when no answer came, a new key after any answer.
+8. A form that creates money, class or message rows makes an `Idempotency-Key` when it opens, keeps it for the same body until a definite answer, also across closing and reopening (D-084), and follows the client rule of `05`, section 1: the same key again only while there is no definite answer. A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it. A changed body always gets a new key (D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first.
 
 ## 7. Tables as cards on phones
 
