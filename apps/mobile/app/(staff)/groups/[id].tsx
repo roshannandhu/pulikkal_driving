@@ -110,10 +110,16 @@ export default function GroupDetailScreen() {
 
   async function handleOpenSendInvites() {
     if (!group || inFlight.current || previewing || offline) return;
+    const body = { resend: false, dry_run: true } as const;
     inFlight.current = true;
     setPreviewing(true);
     try {
-      const answer = await api.epGrp08(group.id, { resend: false, dry_run: true });
+      const answer = await sendWithActionKey(
+        keys.current,
+        `invite-check-${group.id}`,
+        body,
+        (key) => api.epGrp08(group.id, body, { idempotencyKey: key }),
+      );
       setDryRun(answer);
     } catch (err) {
       hapticError();

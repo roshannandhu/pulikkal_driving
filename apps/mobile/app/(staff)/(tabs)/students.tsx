@@ -135,18 +135,34 @@ function StudentRowItem({
 
 export default function StaffStudentsScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ group_id?: string }>();
+  const params = useLocalSearchParams<{
+    group_id?: string;
+    instructor_id?: string;
+    wa?: 'invalid' | 'blocked';
+  }>();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [chipKey, setChipKey] = useState<ChipKey>('all');
   const [groupFilter, setGroupFilter] = useState<string | undefined>(params.group_id);
+  const [instructorFilter, setInstructorFilter] = useState<string | undefined>(
+    params.instructor_id,
+  );
+  const [waFilter, setWaFilter] = useState<'invalid' | 'blocked' | undefined>(params.wa);
   // Rows fade in on the first load only (M-list-stagger, first page only).
   const [fadeInRows, setFadeInRows] = useState(true);
 
   useEffect(() => {
     setGroupFilter(params.group_id);
   }, [params.group_id]);
+
+  useEffect(() => {
+    setInstructorFilter(params.instructor_id);
+  }, [params.instructor_id]);
+
+  useEffect(() => {
+    setWaFilter(params.wa);
+  }, [params.wa]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
@@ -156,11 +172,22 @@ export default function StaffStudentsScreen() {
   const filter: StudentFilter = CHIPS.find((chip) => chip.key === chipKey)?.filter ?? {};
 
   const listQuery = useInfiniteQuery({
-    queryKey: ['b', branchSlug, 'students', chipKey, query, groupFilter ?? null],
+    queryKey: [
+      'b',
+      branchSlug,
+      'students',
+      chipKey,
+      query,
+      groupFilter ?? null,
+      instructorFilter ?? null,
+      waFilter ?? null,
+    ],
     queryFn: ({ pageParam }) =>
       api.epStu01({
         ...filter,
         group_id: groupFilter,
+        instructor_id: instructorFilter,
+        wa: waFilter,
         q: query || undefined,
         limit: PAGE_LIMIT,
         cursor: pageParam,
@@ -187,7 +214,12 @@ export default function StaffStudentsScreen() {
     if (listQuery.isError && listQuery.data) handleMobileApiError(listQuery.error);
   }, [listQuery.isError, listQuery.error, listQuery.data]);
 
-  const filtered = query !== '' || chipKey !== 'all' || Boolean(groupFilter);
+  const filtered =
+    query !== '' ||
+    chipKey !== 'all' ||
+    Boolean(groupFilter) ||
+    Boolean(instructorFilter) ||
+    Boolean(waFilter);
   let emptyContent: ReactElement;
   if (listQuery.isLoading) {
     emptyContent = (
@@ -241,6 +273,40 @@ export default function StaffStudentsScreen() {
             <View style={[styles.chip, styles.chipOn]}>
               <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
                 Passed, no group ×
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
+        {instructorFilter === 'none' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear No instructor filter"
+            onPress={() => {
+              setInstructorFilter(undefined);
+              router.setParams({ instructor_id: undefined });
+            }}
+            style={styles.chipHit}
+          >
+            <View style={[styles.chip, styles.chipOn]}>
+              <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
+                No instructor ×
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
+        {waFilter === 'invalid' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear Not on WhatsApp filter"
+            onPress={() => {
+              setWaFilter(undefined);
+              router.setParams({ wa: undefined });
+            }}
+            style={styles.chipHit}
+          >
+            <View style={[styles.chip, styles.chipOn]}>
+              <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
+                Not on WhatsApp ×
               </Text>
             </View>
           </Pressable>

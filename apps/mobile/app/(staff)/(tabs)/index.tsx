@@ -58,8 +58,10 @@ export default function StaffHomeScreen() {
     const code = alert.code;
     if (code === 'TEST_SOON_DUE') {
       router.push('/(staff)/(tabs)/payments');
-    } else if (code === 'NO_INSTRUCTOR' || code === 'WA_INVALID_NUMBERS') {
-      router.push('/(staff)/(tabs)/students');
+    } else if (code === 'NO_INSTRUCTOR') {
+      router.push({ pathname: '/(staff)/(tabs)/students', params: { instructor_id: 'none' } });
+    } else if (code === 'WA_INVALID_NUMBERS') {
+      router.push({ pathname: '/(staff)/(tabs)/students', params: { wa: 'invalid' } });
     } else if (code.startsWith('WA_')) {
       router.push('/(staff)/whatsapp');
     } else if (code === 'PASSED_NO_GROUP' || code === 'GROUP_FAILED') {

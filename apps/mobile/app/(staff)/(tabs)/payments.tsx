@@ -325,8 +325,11 @@ export default function PaymentsTabScreen() {
   async function handleOpenRemindAll() {
     if (inFlight.current || offline || dryRunLoading) return;
     setDryRunLoading(true);
+    const body = { scope: 'all' as const, dry_run: true };
     try {
-      const preview = await api.epPay08({ scope: 'all', dry_run: true });
+      const preview = await sendWithActionKey(keys.current, 'remind-all-check', body, (key) =>
+        api.epPay08(body, { idempotencyKey: key }),
+      );
       setBulkPreview(preview);
     } catch (err) {
       hapticError();
