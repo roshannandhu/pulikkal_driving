@@ -1,0 +1,73 @@
+import { z } from 'zod';
+import { auditEntrySchema, monthSchema } from './common';
+import { studentLiteSchema, studentRowSchema } from './students';
+
+export const previousMonthFiguresSchema = z
+  .object({
+    fee_income_paise: z.number().int(),
+    other_income_paise: z.number().int(),
+    expenses_paise: z.number().int(),
+    net_paise: z.number().int(),
+  })
+  .strict();
+
+export const monthFiguresSchema = previousMonthFiguresSchema
+  .extend({
+    previous: previousMonthFiguresSchema,
+  })
+  .strict();
+
+export const nowFiguresSchema = z
+  .object({
+    students_active: z.number().int().min(0),
+    students_licence_only: z.number().int().min(0),
+    students_learning: z.number().int().min(0),
+    outstanding_paise: z.number().int().min(0),
+    collection_ratio: z.number().min(0).max(1),
+    classes_this_month: z.number().int().min(0),
+    salary_pending_paise: z.number().int().min(0),
+  })
+  .strict();
+
+export const dashboardTrendItemSchema = z
+  .object({
+    month: monthSchema,
+    fee_income_paise: z.number().int(),
+    expenses_paise: z.number().int().min(0),
+  })
+  .strict();
+
+export const dashboardExpenseBreakdownItemSchema = z
+  .object({
+    category: z.string().min(1),
+    amount_paise: z.number().int().min(0),
+  })
+  .strict();
+
+export const epDash01QuerySchema = z
+  .object({
+    month: monthSchema.optional(),
+  })
+  .strict();
+
+export const epDash01ResponseSchema = z
+  .object({
+    month: monthFiguresSchema,
+    now: nowFiguresSchema,
+    tests_soon: z.array(studentRowSchema),
+    activity: z.array(auditEntrySchema),
+    trend: z.array(dashboardTrendItemSchema),
+    expense_breakdown: z.array(dashboardExpenseBreakdownItemSchema),
+  })
+  .strict();
+
+// Instructor dashboard (BR-DSH-04): strictly no money fields anywhere.
+export const epDash02ResponseSchema = z
+  .object({
+    students: z.number().int().min(0),
+    marked_today: z.number().int().min(0),
+    marked_this_month: z.number().int().min(0),
+    almost_done: z.number().int().min(0),
+    items: z.array(studentLiteSchema),
+  })
+  .strict();

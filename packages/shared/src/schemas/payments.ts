@@ -1,24 +1,169 @@
 import { z } from 'zod';
-import { isoDateSchema, methodSchema, positiveIntIdSchema, studentRefSchema } from './common';
+import {
+  isoDateSchema,
+  methodSchema,
+  paymentKindSchema,
+  paymentSchema,
+} from './common';
+import {
+  messageResultSchema,
+  studentCategorySchema,
+  studentMoneySchema,
+  studentRowSchema,
+} from './students';
 
-export const paymentKindSchema = z.enum(['payment', 'refund']);
+export { paymentKindSchema, paymentSchema };
 
-export const paymentSchema = z
+export const paymentTotalsSchema = z
   .object({
-    id: positiveIntIdSchema,
-    kind: paymentKindSchema,
-    receipt_no: z.string().min(1),
-    student: studentRefSchema,
-    amount_paise: z.number().int().positive(),
+    received_paise: z.number().int().min(0),
+    refunded_paise: z.number().int().min(0),
+    voided_paise: z.number().int().min(0),
+    count: z.number().int().min(0),
+  })
+  .strict();
+
+export const paymentsQuerySchema = z
+  .object({
+    from: isoDateSchema.optional(),
+    to: isoDateSchema.optional(),
+    method: methodSchema.optional(),
+    kind: paymentKindSchema.optional(),
+    voided: z.enum(['yes', 'no', 'all']).optional(),
+    opening: z.enum(['yes', 'no']).optional(),
+    q: z.string().max(120).optional(),
+    student_id: z.string().regex(/^[1-9]\d*$/).optional(),
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .refine((v) => {
+        const n = Number(v);
+        return n >= 1 && n <= 200;
+      }, 'Limit must be between 1 and 200')
+      .optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const paymentsListResponseSchema = z
+  .object({
+    items: z.array(paymentSchema),
+    next_cursor: z.string().nullable(),
+    totals: paymentTotalsSchema,
+  })
+  .strict();
+
+export const recordPaymentRequestSchema = z
+  .object({
+    amount_paise: z.number().int().positive().max(100_000_000),
     method: methodSchema,
-    reference: z.string().nullable(),
-    note: z.string().nullable(),
-    paid_on: isoDateSchema,
-    opening: z.boolean(),
-    created_at: z.string().min(1),
-    created_by_name: z.string().min(1),
-    voided_at: z.string().nullable(),
-    voided_by_name: z.string().nullable(),
-    void_reason: z.string().nullable(),
+    reference: z.string().max(60).optional(),
+    note: z.string().max(500).optional(),
+    paid_on: isoDateSchema.optional(),
+  })
+  .strict();
+
+export const recordPaymentResponseSchema = z
+  .object({
+    payment: paymentSchema,
+    money: studentMoneySchema,
+    message: messageResultSchema,
+  })
+  .strict();
+
+export const recordRefundRequestSchema = z
+  .object({
+    amount_paise: z.number().int().positive().max(100_000_000),
+    method: methodSchema,
+    reason: z.string().trim().min(5, 'Enter a reason (at least 5 characters).').max(500),
+    reference: z.string().max(60).optional(),
+    paid_on: isoDateSchema.optional(),
+  })
+  .strict();
+
+export const receiptBranchSchema = z
+  .object({
+    name: z.string().min(1),
+    address: z.string(),
+    phone: z.string(),
+  })
+  .strict();
+
+export const receiptStudentSchema = z
+  .object({
+    code: z.string().min(1),
+    name: z.string().min(1),
+    category: studentCategorySchema,
+    licence_class: z.string().min(1),
+    whatsapp: z.string().min(1),
+  })
+  .strict();
+
+export const receiptResponseSchema = z
+  .object({
+    payment: paymentSchema,
+    money: studentMoneySchema,
+    branch: receiptBranchSchema,
+    student: receiptStudentSchema,
+  })
+  .strict();
+
+export const voidPaymentRequestSchema = z
+  .object({
+    reason: z.string().trim().min(5, 'Enter a reason (at least 5 characters).').max(500),
+  })
+  .strict();
+
+export const voidPaymentMessageSchema = z.union([
+  messageResultSchema,
+  z.enum(['original_cancelled', 'none']),
+]);
+
+export const voidPaymentResponseSchema = z
+  .object({
+    payment: paymentSchema,
+    money: studentMoneySchema,
+    message: voidPaymentMessageSchema,
+  })
+  .strict();
+
+export const duesItemSchema = studentRowSchema
+  .extend({
+    test_soon: z.boolean(),
+    overdue: z.boolean(),
+    last_reminded_on: isoDateSchema.nullable(),
+  })
+  .strict();
+
+export const duesTotalsSchema = z
+  .object({
+    students: z.number().int().min(0),
+    outstanding_paise: z.number().int().min(0),
+  })
+  .strict();
+
+export const duesQuerySchema = z
+  .object({
+    category: studentCategorySchema.optional(),
+    group_id: z.string().regex(/^(none|[1-9]\d*)$/).optional(),
+    test_within_days: z.string().regex(/^\d+$/).optional(),
+    q: z.string().max(120).optional(),
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .refine((v) => {
+        const n = Number(v);
+        return n >= 1 && n <= 200;
+      }, 'Limit must be between 1 and 200')
+      .optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const duesListResponseSchema = z
+  .object({
+    items: z.array(duesItemSchema),
+    next_cursor: z.string().nullable(),
+    totals: duesTotalsSchema,
   })
   .strict();

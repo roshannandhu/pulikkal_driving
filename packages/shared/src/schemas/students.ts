@@ -4,11 +4,11 @@ import {
   createListResponseSchema,
   isoDateSchema,
   methodSchema,
+  paymentSchema,
   positiveIntIdSchema,
   refSchema,
   studentRefSchema,
 } from './common';
-import { paymentSchema } from './payments';
 
 export const studentCategorySchema = z.enum(['licence_only', 'learning']);
 export const studentGenderSchema = z.enum(['male', 'female']);

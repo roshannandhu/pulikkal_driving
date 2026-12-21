@@ -12,8 +12,17 @@ import {
   meResponseSchema,
   publicBranchResponseSchema,
 } from './schemas/auth';
+import { epCls01ResponseSchema, epCls02ResponseSchema } from './schemas/classes';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
+import { epDash01ResponseSchema, epDash02ResponseSchema } from './schemas/dashboard';
 import { fileUploadResponseSchema } from './schemas/files';
+import {
+  duesListResponseSchema,
+  paymentsListResponseSchema,
+  receiptResponseSchema,
+  recordPaymentResponseSchema,
+  voidPaymentResponseSchema,
+} from './schemas/payments';
 import { settingsResponseSchema, settingValueSchemas } from './schemas/settings';
 import {
   staffDetailResponseSchema,
@@ -58,13 +67,27 @@ import type {
   CreateStudentDocumentRequest,
   CreateStudentRequest,
   CreateStudentResponse,
+  DuesListResponse,
+  DuesQuery,
+  EpCls01Response,
+  EpCls02Request,
+  EpCls02Response,
+  EpDash01Query,
+  EpDash01Response,
+  EpDash02Response,
   FilePurpose,
   FileUploadResponse,
   HealthResponse,
   LearnersPassedRequest,
   LearnersPassedResponse,
   MeResponse,
+  PaymentsListResponse,
+  PaymentsQuery,
   PublicBranchResponse,
+  ReceiptResponse,
+  RecordPaymentRequest,
+  RecordPaymentResponse,
+  RecordRefundRequest,
   SearchQuery,
   SearchResponse,
   SettingKey,
@@ -86,6 +109,8 @@ import type {
   UpdateStaffRequest,
   UpdateStudentRequest,
   User,
+  VoidPaymentRequest,
+  VoidPaymentResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -409,6 +434,24 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    // Dashboards (docs/05 §7)
+    epDash01(query?: EpDash01Query, requestOptions?: RequestOptions): Promise<EpDash01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/dashboard',
+        query,
+        schema: epDash01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epDash02(requestOptions?: RequestOptions): Promise<EpDash02Response> {
+      return request({
+        method: 'GET',
+        path: '/api/dashboard/instructor',
+        schema: epDash02ResponseSchema,
+        requestOptions,
+      });
+    },
     epDash04(query: SearchQuery, requestOptions?: RequestOptions): Promise<SearchResponse> {
       return request({
         method: 'GET',
@@ -573,6 +616,96 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/students/${id}/history`,
         query,
         schema: studentHistoryListResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Classes (docs/05 §9)
+    epCls01(id: number, requestOptions?: RequestOptions): Promise<EpCls01Response> {
+      return request({
+        method: 'GET',
+        path: `/api/students/${id}/classes`,
+        schema: epCls01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epCls02(
+      id: number,
+      body: EpCls02Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpCls02Response> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/classes`,
+        body,
+        schema: epCls02ResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Payments and dues (docs/05 §10; reminders come in Stage F11)
+    epPay01(query?: PaymentsQuery, requestOptions?: RequestOptions): Promise<PaymentsListResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/payments',
+        query,
+        schema: paymentsListResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay02(
+      id: number,
+      body: RecordPaymentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<RecordPaymentResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/payments`,
+        body,
+        schema: recordPaymentResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay03(
+      id: number,
+      body: RecordRefundRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<RecordPaymentResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/refunds`,
+        body,
+        schema: recordPaymentResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay04(id: number, requestOptions?: RequestOptions): Promise<ReceiptResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/payments/${id}`,
+        schema: receiptResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay05(
+      id: number,
+      body: VoidPaymentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<VoidPaymentResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/payments/${id}/void`,
+        body,
+        schema: voidPaymentResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay06(query?: DuesQuery, requestOptions?: RequestOptions): Promise<DuesListResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/dues',
+        query,
+        schema: duesListResponseSchema,
         requestOptions,
       });
     },

@@ -194,4 +194,70 @@ describe('typed API client (P0-T08)', () => {
     expect(downloaded).toBeInstanceOf(Blob);
     expect(downloaded.size).toBe(5);
   });
+
+  it('sends class, payment, dues, and dashboard requests with schema validation (P3-T01)', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/classes')) {
+        return jsonResponse({
+          progress: { total_classes: 25, hours_per_class: 4, completed_classes: 13, class_status: 'in_progress' },
+          items: [],
+        });
+      }
+      if (url.startsWith('/api/payments?')) {
+        return jsonResponse({
+          items: [],
+          next_cursor: null,
+          totals: { received_paise: 0, refunded_paise: 0, voided_paise: 0, count: 0 },
+        });
+      }
+      if (url.startsWith('/api/dues')) {
+        return jsonResponse({
+          items: [],
+          next_cursor: null,
+          totals: { students: 0, outstanding_paise: 0 },
+        });
+      }
+      if (url.startsWith('/api/dashboard/instructor')) {
+        return jsonResponse({
+          students: 0,
+          marked_today: 0,
+          marked_this_month: 0,
+          almost_done: 0,
+          items: [],
+        });
+      }
+      return jsonResponse({
+        month: {
+          fee_income_paise: 0,
+          other_income_paise: 0,
+          expenses_paise: 0,
+          net_paise: 0,
+          previous: { fee_income_paise: 0, other_income_paise: 0, expenses_paise: 0, net_paise: 0 },
+        },
+        now: {
+          students_active: 0,
+          students_licence_only: 0,
+          students_learning: 0,
+          outstanding_paise: 0,
+          collection_ratio: 0,
+          classes_this_month: 0,
+          salary_pending_paise: 0,
+        },
+        tests_soon: [],
+        activity: [],
+        trend: [],
+        expense_breakdown: [],
+      });
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epCls01(2);
+    await client.epPay01({ voided: 'all' });
+    await client.epPay06({ test_within_days: '7' });
+    await client.epDash01({ month: '2026-12' });
+    await client.epDash02();
+
+    expect(mockFetch).toHaveBeenCalledTimes(5);
+  });
 });

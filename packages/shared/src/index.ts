@@ -10,6 +10,8 @@ export * from './schemas/common';
 export * from './schemas/auth';
 export * from './schemas/admin';
 export * from './schemas/payments';
+export * from './schemas/classes';
+export * from './schemas/dashboard';
 export * from './schemas/students';
 export * from './schemas/settings';
 export * from './schemas/staff';

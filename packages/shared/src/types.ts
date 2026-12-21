@@ -71,8 +71,45 @@ export type AdminUsersListResponse = z.infer<typeof adminUsersListResponseSchema
 export type AdminCreateUserRequest = z.infer<typeof adminCreateUserRequestSchema>;
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserRequestSchema>;
 export type AdminAuditQuery = z.infer<typeof adminAuditQuerySchema>;
+import type {
+  classActionSchema,
+  classEntryKindSchema,
+  classEntrySchema,
+  epCls01ResponseSchema,
+  epCls02RequestSchema,
+  epCls02ResponseSchema,
+} from './schemas/classes';
+import type {
+  dashboardExpenseBreakdownItemSchema,
+  dashboardTrendItemSchema,
+  epDash01QuerySchema,
+  epDash01ResponseSchema,
+  epDash02ResponseSchema,
+  monthFiguresSchema,
+  nowFiguresSchema,
+  previousMonthFiguresSchema,
+} from './schemas/dashboard';
 import type { filePurposeSchema, fileUploadResponseSchema } from './schemas/files';
-import type { paymentKindSchema, paymentSchema } from './schemas/payments';
+import type {
+  duesItemSchema,
+  duesListResponseSchema,
+  duesQuerySchema,
+  duesTotalsSchema,
+  paymentKindSchema,
+  paymentSchema,
+  paymentsListResponseSchema,
+  paymentsQuerySchema,
+  paymentTotalsSchema,
+  receiptBranchSchema,
+  receiptResponseSchema,
+  receiptStudentSchema,
+  recordPaymentRequestSchema,
+  recordPaymentResponseSchema,
+  recordRefundRequestSchema,
+  voidPaymentMessageSchema,
+  voidPaymentRequestSchema,
+  voidPaymentResponseSchema,
+} from './schemas/payments';
 import type {
   classDefaultsSettingSchema,
   feeReminderSettingSchema,
@@ -146,6 +183,38 @@ export type AdminAuditListResponse = z.infer<typeof adminAuditListResponseSchema
 
 export type PaymentKind = z.infer<typeof paymentKindSchema>;
 export type Payment = z.infer<typeof paymentSchema>;
+export type PaymentTotals = z.infer<typeof paymentTotalsSchema>;
+export type PaymentsQuery = z.infer<typeof paymentsQuerySchema>;
+export type PaymentsListResponse = z.infer<typeof paymentsListResponseSchema>;
+export type RecordPaymentRequest = z.infer<typeof recordPaymentRequestSchema>;
+export type RecordPaymentResponse = z.infer<typeof recordPaymentResponseSchema>;
+export type RecordRefundRequest = z.infer<typeof recordRefundRequestSchema>;
+export type ReceiptBranch = z.infer<typeof receiptBranchSchema>;
+export type ReceiptStudent = z.infer<typeof receiptStudentSchema>;
+export type ReceiptResponse = z.infer<typeof receiptResponseSchema>;
+export type VoidPaymentRequest = z.infer<typeof voidPaymentRequestSchema>;
+export type VoidPaymentMessage = z.infer<typeof voidPaymentMessageSchema>;
+export type VoidPaymentResponse = z.infer<typeof voidPaymentResponseSchema>;
+export type DuesItem = z.infer<typeof duesItemSchema>;
+export type DuesTotals = z.infer<typeof duesTotalsSchema>;
+export type DuesQuery = z.infer<typeof duesQuerySchema>;
+export type DuesListResponse = z.infer<typeof duesListResponseSchema>;
+
+export type ClassEntryKind = z.infer<typeof classEntryKindSchema>;
+export type ClassAction = z.infer<typeof classActionSchema>;
+export type ClassEntry = z.infer<typeof classEntrySchema>;
+export type EpCls01Response = z.infer<typeof epCls01ResponseSchema>;
+export type EpCls02Request = z.infer<typeof epCls02RequestSchema>;
+export type EpCls02Response = z.infer<typeof epCls02ResponseSchema>;
+
+export type PreviousMonthFigures = z.infer<typeof previousMonthFiguresSchema>;
+export type MonthFigures = z.infer<typeof monthFiguresSchema>;
+export type NowFigures = z.infer<typeof nowFiguresSchema>;
+export type DashboardTrendItem = z.infer<typeof dashboardTrendItemSchema>;
+export type DashboardExpenseBreakdownItem = z.infer<typeof dashboardExpenseBreakdownItemSchema>;
+export type EpDash01Query = z.infer<typeof epDash01QuerySchema>;
+export type EpDash01Response = z.infer<typeof epDash01ResponseSchema>;
+export type EpDash02Response = z.infer<typeof epDash02ResponseSchema>;
 
 export type StudentCategory = z.infer<typeof studentCategorySchema>;
 export type StudentGender = z.infer<typeof studentGenderSchema>;

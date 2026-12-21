@@ -18,6 +18,8 @@
     "./schemas/auth": "./src/schemas/auth.ts",
     "./schemas/admin": "./src/schemas/admin.ts",
     "./schemas/payments": "./src/schemas/payments.ts",
+    "./schemas/classes": "./src/schemas/classes.ts",
+    "./schemas/dashboard": "./src/schemas/dashboard.ts",
     "./schemas/students": "./src/schemas/students.ts",
     "./schemas/settings": "./src/schemas/settings.ts",
     "./schemas/staff": "./src/schemas/staff.ts",

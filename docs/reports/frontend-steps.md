@@ -44,8 +44,8 @@ A step marked ★ is hard for a small model.
 
 ## F09 · Classes and fees
 
-- [ ] F09-S01 · Schemas and client functions: classes, payments, refunds, cancelling, receipt, dues
-- [ ] F09-S02 · Schemas and client functions: the two dashboards
+- [x] F09-S01 · Schemas and client functions: classes, payments, refunds, cancelling, receipt, dues — 2026-12-21
+- [x] F09-S02 · Schemas and client functions: the two dashboards — 2026-12-21
 - [ ] F09-S03 · Mock: classes, with the class history behind each sample student
 - [ ] F09-S04 · Mock: payments, refunds, cancelling, the receipt and dues
 - [ ] F09-S05 · Mock: the two dashboards
