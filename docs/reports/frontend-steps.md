@@ -123,7 +123,7 @@ A step marked ★ is hard for a small model.
 
 ## F14 · The whole web app: checks and fixes
 
-- [ ] F14-S01 · End-to-end flows T-E2E-01 to T-E2E-05
+- [x] F14-S01 · End-to-end flows T-E2E-01 to T-E2E-05 — 2026-12-21
 - [ ] F14-S02 · End-to-end flows T-E2E-06 to T-E2E-10
 - [ ] F14-S03 · End-to-end flows T-E2E-11 to T-E2E-14
 - [ ] F14-S04 · Every screen, every role, every width

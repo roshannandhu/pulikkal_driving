@@ -73,6 +73,7 @@ export function Dialog({
   const wasOpenRef = useRef(false);
   const pushedHistoryRef = useRef(false);
   const closingViaPopRef = useRef(false);
+  const pendingBackRef = useRef(false);
 
   // Remember the element that had focus before this controlled dialog opened.
   useEffect(() => {
@@ -96,19 +97,32 @@ export function Dialog({
     onOpenChangeRef.current(false);
   }, []);
 
-  // Phone Back button support — depends ONLY on [open, isPhone] to prevent history.back() races.
+  // Phone Back button support — uses queueMicrotask cleanup cancellation so React StrictMode's
+  // synchronous mount -> cleanup -> remount reuses the single pushed entry without firing a stale popstate.
   useEffect(() => {
     if (!open || !isPhone || typeof window === 'undefined') return;
-    const stateObj = { pmDialogId: dialogKey };
-    window.history.pushState(stateObj, '');
-    pushedHistoryRef.current = true;
-    closingViaPopRef.current = false;
+    pendingBackRef.current = false;
+
+    if (!pushedHistoryRef.current) {
+      const base =
+        typeof window.history.state === 'object' && window.history.state !== null
+          ? (window.history.state as Record<string, unknown>)
+          : {};
+      window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
+      pushedHistoryRef.current = true;
+      closingViaPopRef.current = false;
+    }
 
     const handlePopState = () => {
       if (!pushedHistoryRef.current) return;
+      if (window.history.state && window.history.state.pmDialogId === dialogKey) return;
       pushedHistoryRef.current = false;
       if (dirtyRef.current) {
-        window.history.pushState(stateObj, '');
+        const base =
+          typeof window.history.state === 'object' && window.history.state !== null
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
         pushedHistoryRef.current = true;
         setDiscardOpen(true);
       } else {
@@ -121,10 +135,19 @@ export function Dialog({
     return () => {
       window.removeEventListener('popstate', handlePopState);
       if (pushedHistoryRef.current && !closingViaPopRef.current) {
-        pushedHistoryRef.current = false;
-        if (window.history.state && window.history.state.pmDialogId === dialogKey) {
-          window.history.back();
-        }
+        pendingBackRef.current = true;
+        queueMicrotask(() => {
+          if (!pendingBackRef.current) return;
+          pendingBackRef.current = false;
+          if (
+            pushedHistoryRef.current &&
+            window.history.state &&
+            window.history.state.pmDialogId === dialogKey
+          ) {
+            pushedHistoryRef.current = false;
+            window.history.back();
+          }
+        });
       }
     };
   }, [open, isPhone, dialogKey]);

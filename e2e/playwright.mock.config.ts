@@ -27,8 +27,10 @@ export default defineConfig({
   projects: [
     // The scripted screen check sets its own widths (e2e/screens.ts).
     { name: 'screens', testMatch: 'responsive.spec.ts' },
-    // Stage F14 adds the flows of docs/13 section 10 here: three projects, one per width
-    // (360 × 740, 768 × 1024, 1280 × 800), each with testMatch 'flows/**/*.spec.ts'.
+    // Stage F14: the end-to-end flows of docs/13 section 10 at three widths.
+    { name: 'flows-360', testMatch: 'flows/**/*.spec.ts', use: { viewport: { width: 360, height: 740 } } },
+    { name: 'flows-768', testMatch: 'flows/**/*.spec.ts', use: { viewport: { width: 768, height: 1024 } } },
+    { name: 'flows-1280', testMatch: 'flows/**/*.spec.ts', use: { viewport: { width: 1280, height: 800 } } },
   ],
   use: {
     baseURL: `http://localhost:${PORT}`,
