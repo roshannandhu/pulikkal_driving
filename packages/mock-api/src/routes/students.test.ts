@@ -62,7 +62,9 @@ describe('F08-S05 & F08-S06 student routes', () => {
       };
       expect(createdBody.student.money.paid_paise).toBe(200000);
       expect(createdBody.student.money.balance_paise).toBe(800000);
-      expect(createdBody.payment?.receipt_no).toBe('PLK-R-000001');
+      expect(createdBody.payment?.receipt_no).toBe(
+        dataset === 'empty' ? 'PLK-R-000001' : 'PLK-R-000011',
+      );
 
       const sid = createdBody.student.id;
       const detail = await handle({

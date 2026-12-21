@@ -46,9 +46,9 @@ A step marked ★ is hard for a small model.
 
 - [x] F09-S01 · Schemas and client functions: classes, payments, refunds, cancelling, receipt, dues — 2026-12-21
 - [x] F09-S02 · Schemas and client functions: the two dashboards — 2026-12-21
-- [ ] F09-S03 · Mock: classes, with the class history behind each sample student
-- [ ] F09-S04 · Mock: payments, refunds, cancelling, the receipt and dues
-- [ ] F09-S05 · Mock: the two dashboards
+- [x] F09-S03 · Mock: classes, with the class history behind each sample student — 2026-12-21
+- [x] F09-S04 · Mock: payments, refunds, cancelling, the receipt and dues — 2026-12-21
+- [x] F09-S05 · Mock: the two dashboards — 2026-12-21
 - [ ] F09-S06 · SCR-MY-STUDENTS, part 1: the cards and "+1 class"
 - [ ] F09-S07 · SCR-MY-STUDENTS, part 2: "−1", the class date and the student drawer
 - [ ] F09-S08 · SCR-DASH-INSTRUCTOR, and the branch home chosen by role

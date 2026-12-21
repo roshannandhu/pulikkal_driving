@@ -45,6 +45,7 @@ import {
   type TestDateRequest,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
+import { hydrateStudent } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
@@ -71,7 +72,7 @@ function computePaymentStatus(totalFeePaise: number, paidPaise: number): Payment
 function computeClassStatus(completed: number, total: number): ClassStatus {
   if (completed <= 0) return 'not_started';
   if (completed >= total) return 'completed';
-  if (completed >= Math.ceil(total * 0.8)) return 'almost';
+  if (completed >= Math.floor(total * 0.8)) return 'almost';
   return 'in_progress';
 }
 
@@ -219,6 +220,7 @@ export const studentRoutes: RouteEntry[] = [
 
       if (user?.role === 'instructor') {
         const own = branch!.students
+          .map((s) => hydrateStudent(branch!, s))
           .filter(
             (s) =>
               s.status === 'active' &&
@@ -233,7 +235,9 @@ export const studentRoutes: RouteEntry[] = [
       }
 
       const statusFilter = q.status ?? 'active';
-      let filtered = branch!.students.filter((s) => {
+      let filtered = branch!.students
+        .map((s) => hydrateStudent(branch!, s))
+        .filter((s) => {
         if (statusFilter !== 'all' && s.status !== statusFilter) return false;
         if (q.category && s.category !== q.category) return false;
         if (q.q && !matchesSearch(s, q.q)) return false;
@@ -387,7 +391,7 @@ export const studentRoutes: RouteEntry[] = [
       });
 
       const message = computeMessageResult(branch!, store, student);
-      return { student: structuredClone(student), payment, message };
+      return { student: hydrateStudent(branch!, student), payment, message };
     },
   },
   {
@@ -398,7 +402,7 @@ export const studentRoutes: RouteEntry[] = [
     response: studentDetailResponseSchema,
     run({ params, branch, user }) {
       const id = parsePositiveId(params.id);
-      const student = findStudentOrThrow(branch!, id);
+      const student = hydrateStudent(branch!, findStudentOrThrow(branch!, id));
       if (user?.role === 'instructor') {
         if (student.instructor?.id !== user.staff_id || student.category !== 'learning') {
           throw new MockHttpError({
@@ -409,7 +413,7 @@ export const studentRoutes: RouteEntry[] = [
         }
         return { student: toStudentLite(student) };
       }
-      return { student: structuredClone(student) };
+      return { student };
     },
   },
   {
@@ -551,7 +555,7 @@ export const studentRoutes: RouteEntry[] = [
         client,
       });
 
-      return { student: structuredClone(student) };
+      return { student: hydrateStudent(branch!, student) };
     },
   },
   {
@@ -580,7 +584,7 @@ export const studentRoutes: RouteEntry[] = [
         client,
       });
 
-      return { student: structuredClone(student) };
+      return { student: hydrateStudent(branch!, student) };
     },
   },
   {
@@ -607,7 +611,7 @@ export const studentRoutes: RouteEntry[] = [
         client,
       });
 
-      return { student: structuredClone(student) };
+      return { student: hydrateStudent(branch!, student) };
     },
   },
   {
@@ -808,6 +812,40 @@ export const studentRoutes: RouteEntry[] = [
           created_by_name: user?.name ?? 'Staff',
         };
         branch!.students.push(student);
+        if (paidPaise > 0) {
+          branch!.payments.unshift({
+            id: branch!.nextPaymentId++,
+            kind: 'payment',
+            receipt_no: nextReceiptNo(branch!),
+            student: toStudentRef(student),
+            amount_paise: paidPaise,
+            method: 'other',
+            reference: null,
+            note: 'Opening balance',
+            paid_on: student.enrol_date,
+            opening: true,
+            created_at: now.toISOString(),
+            created_by_name: user?.name ?? 'Staff',
+            voided_at: null,
+            voided_by_name: null,
+            void_reason: null,
+          });
+        }
+        if (totalClasses !== null && classesDone > 0) {
+          const capped = Math.min(classesDone, totalClasses);
+          branch!.classLog.push({
+            id: branch!.nextClassEntryId++,
+            student_id: student.id,
+            kind: 'opening',
+            delta: capped,
+            class_date: student.enrol_date,
+            instructor: null,
+            note: 'Opening classes',
+            created_at: now.toISOString(),
+            created_by_name: user?.name ?? 'Staff',
+            count_after: capped,
+          });
+        }
         existingPhones.add(phone);
         imported += 1;
 

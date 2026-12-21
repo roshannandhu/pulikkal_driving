@@ -1,0 +1,181 @@
+import {
+  addDays,
+  epDash01QuerySchema,
+  epDash01ResponseSchema,
+  epDash02ResponseSchema,
+  monthOf,
+  todayIST,
+  type EpDash01Query,
+} from '@pulikkal/shared';
+import { controls } from '../controls';
+import { hydrateStudent, toStudentLite, toStudentRow } from '../derive';
+import type { BranchStore } from '../store';
+import type { RouteEntry } from './types';
+
+function previousMonth(month: string): string {
+  const [yStr, mStr] = month.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (m === 1) return `${y - 1}-12`;
+  return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+function sumFeeIncomeForMonth(branch: BranchStore, month: string): number {
+  let total = 0;
+  for (const p of branch.payments) {
+    if (p.voided_at !== null || p.opening) continue;
+    if (monthOf(p.paid_on) !== month) continue;
+    if (p.kind === 'payment') total += p.amount_paise;
+    else total -= p.amount_paise;
+  }
+  return total;
+}
+
+function sumClassesForMonth(branch: BranchStore, month: string): number {
+  let total = 0;
+  for (const e of branch.classLog) {
+    if (monthOf(e.class_date) === month) total += e.delta;
+  }
+  return Math.max(0, total);
+}
+
+export const dashboardRoutes: RouteEntry[] = [
+  {
+    ep: 'EP-DASH-01',
+    method: 'GET',
+    path: '/api/dashboard',
+    branchScoped: true,
+    query: epDash01QuerySchema,
+    response: epDash01ResponseSchema,
+    run({ query, branch, now }) {
+      const q = query as EpDash01Query;
+      const today = todayIST(now);
+      const month = q.month ?? monthOf(today);
+      const prevMonth = previousMonth(month);
+      const weekEnd = addDays(today, 7);
+
+      const feeIncome = sumFeeIncomeForMonth(branch!, month);
+      const prevFeeIncome = sumFeeIncomeForMonth(branch!, prevMonth);
+
+      const hydratedActive = branch!.students
+        .filter((s) => s.status === 'active')
+        .map((s) => hydrateStudent(branch!, s));
+
+      const students_licence_only = hydratedActive.filter((s) => s.category === 'licence_only').length;
+      const students_learning = hydratedActive.filter((s) => s.category === 'learning').length;
+      const totalFees = hydratedActive.reduce((sum, s) => sum + s.money.total_fee_paise, 0);
+      const totalPaid = hydratedActive.reduce((sum, s) => sum + s.money.paid_paise, 0);
+      const outstanding_paise = hydratedActive.reduce((sum, s) => sum + s.money.balance_paise, 0);
+      const collection_ratio = totalFees > 0 ? Math.min(1, Math.max(0, totalPaid / totalFees)) : 0;
+
+      const tests_soon = hydratedActive
+        .filter(
+          (s) =>
+            s.money.balance_paise > 0 &&
+            s.test_date !== null &&
+            s.test_date >= today &&
+            s.test_date <= weekEnd,
+        )
+        .sort((a, b) => (a.test_date ?? '').localeCompare(b.test_date ?? ''))
+        .slice(0, 10)
+        .map(toStudentRow);
+
+      // Fixed 5 prior months in demo data set (docs/17 §2.5), current month always summed from store.
+      const isDemo = controls.get().data === 'demo';
+      const trend: { month: string; fee_income_paise: number; expenses_paise: number }[] = [];
+      if (isDemo) {
+        const priors = [
+          { fee: 4200000, exp: 2600000 },
+          { fee: 4850000, exp: 2900000 },
+          { fee: 5100000, exp: 3150000 },
+          { fee: 4600000, exp: 2800000 },
+          { fee: 5400000, exp: 3300000 },
+        ];
+        const months: string[] = [];
+        let cursor = prevMonth;
+        for (let i = 0; i < 5; i += 1) {
+          months.unshift(cursor);
+          cursor = previousMonth(cursor);
+        }
+        months.forEach((m, idx) => {
+          trend.push({
+            month: m,
+            fee_income_paise: priors[idx].fee,
+            expenses_paise: priors[idx].exp,
+          });
+        });
+      }
+      trend.push({ month, fee_income_paise: feeIncome, expenses_paise: 0 });
+
+      return {
+        month: {
+          fee_income_paise: feeIncome,
+          other_income_paise: 0,
+          expenses_paise: 0,
+          net_paise: feeIncome,
+          previous: {
+            fee_income_paise: prevFeeIncome,
+            other_income_paise: 0,
+            expenses_paise: 0,
+            net_paise: prevFeeIncome,
+          },
+        },
+        now: {
+          students_active: hydratedActive.length,
+          students_licence_only,
+          students_learning,
+          outstanding_paise,
+          collection_ratio,
+          classes_this_month: sumClassesForMonth(branch!, month),
+          salary_pending_paise: 0,
+        },
+        tests_soon,
+        activity: branch!.activity.slice(0, 15).map((a) => structuredClone(a)),
+        trend,
+        expense_breakdown: [],
+      };
+    },
+  },
+  {
+    ep: 'EP-DASH-02',
+    method: 'GET',
+    path: '/api/dashboard/instructor',
+    branchScoped: true,
+    response: epDash02ResponseSchema,
+    run({ branch, user, now }) {
+      const today = todayIST(now);
+      const thisMonth = monthOf(today);
+
+      const items = branch!.students
+        .filter(
+          (s) =>
+            s.status === 'active' &&
+            s.category === 'learning' &&
+            s.instructor?.id === user?.staff_id,
+        )
+        .map((s) => hydrateStudent(branch!, s))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(toStudentLite);
+
+      let marked_today = 0;
+      let marked_this_month = 0;
+      for (const e of branch!.classLog) {
+        if (e.instructor?.id !== user?.staff_id) continue;
+        if (e.class_date === today) marked_today += e.delta;
+        if (monthOf(e.class_date) === thisMonth) marked_this_month += e.delta;
+      }
+
+      const almost_done = items.filter(
+        (s) => s.classes.class_status === 'almost' || s.classes.class_status === 'completed',
+      ).length;
+
+      return {
+        students: items.length,
+        marked_today: Math.max(0, marked_today),
+        marked_this_month: Math.max(0, marked_this_month),
+        almost_done,
+        items,
+      };
+    },
+  },
+];

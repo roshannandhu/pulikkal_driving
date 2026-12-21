@@ -12,17 +12,6 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F09: classes, payments, dues, dashboards
-  'EP-CLS-01',
-  'EP-CLS-02',
-  'EP-PAY-01',
-  'EP-PAY-02',
-  'EP-PAY-03',
-  'EP-PAY-04',
-  'EP-PAY-05',
-  'EP-PAY-06',
-  'EP-DASH-01',
-  'EP-DASH-02',
   // F10: WhatsApp senders, templates, status, outbox, estimate, student messages
   'EP-ADM-10',
   'EP-ADM-11',
@@ -352,6 +341,16 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     });
     expect(instStudents.status).toBe(200);
     expect(JSON.stringify(instStudents.body)).not.toContain('_paise');
+
+    // T-MOCK-04 in full: instructor calling EP-PAY-01 -> 403 FORBIDDEN
+    const instPayments = await handle({
+      method: 'GET',
+      path: '/api/payments',
+      query: {},
+      headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
+    });
+    expect(instPayments.status).toBe(403);
+    expect((instPayments.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
 
     const syntheticLeakRoute: RouteEntry[] = [
       {

@@ -10,6 +10,7 @@ import type {
   User,
 } from '@pulikkal/shared';
 import { type MockDataSet, controls, registerStoreReloader } from './controls';
+import type { StoredClassEntry } from './derive';
 import { type BranchSeed, type StoredDocument, type StoredUser, buildSeedData } from './seed';
 
 export interface CentralStore {
@@ -29,6 +30,7 @@ export interface BranchStore {
   staff: Staff[];
   settings: Required<SettingsResponse>;
   payments: Payment[];
+  classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
   files: Map<string, Blob>;
@@ -39,6 +41,7 @@ export interface BranchStore {
   nextStudentId: number;
   nextStaffId: number;
   nextPaymentId: number;
+  nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
 }
@@ -59,6 +62,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     staff: structuredClone(b.staff),
     settings: structuredClone(b.settings),
     payments: structuredClone(b.payments),
+    classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
     activity: structuredClone(b.activity),
     files: new Map(b.files),
@@ -66,6 +70,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextStudentId: b.nextStudentId,
     nextStaffId: b.nextStaffId,
     nextPaymentId: b.nextPaymentId,
+    nextClassEntryId: b.nextClassEntryId,
     nextDocumentId: b.nextDocumentId,
     nextActivityId: b.nextActivityId,
   };

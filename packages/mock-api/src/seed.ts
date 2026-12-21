@@ -20,6 +20,7 @@ import {
   type Ref,
 } from '@pulikkal/shared';
 import type { MockDataSet } from './controls';
+import type { StoredClassEntry } from './derive';
 
 export interface StoredUser {
   id: number;
@@ -42,6 +43,7 @@ export interface BranchSeed {
   staff: Staff[];
   settings: Required<SettingsResponse>;
   payments: Payment[];
+  classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
   files: Map<string, Blob>;
@@ -52,6 +54,7 @@ export interface BranchSeed {
   nextStudentId: number;
   nextStaffId: number;
   nextPaymentId: number;
+  nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
 }
@@ -80,7 +83,7 @@ function computePaymentStatus(totalFeePaise: number, paidPaise: number): Payment
 function computeClassStatus(completed: number, total: number): ClassStatus {
   if (completed <= 0) return 'not_started';
   if (completed >= total) return 'completed';
-  if (completed >= Math.ceil(total * 0.8)) return 'almost';
+  if (completed >= Math.floor(total * 0.8)) return 'almost';
   return 'in_progress';
 }
 
@@ -696,6 +699,153 @@ export function buildSeedData(
       ? []
       : buildBranchStudents('PM2', 'Branch 2', today, branch2Staff[0].name, branch2Staff[1].name);
 
+  function buildLedgerSeeds(
+    prefix: string,
+    students: Student[],
+  ): {
+    payments: Payment[];
+    classLog: StoredClassEntry[];
+    nextPaymentId: number;
+    nextClassEntryId: number;
+    receiptCounter: number;
+    activity: AuditEntry[];
+    nextActivityId: number;
+  } {
+    const payments: Payment[] = [];
+    const classLog: StoredClassEntry[] = [];
+    let receiptCounter = 0;
+    let nextPaymentId = 1;
+    let nextClassEntryId = 1;
+
+    const addPay = (
+      student: Student,
+      kind: 'payment' | 'refund',
+      amount_paise: number,
+      method: 'cash' | 'upi' | 'bank' | 'other',
+      paid_on: string,
+      note: string | null = null,
+    ) => {
+      receiptCounter += 1;
+      payments.push({
+        id: nextPaymentId++,
+        kind,
+        receipt_no: `${prefix}-R-${String(receiptCounter).padStart(6, '0')}`,
+        student: { id: student.id, code: student.code, name: student.name, whatsapp: student.whatsapp },
+        amount_paise,
+        method,
+        reference: method === 'upi' ? `UPI${String(receiptCounter).padStart(4, '0')}` : null,
+        note,
+        paid_on,
+        opening: false,
+        created_at: `${paid_on}T06:00:00Z`,
+        created_by_name: 'Priya',
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+      });
+    };
+
+    // Match docs/13 §2 exact paid totals:
+    // A02: 5,000 (3,000 + 2,000) · A03: 9,500 · A04: 4,000 · A06: 3,500 · A07: 2,000 · A09: 2,000 · A10: 1,000 · A12: 8,000 - 2,000 refund
+    for (const s of students) {
+      if (s.id === 2) {
+        addPay(s, 'payment', 300000, 'cash', addDays(today, -15));
+        addPay(s, 'payment', 200000, 'upi', addDays(today, -5));
+      } else if (s.id === 3) {
+        addPay(s, 'payment', 950000, 'upi', addDays(today, -10));
+      } else if (s.id === 4) {
+        addPay(s, 'payment', 400000, 'cash', addDays(today, -12));
+      } else if (s.id === 6) {
+        addPay(s, 'payment', 350000, 'bank', addDays(today, -8));
+      } else if (s.id === 7) {
+        addPay(s, 'payment', 200000, 'cash', addDays(today, -6));
+      } else if (s.id === 9) {
+        addPay(s, 'payment', 200000, 'cash', addDays(today, -20));
+      } else if (s.id === 10) {
+        addPay(s, 'payment', 100000, 'upi', addDays(today, -4));
+      } else if (s.id === 12) {
+        addPay(s, 'payment', 800000, 'upi', addDays(today, -7));
+        addPay(s, 'refund', 200000, 'cash', addDays(today, -2), 'Fee adjustment refund');
+      }
+
+      // Seed class history on past days matching docs/13 §2 counts (A02=12, A03=24, A04=25, A07=5, A10=3)
+      const count = s.classes?.completed_classes ?? 0;
+      for (let i = 1; i <= count; i += 1) {
+        const daysAgo = Math.max(1, count - i + 1);
+        const classDate = addDays(today, -daysAgo);
+        classLog.push({
+          id: nextClassEntryId++,
+          student_id: s.id,
+          kind: 'class',
+          delta: 1,
+          class_date: classDate,
+          instructor: s.instructor ? { ...s.instructor } : null,
+          note: null,
+          created_at: `${classDate}T05:30:00Z`,
+          created_by_name: s.instructor?.name ?? 'Priya',
+          count_after: i,
+        });
+      }
+    }
+
+    const activity: AuditEntry[] =
+      dataset === 'demo' && students.length >= 12
+        ? [
+            {
+              id: 1,
+              at: `${addDays(today, -2)}T06:00:00Z`,
+              actor_name: 'Priya',
+              actor_role: 'staff',
+              action: 'payment.refund',
+              entity: 'payments',
+              entity_id: payments.length,
+              student: {
+                id: students[11].id,
+                code: students[11].code,
+                name: students[11].name,
+                whatsapp: students[11].whatsapp,
+              },
+              summary: `Recorded refund for ${students[11].name}`,
+              before: null,
+              after: null,
+              client: 'web',
+            },
+            {
+              id: 2,
+              at: `${addDays(today, -4)}T06:00:00Z`,
+              actor_name: 'Priya',
+              actor_role: 'staff',
+              action: 'payment.create',
+              entity: 'payments',
+              entity_id: payments.length - 2,
+              student: {
+                id: students[9].id,
+                code: students[9].code,
+                name: students[9].name,
+                whatsapp: students[9].whatsapp,
+              },
+              summary: `Recorded payment for ${students[9].name}`,
+              before: null,
+              after: null,
+              client: 'web',
+            },
+          ]
+        : [];
+
+    return {
+      payments,
+      classLog,
+      nextPaymentId,
+      nextClassEntryId,
+      receiptCounter,
+      activity,
+      nextActivityId: activity.length + 1,
+    };
+  }
+
+  const pulikkalLedger = buildLedgerSeeds('PLK', pulikkalStudents);
+  const branch2Ledger = buildLedgerSeeds('PM2', branch2Students);
+
   return {
     branches,
     users,
@@ -708,19 +858,21 @@ export function buildSeedData(
         students: pulikkalStudents,
         staff: pulikkalStaff,
         settings: makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal'),
-        payments: [],
+        payments: pulikkalLedger.payments,
+        classLog: pulikkalLedger.classLog,
         documents: [],
-        activity: [],
+        activity: pulikkalLedger.activity,
         files: new Map(),
         counters: {
           student: pulikkalStudents.length,
-          receipt: 0,
+          receipt: pulikkalLedger.receiptCounter,
         },
         nextStudentId: pulikkalStudents.length + 1,
         nextStaffId: pulikkalStaff.length + 1,
-        nextPaymentId: 1,
+        nextPaymentId: pulikkalLedger.nextPaymentId,
+        nextClassEntryId: pulikkalLedger.nextClassEntryId,
         nextDocumentId: 1,
-        nextActivityId: 1,
+        nextActivityId: pulikkalLedger.nextActivityId,
       },
       branch2: {
         slug: 'branch2',
@@ -729,19 +881,21 @@ export function buildSeedData(
         students: branch2Students,
         staff: branch2Staff,
         settings: makeDefaultSettings('Pulikkal Motor Driving School, Branch 2', 'Branch 2'),
-        payments: [],
+        payments: branch2Ledger.payments,
+        classLog: branch2Ledger.classLog,
         documents: [],
-        activity: [],
+        activity: branch2Ledger.activity,
         files: new Map(),
         counters: {
           student: branch2Students.length,
-          receipt: 0,
+          receipt: branch2Ledger.receiptCounter,
         },
         nextStudentId: branch2Students.length + 1,
         nextStaffId: branch2Staff.length + 1,
-        nextPaymentId: 1,
+        nextPaymentId: branch2Ledger.nextPaymentId,
+        nextClassEntryId: branch2Ledger.nextClassEntryId,
         nextDocumentId: 1,
-        nextActivityId: 1,
+        nextActivityId: branch2Ledger.nextActivityId,
       },
     },
   };
@@ -760,6 +914,7 @@ export function createEmptyBranchStore(branch: {
     staff: [],
     settings: makeDefaultSettings(branch.name, branch.slug),
     payments: [],
+    classLog: [],
     documents: [],
     activity: [],
     files: new Map(),
@@ -770,6 +925,7 @@ export function createEmptyBranchStore(branch: {
     nextStudentId: 1,
     nextStaffId: 1,
     nextPaymentId: 1,
+    nextClassEntryId: 1,
     nextDocumentId: 1,
     nextActivityId: 1,
   };
