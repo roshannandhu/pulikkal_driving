@@ -1,0 +1,558 @@
+import {
+  ApiError,
+  formatDate,
+  formatINR,
+  formatPhoneDisplay,
+  monthOf,
+  todayIST,
+  type Method,
+  type SalaryMonth,
+  type Transaction,
+} from '@pulikkal/shared';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+  Users,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { Badge } from '../../../components/ui/Badge';
+import { Button } from '../../../components/ui/Button';
+import { Card, CardBody } from '../../../components/ui/Card';
+import { DateField } from '../../../components/ui/DateField';
+import { Dialog } from '../../../components/ui/Dialog';
+import { EmptyState } from '../../../components/ui/EmptyState';
+import { IconButton } from '../../../components/ui/IconButton';
+import { MoneyField } from '../../../components/ui/MoneyField';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
+import { Select } from '../../../components/ui/Select';
+import { Skeleton } from '../../../components/ui/Skeleton';
+import { Textarea } from '../../../components/ui/Textarea';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { NotFoundPage } from '../../errors/pages/not-found.page';
+import { useUpdateTransaction } from '../../money/api';
+import { CancelTxnDialog } from '../../money/components/cancel-txn.dialog';
+import { METHOD_LABELS } from '../../money/labels';
+import {
+  useStaffDetail,
+  useStaffList,
+  useStaffSalaryYear,
+  useUpdateSalaryPayable,
+} from '../api';
+import { PaySalaryDialog } from '../components/pay-salary.dialog';
+import { StaffDialog } from '../components/staff.dialog';
+import { SALARY_KIND_LABELS } from '../labels';
+
+const METHOD_OPTIONS = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'upi', label: 'UPI' },
+  { value: 'bank', label: 'Bank' },
+  { value: 'other', label: 'Other' },
+];
+
+/**
+ * SCR-STAFF-DETAIL (docs/09 §5, P6-T10 part 2): Staff profile and month-by-month salary ledger.
+ */
+export function StaffDetailPage() {
+  const { slug = '', id = '' } = useParams<{ slug: string; id: string }>();
+  const staffId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
+  const isOffline = useIsOffline();
+
+  const currentMonth = useMemo(() => monthOf(todayIST()), []);
+  const currentYear = currentMonth.slice(0, 4);
+  const [year, setYear] = useState(currentYear);
+  const [expandedMonths, setExpandedMonths] = useState<Set<string>>(() => new Set([currentMonth]));
+
+  const [editStaffOpen, setEditStaffOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payableTarget, setPayableTarget] = useState<SalaryMonth | null>(null);
+  const [payablePaise, setPayablePaise] = useState<number | null>(0);
+  const [payableNote, setPayableNote] = useState('');
+  const [payableError, setPayableError] = useState<string | null>(null);
+
+  const [editTxnTarget, setEditTxnTarget] = useState<Transaction | null>(null);
+  const [txnAmountPaise, setTxnAmountPaise] = useState<number | null>(null);
+  const [txnDate, setTxnDate] = useState('');
+  const [txnMethod, setTxnMethod] = useState<Method>('cash');
+  const [txnMonth, setTxnMonth] = useState('');
+  const [txnNote, setTxnNote] = useState('');
+  const [txnError, setTxnError] = useState<string | null>(null);
+
+  const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
+
+  const detailQuery = useStaffDetail(slug, staffId);
+  const staffListQuery = useStaffList(slug);
+  const salaryQuery = useStaffSalaryYear(slug, staffId, year);
+  const payableMutation = useUpdateSalaryPayable(slug);
+  const updateTxnMutation = useUpdateTransaction(slug);
+
+  useEffect(() => {
+    if (!payableTarget) return;
+    setPayablePaise(payableTarget.payable_paise);
+    setPayableNote(payableTarget.note ?? '');
+    setPayableError(null);
+  }, [payableTarget]);
+
+  useEffect(() => {
+    if (!editTxnTarget) return;
+    setTxnAmountPaise(editTxnTarget.amount_paise);
+    setTxnDate(editTxnTarget.txn_date);
+    setTxnMethod(editTxnTarget.method);
+    setTxnMonth(editTxnTarget.salary_month ?? currentMonth);
+    setTxnNote(editTxnTarget.note ?? '');
+    setTxnError(null);
+  }, [editTxnTarget, currentMonth]);
+
+  if (staffId === null) {
+    return <NotFoundPage />;
+  }
+
+  if (detailQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton shape="stat" />
+        <Skeleton shape="table" />
+      </div>
+    );
+  }
+
+  if (detailQuery.isError || !detailQuery.data) {
+    const err = detailQuery.error;
+    if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+      return <NotFoundPage />;
+    }
+    return (
+      <EmptyState
+        icon={<Wallet className="h-6 w-6" />}
+        message="Could not load staff member."
+        primaryAction={{ label: 'Try again', onClick: () => void detailQuery.refetch() }}
+      />
+    );
+  }
+
+  const { staff, login } = detailQuery.data;
+  const studentsAssigned =
+    staffListQuery.data?.items.find((i) => i.id === staff.id)?.students_assigned ?? 0;
+
+  const months = salaryQuery.data?.months ?? [];
+  const currentMonthSummary =
+    months.find((m) => m.month === currentMonth) ??
+    months[months.length - 1] ?? {
+      month: currentMonth,
+      payable_paise: staff.monthly_salary_paise,
+      paid_paise: 0,
+      pending_paise: staff.monthly_salary_paise,
+      bonus_paise: 0,
+      note: null,
+      payments: [],
+    };
+
+  const yearOptions = (() => {
+    const nowY = Number(currentYear);
+    const minY = Math.min(nowY - 2, staff.join_date ? Number(staff.join_date.slice(0, 4)) : nowY - 1);
+    const opts: { value: string; label: string }[] = [];
+    for (let y = nowY + 1; y >= minY; y -= 1) {
+      opts.push({ value: String(y), label: String(y) });
+    }
+    return opts;
+  })();
+
+  function toggleMonth(monthKey: string) {
+    setExpandedMonths((prev) => {
+      const next = new Set(prev);
+      if (next.has(monthKey)) next.delete(monthKey);
+      else next.add(monthKey);
+      return next;
+    });
+  }
+
+  async function savePayable() {
+    if (!payableTarget) return;
+    if (payablePaise === null || payablePaise < 0) {
+      setPayableError('Enter 0 or more.');
+      return;
+    }
+    if (payablePaise !== staff.monthly_salary_paise && !payableNote.trim()) {
+      setPayableError("Say why this month's payable amount differs from the monthly salary.");
+      return;
+    }
+    setPayableError(null);
+    try {
+      await payableMutation.mutateAsync({
+        staffId: staff.id,
+        month: payableTarget.month,
+        body: {
+          payable_paise: payablePaise,
+          note: payableNote.trim() || null,
+        },
+      });
+      toast.success('Payable amount saved.');
+      setPayableTarget(null);
+    } catch {
+      setPayableError('Could not save payable amount. Try again.');
+    }
+  }
+
+  async function saveTxnEdit() {
+    if (!editTxnTarget) return;
+    if (txnAmountPaise === null || txnAmountPaise <= 0) {
+      setTxnError('Enter an amount above ₹0.');
+      return;
+    }
+    setTxnError(null);
+    try {
+      await updateTxnMutation.mutateAsync({
+        id: editTxnTarget.id,
+        body: {
+          amount_paise: txnAmountPaise,
+          txn_date: txnDate,
+          method: txnMethod,
+          salary_month: txnMonth,
+          note: txnNote.trim() || null,
+        },
+      });
+      toast.success('Saved.');
+      setEditTxnTarget(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'ALREADY_VOIDED') {
+        setTxnError('A cancelled entry cannot be changed.');
+        return;
+      }
+      setTxnError('Could not save changes. Try again.');
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <Link
+        to={`/b/${slug}/staff`}
+        className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text md:min-h-0"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back to staff
+      </Link>
+
+      <Card>
+        <CardBody className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
+                {staff.name}
+              </h1>
+              {staff.is_instructor && <Badge tone="info">Instructor</Badge>}
+              {!staff.active && <Badge tone="neutral">Inactive</Badge>}
+            </div>
+            <p className="text-[14px] text-text-secondary">
+              {`${staff.designation} · ${formatPhoneDisplay(staff.phone)}`}
+              {staff.join_date ? ` · Joined ${formatDate(staff.join_date)}` : ''}
+            </p>
+            <p className="text-[13px] text-text-muted">
+              {login
+                ? `Signs in as ${login.email} · ${login.role.replace('_', ' ')} · ${login.active ? 'active' : 'inactive'}`
+                : 'No login. The owner can add one under Users.'}
+            </p>
+            {staff.address && <p className="text-[13px] text-text-muted">{staff.address}</p>}
+            {staff.notes && <p className="text-[13px] text-text-muted">{staff.notes}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => setPayOpen(true)}>
+              Pay
+            </Button>
+            <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditStaffOpen(true)}>
+              Edit
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      {staff.is_instructor && (
+        <Card className="max-w-sm">
+          <CardBody className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Users className="h-5 w-5 text-text-muted" aria-hidden="true" />
+              <span className="text-[14px] font-medium text-text">
+                {`Students assigned: ${studentsAssigned}`}
+              </span>
+            </div>
+            <Link
+              to={`/b/${slug}/students?instructor_id=${staff.id}`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[13px] font-semibold text-red hover:underline md:min-h-0 md:min-w-0"
+            >
+              View
+            </Link>
+          </CardBody>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 className="font-display text-[20px] font-bold uppercase tracking-[0.02em] text-text">
+          Salary ledger
+        </h2>
+        <Select
+          label="Year"
+          value={year}
+          onChange={setYear}
+          options={yearOptions}
+          wrapperClassName="w-[120px]"
+        />
+      </div>
+
+      {salaryQuery.isLoading ? (
+        <Skeleton shape="table" />
+      ) : months.length === 0 ? (
+        <EmptyState icon={<Wallet className="h-6 w-6" />} message="No months in this year." />
+      ) : (
+        <div className="space-y-3">
+          {months.map((sm) => {
+            const expanded = expandedMonths.has(sm.month);
+            return (
+              <Card key={sm.month}>
+                <CardBody className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleMonth(sm.month)}
+                      aria-expanded={expanded}
+                      className="flex min-h-[44px] items-center gap-2 text-left font-semibold text-text md:min-h-0"
+                    >
+                      {expanded ? (
+                        <ChevronUp className="h-4 w-4 shrink-0 text-text-muted" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-text-muted" />
+                      )}
+                      <span className="tabular">{sm.month}</span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-4 text-[13px] tabular">
+                      <div className="flex items-center gap-1">
+                        <span className="text-text-muted">Payable</span>
+                        <span className="font-semibold text-text">{formatINR(sm.payable_paise)}</span>
+                        <IconButton
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Edit payable for ${sm.month}`}
+                          title="Edit payable"
+                          icon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => setPayableTarget(sm)}
+                        />
+                      </div>
+                      <div>
+                        <span className="text-text-muted">Paid </span>
+                        <span className="font-semibold text-text">{formatINR(sm.paid_paise)}</span>
+                      </div>
+                      <div>
+                        <span className="text-text-muted">Pending </span>
+                        <span
+                          className={
+                            sm.pending_paise > 0
+                              ? 'font-semibold text-danger-text'
+                              : 'font-semibold text-text'
+                          }
+                        >
+                          {formatINR(sm.pending_paise)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-text-muted">Bonus </span>
+                        <span className="font-semibold text-text">{formatINR(sm.bonus_paise)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  {sm.note && <p className="text-[12px] text-text-muted">{`Note: ${sm.note}`}</p>}
+
+                  {expanded && (
+                    <div className="border-t border-border pt-3">
+                      {sm.payments.length === 0 ? (
+                        <p className="text-[13px] text-text-muted">No payments recorded for this month.</p>
+                      ) : (
+                        <div className="divide-y divide-border">
+                          {sm.payments.map((tx) => (
+                            <div
+                              key={tx.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium text-text">
+                                    {tx.salary_kind ? SALARY_KIND_LABELS[tx.salary_kind] : 'Payment'}
+                                  </span>
+                                  <span className="text-text-muted">{formatDate(tx.txn_date)}</span>
+                                  <span className="text-text-muted">{METHOD_LABELS[tx.method]}</span>
+                                  {tx.voided_at && <Badge tone="danger">Cancelled</Badge>}
+                                </div>
+                                {tx.note && <p className="text-[12px] text-text-muted">{tx.note}</p>}
+                                {tx.void_reason && (
+                                  <p className="text-[12px] text-danger-text">{`Cancelled: ${tx.void_reason}`}</p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={
+                                    tx.voided_at
+                                      ? 'font-semibold tabular text-text-muted line-through'
+                                      : 'font-semibold tabular text-text'
+                                  }
+                                >
+                                  {formatINR(tx.amount_paise)}
+                                </span>
+                                {!tx.voided_at && (
+                                  <>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setEditTxnTarget(tx)}
+                                    >
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      variant="danger-outline"
+                                      size="sm"
+                                      icon={<XCircle className="h-3.5 w-3.5" />}
+                                      onClick={() => setCancelTarget(tx)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <StaffDialog
+        slug={slug}
+        open={editStaffOpen}
+        editing={staff}
+        onOpenChange={setEditStaffOpen}
+      />
+
+      <PaySalaryDialog
+        slug={slug}
+        open={payOpen}
+        staff={staff}
+        month={currentMonthSummary.month}
+        payablePaise={currentMonthSummary.payable_paise}
+        paidPaise={currentMonthSummary.paid_paise}
+        pendingPaise={currentMonthSummary.pending_paise}
+        onOpenChange={setPayOpen}
+      />
+
+      <Dialog
+        open={Boolean(payableTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPayableTarget(null);
+        }}
+        size="sm"
+        title={payableTarget ? `Payable for ${payableTarget.month}` : 'Payable amount'}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPayableTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={payableMutation.isPending}
+              disabled={isOffline}
+              onClick={() => void savePayable()}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {payableError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+            >
+              {payableError}
+            </div>
+          )}
+          <MoneyField
+            label="Payable amount"
+            required
+            value={payablePaise}
+            onChange={setPayablePaise}
+          />
+          <Textarea
+            label="Note"
+            value={payableNote}
+            onChange={(e) => setPayableNote(e.target.value)}
+            maxLength={500}
+          />
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editTxnTarget)}
+        onOpenChange={(open) => {
+          if (!open) setEditTxnTarget(null);
+        }}
+        size="sm"
+        title="Edit payment"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setEditTxnTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={updateTxnMutation.isPending}
+              disabled={isOffline}
+              onClick={() => void saveTxnEdit()}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {txnError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+            >
+              {txnError}
+            </div>
+          )}
+          <MoneyField label="Amount" required value={txnAmountPaise} onChange={setTxnAmountPaise} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DateField label="Date" required value={txnDate} onChange={setTxnDate} />
+            <DateField label="Month" variant="month" required value={txnMonth} onChange={setTxnMonth} />
+          </div>
+          <SegmentedControl
+            aria-label="Payment method"
+            options={METHOD_OPTIONS}
+            value={txnMethod}
+            onChange={(v) => setTxnMethod(v as Method)}
+            fullWidth
+          />
+          <Textarea label="Note" value={txnNote} onChange={(e) => setTxnNote(e.target.value)} maxLength={500} />
+        </div>
+      </Dialog>
+
+      <CancelTxnDialog
+        slug={slug}
+        transaction={cancelTarget}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null);
+        }}
+      />
+    </div>
+  );
+}

@@ -106,7 +106,7 @@ A step marked ★ is hard for a small model.
 - [x] F12-S07 · SCR-TXN-FORM — 2026-12-21
 - [x] F12-S08 · The category manager — 2026-12-21
 - [x] F12-S09 · SCR-STAFF — 2026-12-21
-- [ ] F12-S10 · SCR-STAFF-DETAIL
+- [x] F12-S10 · SCR-STAFF-DETAIL — 2026-12-21
 - [ ] F12-S11 · SCR-DASH in full
 - [ ] F12-S12 · The alerts bell and the alerts drawer
 - [ ] F12-S13 · SCR-REPORTS, part 1: the grid and a report's table

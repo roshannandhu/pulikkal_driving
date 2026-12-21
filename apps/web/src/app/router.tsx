@@ -339,7 +339,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'staff/:id',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { StaffDetailPage } = await import('../features/staff/pages/staff-detail.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <StaffDetailPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'whatsapp',
