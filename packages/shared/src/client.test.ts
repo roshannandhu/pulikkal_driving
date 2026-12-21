@@ -311,4 +311,100 @@ describe('typed API client (P0-T08)', () => {
     expect((otherBranchCall?.[1]?.headers as Record<string, string>)['X-Branch']).toBe('branch2');
     expect(mockFetch).toHaveBeenCalledTimes(8);
   });
+
+  it('sends group requests with schema validation (P5-T01)', async () => {
+    const group = {
+      id: 1,
+      name: 'December 2026 · Male',
+      gender: 'male',
+      start_date: '2026-12-01',
+      end_date: '2026-12-31',
+      wa_status: 'ready',
+      invite_link: 'https://chat.whatsapp.com/abc',
+      wa_error: null,
+      archived: false,
+      member_count: 3,
+      invited_count: 1,
+    };
+    const estimate = {
+      count: 1,
+      minutes: 1,
+      finishes_at: '2026-12-21T10:01:00.000Z',
+      spills_to_next_day: false,
+    };
+    const queued = { queued: 1, skipped: [], estimate };
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url === '/api/groups?archived=yes' && method === 'GET') {
+        return jsonResponse({ items: [group], unplaced: 2 });
+      }
+      if (url === '/api/groups/batch' && method === 'POST') {
+        return jsonResponse({ groups: [group, { ...group, id: 2, gender: 'female' }], placed: 4 });
+      }
+      if (url === '/api/groups/1' && method === 'GET') {
+        return jsonResponse({ group, members: [] });
+      }
+      if (url === '/api/groups/1' && method === 'PATCH') {
+        return jsonResponse({ group });
+      }
+      if (url === '/api/groups/1/members' && method === 'POST') {
+        return jsonResponse({ added: 1, moved: 0, invites: queued });
+      }
+      if (url === '/api/groups/1/members/2' && method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/groups/1/wa-group' && method === 'POST') {
+        return jsonResponse({ group });
+      }
+      if (url === '/api/groups/1/send-invites' && method === 'POST') {
+        return jsonResponse(queued);
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epGrp01({ archived: 'yes' });
+    await client.epGrp02({ start_date: '2026-12-01', end_date: '2026-12-31' });
+    await client.epGrp03(1);
+    await client.epGrp04(1, { archived: true });
+    await client.epGrp05(1, { student_ids: [2, 3], send_invites: true });
+    await client.epGrp06(1, 2);
+    await client.epGrp07(1);
+    await client.epGrp08(1, { student_ids: [2], resend: false, dry_run: true });
+
+    expect(mockFetch).toHaveBeenCalledTimes(8);
+    const calls = mockFetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0][0]).toBe('/api/groups?archived=yes');
+    expect(calls[0][1].method).toBe('GET');
+    expect(calls[1][0]).toBe('/api/groups/batch');
+    expect(calls[1][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({
+      start_date: '2026-12-01',
+      end_date: '2026-12-31',
+    });
+    expect(calls[2][0]).toBe('/api/groups/1');
+    expect(calls[2][1].method).toBe('GET');
+    expect(calls[3][0]).toBe('/api/groups/1');
+    expect(calls[3][1].method).toBe('PATCH');
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({ archived: true });
+    expect(calls[4][0]).toBe('/api/groups/1/members');
+    expect(calls[4][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[4][1].body))).toEqual({
+      student_ids: [2, 3],
+      send_invites: true,
+    });
+    expect(calls[5][0]).toBe('/api/groups/1/members/2');
+    expect(calls[5][1].method).toBe('DELETE');
+    expect(calls[6][0]).toBe('/api/groups/1/wa-group');
+    expect(calls[6][1].method).toBe('POST');
+    expect(calls[7][0]).toBe('/api/groups/1/send-invites');
+    expect(calls[7][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[7][1].body))).toEqual({
+      student_ids: [2],
+      resend: false,
+      dry_run: true,
+    });
+  });
 });

@@ -17,6 +17,15 @@ import { apiErrorBodySchema, userSchema } from './schemas/common';
 import { epDash01ResponseSchema, epDash02ResponseSchema } from './schemas/dashboard';
 import { fileUploadResponseSchema } from './schemas/files';
 import {
+  epGrp01ResponseSchema,
+  epGrp02ResponseSchema,
+  epGrp03ResponseSchema,
+  epGrp04ResponseSchema,
+  epGrp05ResponseSchema,
+  epGrp07ResponseSchema,
+  epGrp08ResponseSchema,
+} from './schemas/groups';
+import {
   duesListResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
@@ -94,6 +103,18 @@ import type {
   EpDash01Query,
   EpDash01Response,
   EpDash02Response,
+  EpGrp01Query,
+  EpGrp01Response,
+  EpGrp02Request,
+  EpGrp02Response,
+  EpGrp03Response,
+  EpGrp04Request,
+  EpGrp04Response,
+  EpGrp05Request,
+  EpGrp05Response,
+  EpGrp07Response,
+  EpGrp08Request,
+  EpGrp08Response,
   EpWa01Response,
   EpWa02Response,
   EpWa03Request,
@@ -820,6 +841,92 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/dues',
         query,
         schema: duesListResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Groups (docs/05 §11)
+    epGrp01(
+      query?: EpGrp01Query,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/groups',
+        query,
+        schema: epGrp01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp02(body: EpGrp02Request, requestOptions?: RequestOptions): Promise<EpGrp02Response> {
+      return request({
+        method: 'POST',
+        path: '/api/groups/batch',
+        body,
+        schema: epGrp02ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp03(id: number, requestOptions?: RequestOptions): Promise<EpGrp03Response> {
+      return request({
+        method: 'GET',
+        path: `/api/groups/${id}`,
+        schema: epGrp03ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp04(
+      id: number,
+      body: EpGrp04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp04Response> {
+      return request({
+        method: 'PATCH',
+        path: `/api/groups/${id}`,
+        body,
+        schema: epGrp04ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp05(
+      id: number,
+      body: EpGrp05Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp05Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/members`,
+        body,
+        schema: epGrp05ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp06(id: number, studentId: number, requestOptions?: RequestOptions): Promise<void> {
+      return request({
+        method: 'DELETE',
+        path: `/api/groups/${id}/members/${studentId}`,
+        allowNoContent: true,
+        requestOptions,
+      });
+    },
+    epGrp07(id: number, requestOptions?: RequestOptions): Promise<EpGrp07Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/wa-group`,
+        schema: epGrp07ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp08(
+      id: number,
+      body: EpGrp08Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp08Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/send-invites`,
+        body,
+        schema: epGrp08ResponseSchema,
         requestOptions,
       });
     },

@@ -323,6 +323,25 @@ import type {
   waTemplateSchema,
 } from './schemas/wa';
 import type {
+  epGrp01QuerySchema,
+  epGrp01ResponseSchema,
+  epGrp02RequestSchema,
+  epGrp02ResponseSchema,
+  epGrp03ResponseSchema,
+  epGrp04RequestSchema,
+  epGrp04ResponseSchema,
+  epGrp05RequestSchema,
+  epGrp05ResponseSchema,
+  epGrp07ResponseSchema,
+  epGrp08RequestSchema,
+  epGrp08ResponseSchema,
+  groupGenderSchema,
+  groupMemberSchema,
+  groupMemberSourceSchema,
+  groupSchema,
+  groupWaStatusSchema,
+} from './schemas/groups';
+import type {
   epGw01RequestSchema,
   epGw01ResponseSchema,
   epGw02RequestSchema,
@@ -355,6 +374,24 @@ export type EpWa04Response = z.infer<typeof epWa04ResponseSchema>;
 export type EpWa06Query = z.infer<typeof epWa06QuerySchema>;
 export type EpWa06Response = z.infer<typeof epWa06ResponseSchema>;
 export type EpWa12Query = z.infer<typeof epWa12QuerySchema>;
+
+export type GroupGender = z.infer<typeof groupGenderSchema>;
+export type GroupWaStatus = z.infer<typeof groupWaStatusSchema>;
+export type GroupMemberSource = z.infer<typeof groupMemberSourceSchema>;
+export type Group = z.infer<typeof groupSchema>;
+export type GroupMember = z.infer<typeof groupMemberSchema>;
+export type EpGrp01Query = z.infer<typeof epGrp01QuerySchema>;
+export type EpGrp01Response = z.infer<typeof epGrp01ResponseSchema>;
+export type EpGrp02Request = z.infer<typeof epGrp02RequestSchema>;
+export type EpGrp02Response = z.infer<typeof epGrp02ResponseSchema>;
+export type EpGrp03Response = z.infer<typeof epGrp03ResponseSchema>;
+export type EpGrp04Request = z.infer<typeof epGrp04RequestSchema>;
+export type EpGrp04Response = z.infer<typeof epGrp04ResponseSchema>;
+export type EpGrp05Request = z.infer<typeof epGrp05RequestSchema>;
+export type EpGrp05Response = z.infer<typeof epGrp05ResponseSchema>;
+export type EpGrp07Response = z.infer<typeof epGrp07ResponseSchema>;
+export type EpGrp08Request = z.infer<typeof epGrp08RequestSchema>;
+export type EpGrp08Response = z.infer<typeof epGrp08ResponseSchema>;
 
 export type EpGw01Request = z.infer<typeof epGw01RequestSchema>;
 export type EpGw01Response = z.infer<typeof epGw01ResponseSchema>;

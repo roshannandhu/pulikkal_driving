@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+import {
+  epGrp01QuerySchema,
+  epGrp01ResponseSchema,
+  epGrp02RequestSchema,
+  epGrp02ResponseSchema,
+  epGrp03ResponseSchema,
+  epGrp04RequestSchema,
+  epGrp04ResponseSchema,
+  epGrp05RequestSchema,
+  epGrp05ResponseSchema,
+  epGrp07ResponseSchema,
+  epGrp08RequestSchema,
+  epGrp08ResponseSchema,
+  groupMemberSchema,
+  groupSchema,
+} from './groups';
+
+const group = {
+  id: 1,
+  name: 'December 2026 · Male',
+  gender: 'male',
+  start_date: '2026-12-01',
+  end_date: '2026-12-31',
+  wa_status: 'ready',
+  invite_link: 'https://chat.whatsapp.com/abc',
+  wa_error: null,
+  archived: false,
+  member_count: 3,
+  invited_count: 1,
+};
+
+const member = {
+  student: { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '919876543210' },
+  source: 'learners_passed',
+  added_at: '2026-12-10T05:00:00Z',
+  added_by_name: 'Priya',
+  invite_sent_at: null,
+};
+
+const estimate = {
+  count: 1,
+  minutes: 1,
+  finishes_at: '2026-12-21T10:01:00.000Z',
+  spills_to_next_day: false,
+};
+
+const queued = { queued: 1, skipped: [], estimate };
+
+describe('group schemas', () => {
+  it('parses a correct group and refuses an unknown wa_status', () => {
+    expect(groupSchema.safeParse(group).success).toBe(true);
+    expect(groupSchema.safeParse({ ...group, wa_status: 'linked' }).success).toBe(false);
+    expect(groupSchema.safeParse({ ...group, extra: true }).success).toBe(false);
+    expect(groupSchema.safeParse({ ...group, start_date: '2026-13-40' }).success).toBe(false);
+  });
+
+  it('parses a correct group member and refuses unknown fields', () => {
+    expect(groupMemberSchema.safeParse(member).success).toBe(true);
+    expect(groupMemberSchema.safeParse({ ...member, source: 'imported' }).success).toBe(false);
+    expect(groupMemberSchema.safeParse({ ...member, extra: true }).success).toBe(false);
+  });
+
+  it('validates EP-GRP-01 query and answer', () => {
+    expect(epGrp01QuerySchema.safeParse({}).success).toBe(true);
+    expect(epGrp01QuerySchema.safeParse({ archived: 'yes' }).success).toBe(true);
+    expect(epGrp01QuerySchema.safeParse({ archived: 'all' }).success).toBe(false);
+    expect(epGrp01QuerySchema.safeParse({ archived: 'no', extra: '1' }).success).toBe(false);
+    expect(epGrp01ResponseSchema.safeParse({ items: [group], unplaced: 2 }).success).toBe(true);
+    expect(epGrp01ResponseSchema.safeParse({ items: [group], unplaced: -1 }).success).toBe(false);
+    expect(epGrp01ResponseSchema.safeParse({ items: [group], unplaced: 2, extra: 1 }).success).toBe(
+      false,
+    );
+  });
+
+  it('validates EP-GRP-02 request and answer', () => {
+    expect(
+      epGrp02RequestSchema.safeParse({ start_date: '2026-12-01', end_date: '2026-12-31' }).success,
+    ).toBe(true);
+    expect(
+      epGrp02RequestSchema.safeParse({ start_date: '2026-13-40', end_date: '2026-12-31' }).success,
+    ).toBe(false);
+    expect(
+      epGrp02RequestSchema.safeParse({
+        start_date: '2026-12-01',
+        end_date: '2026-12-31',
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      epGrp02ResponseSchema.safeParse({ groups: [group, { ...group, id: 2 }], placed: 5 }).success,
+    ).toBe(true);
+    expect(epGrp02ResponseSchema.safeParse({ groups: [group], placed: 5 }).success).toBe(false);
+    expect(
+      epGrp02ResponseSchema.safeParse({ groups: [group, group], placed: 5, extra: true }).success,
+    ).toBe(false);
+  });
+
+  it('validates EP-GRP-03 and EP-GRP-07 answers', () => {
+    expect(epGrp03ResponseSchema.safeParse({ group, members: [member] }).success).toBe(true);
+    expect(epGrp03ResponseSchema.safeParse({ group, members: [member], extra: true }).success).toBe(
+      false,
+    );
+    expect(epGrp03ResponseSchema.safeParse({ group, members: [{ ...member, extra: true }] }).success).toBe(
+      false,
+    );
+    expect(epGrp07ResponseSchema.safeParse({ group }).success).toBe(true);
+    expect(epGrp07ResponseSchema.safeParse({ group, extra: true }).success).toBe(false);
+  });
+
+  it('validates EP-GRP-04 request and answer', () => {
+    expect(
+      epGrp04RequestSchema.safeParse({
+        name: 'December · Male',
+        start_date: '2026-12-01',
+        end_date: '2026-12-31',
+        invite_link: null,
+        archived: false,
+      }).success,
+    ).toBe(true);
+    expect(epGrp04RequestSchema.safeParse({}).success).toBe(true);
+    expect(epGrp04RequestSchema.safeParse({ start_date: '2026-13-40' }).success).toBe(false);
+    expect(epGrp04RequestSchema.safeParse({ extra: true }).success).toBe(false);
+    expect(epGrp04ResponseSchema.safeParse({ group }).success).toBe(true);
+    expect(epGrp04ResponseSchema.safeParse({ group, extra: true }).success).toBe(false);
+  });
+
+  it('validates EP-GRP-05 and refuses 201 student IDs', () => {
+    const ids = Array.from({ length: 200 }, (_, i) => i + 1);
+    expect(
+      epGrp05RequestSchema.safeParse({ student_ids: ids, send_invites: true }).success,
+    ).toBe(true);
+    expect(
+      epGrp05RequestSchema.safeParse({
+        student_ids: ids,
+        send_invites: true,
+        confirm: ['MOVE_STUDENT'],
+      }).success,
+    ).toBe(true);
+    expect(
+      epGrp05RequestSchema.safeParse({ student_ids: [...ids, 201], send_invites: true }).success,
+    ).toBe(false);
+    expect(epGrp05RequestSchema.safeParse({ student_ids: [], send_invites: true }).success).toBe(
+      false,
+    );
+    expect(
+      epGrp05RequestSchema.safeParse({ student_ids: [1], send_invites: true, extra: true }).success,
+    ).toBe(false);
+    expect(
+      epGrp05ResponseSchema.safeParse({ added: 1, moved: 0, invites: queued }).success,
+    ).toBe(true);
+    expect(
+      epGrp05ResponseSchema.safeParse({ added: 1, moved: 0, invites: queued, extra: true }).success,
+    ).toBe(false);
+  });
+
+  it('validates EP-GRP-08 request and answer', () => {
+    expect(epGrp08RequestSchema.safeParse({ resend: false, dry_run: true }).success).toBe(true);
+    expect(
+      epGrp08RequestSchema.safeParse({ student_ids: [1, 2], resend: true, dry_run: false }).success,
+    ).toBe(true);
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [], resend: false, dry_run: true }).success).toBe(
+      false,
+    );
+    expect(epGrp08RequestSchema.safeParse({ resend: false }).success).toBe(false);
+    expect(
+      epGrp08RequestSchema.safeParse({ resend: false, dry_run: true, extra: true }).success,
+    ).toBe(false);
+    expect(epGrp08ResponseSchema.safeParse(queued).success).toBe(true);
+    expect(epGrp08ResponseSchema.safeParse({ ...queued, extra: true }).success).toBe(false);
+    expect(
+      epGrp08ResponseSchema.safeParse({ ...queued, queued: -1 }).success,
+    ).toBe(false);
+  });
+});

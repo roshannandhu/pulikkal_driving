@@ -25,6 +25,7 @@
     "./schemas/staff": "./src/schemas/staff.ts",
     "./schemas/files": "./src/schemas/files.ts",
     "./schemas/wa": "./src/schemas/wa.ts",
+    "./schemas/groups": "./src/schemas/groups.ts",
     "./schemas/gateway": "./src/schemas/gateway.ts",
     "./templates": "./src/templates.ts",
     "./template-defaults": "./src/template-defaults.ts"
