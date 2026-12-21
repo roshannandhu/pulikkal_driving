@@ -194,7 +194,7 @@ html[data-reduce-motion="true"] .lane   { animation: none; }
 
 | Budget | Limit | How it is kept |
 |---|---|---|
-| Initial JavaScript (login, shell, first screen) | At most 250 KB gzipped | Every feature folder is a lazy route. Recharts loads only with dashboards and reports. The QR library loads only with the linking dialog. Noto Sans Malayalam loads only on screens that show Malayalam |
+| Initial JavaScript (entry + login screen: `index-*.js` + `login.page-*.js`, D-076) | At most 250 KB gzipped | Every feature folder is a lazy route. Recharts (`DashboardCharts-*.js`), `qrcode` and `read-excel-file` load in separate async chunks outside this initial budget (`T-OPS-11` governs signed-in dashboard speed on throttled 4G). Noto Sans Malayalam loads only on screens that show Malayalam |
 | Frame rate | 60 frames a second on a low-cost Android phone (about 3 GB of memory) in Chrome | P-3; at most 8 elements animating at once; `will-change` only while an element animates |
 | Long lists | No layout animation on a list of more than 50 rows; no `layout` prop on table rows at all | M-list-stagger's 50-row rule |
 | Count-up | First load and the user's own actions only | P-7 |

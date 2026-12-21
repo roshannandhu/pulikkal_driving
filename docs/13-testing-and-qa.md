@@ -374,7 +374,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-OPS-07 | `02` §10 | A simulated database limit error | Any request; the web app | `503 SERVICE_LIMIT`; the full-page message |
 | T-OPS-08 | `02` §10, V-9 | Staging | One scripted working day (section 10) | Rows read under 200,000; rows written under 5,000; requests under 20,000; whether static assets counted is recorded |
 | T-OPS-09 | `15` §7 | The gateway on the VPS | Kill the process | Running again within 10 seconds; still linked |
-| T-OPS-10 | NFR-5 | A production build | Measure | JavaScript needed for the first screen is at most 250 KB gzipped |
+| T-OPS-10 | NFR-5 | A production build | Measure | Initial JavaScript (entry plus login page, D-076) is at most 250 KB gzipped; Recharts, `qrcode` and `read-excel-file` are separate lazy chunks |
 | T-OPS-11 | NFR-5 | Throttled 4G (1.6 Mbps, 150 ms, 4× slower CPU), 360 px | Open the dashboard signed in | Content visible within 2 seconds |
 | T-OPS-12 | `02` §10 | A query counter in tests | Call every endpoint | No request makes more than 20 database queries |
 | T-OPS-13 | NFR-5 | A phone-sized browser | Tap +1 class, Save payment | Visible feedback within 100 ms |

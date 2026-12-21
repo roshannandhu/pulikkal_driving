@@ -456,7 +456,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
   - Row C: 4 columns CMP-Card "Collection" with CMP-Gauge (`collection_ratio` as a percentage), "Outstanding ₹…" and the link "View dues"; 5 columns CMP-Card "Income and expenses, last 6 months" (Recharts grouped bars from `trend`, colours in the order `08`, section 6.3 gives); 3 columns CMP-Card "Expenses by category" (the five largest of `expense_breakdown` as horizontal bars, the rest summed as "Other").
   - Row D: 7 columns CMP-Card "Tests in the next 7 days with fees due" (`tests_soon`, up to 10 rows: student, test date, balance, a "Remind" button, and "View all" to `/b/:slug/dues?test_within_days=7`); 5 columns CMP-Card "Recent activity" (CMP-Timeline of `activity`).
   - Row E: three small CMP-Card links: "Active students" (with Licence Only and Learning counts, to Students), "Classes this month" (to Reports, kind `classes`), "Salary pending" (to Staff and salary).
-- **Phone layout** Row A becomes the title and month field, then the three quick actions in one row, each a CMP-IconButton (`secondary`, 48 px) with its label under it in caption type. Stat cards 2 × 2. Then Collection, the 6-month chart at 220 px high, Tests soon, Expenses by category, Recent activity, the three small cards. No sideways scrolling: the chart shows 6 bars at any width.
+- **Phone layout** Row A becomes the title and month field, then the three quick actions in one row, each a CMP-IconButton (`secondary`, 48 px) with its label under it in caption type. Stat cards 2 × 2. Then Collection, the 6-month chart at 220 px high, "Tests in the next 7 days with fees due" (short name "Tests soon" in prose, D-077), Expenses by category, Recent activity, the three small cards. No sideways scrolling: the chart shows 6 bars at any width.
 - **Components** CMP-StatCard, CMP-Card, CMP-Gauge, CMP-Timeline, CMP-Button, CMP-Badge, CMP-Skeleton, CMP-EmptyState, CMP-LaneDivider under Row B.
 - **Actions**
 
@@ -468,7 +468,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Record payment | secondary | Opens SCR-PAYMENT-FORM | — | — | — |
 | Add expense | secondary | Opens SCR-TXN-FORM on `/b/:slug/money?tab=expenses` | — | — | — |
 
-- **States** Loading: skeletons for cards, chart and lists. A month with no data shows zeros and the chart with empty bars. "Tests soon" empty: "No tests in the next 7 days with fees due." "Recent activity" empty: "Nothing recorded yet." Error: CMP-EmptyState "Could not load the dashboard." with "Try again".
+- **States** Loading: skeletons for cards, chart and lists. A month with no data shows zeros and the chart with empty bars. "Tests in the next 7 days with fees due" (short name "Tests soon" in prose, D-077) empty: "No tests in the next 7 days with fees due." "Recent activity" empty: "Nothing recorded yet." Error: CMP-EmptyState "Could not load the dashboard." with "Try again".
 - **Validation messages** None.
 - **Motion** M-count-up on the stat cards (first load and month change, not on the 60 s refetch), M-gauge-sweep, M-list-stagger for cards and list rows.
 
@@ -883,7 +883,7 @@ Chip tones are those of `07`, section 8.
 - **Purpose** One class: invitees, reminders, attendance, changes (BR-SAF-02 to 09).
 - **Roles** SA ST.
 - **Data** EP-SAF-03. Expired reminders: EP-WA-06 with `status=expired`, `related_type=safety_class`, `related_id` = this class.
-- **Desktop layout** "Back". Header CMP-Card: name, weekday and date, time, place, note, status badge; buttons "Edit" (secondary), "Add students" (secondary), "Create next class" (secondary), "Cancel class" (danger-outline). Left column, 7 of 12: CMP-Card "Attendance" with the counts, "Mark all present" (ghost), and one row per invitee: name, code, phone, and a CMP-SegmentedControl Present / Absent (neither chosen means still invited); a row menu "Remove" while the student is still invited; "Save attendance" (primary) at the bottom, enabled when something changed. Right column, 5 of 12: CMP-Card "Reminders", one row per reminder: "1 day before at 6:00 pm (Sat 26 Dec)" with "Queued {n} · Sent {n} · Failed {n} · Expired {n}" from `reminders_sent`, or "Due in 3 h", or "Ignored: after the class starts"; CMP-Card "Reminder did not reach" listing each student whose reminder expired, with "Call" (`tel:`), "Open in WhatsApp" (the row's `manual_link`) and "Mark as sent".
+- **Desktop layout** "Back". Header CMP-Card: name, weekday and date, time, place, note, status badge; buttons "Edit" (secondary), "Add students" (secondary), "Create next class" (secondary), "Cancel class" (danger-outline). Left column, 7 of 12: CMP-Card "Attendance" with the counts, "Mark all present" (ghost), and one row per invitee: name, code, phone, and a CMP-SegmentedControl Present / Absent (neither chosen means still invited); a row menu "Remove" while the student is still invited; "Save attendance" (primary) at the bottom, enabled when something changed. Right column, 5 of 12: CMP-Card "Reminders", one row per reminder: "1 day before at 6:00 pm (Sat 26 Dec)" with "Queued {n} · Sent {n} · Failed {n} · Expired {n}" from `reminders_sent`, or "Due in 3 h" (`Due in {n} h` under 48 hours, minimum 1 h, and `Due in {n} days` at 48 hours and beyond, D-077), or "Ignored: after the class starts" (both this text and the create dialog's "Ignored: this is after the class starts" stay as written, D-077); CMP-Card "Reminder did not reach" listing each student whose reminder expired, with "Call" (`tel:`), "Open in WhatsApp" (the row's `manual_link`) and "Mark as sent".
 - **Phone layout** Header, then Attendance, then Reminders, then "Reminder did not reach". "Save attendance" is fixed at the bottom of the screen while there are unsaved marks.
 - **Components** CMP-Card, CMP-Badge, CMP-SegmentedControl, CMP-Button, CMP-Dialog, CMP-DateField, CMP-Input, CMP-Checkbox, CMP-ConfirmDialog, CMP-EmptyState.
 - **Actions**
@@ -926,7 +926,7 @@ Chip tones are those of `07`, section 8.
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Month, tab, filters | — | Reload | EP-TXN-01 | List and strip update | "Could not load entries." with "Try again" |
-| Add entry, Edit | primary, ghost | Open SCR-TXN-FORM | EP-TXN-02, EP-TXN-03 | See SCR-TXN-FORM | — |
+| Add expense / Add petrol bill / Add income, Edit | primary, ghost | Open SCR-TXN-FORM (button label follows the tab, D-077) | EP-TXN-02, EP-TXN-03 | See SCR-TXN-FORM | — |
 | Bill icon | CMP-IconButton | Opens the file in a new tab | EP-FILE-02 | — | Toast "Could not open the file." |
 | Cancel → Cancel entry | danger-outline | Dialog "Cancel this entry of {amount}? It stays in the list as cancelled and leaves all totals." with Reason; sends `{ reason }` | EP-TXN-04 | Amount struck through, or the row hidden; toast "Entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
 | Add category → Add | primary | Sends `{ name, type }` | EP-TXN-06 | Row appears | `EXISTS` "A category with this name already exists." |
