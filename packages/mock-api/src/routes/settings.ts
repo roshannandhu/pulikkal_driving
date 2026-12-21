@@ -1,0 +1,87 @@
+import {
+  canWriteSettingKey,
+  errorMessage,
+  errorStatus,
+  settingKeySchema,
+  settingValueSchemas,
+  settingsResponseSchema,
+  type SettingKey,
+} from '@pulikkal/shared';
+import { appendBranchActivity } from '../store';
+import { MockHttpError, type RouteEntry } from './types';
+
+export const settingsRoutes: RouteEntry[] = [
+  {
+    ep: 'EP-SET-01',
+    method: 'GET',
+    path: '/api/settings',
+    branchScoped: true,
+    response: settingsResponseSchema,
+    run({ branch, user }) {
+      const s = branch!.settings;
+      if (user?.role === 'instructor') {
+        return {
+          profile: structuredClone(s.profile),
+          class_defaults: structuredClone(s.class_defaults),
+        };
+      }
+      return structuredClone(s);
+    },
+  },
+  {
+    ep: 'EP-SET-02',
+    method: 'PUT',
+    path: '/api/settings/:key',
+    branchScoped: true,
+    run({ params, body, branch, user, client }) {
+      const keyResult = settingKeySchema.safeParse(params.key);
+      if (!keyResult.success) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const key: SettingKey = keyResult.data;
+
+      if (!user || !canWriteSettingKey(key, user.role)) {
+        throw new MockHttpError({
+          status: errorStatus('FORBIDDEN'),
+          code: 'FORBIDDEN',
+          message: errorMessage('FORBIDDEN'),
+        });
+      }
+
+      const valueResult = settingValueSchemas[key].safeParse(body);
+      if (!valueResult.success) {
+        const fields: Record<string, string> = {};
+        for (const issue of valueResult.error.issues) {
+          const k = issue.path.join('.') || '_';
+          if (!fields[k]) fields[k] = issue.message;
+        }
+        throw new MockHttpError({
+          status: errorStatus('VALIDATION'),
+          code: 'VALIDATION',
+          message: errorMessage('VALIDATION'),
+          fields,
+        });
+      }
+
+      const before = structuredClone(branch!.settings[key]);
+      (branch!.settings as Record<string, unknown>)[key] = structuredClone(valueResult.data);
+
+      appendBranchActivity(branch!, {
+        actor: user,
+        action: 'settings.update',
+        entity: 'settings',
+        entity_id: null,
+        summary: `Updated branch setting: ${key}`,
+        before: { [key]: before },
+        after: { [key]: valueResult.data },
+        client,
+      });
+
+      return structuredClone(valueResult.data);
+    },
+  },
+];

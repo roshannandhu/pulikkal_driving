@@ -22,6 +22,7 @@ import type {
   AdminUpdateUserRequest,
   AdminUsersQuery,
 } from '@pulikkal/shared';
+import { createEmptyBranchStore } from '../seed';
 import { appendAdminAudit, setRememberedUserEmail, toPublicUser } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
@@ -82,7 +83,7 @@ export const adminRoutes: RouteEntry[] = [
         active: true,
       };
       store.central.branches.push(branch);
-      store.branches.set(branch.slug, { slug: branch.slug, name: branch.name });
+      store.branches.set(branch.slug, createEmptyBranchStore(branch));
 
       appendAdminAudit({
         actor: user,

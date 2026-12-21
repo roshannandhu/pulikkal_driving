@@ -1,6 +1,16 @@
-import type { AdminBranch, AuditEntry, BranchRef, User } from '@pulikkal/shared';
+import type {
+  AdminBranch,
+  AuditEntry,
+  BranchRef,
+  Payment,
+  SettingsResponse,
+  Staff,
+  Student,
+  StudentRef,
+  User,
+} from '@pulikkal/shared';
 import { type MockDataSet, controls, registerStoreReloader } from './controls';
-import { type BranchSeed, type StoredUser, buildSeedData } from './seed';
+import { type BranchSeed, type StoredDocument, type StoredUser, buildSeedData } from './seed';
 
 export interface CentralStore {
   branches: AdminBranch[];
@@ -14,6 +24,23 @@ export interface CentralStore {
 export interface BranchStore {
   slug: string;
   name: string;
+  code_prefix: string;
+  students: Student[];
+  staff: Staff[];
+  settings: Required<SettingsResponse>;
+  payments: Payment[];
+  documents: StoredDocument[];
+  activity: AuditEntry[];
+  files: Map<string, Blob>;
+  counters: {
+    student: number;
+    receipt: number;
+  };
+  nextStudentId: number;
+  nextStaffId: number;
+  nextPaymentId: number;
+  nextDocumentId: number;
+  nextActivityId: number;
 }
 
 export interface MockStore {
@@ -23,11 +50,32 @@ export interface MockStore {
   clock: () => Date;
 }
 
+function cloneBranchSeed(b: BranchSeed): BranchStore {
+  return {
+    slug: b.slug,
+    name: b.name,
+    code_prefix: b.code_prefix,
+    students: structuredClone(b.students),
+    staff: structuredClone(b.staff),
+    settings: structuredClone(b.settings),
+    payments: structuredClone(b.payments),
+    documents: structuredClone(b.documents),
+    activity: structuredClone(b.activity),
+    files: new Map(b.files),
+    counters: { ...b.counters },
+    nextStudentId: b.nextStudentId,
+    nextStaffId: b.nextStaffId,
+    nextPaymentId: b.nextPaymentId,
+    nextDocumentId: b.nextDocumentId,
+    nextActivityId: b.nextActivityId,
+  };
+}
+
 function createStore(dataset: MockDataSet, rememberedUserEmail: string | null, clock: () => Date): MockStore {
-  const seed = buildSeedData(dataset);
+  const seed = buildSeedData(dataset, clock);
   const branches = new Map<string, BranchStore>();
-  for (const [slug, b] of Object.entries(seed.branchStores) as [string, BranchSeed][]) {
-    branches.set(slug, { ...b });
+  for (const [slug, b] of Object.entries(seed.branchStores)) {
+    branches.set(slug, cloneBranchSeed(b));
   }
   return {
     central: {
@@ -134,5 +182,37 @@ export function appendAdminAudit(entry: {
     client: entry.client ?? null,
   };
   currentStore.central.adminAudit.unshift(row);
+  return row;
+}
+
+export function appendBranchActivity(
+  branch: BranchStore,
+  entry: {
+    actor: StoredUser | null;
+    action: string;
+    entity: string;
+    entity_id: number | null;
+    student?: StudentRef | null;
+    summary: string;
+    before?: Record<string, unknown> | null;
+    after?: Record<string, unknown> | null;
+    client?: string | null;
+  },
+): AuditEntry {
+  const row: AuditEntry = {
+    id: branch.nextActivityId++,
+    at: currentStore.clock().toISOString(),
+    actor_name: entry.actor?.name ?? 'System',
+    actor_role: entry.actor?.role ?? 'system',
+    action: entry.action,
+    entity: entry.entity,
+    entity_id: entry.entity_id,
+    student: entry.student ?? null,
+    summary: entry.summary,
+    before: entry.before ?? null,
+    after: entry.after ?? null,
+    client: entry.client ?? null,
+  };
+  branch.activity.unshift(row);
   return row;
 }

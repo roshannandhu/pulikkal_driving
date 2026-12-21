@@ -1,4 +1,24 @@
-import type { AdminBranch, AuditEntry, Role } from '@pulikkal/shared';
+import {
+  addDays,
+  todayIST,
+  type AdminBranch,
+  type AuditEntry,
+  type ClassProgress,
+  type ClassStatus,
+  type Payment,
+  type PaymentStatus,
+  type Role,
+  type SettingsResponse,
+  type Staff,
+  type Student,
+  type StudentCategory,
+  type StudentDocument,
+  type StudentGender,
+  type StudentSafety,
+  type StudentStage,
+  type StudentStatus,
+  type Ref,
+} from '@pulikkal/shared';
 import type { MockDataSet } from './controls';
 
 export interface StoredUser {
@@ -17,6 +37,28 @@ export interface StoredUser {
 export interface BranchSeed {
   slug: string;
   name: string;
+  code_prefix: string;
+  students: Student[];
+  staff: Staff[];
+  settings: Required<SettingsResponse>;
+  payments: Payment[];
+  documents: StoredDocument[];
+  activity: AuditEntry[];
+  files: Map<string, Blob>;
+  counters: {
+    student: number;
+    receipt: number;
+  };
+  nextStudentId: number;
+  nextStaffId: number;
+  nextPaymentId: number;
+  nextDocumentId: number;
+  nextActivityId: number;
+}
+
+export interface StoredDocument extends StudentDocument {
+  student_id: number;
+  deleted_at: string | null;
 }
 
 export interface MockSeedData {
@@ -28,12 +70,488 @@ export interface MockSeedData {
 
 const SEED_TIMESTAMP = '2026-12-20T04:30:00Z';
 
+function computePaymentStatus(totalFeePaise: number, paidPaise: number): PaymentStatus {
+  if (totalFeePaise === 0) return 'no_fee';
+  if (paidPaise === 0) return 'pending';
+  if (paidPaise >= totalFeePaise) return 'paid';
+  return 'partial';
+}
+
+function computeClassStatus(completed: number, total: number): ClassStatus {
+  if (completed <= 0) return 'not_started';
+  if (completed >= total) return 'completed';
+  if (completed >= Math.ceil(total * 0.8)) return 'almost';
+  return 'in_progress';
+}
+
+function makeDefaultSettings(branchName: string, shortName: string): Required<SettingsResponse> {
+  return {
+    profile: {
+      name: branchName,
+      short_name: shortName,
+      address: '',
+      phone: '',
+    },
+    class_defaults: {
+      total_classes: 25,
+      hours_per_class: 4,
+    },
+    licence_classes: [
+      {
+        code: 'LMV',
+        label: 'LMV (Car)',
+        fee_licence_only_paise: 350000,
+        fee_learning_paise: 950000,
+        active: true,
+      },
+      {
+        code: 'MCWG',
+        label: 'MCWG (Two-wheeler)',
+        fee_licence_only_paise: 280000,
+        fee_learning_paise: 600000,
+        active: true,
+      },
+      {
+        code: 'LMV_MCWG',
+        label: 'LMV + MCWG',
+        fee_licence_only_paise: 450000,
+        fee_learning_paise: 1050000,
+        active: true,
+      },
+      {
+        code: 'HEAVY',
+        label: 'Heavy / Transport',
+        fee_licence_only_paise: 650000,
+        fee_learning_paise: 1400000,
+        active: true,
+      },
+      {
+        code: 'RENEWAL',
+        label: 'Renewal',
+        fee_licence_only_paise: 220000,
+        fee_learning_paise: 0,
+        active: true,
+      },
+    ],
+    fee_reminder: {
+      enabled: true,
+      days_before: [7, 3, 1],
+      send_time: '10:00',
+    },
+    safety_class: {
+      default_name: 'Road Safety Class',
+      default_place: '',
+      reminders: [
+        { days_before: 1, time: '18:00' },
+        { days_before: 0, time: '07:00' },
+      ],
+    },
+    welcome: {
+      send_on_enrol: true,
+      mock_test_link: 'https://play.google.com/store/apps/details?id=co.infotura.leads',
+    },
+    groups: {
+      name_pattern: '{branch} {gender} {month} {year}',
+      first_member_phone: '',
+    },
+  };
+}
+
+interface StudentSeedRow {
+  id: number;
+  name: string;
+  category: StudentCategory;
+  gender: StudentGender | null;
+  licence_class: string;
+  fee_paise: number;
+  paid_paise: number;
+  completed_classes: number | null;
+  total_classes: number | null;
+  instructor_id: number | null;
+  enrol_date: string;
+  learners_passed_on: string | null;
+  test_date: string | null;
+  stage: StudentStage;
+  status?: StudentStatus;
+  archived_at?: string | null;
+  archived_reason?: string | null;
+  wa_blocked?: boolean;
+  wa_invalid?: boolean;
+  group?: Ref | null;
+  safety?: StudentSafety;
+  whatsapp: string;
+  licence_app_no?: string | null;
+  notes?: string | null;
+}
+
+function buildBranchStudents(
+  prefix: string,
+  shortName: string,
+  today: string,
+  instructor1Name: string,
+  instructor2Name: string,
+): Student[] {
+  const boysGroup: Ref = { id: 1, name: `${shortName} Boys Dec 2026` };
+  const girlsGroup: Ref = { id: 2, name: `${shortName} Girls Dec 2026` };
+  const noSafety: StudentSafety = { state: 'none', date: null };
+  const tomorrowSafety: StudentSafety = { state: 'invited', date: addDays(today, 1) };
+
+  const names =
+    prefix === 'PLK'
+      ? [
+          'Aarav Nair',
+          'Rahul Menon',
+          'Ananya Krishnan',
+          'Meera Varma',
+          'Karthik Pillai',
+          'Sneha Thomas',
+          'Vishnu Raj',
+          'Devika S',
+          'Arjun Das',
+          'Fathima Beevi',
+          'Nikhil Babu',
+          'Roshan Kumar',
+        ]
+      : [
+          'Ashwin Nair',
+          'Midhun Menon',
+          'Lakshmi Krishnan',
+          'Gopika Varma',
+          'Sreejith Pillai',
+          'Arya Thomas',
+          'Adithyan Raj',
+          'Neha S',
+          'Sajin Das',
+          'Aysha Beevi',
+          'Jithin Babu',
+          'Abhinav Kumar',
+        ];
+
+  const rows: StudentSeedRow[] = [
+    {
+      id: 1,
+      name: names[0],
+      category: 'learning',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 1000000,
+      paid_paise: 0,
+      completed_classes: 0,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-12-01',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011201',
+    },
+    {
+      id: 2,
+      name: names[1],
+      category: 'learning',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 1000000,
+      paid_paise: 500000,
+      completed_classes: 12,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-10-15',
+      learners_passed_on: '2026-12-05',
+      test_date: null,
+      stage: 'learners_passed',
+      group: boysGroup,
+      safety: tomorrowSafety,
+      whatsapp: '9847011202',
+    },
+    {
+      id: 3,
+      name: names[2],
+      category: 'learning',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 950000,
+      paid_paise: 950000,
+      completed_classes: 24,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-10-10',
+      learners_passed_on: '2026-12-03',
+      test_date: addDays(today, 3),
+      stage: 'test_scheduled',
+      group: girlsGroup,
+      safety: tomorrowSafety,
+      whatsapp: '9847011203',
+    },
+    {
+      id: 4,
+      name: names[3],
+      category: 'learning',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 950000,
+      paid_paise: 400000,
+      completed_classes: 25,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-09-20',
+      learners_passed_on: '2026-11-10',
+      test_date: addDays(today, 7),
+      stage: 'test_scheduled',
+      group: girlsGroup,
+      safety: { state: 'attended', date: '2026-12-13' },
+      whatsapp: '9847011204',
+    },
+    {
+      id: 5,
+      name: names[4],
+      category: 'licence_only',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 350000,
+      paid_paise: 0,
+      completed_classes: null,
+      total_classes: null,
+      instructor_id: null,
+      enrol_date: '2026-10-05',
+      learners_passed_on: '2026-11-12',
+      test_date: addDays(today, 1),
+      stage: 'test_scheduled',
+      whatsapp: '9847011205',
+    },
+    {
+      id: 6,
+      name: names[5],
+      category: 'licence_only',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 350000,
+      paid_paise: 350000,
+      completed_classes: null,
+      total_classes: null,
+      instructor_id: null,
+      enrol_date: '2026-11-01',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011206',
+    },
+    {
+      id: 7,
+      name: names[6],
+      category: 'learning',
+      gender: 'male',
+      licence_class: 'LMV_MCWG',
+      fee_paise: 1050000,
+      paid_paise: 200000,
+      completed_classes: 5,
+      total_classes: 25,
+      instructor_id: 2,
+      enrol_date: '2026-11-10',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011207',
+    },
+    {
+      id: 8,
+      name: names[7],
+      category: 'learning',
+      gender: null,
+      licence_class: 'LMV',
+      fee_paise: 950000,
+      paid_paise: 0,
+      completed_classes: 0,
+      total_classes: 25,
+      instructor_id: null,
+      enrol_date: '2026-11-15',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011208',
+    },
+    {
+      id: 9,
+      name: names[8],
+      category: 'licence_only',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 350000,
+      paid_paise: 200000,
+      completed_classes: null,
+      total_classes: null,
+      instructor_id: null,
+      enrol_date: '2026-09-01',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      status: 'archived',
+      archived_at: '2026-11-20T05:00:00Z',
+      archived_reason: 'Moved out of town',
+      whatsapp: '9847011209',
+    },
+    {
+      id: 10,
+      name: names[9],
+      category: 'learning',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 950000,
+      paid_paise: 100000,
+      completed_classes: 3,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-11-05',
+      learners_passed_on: null,
+      test_date: addDays(today, 3),
+      stage: 'test_scheduled',
+      wa_blocked: true,
+      whatsapp: '9847011210',
+    },
+    {
+      id: 11,
+      name: names[10],
+      category: 'licence_only',
+      gender: 'male',
+      licence_class: 'MCWG',
+      fee_paise: 280000,
+      paid_paise: 0,
+      completed_classes: null,
+      total_classes: null,
+      instructor_id: null,
+      enrol_date: '2026-11-25',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      wa_invalid: true,
+      whatsapp: '9847011211',
+    },
+    {
+      id: 12,
+      name: names[11],
+      category: 'learning',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 1000000,
+      paid_paise: 600000,
+      completed_classes: 0,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-12-01',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011212',
+    },
+  ];
+
+  return rows.map((row) => {
+    const classes: ClassProgress | null =
+      row.category === 'learning' && row.total_classes !== null && row.completed_classes !== null
+        ? {
+            total_classes: row.total_classes,
+            hours_per_class: 4,
+            completed_classes: row.completed_classes,
+            class_status: computeClassStatus(row.completed_classes, row.total_classes),
+          }
+        : null;
+
+    const instructor: Ref | null =
+      row.instructor_id === 1
+        ? { id: 1, name: instructor1Name }
+        : row.instructor_id === 2
+          ? { id: 2, name: instructor2Name }
+          : null;
+
+    return {
+      id: row.id,
+      code: `${prefix}-${String(row.id).padStart(5, '0')}`,
+      category: row.category,
+      name: row.name,
+      whatsapp: row.whatsapp,
+      alt_phone: null,
+      gender: row.gender,
+      dob: null,
+      address: null,
+      licence_class: row.licence_class,
+      licence_app_no: row.licence_app_no ?? null,
+      stage: row.stage,
+      enrol_date: row.enrol_date,
+      learners_passed_on: row.learners_passed_on,
+      test_date: row.test_date,
+      instructor,
+      money: {
+        total_fee_paise: row.fee_paise,
+        paid_paise: row.paid_paise,
+        balance_paise: Math.max(0, row.fee_paise - row.paid_paise),
+        payment_status: computePaymentStatus(row.fee_paise, row.paid_paise),
+      },
+      classes,
+      wa_blocked: row.wa_blocked ?? false,
+      wa_invalid: row.wa_invalid ?? false,
+      notes: row.notes ?? null,
+      status: row.status ?? 'active',
+      archived_at: row.archived_at ?? null,
+      archived_reason: row.archived_reason ?? null,
+      group: row.group ?? null,
+      safety: row.safety ?? noSafety,
+      created_at: SEED_TIMESTAMP,
+      created_by_name: 'Priya',
+    };
+  });
+}
+
+function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
+  const result: Staff[] = [];
+  const usedIds = new Set<number>();
+
+  for (const user of users) {
+    if (user.branch_id === branchId && user.staff_id !== null) {
+      usedIds.add(user.staff_id);
+      result.push({
+        id: user.staff_id,
+        name: user.name,
+        phone: branchId === 1 ? '9847000101' : '9847000201',
+        designation: 'Instructor',
+        is_instructor: true,
+        monthly_salary_paise: 1800000,
+        join_date: '2026-08-10',
+        address: null,
+        notes: null,
+        user_id: user.id,
+        active: true,
+      });
+    }
+  }
+
+  let sureshId = 2;
+  while (usedIds.has(sureshId)) sureshId += 1;
+  result.push({
+    id: sureshId,
+    name: 'Suresh',
+    phone: branchId === 1 ? '9847000102' : '9847000202',
+    designation: 'Instructor',
+    is_instructor: true,
+    monthly_salary_paise: 1600000,
+    join_date: '2026-09-01',
+    address: null,
+    notes: null,
+    user_id: null,
+    active: true,
+  });
+
+  return result.sort((a, b) => a.id - b.id);
+}
+
 /**
  * Builds the three data sets of docs/17 §2.5 from docs/13 §2.
- * In Stage F02 these hold central branches, users, and central audit entries.
- * Later stages extend branchStores when student, class, payment, WA, group, safety, and money schemas arrive.
  */
-export function buildSeedData(dataset: MockDataSet): MockSeedData {
+export function buildSeedData(
+  dataset: MockDataSet,
+  clock: () => Date = () => new Date(SEED_TIMESTAMP),
+): MockSeedData {
+  const today = todayIST(clock());
+
   const branches: AdminBranch[] = [
     {
       id: 1,
@@ -166,13 +684,93 @@ export function buildSeedData(dataset: MockDataSet): MockSeedData {
           },
         ];
 
+  const pulikkalStaff = buildBranchStaff(users, 1);
+  const branch2Staff = buildBranchStaff(users, 2);
+
+  const pulikkalStudents =
+    dataset === 'empty'
+      ? []
+      : buildBranchStudents('PLK', 'Pulikkal', today, pulikkalStaff[0].name, pulikkalStaff[1].name);
+  const branch2Students =
+    dataset === 'empty'
+      ? []
+      : buildBranchStudents('PM2', 'Branch 2', today, branch2Staff[0].name, branch2Staff[1].name);
+
   return {
     branches,
     users,
     adminAudit,
     branchStores: {
-      pulikkal: { slug: 'pulikkal', name: 'Pulikkal Motor Driving School' },
-      branch2: { slug: 'branch2', name: 'Pulikkal Motor Driving School, Branch 2' },
+      pulikkal: {
+        slug: 'pulikkal',
+        name: 'Pulikkal Motor Driving School',
+        code_prefix: 'PLK',
+        students: pulikkalStudents,
+        staff: pulikkalStaff,
+        settings: makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal'),
+        payments: [],
+        documents: [],
+        activity: [],
+        files: new Map(),
+        counters: {
+          student: pulikkalStudents.length,
+          receipt: 0,
+        },
+        nextStudentId: pulikkalStudents.length + 1,
+        nextStaffId: pulikkalStaff.length + 1,
+        nextPaymentId: 1,
+        nextDocumentId: 1,
+        nextActivityId: 1,
+      },
+      branch2: {
+        slug: 'branch2',
+        name: 'Pulikkal Motor Driving School, Branch 2',
+        code_prefix: 'PM2',
+        students: branch2Students,
+        staff: branch2Staff,
+        settings: makeDefaultSettings('Pulikkal Motor Driving School, Branch 2', 'Branch 2'),
+        payments: [],
+        documents: [],
+        activity: [],
+        files: new Map(),
+        counters: {
+          student: branch2Students.length,
+          receipt: 0,
+        },
+        nextStudentId: branch2Students.length + 1,
+        nextStaffId: branch2Staff.length + 1,
+        nextPaymentId: 1,
+        nextDocumentId: 1,
+        nextActivityId: 1,
+      },
     },
+  };
+}
+
+export function createEmptyBranchStore(branch: {
+  slug: string;
+  name: string;
+  code_prefix: string;
+}): BranchSeed {
+  return {
+    slug: branch.slug,
+    name: branch.name,
+    code_prefix: branch.code_prefix,
+    students: [],
+    staff: [],
+    settings: makeDefaultSettings(branch.name, branch.slug),
+    payments: [],
+    documents: [],
+    activity: [],
+    files: new Map(),
+    counters: {
+      student: 0,
+      receipt: 0,
+    },
+    nextStudentId: 1,
+    nextStaffId: 1,
+    nextPaymentId: 1,
+    nextDocumentId: 1,
+    nextActivityId: 1,
   };
 }

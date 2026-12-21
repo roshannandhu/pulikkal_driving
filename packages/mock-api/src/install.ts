@@ -68,19 +68,28 @@ export function installMockApi(options?: InstallMockApiOptions): () => void {
       query[key] = value;
     });
 
-    let rawBody: string | undefined;
-    if (typeof init?.body === 'string') {
-      rawBody = init.body;
-    } else if (init?.body === undefined && input instanceof Request && method !== 'GET' && method !== 'HEAD') {
-      rawBody = await input.clone().text();
-    }
-
     let body: unknown = undefined;
-    if (rawBody !== undefined && rawBody.length > 0) {
-      try {
-        body = JSON.parse(rawBody);
-      } catch {
-        body = rawBody;
+    if (init?.body instanceof FormData) {
+      body = init.body;
+    } else {
+      let rawBody: string | undefined;
+      if (typeof init?.body === 'string') {
+        rawBody = init.body;
+      } else if (init?.body === undefined && input instanceof Request && method !== 'GET' && method !== 'HEAD') {
+        const contentType = input.headers.get('content-type') ?? '';
+        if (contentType.includes('multipart/form-data')) {
+          body = await input.clone().formData();
+        } else {
+          rawBody = await input.clone().text();
+        }
+      }
+
+      if (rawBody !== undefined && rawBody.length > 0) {
+        try {
+          body = JSON.parse(rawBody);
+        } catch {
+          body = rawBody;
+        }
       }
     }
 
@@ -94,6 +103,13 @@ export function installMockApi(options?: InstallMockApiOptions): () => void {
 
     if (answer.status === 204) {
       return new Response(null, { status: 204, headers: answer.headers });
+    }
+
+    if (answer.body instanceof Blob) {
+      return new Response(answer.body, {
+        status: answer.status,
+        headers: answer.headers,
+      });
     }
 
     return new Response(JSON.stringify(answer.body), {

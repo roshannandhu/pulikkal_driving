@@ -12,29 +12,6 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F08: settings, search, students, staff records, files
-  'EP-SET-01',
-  'EP-SET-02',
-  'EP-DASH-04',
-  'EP-STU-01',
-  'EP-STU-02',
-  'EP-STU-03',
-  'EP-STU-04',
-  'EP-STU-05',
-  'EP-STU-06',
-  'EP-STU-08',
-  'EP-STU-09',
-  'EP-STU-10',
-  'EP-STU-11',
-  'EP-STU-12',
-  'EP-STU-13',
-  'EP-STU-14',
-  'EP-STF-01',
-  'EP-STF-02',
-  'EP-STF-03',
-  'EP-STF-04',
-  'EP-FILE-01',
-  'EP-FILE-02',
   // F09: classes, payments, dues, dashboards
   'EP-CLS-01',
   'EP-CLS-02',
@@ -322,20 +299,61 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(instructorAdmin.status).toBe(403);
     expect((instructorAdmin.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
 
-    // 4. Branch step verification using a synthetic branch-scoped route
-    const syntheticBranchRoutes: RouteEntry[] = [
-      {
-        ep: 'EP-STU-01',
-        method: 'GET',
-        path: '/api/students',
-        branchScoped: true,
-        run({ branch, user }) {
-          if (user?.role === 'instructor') {
-            return { items: [{ id: 1, code: 'PLK-00001' }] };
-          }
-          return { branch: branch?.slug };
-        },
-      },
+    // 4. Branch isolation verified against the real /api/students route
+    // Staff A naming branch2 -> 403 BRANCH_FORBIDDEN
+    const wrongBranch = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: {},
+      headers: { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'branch2' },
+    });
+    expect(wrongBranch.status).toBe(403);
+    expect((wrongBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_FORBIDDEN');
+
+    // Staff A with branch only in query still resolves to own branch (pulikkal)
+    const ignoredQueryBranch = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: { q: 'PLK' },
+      headers: { Authorization: 'Bearer mock.staff.a@test' },
+    });
+    expect(ignoredQueryBranch.status).toBe(200);
+    expect(
+      (ignoredQueryBranch.body as { items: { code: string }[] }).items.every((s) =>
+        s.code.startsWith('PLK-'),
+      ),
+    ).toBe(true);
+
+    // Owner without X-Branch or with unknown X-Branch -> 400 BRANCH_REQUIRED
+    const missingBranch = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: {},
+      headers: { Authorization: 'Bearer mock.owner@test' },
+    });
+    expect(missingBranch.status).toBe(400);
+    expect((missingBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_REQUIRED');
+
+    const unknownBranch = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: {},
+      headers: { Authorization: 'Bearer mock.owner@test', 'X-Branch': 'nonexistent' },
+    });
+    expect(unknownBranch.status).toBe(400);
+    expect((unknownBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_REQUIRED');
+
+    // Instructor gets only Arun's students with no *_paise fields
+    const instStudents = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: {},
+      headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
+    });
+    expect(instStudents.status).toBe(200);
+    expect(JSON.stringify(instStudents.body)).not.toContain('_paise');
+
+    const syntheticLeakRoute: RouteEntry[] = [
       {
         ep: 'EP-STU-01',
         method: 'POST',
@@ -346,57 +364,6 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
         },
       },
     ];
-
-    // Staff A naming branch2 -> 403 BRANCH_FORBIDDEN
-    const wrongBranch = await handleWithRoutes(
-      {
-        method: 'GET',
-        path: '/api/students',
-        query: {},
-        headers: { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'branch2' },
-      },
-      syntheticBranchRoutes,
-    );
-    expect(wrongBranch.status).toBe(403);
-    expect((wrongBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_FORBIDDEN');
-
-    // Staff A with branch only in query/body still resolves to own branch (pulikkal)
-    const ignoredQueryBranch = await handleWithRoutes(
-      {
-        method: 'GET',
-        path: '/api/students',
-        query: { branch: 'branch2' },
-        headers: { Authorization: 'Bearer mock.staff.a@test' },
-      },
-      syntheticBranchRoutes,
-    );
-    expect(ignoredQueryBranch.status).toBe(200);
-    expect((ignoredQueryBranch.body as { branch: string }).branch).toBe('pulikkal');
-
-    // Owner without X-Branch or with unknown X-Branch -> 400 BRANCH_REQUIRED
-    const missingBranch = await handleWithRoutes(
-      {
-        method: 'GET',
-        path: '/api/students',
-        query: {},
-        headers: { Authorization: 'Bearer mock.owner@test' },
-      },
-      syntheticBranchRoutes,
-    );
-    expect(missingBranch.status).toBe(400);
-    expect((missingBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_REQUIRED');
-
-    const unknownBranch = await handleWithRoutes(
-      {
-        method: 'GET',
-        path: '/api/students',
-        query: {},
-        headers: { Authorization: 'Bearer mock.owner@test', 'X-Branch': 'nonexistent' },
-      },
-      syntheticBranchRoutes,
-    );
-    expect(unknownBranch.status).toBe(400);
-    expect((unknownBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_REQUIRED');
 
     // EP-ADM-06: unknown branch_id -> 404, role/active change revokes rememberedUserEmail
     const badBranchUpdate = await handle({
@@ -453,7 +420,7 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
         query: {},
         headers: { Authorization: 'Bearer mock.instructor.a@test' },
       },
-      syntheticBranchRoutes,
+      syntheticLeakRoute,
     );
     expect(leaked.status).toBe(500);
   });

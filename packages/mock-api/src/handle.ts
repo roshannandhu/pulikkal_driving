@@ -19,9 +19,41 @@ function getHeader(headers: Record<string, string>, name: string): string | unde
   return undefined;
 }
 
-function matchPath(pattern: string, path: string): Record<string, string> | null {
+export function matchPath(pattern: string, path: string): Record<string, string> | null {
   const patternParts = pattern.split('/').filter(Boolean);
   const pathParts = path.split('/').filter(Boolean);
+
+  const lastPattern = patternParts[patternParts.length - 1];
+  if (lastPattern?.startsWith('*')) {
+    const prefixLen = patternParts.length - 1;
+    if (pathParts.length < prefixLen) return null;
+    const params: Record<string, string> = {};
+    for (let i = 0; i < prefixLen; i++) {
+      const p = patternParts[i];
+      let actual: string;
+      try {
+        actual = decodeURIComponent(pathParts[i]);
+      } catch {
+        return null;
+      }
+      if (p.startsWith(':')) {
+        params[p.slice(1)] = actual;
+      } else if (p !== actual) {
+        return null;
+      }
+    }
+    const restParts: string[] = [];
+    for (let i = prefixLen; i < pathParts.length; i++) {
+      try {
+        restParts.push(decodeURIComponent(pathParts[i]));
+      } catch {
+        return null;
+      }
+    }
+    params[lastPattern.slice(1)] = restParts.join('/');
+    return params;
+  }
+
   if (patternParts.length !== pathParts.length) return null;
 
   const params: Record<string, string> = {};
@@ -296,8 +328,16 @@ export async function handleWithRoutes(
     }
   }
 
-  if (matchedRoute.response) {
+  if (matchedRoute.response && !(output instanceof Blob)) {
     matchedRoute.response.parse(output);
+  }
+
+  if (output instanceof Blob) {
+    return {
+      status: matchedRoute.status ?? 200,
+      headers: { 'Content-Type': output.type || 'application/octet-stream' },
+      body: output,
+    };
   }
 
   return {
