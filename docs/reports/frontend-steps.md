@@ -22,13 +22,13 @@ A step marked ★ is hard for a small model.
 
 ## F08 · Students, import and branch settings
 
-- [ ] F08-S01 · Schemas and client functions: student shapes, list, add, edit, archive, search
-- [ ] F08-S02 · Schemas and client functions: test dates, import, documents, history
-- [ ] F08-S03 · Schemas and client functions: settings, staff records, files
+- [x] F08-S01 · Schemas and client functions: student shapes, list, add, edit, archive, search — 2026-12-21
+- [x] F08-S02 · Schemas and client functions: test dates, import, documents, history — 2026-12-21
+- [x] F08-S03 · Schemas and client functions: settings, staff records, files — 2026-12-21
 - [ ] F08-S04 ★ · Mock data: the sample students, staff and settings of both branches
 - [ ] F08-S05 · Mock routes: students list, add, read, edit, archive, restore, search
 - [ ] F08-S06 · Mock routes: test date, import, documents, history, settings, staff, files
-- [ ] F08-S07 · CSV reading, header matching and CSV writing
+- [x] F08-S07 · CSV reading, header matching and CSV writing — 2026-12-21
 - [ ] F08-S08 · Reading a chosen .csv or .xlsx file into rows
 - [ ] F08-S09 · SCR-STUDENTS, part 1: the list, its filters and its three states
 - [ ] F08-S10 · SCR-STUDENTS, part 2: ticking rows and the selection bar

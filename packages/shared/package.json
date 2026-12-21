@@ -8,6 +8,7 @@
     "./money": "./src/money.ts",
     "./phone": "./src/phone.ts",
     "./dates": "./src/dates.ts",
+    "./csv": "./src/csv.ts",
     "./tokens": "./src/tokens.ts",
     "./permissions": "./src/permissions.ts",
     "./client": "./src/client.ts",
@@ -16,6 +17,11 @@
     "./schemas/common": "./src/schemas/common.ts",
     "./schemas/auth": "./src/schemas/auth.ts",
     "./schemas/admin": "./src/schemas/admin.ts",
+    "./schemas/payments": "./src/schemas/payments.ts",
+    "./schemas/students": "./src/schemas/students.ts",
+    "./schemas/settings": "./src/schemas/settings.ts",
+    "./schemas/staff": "./src/schemas/staff.ts",
+    "./schemas/files": "./src/schemas/files.ts",
     "./template-defaults": "./src/template-defaults.ts"
   },
   "scripts": {

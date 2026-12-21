@@ -137,4 +137,61 @@ describe('typed API client (P0-T08)', () => {
     expect(url).toBe('/api/test/session');
     expect((init.headers as Record<string, string>)['X-Requested-With']).toBe('pulikkal');
   });
+
+  it('sends student, settings, staff, search, and multipart file requests properly (P2-T01)', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/settings')) {
+        return jsonResponse({
+          profile: {
+            name: 'Pulikkal Motor Driving School',
+            short_name: 'Pulikkal',
+            address: '',
+            phone: '',
+          },
+          class_defaults: { total_classes: 25, hours_per_class: 4 },
+        });
+      }
+      if (url.startsWith('/api/search')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/files') {
+        return jsonResponse({ key: 'document/2026/12/a.jpg', mime: 'image/jpeg', size_bytes: 5 });
+      }
+      if (url.startsWith('/api/files/')) {
+        return new Response(new Blob(['hello'], { type: 'text/plain' }), { status: 200 });
+      }
+      if (url.includes('/documents/')) {
+        return new Response(null, { status: 204 });
+      }
+      if (url.startsWith('/api/staff')) {
+        return jsonResponse({ items: [] });
+      }
+      return jsonResponse({ items: [], next_cursor: null });
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    await client.epSet01();
+    await client.epDash04({ q: 'pri' });
+    await client.epStu01({ category: 'learning', limit: '50' });
+    await client.epStf01({ instructors: '1' });
+    await client.epStu13(2, 9);
+
+    const fileBlob = new Blob(['hello'], { type: 'image/jpeg' });
+    const uploaded = await client.epFile01(fileBlob, 'document', 'id.jpg');
+    expect(uploaded.key).toBe('document/2026/12/a.jpg');
+
+    const uploadCall = mockFetch.mock.calls.find(([u]) => String(u) === '/api/files') as unknown as [
+      string,
+      RequestInit,
+    ];
+    const uploadInit = uploadCall[1];
+    expect(uploadInit.body).toBeInstanceOf(FormData);
+    expect((uploadInit.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+
+    const downloaded = await client.epFile02('document/2026/12/a.jpg');
+    expect(downloaded).toBeInstanceOf(Blob);
+    expect(downloaded.size).toBe(5);
+  });
 });

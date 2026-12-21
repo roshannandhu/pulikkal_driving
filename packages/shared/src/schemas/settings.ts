@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import { cleanIndianPhone, isValidIndianPhone } from '../phone';
+
+const timeHHMMSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected time in HH:MM');
+
+export const settingKeySchema = z.enum([
+  'profile',
+  'class_defaults',
+  'licence_classes',
+  'fee_reminder',
+  'safety_class',
+  'welcome',
+  'groups',
+]);
+
+export const profileSettingSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    short_name: z.string().trim().min(2).max(20),
+    address: z.string().trim().max(200),
+    phone: z
+      .string()
+      .trim()
+      .refine(
+        (v) => v === '' || /^\+?[\d\s]{6,20}$/.test(v) && v.replace(/\D/g, '').length >= 6 && v.replace(/\D/g, '').length <= 15,
+        'Enter a phone number (6 to 15 digits; spaces and + are allowed).',
+      ),
+  })
+  .strict();
+
+export const classDefaultsSettingSchema = z
+  .object({
+    total_classes: z.number().int().min(1).max(100),
+    hours_per_class: z.number().int().min(1).max(12),
+  })
+  .strict();
+
+export const licenceClassItemSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9_]{2,12}$/, 'Use 2 to 12 capital letters, digits or underscores.'),
+    label: z.string().trim().min(2).max(40),
+    fee_licence_only_paise: z.number().int().min(0).max(100_000_000),
+    fee_learning_paise: z.number().int().min(0).max(100_000_000),
+    active: z.boolean(),
+  })
+  .strict();
+
+export const licenceClassesSettingSchema = z
+  .array(licenceClassItemSchema)
+  .min(1)
+  .superRefine((items, ctx) => {
+    const seen = new Set<string>();
+    let activeCount = 0;
+    items.forEach((item, idx) => {
+      if (seen.has(item.code)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [idx, 'code'],
+          message: 'Each code can be used only once.',
+        });
+      }
+      seen.add(item.code);
+      if (item.active) activeCount += 1;
+    });
+    if (activeCount === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Keep at least one class active.',
+      });
+    }
+  });
+
+export const feeReminderSettingSchema = z
+  .object({
+    enabled: z.boolean(),
+    days_before: z
+      .array(z.number().int().min(0).max(30))
+      .max(5)
+      .refine((arr) => new Set(arr).size === arr.length, 'Each day can be listed only once.'),
+    send_time: timeHHMMSchema,
+  })
+  .strict();
+
+export const reminderItemSchema = z
+  .object({
+    days_before: z.number().int().min(0).max(7),
+    time: timeHHMMSchema,
+  })
+  .strict();
+
+export const safetyClassSettingSchema = z
+  .object({
+    default_name: z.string().trim().min(2).max(60),
+    default_place: z.string().trim().max(200),
+    reminders: z.array(reminderItemSchema).max(4),
+  })
+  .strict();
+
+export const welcomeSettingSchema = z
+  .object({
+    send_on_enrol: z.boolean(),
+    mock_test_link: z
+      .string()
+      .trim()
+      .max(200)
+      .refine(
+        (v) => v === '' || v.startsWith('https://'),
+        'Enter an https:// link or leave it empty.',
+      ),
+  })
+  .strict();
+
+export const groupsSettingSchema = z
+  .object({
+    name_pattern: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .refine((v) => v.includes('{gender}'), 'Pattern must contain {gender}.'),
+    first_member_phone: z
+      .string()
+      .trim()
+      .refine(
+        (v) => v === '' || isValidIndianPhone(cleanIndianPhone(v)),
+        'Enter a valid Indian mobile number or leave it empty.',
+      ),
+  })
+  .strict();
+
+export const settingValueSchemas = {
+  profile: profileSettingSchema,
+  class_defaults: classDefaultsSettingSchema,
+  licence_classes: licenceClassesSettingSchema,
+  fee_reminder: feeReminderSettingSchema,
+  safety_class: safetyClassSettingSchema,
+  welcome: welcomeSettingSchema,
+  groups: groupsSettingSchema,
+} as const;
+
+export const settingsResponseSchema = z
+  .object({
+    profile: profileSettingSchema,
+    class_defaults: classDefaultsSettingSchema,
+    licence_classes: licenceClassesSettingSchema.optional(),
+    fee_reminder: feeReminderSettingSchema.optional(),
+    safety_class: safetyClassSettingSchema.optional(),
+    welcome: welcomeSettingSchema.optional(),
+    groups: groupsSettingSchema.optional(),
+  })
+  .strict();

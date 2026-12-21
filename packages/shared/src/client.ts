@@ -13,6 +13,27 @@ import {
   publicBranchResponseSchema,
 } from './schemas/auth';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
+import { fileUploadResponseSchema } from './schemas/files';
+import { settingsResponseSchema, settingValueSchemas } from './schemas/settings';
+import {
+  staffDetailResponseSchema,
+  staffListResponseSchema,
+  staffSchema,
+} from './schemas/staff';
+import {
+  bulkCommitResponseSchema,
+  bulkValidateResponseSchema,
+  createStudentResponseSchema,
+  learnersPassedResponseSchema,
+  searchResponseSchema,
+  studentDetailResponseSchema,
+  studentDocumentSchema,
+  studentDocumentsListResponseSchema,
+  studentHistoryListResponseSchema,
+  studentStaffResponseSchema,
+  studentsListResponseSchema,
+  testDateResponseSchema,
+} from './schemas/students';
 import type {
   AdminAuditListResponse,
   AdminAuditQuery,
@@ -24,13 +45,46 @@ import type {
   AdminUpdateUserRequest,
   AdminUsersListResponse,
   AdminUsersQuery,
+  ArchiveStudentRequest,
   AuthGoogleRequest,
   AuthGoogleResponse,
+  BulkCommitRequest,
+  BulkCommitResponse,
+  BulkValidateRequest,
+  BulkValidateResponse,
   ClientKind,
   ConfirmItem,
+  CreateStaffRequest,
+  CreateStudentDocumentRequest,
+  CreateStudentRequest,
+  CreateStudentResponse,
+  FilePurpose,
+  FileUploadResponse,
   HealthResponse,
+  LearnersPassedRequest,
+  LearnersPassedResponse,
   MeResponse,
   PublicBranchResponse,
+  SearchQuery,
+  SearchResponse,
+  SettingKey,
+  SettingsResponse,
+  SettingValueMap,
+  Staff,
+  StaffDetailResponse,
+  StaffListResponse,
+  StaffQuery,
+  StudentDetailResponse,
+  StudentDocument,
+  StudentDocumentsListResponse,
+  StudentHistoryListResponse,
+  StudentsListResponse,
+  StudentsQuery,
+  StudentStaffResponse,
+  TestDateRequest,
+  TestDateResponse,
+  UpdateStaffRequest,
+  UpdateStudentRequest,
   User,
 } from './types';
 
@@ -132,6 +186,8 @@ export function createApiClient(options: ApiClientOptions) {
     path: string;
     query?: Record<string, string | number | boolean | undefined>;
     body?: unknown;
+    formData?: FormData;
+    asBlob?: boolean;
     schema?: z.ZodType<T>;
     requestOptions?: RequestOptions;
     allowNoContent?: boolean;
@@ -172,7 +228,9 @@ export function createApiClient(options: ApiClientOptions) {
       init.credentials = 'include';
     }
 
-    if (args.body !== undefined) {
+    if (args.formData !== undefined) {
+      init.body = args.formData;
+    } else if (args.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(args.body);
     }
@@ -187,6 +245,10 @@ export function createApiClient(options: ApiClientOptions) {
         payload = null;
       }
       throw buildApiErrorFromPayload(res.status, payload);
+    }
+
+    if (args.asBlob) {
+      return (await res.blob()) as T;
     }
 
     if (args.allowNoContent || res.status === 204) {
@@ -321,6 +383,264 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/admin/audit',
         query,
         schema: adminAuditListResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Settings and search (docs/05 §7)
+    epSet01(requestOptions?: RequestOptions): Promise<SettingsResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/settings',
+        schema: settingsResponseSchema,
+        requestOptions,
+      });
+    },
+    epSet02<K extends SettingKey>(
+      key: K,
+      value: SettingValueMap[K],
+      requestOptions?: RequestOptions,
+    ): Promise<SettingValueMap[K]> {
+      return request({
+        method: 'PUT',
+        path: `/api/settings/${key}`,
+        body: value,
+        schema: settingValueSchemas[key] as unknown as z.ZodType<SettingValueMap[K]>,
+        requestOptions,
+      });
+    },
+    epDash04(query: SearchQuery, requestOptions?: RequestOptions): Promise<SearchResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/search',
+        query,
+        schema: searchResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Students (docs/05 §8)
+    epStu01(
+      query?: StudentsQuery,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentsListResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/students',
+        query,
+        schema: studentsListResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu02(
+      body: CreateStudentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<CreateStudentResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students',
+        body,
+        schema: createStudentResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu03(id: number, requestOptions?: RequestOptions): Promise<StudentDetailResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/students/${id}`,
+        schema: studentDetailResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu04(
+      id: number,
+      body: UpdateStudentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentStaffResponse> {
+      return request({
+        method: 'PATCH',
+        path: `/api/students/${id}`,
+        body,
+        schema: studentStaffResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu05(
+      id: number,
+      body: ArchiveStudentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentStaffResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/archive`,
+        body,
+        schema: studentStaffResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu06(id: number, requestOptions?: RequestOptions): Promise<StudentStaffResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/restore`,
+        schema: studentStaffResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu07(
+      body: LearnersPassedRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<LearnersPassedResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/learners-passed',
+        body,
+        schema: learnersPassedResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu08(body: TestDateRequest, requestOptions?: RequestOptions): Promise<TestDateResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/test-date',
+        body,
+        schema: testDateResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu09(
+      body: BulkValidateRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<BulkValidateResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/bulk/validate',
+        body,
+        schema: bulkValidateResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu10(
+      body: BulkCommitRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<BulkCommitResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/bulk/commit',
+        body,
+        schema: bulkCommitResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu11(
+      id: number,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentDocumentsListResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/students/${id}/documents`,
+        schema: studentDocumentsListResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu12(
+      id: number,
+      body: CreateStudentDocumentRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentDocument> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/documents`,
+        body,
+        schema: studentDocumentSchema,
+        requestOptions,
+      });
+    },
+    epStu13(id: number, docId: number, requestOptions?: RequestOptions): Promise<void> {
+      return request({
+        method: 'DELETE',
+        path: `/api/students/${id}/documents/${docId}`,
+        allowNoContent: true,
+        requestOptions,
+      });
+    },
+    epStu14(
+      id: number,
+      query?: { cursor?: string },
+      requestOptions?: RequestOptions,
+    ): Promise<StudentHistoryListResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/students/${id}/history`,
+        query,
+        schema: studentHistoryListResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Staff records (docs/05 §14; salary endpoints come in Stage F12)
+    epStf01(query?: StaffQuery, requestOptions?: RequestOptions): Promise<StaffListResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/staff',
+        query,
+        schema: staffListResponseSchema,
+        requestOptions,
+      });
+    },
+    epStf02(body: CreateStaffRequest, requestOptions?: RequestOptions): Promise<Staff> {
+      return request({
+        method: 'POST',
+        path: '/api/staff',
+        body,
+        schema: staffSchema,
+        requestOptions,
+      });
+    },
+    epStf03(id: number, requestOptions?: RequestOptions): Promise<StaffDetailResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/staff/${id}`,
+        schema: staffDetailResponseSchema,
+        requestOptions,
+      });
+    },
+    epStf04(
+      id: number,
+      body: UpdateStaffRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<Staff> {
+      return request({
+        method: 'PATCH',
+        path: `/api/staff/${id}`,
+        body,
+        schema: staffSchema,
+        requestOptions,
+      });
+    },
+
+    // Files (docs/05 §17)
+    epFile01(
+      file: Blob,
+      purpose: FilePurpose,
+      fileName: string,
+      requestOptions?: RequestOptions,
+    ): Promise<FileUploadResponse> {
+      const formData = new FormData();
+      formData.append('file', file, fileName);
+      formData.append('purpose', purpose);
+      return request({
+        method: 'POST',
+        path: '/api/files',
+        formData,
+        schema: fileUploadResponseSchema,
+        requestOptions,
+      });
+    },
+    epFile02(key: string, requestOptions?: RequestOptions): Promise<Blob> {
+      return request({
+        method: 'GET',
+        path: `/api/files/${key}`,
+        asBlob: true,
         requestOptions,
       });
     },

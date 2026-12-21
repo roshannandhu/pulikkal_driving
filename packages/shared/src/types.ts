@@ -71,4 +71,155 @@ export type AdminUsersListResponse = z.infer<typeof adminUsersListResponseSchema
 export type AdminCreateUserRequest = z.infer<typeof adminCreateUserRequestSchema>;
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserRequestSchema>;
 export type AdminAuditQuery = z.infer<typeof adminAuditQuerySchema>;
+import type { filePurposeSchema, fileUploadResponseSchema } from './schemas/files';
+import type { paymentKindSchema, paymentSchema } from './schemas/payments';
+import type {
+  classDefaultsSettingSchema,
+  feeReminderSettingSchema,
+  groupsSettingSchema,
+  licenceClassItemSchema,
+  licenceClassesSettingSchema,
+  profileSettingSchema,
+  reminderItemSchema,
+  safetyClassSettingSchema,
+  settingKeySchema,
+  settingsResponseSchema,
+  welcomeSettingSchema,
+} from './schemas/settings';
+import type {
+  createStaffRequestSchema,
+  staffDetailResponseSchema,
+  staffListItemSchema,
+  staffListResponseSchema,
+  staffLoginInfoSchema,
+  staffQuerySchema,
+  staffSchema,
+  updateStaffRequestSchema,
+} from './schemas/staff';
+import type {
+  archiveStudentRequestSchema,
+  bulkCommitRequestSchema,
+  bulkCommitResponseSchema,
+  bulkValidateRequestSchema,
+  bulkValidateResponseSchema,
+  classProgressSchema,
+  classStatusSchema,
+  createStudentDocumentRequestSchema,
+  createStudentRequestSchema,
+  createStudentResponseSchema,
+  documentKindSchema,
+  estimateSchema,
+  importRowSchema,
+  importRowStatusSchema,
+  initialPaymentRequestSchema,
+  learnersPassedRequestSchema,
+  learnersPassedResponseSchema,
+  messageResultSchema,
+  paymentStatusSchema,
+  queuedSchema,
+  searchQuerySchema,
+  searchResponseSchema,
+  searchResultItemSchema,
+  skipReasonSchema,
+  studentCategorySchema,
+  studentDetailResponseSchema,
+  studentDocumentSchema,
+  studentDocumentsListResponseSchema,
+  studentGenderSchema,
+  studentHistoryListResponseSchema,
+  studentLiteSchema,
+  studentMoneySchema,
+  studentRowSchema,
+  studentSafetySchema,
+  studentSchema,
+  studentStaffResponseSchema,
+  studentStageSchema,
+  studentStatusSchema,
+  studentsListResponseSchema,
+  studentsQuerySchema,
+  testDateRequestSchema,
+  testDateResponseSchema,
+  updateStudentRequestSchema,
+} from './schemas/students';
+
 export type AdminAuditListResponse = z.infer<typeof adminAuditListResponseSchema>;
+
+export type PaymentKind = z.infer<typeof paymentKindSchema>;
+export type Payment = z.infer<typeof paymentSchema>;
+
+export type StudentCategory = z.infer<typeof studentCategorySchema>;
+export type StudentGender = z.infer<typeof studentGenderSchema>;
+export type StudentStage = z.infer<typeof studentStageSchema>;
+export type StudentStatus = z.infer<typeof studentStatusSchema>;
+export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
+export type ClassStatus = z.infer<typeof classStatusSchema>;
+export type MessageResult = z.infer<typeof messageResultSchema>;
+export type DocumentKind = z.infer<typeof documentKindSchema>;
+export type SkipReason = z.infer<typeof skipReasonSchema>;
+export type StudentMoney = z.infer<typeof studentMoneySchema>;
+export type ClassProgress = z.infer<typeof classProgressSchema>;
+export type StudentSafety = z.infer<typeof studentSafetySchema>;
+export type Student = z.infer<typeof studentSchema>;
+export type StudentLite = z.infer<typeof studentLiteSchema>;
+export type StudentRow = z.infer<typeof studentRowSchema>;
+export type StudentsQuery = z.infer<typeof studentsQuerySchema>;
+export type StudentsListResponse = z.infer<typeof studentsListResponseSchema>;
+export type InitialPaymentRequest = z.infer<typeof initialPaymentRequestSchema>;
+export type CreateStudentRequest = z.infer<typeof createStudentRequestSchema>;
+export type CreateStudentResponse = z.infer<typeof createStudentResponseSchema>;
+export type StudentDetailResponse = z.infer<typeof studentDetailResponseSchema>;
+export type UpdateStudentRequest = z.infer<typeof updateStudentRequestSchema>;
+export type StudentStaffResponse = z.infer<typeof studentStaffResponseSchema>;
+export type ArchiveStudentRequest = z.infer<typeof archiveStudentRequestSchema>;
+export type SearchQuery = z.infer<typeof searchQuerySchema>;
+export type SearchResultItem = z.infer<typeof searchResultItemSchema>;
+export type SearchResponse = z.infer<typeof searchResponseSchema>;
+export type Estimate = z.infer<typeof estimateSchema>;
+export type Queued = z.infer<typeof queuedSchema>;
+export type LearnersPassedRequest = z.infer<typeof learnersPassedRequestSchema>;
+export type LearnersPassedResponse = z.infer<typeof learnersPassedResponseSchema>;
+export type TestDateRequest = z.infer<typeof testDateRequestSchema>;
+export type TestDateResponse = z.infer<typeof testDateResponseSchema>;
+export type ImportRow = z.infer<typeof importRowSchema>;
+export type ImportRowStatus = z.infer<typeof importRowStatusSchema>;
+export type BulkValidateRequest = z.infer<typeof bulkValidateRequestSchema>;
+export type BulkValidateResponse = z.infer<typeof bulkValidateResponseSchema>;
+export type BulkCommitRequest = z.infer<typeof bulkCommitRequestSchema>;
+export type BulkCommitResponse = z.infer<typeof bulkCommitResponseSchema>;
+export type StudentDocument = z.infer<typeof studentDocumentSchema>;
+export type StudentDocumentsListResponse = z.infer<typeof studentDocumentsListResponseSchema>;
+export type CreateStudentDocumentRequest = z.infer<typeof createStudentDocumentRequestSchema>;
+export type StudentHistoryListResponse = z.infer<typeof studentHistoryListResponseSchema>;
+
+export type SettingKey = z.infer<typeof settingKeySchema>;
+export type ProfileSetting = z.infer<typeof profileSettingSchema>;
+export type ClassDefaultsSetting = z.infer<typeof classDefaultsSettingSchema>;
+export type LicenceClassItem = z.infer<typeof licenceClassItemSchema>;
+export type LicenceClassesSetting = z.infer<typeof licenceClassesSettingSchema>;
+export type FeeReminderSetting = z.infer<typeof feeReminderSettingSchema>;
+export type ReminderItem = z.infer<typeof reminderItemSchema>;
+export type SafetyClassSetting = z.infer<typeof safetyClassSettingSchema>;
+export type WelcomeSetting = z.infer<typeof welcomeSettingSchema>;
+export type GroupsSetting = z.infer<typeof groupsSettingSchema>;
+export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
+export type SettingValueMap = {
+  profile: ProfileSetting;
+  class_defaults: ClassDefaultsSetting;
+  licence_classes: LicenceClassesSetting;
+  fee_reminder: FeeReminderSetting;
+  safety_class: SafetyClassSetting;
+  welcome: WelcomeSetting;
+  groups: GroupsSetting;
+};
+
+export type Staff = z.infer<typeof staffSchema>;
+export type StaffListItem = z.infer<typeof staffListItemSchema>;
+export type StaffQuery = z.infer<typeof staffQuerySchema>;
+export type StaffListResponse = z.infer<typeof staffListResponseSchema>;
+export type CreateStaffRequest = z.infer<typeof createStaffRequestSchema>;
+export type UpdateStaffRequest = z.infer<typeof updateStaffRequestSchema>;
+export type StaffLoginInfo = z.infer<typeof staffLoginInfoSchema>;
+export type StaffDetailResponse = z.infer<typeof staffDetailResponseSchema>;
+
+export type FilePurpose = z.infer<typeof filePurposeSchema>;
+export type FileUploadResponse = z.infer<typeof fileUploadResponseSchema>;

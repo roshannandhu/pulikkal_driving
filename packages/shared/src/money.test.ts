@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatINR, toPaise } from './money';
+import { balanceAfter, formatINR, toPaise } from './money';
 
 describe('money helpers', () => {
   it('converts rupee strings to exact integer paise without floating-point errors', () => {
@@ -43,5 +43,11 @@ describe('money helpers', () => {
     expect(() => formatINR(12.5)).toThrow(RangeError);
     expect(() => formatINR(Number.NaN)).toThrow(RangeError);
     expect(() => formatINR(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+
+  it('computes balanceAfter using integer paise only', () => {
+    expect(balanceAfter(500000, 200000)).toBe(300000);
+    expect(balanceAfter(500000, 500000)).toBe(0);
+    expect(() => balanceAfter(500.5, 100)).toThrow(RangeError);
   });
 });

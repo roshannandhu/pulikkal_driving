@@ -73,3 +73,17 @@ export function formatINR(paise: number, options?: FormatINROptions): string {
 
   return isNegative ? `-${symbol}${amount}` : `${symbol}${amount}`;
 }
+
+/**
+ * Returns the remaining balance after subtracting an amount (both integer paise).
+ * Used by screens to preview "Balance after this payment" without doing inline money math.
+ */
+export function balanceAfter(balancePaise: number, amountPaise: number): number {
+  if (!Number.isInteger(balancePaise) || !Number.isSafeInteger(balancePaise)) {
+    throw new RangeError(`Expected integer paise for balance, received: ${String(balancePaise)}`);
+  }
+  if (!Number.isInteger(amountPaise) || !Number.isSafeInteger(amountPaise)) {
+    throw new RangeError(`Expected integer paise for amount, received: ${String(amountPaise)}`);
+  }
+  return balancePaise - amountPaise;
+}
