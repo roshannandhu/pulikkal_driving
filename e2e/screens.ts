@@ -480,4 +480,32 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  // Stage F12
+  {
+    id: 'SCR-MONEY',
+    name: 'owner',
+    path: '/b/pulikkal/money?tab=expenses',
+    as: 'owner',
+    data: 'demo',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'staff',
+    path: '/b/pulikkal/money?tab=petrol',
+    as: 'staff',
+    data: 'demo',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'empty',
+    path: '/b/pulikkal/money?tab=expenses',
+    as: 'staff',
+    data: 'empty',
+    ready: 'text=/No expenses this month/i',
+    frame: true,
+  },
 ];

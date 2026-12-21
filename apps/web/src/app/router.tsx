@@ -313,7 +313,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'money',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { MoneyPage } = await import('../features/money/pages/money.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <MoneyPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'staff',
