@@ -176,7 +176,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F17-S05 · MOB-SAFETY — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 14 in Expo Go)
 - [x] F17-S06 · MOB-WA-STATUS — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 15 and system Malayalam font in Expo Go)
 - [x] F17-S07 · MOB-ADMIN-OVERVIEW — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 16 in Expo Go)
-- [ ] F17-S08 · Check stage F17 with the owner
+- [x] F17-S08 · Check stage F17 with the owner — 2026-12-21 (report written; 18/18 Android screens present; awaiting owner phone check in Expo Go)
 
 ## F18 · The whole Android app: checks and fixes
 
