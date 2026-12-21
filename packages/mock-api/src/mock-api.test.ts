@@ -12,15 +12,7 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F12: money, salary, reports, alerts, owner overview, branch audit
-  'EP-TXN-01',
-  'EP-TXN-02',
-  'EP-TXN-03',
-  'EP-TXN-04',
-  'EP-TXN-05',
-  'EP-TXN-06',
-  'EP-TXN-07',
-  'EP-TXN-08',
+  // F12: salary, reports, alerts, owner overview, branch audit
   'EP-STF-05',
   'EP-STF-06',
   'EP-STF-07',

@@ -2,11 +2,13 @@ import type {
   AdminBranch,
   AuditEntry,
   BranchRef,
+  Category,
   Payment,
   SettingsResponse,
   Staff,
   Student,
   StudentRef,
+  Transaction,
   User,
   WaTemplate,
 } from '@pulikkal/shared';
@@ -49,6 +51,8 @@ export interface BranchStore {
   attendance: StoredAttendance[];
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
+  categories: Category[];
+  transactions: Transaction[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
@@ -65,6 +69,8 @@ export interface BranchStore {
   nextGroupMemberId: number;
   nextSafetyClassId: number;
   nextPaymentId: number;
+  nextCategoryId: number;
+  nextTransactionId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
@@ -92,6 +98,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     attendance: structuredClone(b.attendance),
     lastRemindedOn: new Map(b.lastRemindedOn),
     payments: structuredClone(b.payments),
+    categories: structuredClone(b.categories),
+    transactions: structuredClone(b.transactions),
     classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
     activity: structuredClone(b.activity),
@@ -105,6 +113,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextGroupMemberId: b.nextGroupMemberId,
     nextSafetyClassId: b.nextSafetyClassId,
     nextPaymentId: b.nextPaymentId,
+    nextCategoryId: b.nextCategoryId,
+    nextTransactionId: b.nextTransactionId,
     nextClassEntryId: b.nextClassEntryId,
     nextDocumentId: b.nextDocumentId,
     nextActivityId: b.nextActivityId,

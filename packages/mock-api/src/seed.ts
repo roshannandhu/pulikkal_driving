@@ -7,6 +7,7 @@ import {
   variablesFor,
   type AdminBranch,
   type AuditEntry,
+  type Category,
   type ClassProgress,
   type ClassStatus,
   type GroupGender,
@@ -30,6 +31,7 @@ import {
   type StudentStage,
   type StudentStatus,
   type TemplateKind,
+  type Transaction,
   type WaTemplate,
 } from '@pulikkal/shared';
 import type { MockDataSet } from './controls';
@@ -113,6 +115,8 @@ export interface BranchSeed {
   attendance: StoredAttendance[];
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
+  categories: Category[];
+  transactions: Transaction[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
@@ -129,6 +133,8 @@ export interface BranchSeed {
   nextGroupMemberId: number;
   nextSafetyClassId: number;
   nextPaymentId: number;
+  nextCategoryId: number;
+  nextTransactionId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
@@ -615,6 +621,86 @@ function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
 /**
  * Builds the three data sets of docs/17 §2.5 from docs/13 §2.
  */
+function makeDefaultCategories(): Category[] {
+  return [
+    { id: 1, name: 'Salary', type: 'expense', system_key: 'salary', active: true, sort_order: 1 },
+    { id: 2, name: 'Petrol', type: 'expense', system_key: 'petrol', active: true, sort_order: 2 },
+    { id: 3, name: 'Vehicle maintenance', type: 'expense', system_key: null, active: true, sort_order: 3 },
+    { id: 4, name: 'Rent', type: 'expense', system_key: null, active: true, sort_order: 4 },
+    { id: 5, name: 'Electricity', type: 'expense', system_key: null, active: true, sort_order: 5 },
+    { id: 6, name: 'Office expenses', type: 'expense', system_key: null, active: true, sort_order: 6 },
+    { id: 7, name: 'Insurance', type: 'expense', system_key: null, active: true, sort_order: 7 },
+    { id: 8, name: 'RTO and government fees', type: 'expense', system_key: null, active: true, sort_order: 8 },
+    { id: 9, name: 'Marketing', type: 'expense', system_key: null, active: true, sort_order: 9 },
+    { id: 10, name: 'Other expense', type: 'expense', system_key: null, active: true, sort_order: 10 },
+    { id: 11, name: 'Other income', type: 'income', system_key: null, active: true, sort_order: 1 },
+  ];
+}
+
+function makeDemoTransactions(categories: Category[], today: string): Transaction[] {
+  const monthPrefix = today.slice(0, 7);
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const base = (
+    id: number,
+    catId: number,
+    amount_paise: number,
+    day: string,
+    method: 'cash' | 'upi' | 'bank' | 'other',
+    note: string,
+    extra?: Partial<Transaction>,
+  ): Transaction => {
+    const cat = byId.get(catId)!;
+    return {
+      id,
+      type: cat.type,
+      category: { ...cat },
+      amount_paise,
+      txn_date: `${monthPrefix}-${day}`,
+      method,
+      note,
+      bill_key: null,
+      staff: null,
+      salary_kind: null,
+      salary_month: null,
+      vehicle_no: null,
+      litres_milli: null,
+      odometer_km: null,
+      station: null,
+      created_at: `${monthPrefix}-${day}T06:00:00Z`,
+      created_by_name: 'Priya',
+      updated_at: null,
+      voided_at: null,
+      voided_by_name: null,
+      void_reason: null,
+      ...extra,
+    };
+  };
+
+  return [
+    base(1, 3, 240000, '03', 'cash', 'Brake pad service'),
+    base(2, 4, 1500000, '01', 'bank', 'Office rent'),
+    base(3, 5, 185000, '05', 'upi', 'Electricity bill'),
+    base(4, 6, 95000, '06', 'cash', 'Printer paper and pens'),
+    base(5, 7, 450000, '07', 'bank', 'Insurance renewal'),
+    base(6, 8, 120000, '08', 'upi', 'RTO form fees'),
+    base(7, 9, 300000, '09', 'upi', 'Local newspaper ad'),
+    base(8, 10, 60000, '10', 'cash', 'Tea and water'),
+    base(9, 2, 150000, '04', 'upi', 'Morning refill', {
+      vehicle_no: 'KL10AB1234',
+      litres_milli: 14500,
+      odometer_km: 12200,
+      station: 'HP Pump',
+    }),
+    base(10, 2, 180000, '12', 'upi', 'Full tank', {
+      vehicle_no: 'KL10AB1234',
+      litres_milli: 17400,
+      odometer_km: 12450,
+      station: 'IndianOil Pump',
+    }),
+    base(11, 11, 250000, '11', 'cash', 'Photocopy and form charges'),
+  ];
+}
+
 export function buildSeedData(
   dataset: MockDataSet,
   clock: () => Date = () => new Date(SEED_TIMESTAMP),
@@ -1379,6 +1465,13 @@ export function buildSeedData(
     branch2Students,
   );
 
+  const pulikkalCategories = makeDefaultCategories();
+  const branch2Categories = makeDefaultCategories();
+  const pulikkalTransactions =
+    dataset === 'demo' ? makeDemoTransactions(pulikkalCategories, today) : [];
+  const branch2Transactions =
+    dataset === 'demo' ? makeDemoTransactions(branch2Categories, today) : [];
+
   return {
     branches,
     users,
@@ -1398,6 +1491,8 @@ export function buildSeedData(
         attendance: pulikkalAttendance,
         lastRemindedOn: new Map(),
         payments: pulikkalLedger.payments,
+        categories: pulikkalCategories,
+        transactions: pulikkalTransactions,
         classLog: pulikkalLedger.classLog,
         documents: [],
         activity: pulikkalLedger.activity,
@@ -1414,6 +1509,8 @@ export function buildSeedData(
         nextGroupMemberId: pulikkalGroupMembers.length + 1,
         nextSafetyClassId: pulikkalSafetyClasses.length + 1,
         nextPaymentId: pulikkalLedger.nextPaymentId,
+        nextCategoryId: pulikkalCategories.length + 1,
+        nextTransactionId: pulikkalTransactions.length + 1,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
         nextDocumentId: 1,
         nextActivityId: pulikkalLedger.nextActivityId,
@@ -1432,6 +1529,8 @@ export function buildSeedData(
         attendance: [],
         lastRemindedOn: new Map(),
         payments: branch2Ledger.payments,
+        categories: branch2Categories,
+        transactions: branch2Transactions,
         classLog: branch2Ledger.classLog,
         documents: [],
         activity: branch2Ledger.activity,
@@ -1448,6 +1547,8 @@ export function buildSeedData(
         nextGroupMemberId: 1,
         nextSafetyClassId: 1,
         nextPaymentId: branch2Ledger.nextPaymentId,
+        nextCategoryId: branch2Categories.length + 1,
+        nextTransactionId: branch2Transactions.length + 1,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
         nextDocumentId: 1,
         nextActivityId: branch2Ledger.nextActivityId,
@@ -1463,6 +1564,7 @@ export function createEmptyBranchStore(branch: {
   code_prefix: string;
 }): BranchSeed {
   const TEMPLATE_KINDS = Object.keys(TEMPLATE_DEFAULTS) as TemplateKind[];
+  const categories = makeDefaultCategories();
   return {
     slug: branch.slug,
     name: branch.name,
@@ -1476,6 +1578,8 @@ export function createEmptyBranchStore(branch: {
     attendance: [],
     lastRemindedOn: new Map(),
     payments: [],
+    categories,
+    transactions: [],
     classLog: [],
     documents: [],
     activity: [],
@@ -1499,6 +1603,8 @@ export function createEmptyBranchStore(branch: {
     nextGroupMemberId: 1,
     nextSafetyClassId: 1,
     nextPaymentId: 1,
+    nextCategoryId: categories.length + 1,
+    nextTransactionId: 1,
     nextClassEntryId: 1,
     nextDocumentId: 1,
     nextActivityId: 1,

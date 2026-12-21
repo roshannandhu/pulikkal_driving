@@ -39,6 +39,31 @@ function sumClassesForMonth(branch: BranchStore, month: string): number {
   return Math.max(0, total);
 }
 
+function sumTransactionsForMonth(branch: BranchStore, month: string, type: 'expense' | 'income'): number {
+  let total = 0;
+  for (const t of branch.transactions) {
+    if (t.voided_at !== null || t.type !== type) continue;
+    if (monthOf(t.txn_date) === month) total += t.amount_paise;
+  }
+  return total;
+}
+
+function buildExpenseBreakdown(branch: BranchStore, month: string): { category: string; amount_paise: number }[] {
+  const byCategory = new Map<string, number>();
+  for (const t of branch.transactions) {
+    if (t.voided_at !== null || t.type !== 'expense') continue;
+    if (monthOf(t.txn_date) !== month) continue;
+    byCategory.set(t.category.name, (byCategory.get(t.category.name) ?? 0) + t.amount_paise);
+  }
+  const sorted = [...byCategory.entries()]
+    .map(([category, amount_paise]) => ({ category, amount_paise }))
+    .sort((a, b) => b.amount_paise - a.amount_paise);
+  if (sorted.length <= 5) return sorted;
+  const top5 = sorted.slice(0, 5);
+  const other = sorted.slice(5).reduce((sum, item) => sum + item.amount_paise, 0);
+  return other > 0 ? [...top5, { category: 'Other', amount_paise: other }] : top5;
+}
+
 export const dashboardRoutes: RouteEntry[] = [
   {
     ep: 'EP-DASH-01',
@@ -56,6 +81,12 @@ export const dashboardRoutes: RouteEntry[] = [
 
       const feeIncome = sumFeeIncomeForMonth(branch!, month);
       const prevFeeIncome = sumFeeIncomeForMonth(branch!, prevMonth);
+      const otherIncome = sumTransactionsForMonth(branch!, month, 'income');
+      const prevOtherIncome = sumTransactionsForMonth(branch!, prevMonth, 'income');
+      const expenses = sumTransactionsForMonth(branch!, month, 'expense');
+      const prevExpenses = sumTransactionsForMonth(branch!, prevMonth, 'expense');
+      const net = feeIncome + otherIncome - expenses;
+      const prevNet = prevFeeIncome + prevOtherIncome - prevExpenses;
 
       const hydratedActive = branch!.students
         .filter((s) => s.status === 'active')
@@ -105,19 +136,19 @@ export const dashboardRoutes: RouteEntry[] = [
           });
         });
       }
-      trend.push({ month, fee_income_paise: feeIncome, expenses_paise: 0 });
+      trend.push({ month, fee_income_paise: feeIncome, expenses_paise: expenses });
 
       return {
         month: {
           fee_income_paise: feeIncome,
-          other_income_paise: 0,
-          expenses_paise: 0,
-          net_paise: feeIncome,
+          other_income_paise: otherIncome,
+          expenses_paise: expenses,
+          net_paise: net,
           previous: {
             fee_income_paise: prevFeeIncome,
-            other_income_paise: 0,
-            expenses_paise: 0,
-            net_paise: prevFeeIncome,
+            other_income_paise: prevOtherIncome,
+            expenses_paise: prevExpenses,
+            net_paise: prevNet,
           },
         },
         now: {
@@ -132,7 +163,7 @@ export const dashboardRoutes: RouteEntry[] = [
         tests_soon,
         activity: branch!.activity.slice(0, 15).map((a) => structuredClone(a)),
         trend,
-        expense_breakdown: [],
+        expense_breakdown: buildExpenseBreakdown(branch!, month),
       };
     },
   },
