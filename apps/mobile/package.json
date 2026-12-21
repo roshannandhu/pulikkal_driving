@@ -11,6 +11,7 @@
   "dependencies": {
     "@pulikkal/mock-api": "workspace:*",
     "@pulikkal/shared": "workspace:*",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@tanstack/react-query": "^5.108.9",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",

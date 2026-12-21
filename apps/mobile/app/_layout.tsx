@@ -23,7 +23,10 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerTitle: 'Pulikkal Motor' }} />
+      <Stack screenOptions={{ headerTitle: 'Pulikkal Motor' }}>
+        <Stack.Screen name="index" options={{ headerTitle: 'Pulikkal Motor' }} />
+        <Stack.Screen name="dev-kit" options={{ headerTitle: 'Component kit' }} />
+      </Stack>
     </QueryClientProvider>
   );
 }
