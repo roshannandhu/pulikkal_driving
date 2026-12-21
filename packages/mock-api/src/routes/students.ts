@@ -18,6 +18,7 @@ import {
   studentDocumentSchema,
   studentDocumentsListResponseSchema,
   studentHistoryListResponseSchema,
+  studentMessagesListResponseSchema,
   studentStaffResponseSchema,
   studentsListResponseSchema,
   studentsQuerySchema,
@@ -45,7 +46,7 @@ import {
   type TestDateRequest,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
-import { hydrateStudent } from '../derive';
+import { enqueueMockOutbox, hydrateStudent } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
@@ -391,7 +392,21 @@ export const studentRoutes: RouteEntry[] = [
       });
 
       const message = computeMessageResult(branch!, store, student);
-      return { student: hydrateStudent(branch!, student), payment, message };
+      const hydrated = hydrateStudent(branch!, student);
+      if (message === 'queued') {
+        enqueueMockOutbox(branch!, store, {
+          kind: 'welcome',
+          student,
+          values: {
+            total_fee_paise: hydrated.money.total_fee_paise,
+            total_paid_paise: hydrated.money.paid_paise,
+            balance_paise: hydrated.money.balance_paise,
+            mock_test_link: branch!.settings.welcome.mock_test_link,
+          },
+          actorName: user?.name ?? null,
+        });
+      }
+      return { student: hydrated, payment, message };
     },
   },
   {
@@ -975,6 +990,27 @@ export const studentRoutes: RouteEntry[] = [
         (a) => a.student?.id === id || (a.entity === 'students' && a.entity_id === id),
       );
       const items = filtered.slice(offset, offset + limit);
+      const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
+      return { items, next_cursor: nextCursor };
+    },
+  },
+  {
+    ep: 'EP-STU-15',
+    method: 'GET',
+    path: '/api/students/:id/messages',
+    branchScoped: true,
+    response: studentMessagesListResponseSchema,
+    run({ params, query, branch }) {
+      const id = parsePositiveId(params.id);
+      findStudentOrThrow(branch!, id);
+      const q = query as { limit?: string; cursor?: string };
+      const limit = q.limit && /^\d+$/.test(q.limit) ? Number(q.limit) : 50;
+      const offset = q.cursor && /^\d+$/.test(q.cursor) ? Number(q.cursor) : 0;
+
+      const filtered = branch!.outbox
+        .filter((m) => m.student?.id === id)
+        .sort((a, b) => b.id - a.id);
+      const items = filtered.slice(offset, offset + limit).map((m) => structuredClone(m));
       const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor: nextCursor };
     },

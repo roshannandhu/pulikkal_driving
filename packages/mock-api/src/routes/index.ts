@@ -8,15 +8,19 @@ import { settingsRoutes } from './settings';
 import { staffRoutes } from './staff';
 import { studentRoutes } from './students';
 import type { RouteEntry } from './types';
+import { waRoutes } from './wa';
+import { waAdminRoutes } from './wa-admin';
 
 export const ROUTES: RouteEntry[] = [
   ...authRoutes,
   ...adminRoutes,
+  ...waAdminRoutes,
   ...settingsRoutes,
   ...dashboardRoutes,
   ...staffRoutes,
   ...studentRoutes,
   ...classRoutes,
   ...paymentRoutes,
+  ...waRoutes,
   ...fileRoutes,
 ];

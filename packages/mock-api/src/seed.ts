@@ -1,13 +1,20 @@
 import {
   addDays,
+  formatTemplateValues,
+  renderTemplate,
+  TEMPLATE_DEFAULTS,
   todayIST,
+  variablesFor,
   type AdminBranch,
   type AuditEntry,
   type ClassProgress,
   type ClassStatus,
+  type OutboxItem,
   type Payment,
   type PaymentStatus,
+  type Ref,
   type Role,
+  type Sender,
   type SettingsResponse,
   type Staff,
   type Student,
@@ -17,7 +24,8 @@ import {
   type StudentSafety,
   type StudentStage,
   type StudentStatus,
-  type Ref,
+  type TemplateKind,
+  type WaTemplate,
 } from '@pulikkal/shared';
 import type { MockDataSet } from './controls';
 import type { StoredClassEntry } from './derive';
@@ -35,6 +43,10 @@ export interface StoredUser {
   last_login_at: string | null;
 }
 
+export interface StoredSender extends Sender {
+  link_started_at: number | null;
+}
+
 export interface BranchSeed {
   slug: string;
   name: string;
@@ -46,6 +58,8 @@ export interface BranchSeed {
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
+  templates: WaTemplate[];
+  outbox: OutboxItem[];
   files: Map<string, Blob>;
   counters: {
     student: number;
@@ -57,6 +71,7 @@ export interface BranchSeed {
   nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
+  nextOutboxId: number;
 }
 
 export interface StoredDocument extends StudentDocument {
@@ -67,6 +82,7 @@ export interface StoredDocument extends StudentDocument {
 export interface MockSeedData {
   branches: AdminBranch[];
   users: StoredUser[];
+  senders: StoredSender[];
   adminAudit: AuditEntry[];
   branchStores: Record<string, BranchSeed>;
 }
@@ -846,9 +862,346 @@ export function buildSeedData(
   const pulikkalLedger = buildLedgerSeeds('PLK', pulikkalStudents);
   const branch2Ledger = buildLedgerSeeds('PM2', branch2Students);
 
+  const TEMPLATE_KINDS = Object.keys(TEMPLATE_DEFAULTS) as TemplateKind[];
+  function makeDefaultTemplates(): WaTemplate[] {
+    return TEMPLATE_KINDS.map((kind) => ({
+      kind,
+      body: TEMPLATE_DEFAULTS[kind],
+      enabled: true,
+      variables: variablesFor(kind),
+      updated_at: null,
+      updated_by_name: null,
+    }));
+  }
+
+  function makeDemoOutbox(prefix: string, branchName: string, students: Student[]): OutboxItem[] {
+    if (dataset !== 'demo' || students.length < 5) return [];
+    const nowIso = clock().toISOString();
+    const s1 = students[0];
+    const s2 = students[1];
+    const s3 = students[2];
+    const s4 = students[3];
+    const s5 = students[4];
+    const rows: Array<{
+      kind: string;
+      status: OutboxItem['status'];
+      target_type: 'phone' | 'group';
+      target: string;
+      student: Student | null;
+      body: string;
+      priority: number;
+      attempts: number;
+      last_error: string | null;
+      sent_at: string | null;
+      delivered_at: string | null;
+    }> = [
+      {
+        kind: 'welcome',
+        status: 'pending',
+        target_type: 'phone',
+        target: s1.whatsapp,
+        student: s1,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.welcome,
+          formatTemplateValues({
+            student_name: s1.name,
+            student_code: s1.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            total_fee_paise: s1.money.total_fee_paise,
+            total_paid_paise: s1.money.paid_paise,
+            balance_paise: s1.money.balance_paise,
+            mock_test_link: 'https://play.google.com/store/apps/details?id=co.infotura.leads',
+          }),
+        ),
+        priority: 2,
+        attempts: 0,
+        last_error: null,
+        sent_at: null,
+        delivered_at: null,
+      },
+      {
+        kind: 'payment_received',
+        status: 'leased',
+        target_type: 'phone',
+        target: s2.whatsapp,
+        student: s2,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.payment_received,
+          formatTemplateValues({
+            student_name: s2.name,
+            student_code: s2.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            amount_paise: 200000,
+            receipt_no: `${prefix}-R-000002`,
+            paid_on: addDays(today, -5),
+            method: 'upi',
+            total_fee_paise: s2.money.total_fee_paise,
+            total_paid_paise: s2.money.paid_paise,
+            balance_paise: s2.money.balance_paise,
+          }),
+        ),
+        priority: 1,
+        attempts: 1,
+        last_error: null,
+        sent_at: null,
+        delivered_at: null,
+      },
+      {
+        kind: 'payment_received',
+        status: 'sent',
+        target_type: 'phone',
+        target: s3.whatsapp,
+        student: s3,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.payment_received,
+          formatTemplateValues({
+            student_name: s3.name,
+            student_code: s3.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            amount_paise: 950000,
+            receipt_no: `${prefix}-R-000003`,
+            paid_on: addDays(today, -10),
+            method: 'upi',
+            total_fee_paise: s3.money.total_fee_paise,
+            total_paid_paise: s3.money.paid_paise,
+            balance_paise: s3.money.balance_paise,
+          }),
+        ),
+        priority: 1,
+        attempts: 1,
+        last_error: null,
+        sent_at: nowIso,
+        delivered_at: nowIso,
+      },
+      {
+        kind: 'fee_reminder',
+        status: 'sent_manual',
+        target_type: 'phone',
+        target: s4.whatsapp,
+        student: s4,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.fee_reminder,
+          formatTemplateValues({
+            student_name: s4.name,
+            student_code: s4.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            test_date: s4.test_date,
+            balance_paise: s4.money.balance_paise,
+          }),
+        ),
+        priority: 4,
+        attempts: 1,
+        last_error: null,
+        sent_at: nowIso,
+        delivered_at: null,
+      },
+      {
+        kind: 'fee_reminder',
+        status: 'failed',
+        target_type: 'phone',
+        target: s5.whatsapp,
+        student: s5,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.fee_reminder,
+          formatTemplateValues({
+            student_name: s5.name,
+            student_code: s5.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            test_date: s5.test_date,
+            balance_paise: s5.money.balance_paise,
+          }),
+        ),
+        priority: 4,
+        attempts: 2,
+        last_error: 'Temporary connection drop',
+        sent_at: null,
+        delivered_at: null,
+      },
+      {
+        kind: 'safety_class_reminder',
+        status: 'expired',
+        target_type: 'group',
+        target: `${prefix}-group-1@g.us`,
+        student: null,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.safety_class_reminder,
+          formatTemplateValues({
+            student_name: 'Batch Members',
+            branch_name: branchName,
+            class_name: 'Road Safety Class',
+            class_date: addDays(today, -1),
+            class_time: '09:00',
+            class_place: 'Main Hall',
+          }),
+        ),
+        priority: 3,
+        attempts: 1,
+        last_error: 'Class already started',
+        sent_at: null,
+        delivered_at: null,
+      },
+      {
+        kind: 'group_invite',
+        status: 'cancelled',
+        target_type: 'phone',
+        target: s2.whatsapp,
+        student: s2,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.group_invite,
+          formatTemplateValues({
+            student_name: s2.name,
+            branch_name: branchName,
+            group_name: `${prefix} Boys Dec 2026`,
+            group_link: 'https://chat.whatsapp.com/mock-invite',
+          }),
+        ),
+        priority: 2,
+        attempts: 0,
+        last_error: null,
+        sent_at: null,
+        delivered_at: null,
+      },
+      {
+        kind: 'welcome',
+        status: 'skipped',
+        target_type: 'phone',
+        target: s1.whatsapp,
+        student: s1,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.welcome,
+          formatTemplateValues({
+            student_name: s1.name,
+            student_code: s1.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            total_fee_paise: s1.money.total_fee_paise,
+            total_paid_paise: s1.money.paid_paise,
+            balance_paise: s1.money.balance_paise,
+            mock_test_link: '',
+          }),
+        ),
+        priority: 2,
+        attempts: 0,
+        last_error: 'Do not message enabled',
+        sent_at: null,
+        delivered_at: null,
+      },
+    ];
+
+    return rows.map((r, i) => ({
+      id: i + 1,
+      uid: `${prefix.toLowerCase()}-msg-${i + 1}`,
+      template_kind: r.kind,
+      target_type: r.target_type,
+      target: r.target,
+      student: r.student
+        ? {
+            id: r.student.id,
+            code: r.student.code,
+            name: r.student.name,
+            whatsapp: r.student.whatsapp,
+          }
+        : null,
+      body: r.body,
+      priority: r.priority,
+      status: r.status,
+      attempts: r.attempts,
+      last_error: r.last_error,
+      send_after: nowIso,
+      expires_at: null,
+      sent_at: r.sent_at,
+      delivered_at: r.delivered_at,
+      created_at: nowIso,
+      created_by_name: 'Priya',
+      manual_link:
+        r.target_type === 'phone'
+          ? `https://wa.me/91${r.target}?text=${encodeURIComponent(r.body)}`
+          : null,
+    }));
+  }
+
+  const senders: StoredSender[] =
+    dataset === 'empty'
+      ? []
+      : [
+          {
+            id: 1,
+            label: 'Test number',
+            phone: '919847000001',
+            status: 'connected',
+            desired: 'idle',
+            link_method: 'qr',
+            qr_payload: null,
+            pairing_code: null,
+            link_expires_at: null,
+            last_seen_at: SEED_TIMESTAMP,
+            connected_at: SEED_TIMESTAMP,
+            last_error: null,
+            per_hour: 30,
+            per_day: 150,
+            gap_min_s: 10,
+            gap_max_s: 30,
+            send_from_min: 480,
+            send_to_min: 1260,
+            autopause_failures: 5,
+            consecutive_failures: 0,
+            paused: false,
+            paused_reason: null,
+            sent_this_hour: dataset === 'demo' ? 4 : 0,
+            sent_today: dataset === 'demo' ? 28 : 0,
+            branches: [],
+            link_started_at: null,
+          },
+          ...(dataset === 'demo'
+            ? [
+                {
+                  id: 2,
+                  label: 'Spare number',
+                  phone: null,
+                  status: 'unlinked' as const,
+                  desired: 'idle' as const,
+                  link_method: null,
+                  qr_payload: null,
+                  pairing_code: null,
+                  link_expires_at: null,
+                  last_seen_at: null,
+                  connected_at: null,
+                  last_error: null,
+                  per_hour: 30,
+                  per_day: 150,
+                  gap_min_s: 10,
+                  gap_max_s: 30,
+                  send_from_min: 480,
+                  send_to_min: 1260,
+                  autopause_failures: 5,
+                  consecutive_failures: 0,
+                  paused: false,
+                  paused_reason: null,
+                  sent_this_hour: 0,
+                  sent_today: 0,
+                  branches: [],
+                  link_started_at: null,
+                },
+              ]
+            : []),
+        ];
+
+  const pulikkalOutbox = makeDemoOutbox('PLK', 'Pulikkal Motor Driving School', pulikkalStudents);
+  const branch2Outbox = makeDemoOutbox(
+    'PM2',
+    'Pulikkal Motor Driving School, Branch 2',
+    branch2Students,
+  );
+
   return {
     branches,
     users,
+    senders,
     adminAudit,
     branchStores: {
       pulikkal: {
@@ -862,6 +1215,8 @@ export function buildSeedData(
         classLog: pulikkalLedger.classLog,
         documents: [],
         activity: pulikkalLedger.activity,
+        templates: makeDefaultTemplates(),
+        outbox: pulikkalOutbox,
         files: new Map(),
         counters: {
           student: pulikkalStudents.length,
@@ -873,6 +1228,7 @@ export function buildSeedData(
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
         nextDocumentId: 1,
         nextActivityId: pulikkalLedger.nextActivityId,
+        nextOutboxId: pulikkalOutbox.length + 1,
       },
       branch2: {
         slug: 'branch2',
@@ -885,6 +1241,8 @@ export function buildSeedData(
         classLog: branch2Ledger.classLog,
         documents: [],
         activity: branch2Ledger.activity,
+        templates: makeDefaultTemplates(),
+        outbox: branch2Outbox,
         files: new Map(),
         counters: {
           student: branch2Students.length,
@@ -896,6 +1254,7 @@ export function buildSeedData(
         nextClassEntryId: branch2Ledger.nextClassEntryId,
         nextDocumentId: 1,
         nextActivityId: branch2Ledger.nextActivityId,
+        nextOutboxId: branch2Outbox.length + 1,
       },
     },
   };
@@ -906,6 +1265,7 @@ export function createEmptyBranchStore(branch: {
   name: string;
   code_prefix: string;
 }): BranchSeed {
+  const TEMPLATE_KINDS = Object.keys(TEMPLATE_DEFAULTS) as TemplateKind[];
   return {
     slug: branch.slug,
     name: branch.name,
@@ -917,6 +1277,15 @@ export function createEmptyBranchStore(branch: {
     classLog: [],
     documents: [],
     activity: [],
+    templates: TEMPLATE_KINDS.map((kind) => ({
+      kind,
+      body: TEMPLATE_DEFAULTS[kind],
+      enabled: true,
+      variables: variablesFor(kind),
+      updated_at: null,
+      updated_by_name: null,
+    })),
+    outbox: [],
     files: new Map(),
     counters: {
       student: 0,
@@ -928,5 +1297,6 @@ export function createEmptyBranchStore(branch: {
     nextClassEntryId: 1,
     nextDocumentId: 1,
     nextActivityId: 1,
+    nextOutboxId: 1,
   };
 }

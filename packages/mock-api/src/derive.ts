@@ -1,15 +1,21 @@
 import {
   balanceAfter,
+  formatTemplateValues,
+  renderTemplate,
+  TEMPLATE_DEFAULTS,
   type ClassEntry,
   type ClassProgress,
   type ClassStatus,
   type MessageResult,
+  type OutboxItem,
   type PaymentStatus,
   type Student,
   type StudentLite,
   type StudentMoney,
   type StudentRef,
   type StudentRow,
+  type TemplateKind,
+  type TemplateValueInput,
 } from '@pulikkal/shared';
 import type { BranchStore, MockStore } from './store';
 
@@ -145,4 +151,64 @@ export function computeMessageResult(
 
 export function findStudentRaw(branch: BranchStore, id: number): Student | undefined {
   return branch.students.find((x) => x.id === id);
+}
+
+const TEMPLATE_PRIORITY: Record<TemplateKind, number> = {
+  payment_received: 1,
+  payment_cancelled: 1,
+  refund_issued: 1,
+  welcome: 2,
+  group_invite: 2,
+  safety_class_reminder: 3,
+  safety_class_changed: 3,
+  safety_class_cancelled: 3,
+  fee_reminder: 4,
+};
+
+export function enqueueMockOutbox(
+  branch: BranchStore,
+  store: MockStore,
+  args: {
+    kind: TemplateKind;
+    student: Student;
+    values: TemplateValueInput;
+    actorName?: string | null;
+  },
+): OutboxItem {
+  const tpl = branch.templates.find((t) => t.kind === args.kind);
+  const bodyTemplate = tpl?.body ?? TEMPLATE_DEFAULTS[args.kind];
+  const body = renderTemplate(
+    bodyTemplate,
+    formatTemplateValues({
+      student_name: args.student.name,
+      student_code: args.student.code,
+      branch_name: branch.settings.profile.name,
+      branch_phone: branch.settings.profile.phone,
+      ...args.values,
+    }),
+  );
+  const id = branch.nextOutboxId++;
+  const nowIso = store.clock().toISOString();
+  const row: OutboxItem = {
+    id,
+    uid: `${branch.code_prefix.toLowerCase()}-msg-${id}`,
+    template_kind: args.kind,
+    target_type: 'phone',
+    target: args.student.whatsapp,
+    student: toStudentRef(args.student),
+    body,
+    priority: TEMPLATE_PRIORITY[args.kind],
+    status: 'pending',
+    attempts: 0,
+    last_error: null,
+    send_after: nowIso,
+    expires_at: null,
+    sent_at: null,
+    delivered_at: null,
+    created_at: nowIso,
+    created_by_name: args.actorName ?? null,
+    manual_link: `https://wa.me/91${args.student.whatsapp}?text=${encodeURIComponent(body)}`,
+  };
+  branch.outbox.unshift(row);
+  return row;
 }

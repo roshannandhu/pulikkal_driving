@@ -12,25 +12,6 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F10: WhatsApp senders, templates, status, outbox, estimate, student messages
-  'EP-ADM-10',
-  'EP-ADM-11',
-  'EP-ADM-12',
-  'EP-ADM-13',
-  'EP-ADM-14',
-  'EP-ADM-15',
-  'EP-ADM-16',
-  'EP-ADM-17',
-  'EP-WA-01',
-  'EP-WA-02',
-  'EP-WA-03',
-  'EP-WA-04',
-  'EP-WA-06',
-  'EP-WA-07',
-  'EP-WA-08',
-  'EP-WA-09',
-  'EP-WA-12',
-  'EP-STU-15',
   // F11: groups, Road Safety Class, learners-passed, reminders, announce, send-template
   'EP-STU-07',
   'EP-PAY-07',

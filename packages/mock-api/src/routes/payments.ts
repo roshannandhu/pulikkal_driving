@@ -24,6 +24,7 @@ import {
 import {
   computeMessageResult,
   computeStudentMoney,
+  enqueueMockOutbox,
   findStudentRaw,
   hydrateStudent,
   nextReceiptNo,
@@ -153,6 +154,22 @@ export const paymentRoutes: RouteEntry[] = [
 
       const money = computeStudentMoney(branch!, student);
       const message = computeMessageResult(branch!, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(branch!, store, {
+          kind: 'payment_received',
+          student,
+          values: {
+            amount_paise: payment.amount_paise,
+            receipt_no: payment.receipt_no,
+            paid_on: payment.paid_on,
+            method: payment.method,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: user?.name ?? null,
+        });
+      }
 
       appendBranchActivity(branch!, {
         actor: user,
@@ -209,6 +226,22 @@ export const paymentRoutes: RouteEntry[] = [
 
       const money = computeStudentMoney(branch!, student);
       const message = computeMessageResult(branch!, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(branch!, store, {
+          kind: 'refund_issued',
+          student,
+          values: {
+            amount_paise: payment.amount_paise,
+            receipt_no: payment.receipt_no,
+            paid_on: payment.paid_on,
+            method: payment.method,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: user?.name ?? null,
+        });
+      }
 
       appendBranchActivity(branch!, {
         actor: user,
@@ -302,6 +335,22 @@ export const paymentRoutes: RouteEntry[] = [
       const message = payment.opening
         ? ('none' as const)
         : computeMessageResult(branch!, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(branch!, store, {
+          kind: 'payment_cancelled',
+          student,
+          values: {
+            amount_paise: payment.amount_paise,
+            receipt_no: payment.receipt_no,
+            paid_on: payment.paid_on,
+            method: payment.method,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: user?.name ?? null,
+        });
+      }
 
       appendBranchActivity(branch!, {
         actor: user,

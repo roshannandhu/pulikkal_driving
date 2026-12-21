@@ -2,23 +2,33 @@ import type {
   AdminBranch,
   AuditEntry,
   BranchRef,
+  OutboxItem,
   Payment,
   SettingsResponse,
   Staff,
   Student,
   StudentRef,
   User,
+  WaTemplate,
 } from '@pulikkal/shared';
 import { type MockDataSet, controls, registerStoreReloader } from './controls';
 import type { StoredClassEntry } from './derive';
-import { type BranchSeed, type StoredDocument, type StoredUser, buildSeedData } from './seed';
+import {
+  type BranchSeed,
+  type StoredDocument,
+  type StoredSender,
+  type StoredUser,
+  buildSeedData,
+} from './seed';
 
 export interface CentralStore {
   branches: AdminBranch[];
   users: StoredUser[];
+  senders: StoredSender[];
   adminAudit: AuditEntry[];
   nextBranchId: number;
   nextUserId: number;
+  nextSenderId: number;
   nextAuditId: number;
 }
 
@@ -33,6 +43,8 @@ export interface BranchStore {
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
+  templates: WaTemplate[];
+  outbox: OutboxItem[];
   files: Map<string, Blob>;
   counters: {
     student: number;
@@ -44,6 +56,7 @@ export interface BranchStore {
   nextClassEntryId: number;
   nextDocumentId: number;
   nextActivityId: number;
+  nextOutboxId: number;
 }
 
 export interface MockStore {
@@ -65,6 +78,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
     activity: structuredClone(b.activity),
+    templates: structuredClone(b.templates),
+    outbox: structuredClone(b.outbox),
     files: new Map(b.files),
     counters: { ...b.counters },
     nextStudentId: b.nextStudentId,
@@ -73,6 +88,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextClassEntryId: b.nextClassEntryId,
     nextDocumentId: b.nextDocumentId,
     nextActivityId: b.nextActivityId,
+    nextOutboxId: b.nextOutboxId,
   };
 }
 
@@ -86,9 +102,11 @@ function createStore(dataset: MockDataSet, rememberedUserEmail: string | null, c
     central: {
       branches: seed.branches.map((b) => ({ ...b })),
       users: seed.users.map((u) => ({ ...u })),
+      senders: seed.senders.map((s) => ({ ...s, branches: [...s.branches] })),
       adminAudit: seed.adminAudit.map((a) => ({ ...a })),
       nextBranchId: seed.branches.length + 1,
       nextUserId: seed.users.length + 1,
+      nextSenderId: seed.senders.length + 1,
       nextAuditId: seed.adminAudit.length + 1,
     },
     branches,
