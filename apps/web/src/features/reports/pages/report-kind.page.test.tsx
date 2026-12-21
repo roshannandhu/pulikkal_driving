@@ -98,4 +98,45 @@ describe('SCR-REPORTS detail (F12-S13)', () => {
     expect(screen.getByLabelText('Group')).toBeInTheDocument();
     expect(screen.getByLabelText('Category')).toBeInTheDocument();
   });
+
+  it('exports CSV without making a network request and calls window.print on Print', async () => {
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const createUrlMock = vi.fn(() => 'blob:mock-csv');
+    const revokeUrlMock = vi.fn();
+    URL.createObjectURL = createUrlMock;
+    URL.revokeObjectURL = revokeUrlMock;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    try {
+      renderAt('/b/pulikkal/reports/collections', 'staff.a@test');
+      expect(await screen.findByRole('heading', { name: 'Collections' })).toBeInTheDocument();
+      const exportBtn = screen.getByRole('button', { name: 'Export CSV' });
+      await waitFor(() => expect(exportBtn).not.toBeDisabled());
+
+      const repSpy = vi.spyOn(api, 'epRep01');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      try {
+        fireEvent.click(exportBtn);
+        expect(createUrlMock).toHaveBeenCalledTimes(1);
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect(revokeUrlMock).toHaveBeenCalledWith('blob:mock-csv');
+        expect(repSpy).toHaveBeenCalledTimes(0);
+        expect(fetchSpy).toHaveBeenCalledTimes(0);
+        expect(await screen.findByText('File saved.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+        expect(printSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        repSpy.mockRestore();
+        fetchSpy.mockRestore();
+      }
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      clickSpy.mockRestore();
+      printSpy.mockRestore();
+    }
+  });
 });

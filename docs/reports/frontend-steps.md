@@ -110,7 +110,7 @@ A step marked ★ is hard for a small model.
 - [x] F12-S11 · SCR-DASH in full — 2026-12-21
 - [x] F12-S12 · The alerts bell and the alerts drawer — 2026-12-21
 - [x] F12-S13 · SCR-REPORTS, part 1: the grid and a report's table — 2026-12-21
-- [ ] F12-S14 · SCR-REPORTS, part 2: export and print
+- [x] F12-S14 · SCR-REPORTS, part 2: export and print — 2026-12-21
 - [ ] F12-S15 · Check stage F12, write its report, mark its tasks
 
 ## F13 · The owner's area

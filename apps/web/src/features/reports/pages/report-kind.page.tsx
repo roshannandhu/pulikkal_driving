@@ -2,17 +2,22 @@ import {
   formatDate,
   formatINR,
   reportKindSchema,
+  todayIST,
   type EpRep01Query,
   type ReportRow,
 } from '@pulikkal/shared';
-import { ArrowLeft, FileBarChart2 } from 'lucide-react';
+import { ArrowLeft, Download, FileBarChart2, Printer } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { toast } from '../../../components/ui/Toast';
+import { downloadCsv, reportCsvFilename, reportToCsv } from '../../../lib/csv-export';
+import { useMe } from '../../auth/api';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGroups } from '../../groups/api';
 import { useCategories, useVehicles } from '../../money/api';
@@ -55,6 +60,8 @@ function parsePreset(raw: string | null): ReportRangePreset {
 export function ReportKindPage() {
   const { slug = '', kind: rawKind = '' } = useParams<{ slug: string; kind: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const meQuery = useMe();
+  const branchName = meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
 
   const parsedKind = reportKindSchema.safeParse(rawKind);
   const kind = parsedKind.success ? parsedKind.data : null;
@@ -201,23 +208,67 @@ export function ReportKindPage() {
     ...(vehiclesQuery.data?.items ?? []).map((v) => ({ value: v.vehicle_no, label: v.vehicle_no })),
   ];
 
+  function handleExportCsv() {
+    if (!report || !kind) return;
+    const csv = reportToCsv(report.columns, report.rows);
+    downloadCsv(reportCsvFilename(slug, kind, report.from, report.to), csv);
+    toast.success('File saved.');
+  }
+
+  function handlePrint() {
+    window.print();
+  }
+
+  const actionsDisabled = !report || reportQuery.isLoading || isDateRangeInvalid;
+  const printTimeText = `${formatDate(todayIST())} ${new Date().toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })}`;
+  const periodLine =
+    report?.from && report?.to
+      ? `${formatDate(report.from)} – ${formatDate(report.to)}`
+      : `As of ${formatDate(todayIST())}`;
+
   return (
     <div className="min-w-0 space-y-5">
-      <div>
-        <Link
-          to={`/b/${slug}/reports`}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text md:min-h-0"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to reports</span>
-        </Link>
-        <h1 className="mt-1 font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
-          {meta.title}
-        </h1>
-        <p className="mt-0.5 text-[14px] text-text-secondary">{meta.line}</p>
+      <div className="no-print flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Link
+            to={`/b/${slug}/reports`}
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text md:min-h-0"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to reports</span>
+          </Link>
+          <h1 className="mt-1 font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
+            {meta.title}
+          </h1>
+          <p className="mt-0.5 text-[14px] text-text-secondary">{meta.line}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            icon={<Download className="h-4 w-4" />}
+            disabled={actionsDisabled}
+            onClick={handleExportCsv}
+          >
+            Export CSV
+          </Button>
+          <Button
+            variant="secondary"
+            icon={<Printer className="h-4 w-4" />}
+            disabled={actionsDisabled}
+            onClick={handlePrint}
+          >
+            Print
+          </Button>
+        </div>
       </div>
 
-      <Card className="p-4">
+      <Card className="no-print p-4">
         <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
           {meta.hasDates && (
             <>
@@ -336,22 +387,35 @@ export function ReportKindPage() {
           primaryAction={{ label: 'Try again', onClick: () => void reportQuery.refetch() }}
         />
       ) : report ? (
-        <DataTable
-          variant="scroll"
-          aria-label={meta.title}
-          columns={columns}
-          rows={displayRows}
-          getRowId={(r) => r._id}
-          getRowClassName={(r) =>
-            r._isTotal ? 'bg-subtle font-bold border-t-2 border-border hover:bg-subtle' : undefined
-          }
-          emptyState={
-            <EmptyState
-              icon={<FileBarChart2 className="h-6 w-6" />}
-              message="Nothing to show for this period."
-            />
-          }
-        />
+        <div className="print-report">
+          <div className="mb-4 hidden border-b border-border pb-2 print:block">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-muted">
+              {branchName}
+            </p>
+            <h2 className="font-display text-[22px] font-bold uppercase leading-[1.15] text-text">
+              {meta.title}
+            </h2>
+            <p className="mt-0.5 text-[12px] text-text-secondary">
+              {periodLine} · Printed {printTimeText}
+            </p>
+          </div>
+          <DataTable
+            variant="scroll"
+            aria-label={meta.title}
+            columns={columns}
+            rows={displayRows}
+            getRowId={(r) => r._id}
+            getRowClassName={(r) =>
+              r._isTotal ? 'bg-subtle font-bold border-t-2 border-border hover:bg-subtle' : undefined
+            }
+            emptyState={
+              <EmptyState
+                icon={<FileBarChart2 className="h-6 w-6" />}
+                message="Nothing to show for this period."
+              />
+            }
+          />
+        </div>
       ) : null}
     </div>
   );

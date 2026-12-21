@@ -1,0 +1,33 @@
+import type { ReportColumn, ReportRow } from '@pulikkal/shared';
+import { describe, expect, it } from 'vitest';
+import { reportCsvFilename, reportToCsv } from './csv-export';
+
+describe('csv-export (F12-S14)', () => {
+  it('starts with a UTF-8 BOM, formats money as 2-decimal rupees with no symbol, and keeps YYYY-MM-DD dates', () => {
+    const columns: ReportColumn[] = [
+      { key: 'date', label: 'Date', type: 'date' },
+      { key: 'name', label: 'Student', type: 'text' },
+      { key: 'amount_paise', label: 'Amount', type: 'money' },
+      { key: 'refund_paise', label: 'Refund', type: 'money' },
+    ];
+    const rows: ReportRow[] = [
+      {
+        date: '2026-12-20',
+        name: 'Menon, Rahul',
+        amount_paise: 500050,
+        refund_paise: -100025,
+      },
+    ];
+
+    const csv = reportToCsv(columns, rows);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv).toBe('\uFEFFDate,Student,Amount,Refund\r\n2026-12-20,"Menon, Rahul",5000.50,-1000.25');
+    expect(csv).not.toContain('₹');
+  });
+
+  it('builds the file name using the required pattern', () => {
+    expect(reportCsvFilename('pulikkal', 'collections', '2026-12-01', '2026-12-21')).toBe(
+      'pulikkal-collections-2026-12-01-to-2026-12-21.csv',
+    );
+  });
+});
