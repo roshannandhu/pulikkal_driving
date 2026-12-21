@@ -493,7 +493,7 @@ export function GalleryPart2Section() {
               <CardTitle>QR linking &amp; pairing code</CardTitle>
             </CardHeader>
             <CardBody className="space-y-4">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {(['waiting', 'showing', 'refreshed', 'timed_out', 'connected'] as const).map((st) => (
                   <Badge
                     key={st}

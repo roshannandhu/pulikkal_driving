@@ -19,7 +19,7 @@ const badgeVariants = cva(
       },
       variant: {
         badge: 'h-[22px] px-[9px] text-[12px]',
-        chip: 'h-7 px-3 text-[12px]',
+        chip: 'h-9 px-3 text-[12px] md:h-7',
       },
     },
     defaultVariants: {
@@ -102,7 +102,7 @@ export function Badge({
         aria-pressed={active}
         className={cn(
           classes,
-          'ui-transition-colors relative cursor-pointer hover:border-black disabled:cursor-not-allowed disabled:opacity-50 before:absolute before:-inset-y-[8px] before:inset-x-0 before:content-[""] md:before:hidden',
+          'ui-transition-colors relative min-w-[44px] justify-center cursor-pointer hover:border-black disabled:cursor-not-allowed disabled:opacity-50 before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[""] md:min-w-0 md:before:hidden',
         )}
       >
         {inner}

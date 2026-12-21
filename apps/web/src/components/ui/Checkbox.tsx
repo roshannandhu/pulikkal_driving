@@ -44,7 +44,7 @@ export function Checkbox({
       <label
         htmlFor={inputId}
         className={cn(
-          'flex min-h-[44px] cursor-pointer items-center gap-2.5 select-none md:min-h-0',
+          'flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-2.5 select-none md:min-h-0 md:min-w-0',
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >

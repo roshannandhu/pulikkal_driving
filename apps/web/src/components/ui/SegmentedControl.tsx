@@ -66,7 +66,7 @@ export function SegmentedControl({
             value={opt.value}
             disabled={opt.disabled}
             className={cn(
-              'ui-transition-colors relative inline-flex h-full cursor-pointer items-center justify-center whitespace-nowrap rounded-[6px] px-3 text-[14px] font-semibold leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-50 before:absolute before:-inset-y-1 before:inset-x-0 before:content-[""] md:text-[13px] md:before:hidden',
+              'ui-transition-colors relative inline-flex h-full cursor-pointer items-center justify-center min-w-[44px] whitespace-nowrap rounded-[6px] px-3 text-[14px] font-semibold leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-50 before:absolute before:-inset-y-1 before:inset-x-0 before:content-[""] md:min-w-0 md:text-[13px] md:before:hidden',
               fullWidth && 'flex-1',
               active ? 'text-white' : 'text-text-secondary hover:text-text',
             )}

@@ -166,7 +166,7 @@ export function ComponentsGalleryPage() {
             </Card>
             <Link
               to="/dev/motion"
-              className="rounded-[2px] text-[14px] font-semibold text-red underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+              className="inline-flex min-h-[44px] items-center rounded-[2px] text-[14px] font-semibold text-red underline md:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
               Motion gallery
             </Link>

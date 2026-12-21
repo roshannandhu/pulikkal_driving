@@ -54,7 +54,7 @@ const buttonVariants = cva(
         size: 'sm',
         compactOnPhone: true,
         className:
-          'relative h-8 px-3 text-[13px] before:absolute before:-inset-y-[6px] before:inset-x-0 before:content-[""] md:before:hidden',
+          'relative h-8 px-3 text-[13px] before:absolute before:-inset-y-[7px] before:inset-x-0 before:content-[""] md:before:hidden',
       },
     ],
     defaultVariants: {
