@@ -9,15 +9,8 @@ import { setRememberedUserEmail, setStoreClock } from './store';
 
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 
-// Endpoints whose mock routes arrive in step F14B-S02 (D-073).
-const NOT_YET_IMPLEMENTED = new Set<string>([
-  'EP-SET-03',
-  'EP-CLS-03',
-  'EP-PAY-09',
-  'EP-PAY-10',
-  'EP-PAY-11',
-  'EP-PAY-12',
-]);
+// All 110 endpoint IDs (except permanently excluded EP-GW-01, EP-GW-02, EP-AUTH-02) are implemented.
+const NOT_YET_IMPLEMENTED = new Set<string>();
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).
 const PERMANENTLY_EXCLUDED = new Set(['EP-GW-01', 'EP-GW-02', 'EP-AUTH-02']);

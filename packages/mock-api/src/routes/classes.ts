@@ -2,14 +2,20 @@ import {
   epCls01ResponseSchema,
   epCls02RequestSchema,
   epCls02ResponseSchema,
+  epCls03RequestSchema,
+  epCls03ResponseSchema,
   errorMessage,
   errorStatus,
   todayIST,
   type ClassEntry,
   type EpCls02Request,
+  type EpCls03Request,
 } from '@pulikkal/shared';
 import {
   computeClassProgress,
+  computeMessageResult,
+  computeStudentMoney,
+  enqueueMockOutbox,
   findStudentRaw,
   toStudentRef,
   type StoredClassEntry,
@@ -191,6 +197,105 @@ export const classRoutes: RouteEntry[] = [
         entry: toPublicEntry(row),
         progress,
         completed_course: completedCourse,
+      };
+    },
+  },
+  {
+    ep: 'EP-CLS-03',
+    method: 'POST',
+    path: '/api/students/:id/extra-classes',
+    branchScoped: true,
+    request: epCls03RequestSchema,
+    response: epCls03ResponseSchema,
+    run({ params, body, branch, store, user, client }) {
+      const id = parsePositiveId(params.id);
+      const req = body as EpCls03Request;
+      const student = findStudentRaw(branch!, id);
+      if (!student) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      if (user?.role === 'instructor') {
+        if (
+          student.category !== 'learning' ||
+          student.instructor?.id !== user.staff_id ||
+          req.fee_per_class_paise !== undefined
+        ) {
+          throw new MockHttpError({
+            status: errorStatus('FORBIDDEN'),
+            code: 'FORBIDDEN',
+            message: errorMessage('FORBIDDEN'),
+          });
+        }
+      }
+      if (student.category !== 'learning' || !student.classes) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_A_LEARNING_STUDENT'),
+          code: 'NOT_A_LEARNING_STUDENT',
+          message: errorMessage('NOT_A_LEARNING_STUDENT'),
+        });
+      }
+
+      const defaultFee =
+        branch!.settings.licence_classes.find((c) => c.code === student.licence_class)
+          ?.extra_class_fee_paise ?? 0;
+      const feePerClass = req.fee_per_class_paise ?? defaultFee;
+      const addedFeePaise = req.count * feePerClass;
+
+      const prevTotalClasses = student.classes.total_classes;
+      const prevTotalFee = student.money.total_fee_paise;
+      student.classes.total_classes = prevTotalClasses + req.count;
+      student.money.total_fee_paise = prevTotalFee + addedFeePaise;
+
+      const progress = computeClassProgress(branch!, student)!;
+      const money = computeStudentMoney(branch!, student);
+
+      const tpl = branch!.templates.find((t) => t.kind === 'extra_classes');
+      const message =
+        tpl && !tpl.enabled
+          ? ('off' as const)
+          : computeMessageResult(branch!, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(branch!, store, {
+          kind: 'extra_classes',
+          student,
+          values: {
+            extra_classes: req.count,
+            extra_fee_paise: addedFeePaise,
+            total_classes: progress.total_classes,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: user?.name ?? null,
+        });
+      }
+
+      appendBranchActivity(branch!, {
+        actor: user,
+        action: 'student.extra_classes',
+        entity: 'students',
+        entity_id: student.id,
+        student: toStudentRef(student),
+        summary: `Added ${req.count} extra class(es) for ${student.name} (new total ${progress.total_classes})`,
+        before: { total_classes: prevTotalClasses, total_fee_paise: prevTotalFee },
+        after: {
+          total_classes: progress.total_classes,
+          total_fee_paise: money.total_fee_paise,
+          count: req.count,
+          fee_per_class_paise: feePerClass,
+        },
+        client,
+      });
+
+      return {
+        progress,
+        added_fee_paise: addedFeePaise,
+        balance_paise: money.balance_paise,
+        message,
       };
     },
   },

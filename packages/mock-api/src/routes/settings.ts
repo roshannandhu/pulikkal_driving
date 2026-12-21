@@ -23,9 +23,35 @@ export const settingsRoutes: RouteEntry[] = [
         return {
           profile: structuredClone(s.profile),
           class_defaults: structuredClone(s.class_defaults),
+          payment_qr: structuredClone(s.payment_qr),
         };
       }
       return structuredClone(s);
+    },
+  },
+  {
+    ep: 'EP-SET-03',
+    method: 'GET',
+    path: '/api/settings/payment-qr',
+    branchScoped: true,
+    run({ branch }) {
+      const key = branch!.settings.payment_qr.file_key;
+      if (!key) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const blob = branch!.files.get(key);
+      if (!blob) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      return blob;
     },
   },
   {

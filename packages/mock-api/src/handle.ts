@@ -323,7 +323,7 @@ export async function handleWithRoutes(
 
   if (matchedRoute.branchScoped) {
     try {
-      assertNoMoneyFieldsForInstructor(user?.role, output);
+      assertNoMoneyFieldsForInstructor(user?.role, output, matchedRoute.ep);
     } catch {
       return errorAnswer(errorStatus('INTERNAL'), 'INTERNAL', errorMessage('INTERNAL'));
     }

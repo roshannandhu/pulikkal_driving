@@ -50,7 +50,7 @@ export const fileRoutes: RouteEntry[] = [
           status: errorStatus('VALIDATION'),
           code: 'VALIDATION',
           message: errorMessage('VALIDATION'),
-          fields: { purpose: 'Expected document or bill.' },
+          fields: { purpose: 'Expected document, bill or payment_qr.' },
         });
       }
 
@@ -60,6 +60,17 @@ export const fileRoutes: RouteEntry[] = [
           code: 'VALIDATION',
           message: errorMessage('VALIDATION'),
           fields: { file: 'Please attach a file.' },
+        });
+      }
+
+      if (
+        purposeParsed.data === 'payment_qr' &&
+        !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+      ) {
+        throw new MockHttpError({
+          status: errorStatus('FILE_TYPE'),
+          code: 'FILE_TYPE',
+          message: 'Use a picture (JPG, PNG, WebP).',
         });
       }
 

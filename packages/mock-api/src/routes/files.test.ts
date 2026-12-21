@@ -61,4 +61,35 @@ describe('F08-S06 file routes and wildcard matchPath', () => {
     });
     expect(missing.status).toBe(404);
   });
+
+  it('EP-FILE-01 accepts PNG for payment_qr and rejects PDF with 422 FILE_TYPE (D-073)', async () => {
+    const uninstall = installMockApi();
+    try {
+      const okFd = new FormData();
+      okFd.append('purpose', 'payment_qr');
+      okFd.append('file', new File([new Uint8Array([137, 80, 78, 71])], 'qr.png', { type: 'image/png' }));
+      const okRes = await globalThis.fetch('/api/files', {
+        method: 'POST',
+        headers: STAFF_HEADERS,
+        body: okFd,
+      });
+      expect(okRes.status).toBe(200);
+      const uploaded = (await okRes.json()) as { key: string };
+      expect(uploaded.key.startsWith('payment_qr/')).toBe(true);
+
+      const badFd = new FormData();
+      badFd.append('purpose', 'payment_qr');
+      badFd.append('file', new File([new Uint8Array([37, 80, 68, 70])], 'bad.pdf', { type: 'application/pdf' }));
+      const badRes = await globalThis.fetch('/api/files', {
+        method: 'POST',
+        headers: STAFF_HEADERS,
+        body: badFd,
+      });
+      expect(badRes.status).toBe(422);
+      const errBody = (await badRes.json()) as { error: { code: string } };
+      expect(errBody.error.code).toBe('FILE_TYPE');
+    } finally {
+      uninstall();
+    }
+  });
 });

@@ -43,7 +43,6 @@ import {
   type PaymentStatus,
   type SearchQuery,
   type Student,
-  type StudentLite,
   type StudentRef,
   type StudentRow,
   type StudentsQuery,
@@ -57,6 +56,7 @@ import {
   queueGroupInvites,
   resolveGroupView,
   toPublicOutboxItem,
+  toStudentLite,
 } from '../derive';
 import type { StoredGroupMember } from '../seed';
 import type { BranchStore, MockStore } from '../store';
@@ -111,29 +111,6 @@ function toStudentRow(s: Student): StudentRow {
     wa_blocked: s.wa_blocked,
     status: s.status,
     enrol_date: s.enrol_date,
-  };
-}
-
-function toStudentLite(s: Student): StudentLite {
-  return {
-    id: s.id,
-    code: s.code,
-    name: s.name,
-    whatsapp: s.whatsapp,
-    alt_phone: s.alt_phone,
-    gender: s.gender,
-    licence_class: s.licence_class,
-    stage: s.stage,
-    test_date: s.test_date,
-    classes: s.classes ?? {
-      total_classes: 0,
-      hours_per_class: 0,
-      completed_classes: 0,
-      class_status: 'not_started',
-    },
-    // Neutral until F14B-S02 computes them (D-073).
-    balance_paise: 0,
-    extra_class_fee_paise: 0,
   };
 }
 
@@ -245,7 +222,7 @@ export const studentRoutes: RouteEntry[] = [
           )
           .filter((s) => (q.q ? matchesSearch(s, q.q) : true))
           .sort((a, b) => a.name.localeCompare(b.name));
-        const page = own.slice(offset, offset + limit).map(toStudentLite);
+        const page = own.slice(offset, offset + limit).map((s) => toStudentLite(branch!, s));
         const nextCursor = offset + limit < own.length ? String(offset + limit) : null;
         return { items: page, next_cursor: nextCursor };
       }
@@ -443,7 +420,7 @@ export const studentRoutes: RouteEntry[] = [
             message: errorMessage('FORBIDDEN'),
           });
         }
-        return { student: toStudentLite(student) };
+        return { student: toStudentLite(branch!, student) };
       }
       return { student };
     },

@@ -275,7 +275,10 @@ export function toStudentRow(s: Student): StudentRow {
   };
 }
 
-export function toStudentLite(s: Student): StudentLite {
+export function toStudentLite(branch: BranchStore, s: Student): StudentLite {
+  const extraClassFee =
+    branch.settings.licence_classes.find((c) => c.code === s.licence_class)
+      ?.extra_class_fee_paise ?? 0;
   return {
     id: s.id,
     code: s.code,
@@ -292,9 +295,8 @@ export function toStudentLite(s: Student): StudentLite {
       completed_classes: 0,
       class_status: 'not_started',
     },
-    // Neutral until F14B-S02 computes them (D-073).
-    balance_paise: 0,
-    extra_class_fee_paise: 0,
+    balance_paise: s.money.balance_paise,
+    extra_class_fee_paise: extraClassFee,
   };
 }
 

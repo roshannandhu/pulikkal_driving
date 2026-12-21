@@ -2,6 +2,7 @@ import type {
   AdminBranch,
   AuditEntry,
   BranchRef,
+  CashHandover,
   Category,
   Payment,
   SettingsResponse,
@@ -51,6 +52,7 @@ export interface BranchStore {
   attendance: StoredAttendance[];
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
+  cashHandovers: CashHandover[];
   categories: Category[];
   transactions: Transaction[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
@@ -70,6 +72,7 @@ export interface BranchStore {
   nextGroupMemberId: number;
   nextSafetyClassId: number;
   nextPaymentId: number;
+  nextHandoverId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
@@ -99,6 +102,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     attendance: structuredClone(b.attendance),
     lastRemindedOn: new Map(b.lastRemindedOn),
     payments: structuredClone(b.payments),
+    cashHandovers: structuredClone(b.cashHandovers),
     categories: structuredClone(b.categories),
     transactions: structuredClone(b.transactions),
     salaryOverrides: new Map(
@@ -117,6 +121,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextGroupMemberId: b.nextGroupMemberId,
     nextSafetyClassId: b.nextSafetyClassId,
     nextPaymentId: b.nextPaymentId,
+    nextHandoverId: b.nextHandoverId,
     nextCategoryId: b.nextCategoryId,
     nextTransactionId: b.nextTransactionId,
     nextClassEntryId: b.nextClassEntryId,

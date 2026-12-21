@@ -285,7 +285,7 @@ export const dashboardRoutes: RouteEntry[] = [
         )
         .map((s) => hydrateStudent(branch!, s))
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map(toStudentLite);
+        .map((s) => toStudentLite(branch!, s));
 
       let marked_today = 0;
       let marked_this_month = 0;

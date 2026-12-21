@@ -42,6 +42,7 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
       expect(instSettings.status).toBe(200);
       expect(Object.keys(instSettings.body as object).sort()).toEqual([
         'class_defaults',
+        'payment_qr',
         'profile',
       ]);
 
@@ -163,5 +164,34 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
     });
     expect(updated.status).toBe(200);
     expect((updated.body as { designation: string }).designation).toBe('Senior staff');
+  });
+
+  it('EP-SET-03 returns 404 in seed, PNG blob in demo for pulikkal, and 404 in demo for branch2 (D-073)', async () => {
+    const seedQr = await handle({
+      method: 'GET',
+      path: '/api/settings/payment-qr',
+      query: {},
+      headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
+    });
+    expect(seedQr.status).toBe(404);
+
+    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
+    const demoPlkQr = await handle({
+      method: 'GET',
+      path: '/api/settings/payment-qr',
+      query: {},
+      headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
+    });
+    expect(demoPlkQr.status).toBe(200);
+    expect((demoPlkQr.body as Blob).type).toBe('image/png');
+    expect((demoPlkQr.body as Blob).size).toBeGreaterThan(0);
+
+    const demoBr2Qr = await handle({
+      method: 'GET',
+      path: '/api/settings/payment-qr',
+      query: {},
+      headers: { Authorization: 'Bearer mock.staff.b@test', 'X-Branch': 'branch2' },
+    });
+    expect(demoBr2Qr.status).toBe(404);
   });
 });

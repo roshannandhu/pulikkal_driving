@@ -7,6 +7,7 @@ import {
   variablesFor,
   type AdminBranch,
   type AuditEntry,
+  type CashHandover,
   type Category,
   type ClassProgress,
   type ClassStatus,
@@ -115,6 +116,7 @@ export interface BranchSeed {
   attendance: StoredAttendance[];
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
+  cashHandovers: CashHandover[];
   categories: Category[];
   transactions: Transaction[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
@@ -134,6 +136,7 @@ export interface BranchSeed {
   nextGroupMemberId: number;
   nextSafetyClassId: number;
   nextPaymentId: number;
+  nextHandoverId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
@@ -189,7 +192,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'LMV (Car)',
         fee_licence_only_paise: 350000,
         fee_learning_paise: 950000,
-        extra_class_fee_paise: 0,
+        extra_class_fee_paise: 50000,
         active: true,
       },
       {
@@ -197,7 +200,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'MCWG (Two-wheeler)',
         fee_licence_only_paise: 280000,
         fee_learning_paise: 600000,
-        extra_class_fee_paise: 0,
+        extra_class_fee_paise: 30000,
         active: true,
       },
       {
@@ -205,7 +208,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'LMV + MCWG',
         fee_licence_only_paise: 450000,
         fee_learning_paise: 1050000,
-        extra_class_fee_paise: 0,
+        extra_class_fee_paise: 50000,
         active: true,
       },
       {
@@ -213,7 +216,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'Heavy / Transport',
         fee_licence_only_paise: 650000,
         fee_learning_paise: 1400000,
-        extra_class_fee_paise: 0,
+        extra_class_fee_paise: 80000,
         active: true,
       },
       {
@@ -1504,12 +1507,154 @@ export function buildSeedData(
             : []),
         ];
 
+  const SAMPLE_UPI_QR_KEY = 'payment_qr/2026/12/sample-qr.png';
+  const SAMPLE_UPI_QR_PNG_B64 =
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAUUlEQVR4nGP4TyJg+P//v6CwBDJClsaUgmpAVoGmAY2N0IBMoilCJsm1gTQ/kBxKmADT6XASpw249JBlA1ZP47MBM+wI24AZcdS2gTQ/kBRKAB5j/7T9V/m7AAAAAElFTkSuQmCC';
+
+  function makeSampleQrBlob(): Blob {
+    const binary = globalThis.atob(SAMPLE_UPI_QR_PNG_B64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: 'image/png' });
+  }
+
+  function addDemoInstructorCollections(
+    prefix: string,
+    branchName: string,
+    students: Student[],
+    staff: Staff[],
+    ledger: ReturnType<typeof buildLedgerSeeds>,
+    outbox: StoredOutboxItem[],
+  ): { cashHandovers: CashHandover[]; nextHandoverId: number } {
+    if (dataset !== 'demo' || students.length < 4 || staff.length < 1) {
+      return { cashHandovers: [], nextHandoverId: 1 };
+    }
+    const inst = staff.find((s) => s.is_instructor) ?? staff[0];
+    const a02 = students.find((s) => s.id === 2);
+    const a04 = students.find((s) => s.id === 4);
+    if (!a02 || !a04) return { cashHandovers: [], nextHandoverId: 1 };
+
+    const addColl = (
+      student: Student,
+      amount_paise: number,
+      method: 'cash' | 'upi',
+      paid_on: string,
+      handed_over_on: string | null,
+      reference: string | null,
+    ) => {
+      ledger.receiptCounter += 1;
+      const receipt_no = `${prefix}-R-${String(ledger.receiptCounter).padStart(6, '0')}`;
+      ledger.payments.unshift({
+        id: ledger.nextPaymentId++,
+        kind: 'payment',
+        receipt_no,
+        student: { id: student.id, code: student.code, name: student.name, whatsapp: student.whatsapp },
+        amount_paise,
+        method,
+        reference,
+        note: null,
+        paid_on,
+        opening: false,
+        created_at: `${paid_on}T09:00:00Z`,
+        created_by_name: inst.name,
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+        collected_by: { id: inst.id, name: inst.name },
+        handed_over_on,
+      });
+
+      const body = renderTemplate(
+        TEMPLATE_DEFAULTS.payment_received,
+        formatTemplateValues({
+          student_name: student.name,
+          student_code: student.code,
+          branch_name: branchName,
+          branch_phone: '9847000000',
+          amount_paise,
+          receipt_no,
+          paid_on,
+          method,
+          total_fee_paise: student.money.total_fee_paise,
+          total_paid_paise: student.money.paid_paise,
+          balance_paise: student.money.balance_paise,
+        }),
+      );
+      const nextMsgId = outbox.length + 1;
+      outbox.push({
+        id: nextMsgId,
+        uid: `${prefix.toLowerCase()}-coll-msg-${nextMsgId}`,
+        template_kind: 'payment_received',
+        target_type: 'phone',
+        target: student.whatsapp,
+        student: { id: student.id, code: student.code, name: student.name, whatsapp: student.whatsapp },
+        body,
+        priority: 1,
+        status: 'sent',
+        attempts: 1,
+        last_error: null,
+        send_after: `${paid_on}T09:00:00Z`,
+        expires_at: null,
+        sent_at: `${paid_on}T09:01:00Z`,
+        delivered_at: `${paid_on}T09:01:00Z`,
+        created_at: `${paid_on}T09:00:00Z`,
+        created_by_name: inst.name,
+        manual_link: `https://wa.me/91${student.whatsapp}?text=${encodeURIComponent(body)}`,
+      });
+    };
+
+    // docs/17 §2.5 (D-073): ₹2,000 cash 3 days ago (handed in yesterday), ₹1,000 cash yesterday (still with instructor), ₹500 UPI today
+    addColl(a02, 200000, 'cash', addDays(today, -3), addDays(today, -1), null);
+    addColl(a02, 100000, 'cash', addDays(today, -1), null, null);
+    addColl(a04, 50000, 'upi', today, null, 'UPI-DEMO-01');
+
+    const cashHandovers: CashHandover[] = [
+      {
+        id: 1,
+        instructor: { id: inst.id, name: inst.name },
+        amount_paise: 200000,
+        count: 1,
+        received_on: addDays(today, -1),
+        note: 'Handed in at office',
+        created_at: `${addDays(today, -1)}T11:00:00Z`,
+        created_by_name: 'Priya',
+      },
+    ];
+    return { cashHandovers, nextHandoverId: 2 };
+  }
+
   const pulikkalOutbox = makeDemoOutbox('PLK', 'Pulikkal Motor Driving School', pulikkalStudents);
   const branch2Outbox = makeDemoOutbox(
     'PM2',
     'Pulikkal Motor Driving School, Branch 2',
     branch2Students,
   );
+
+  const pulikkalHandovers = addDemoInstructorCollections(
+    'PLK',
+    'Pulikkal Motor Driving School',
+    pulikkalStudents,
+    pulikkalStaff,
+    pulikkalLedger,
+    pulikkalOutbox,
+  );
+  const branch2Handovers = addDemoInstructorCollections(
+    'PM2',
+    'Pulikkal Motor Driving School, Branch 2',
+    branch2Students,
+    branch2Staff,
+    branch2Ledger,
+    branch2Outbox,
+  );
+
+  const pulikkalSettings = makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal');
+  const pulikkalFiles = new Map<string, Blob>();
+  if (dataset === 'demo') {
+    pulikkalFiles.set(SAMPLE_UPI_QR_KEY, makeSampleQrBlob());
+    pulikkalSettings.payment_qr = { file_key: SAMPLE_UPI_QR_KEY };
+  }
 
   const pulikkalCategories = makeDefaultCategories();
   const branch2Categories = makeDefaultCategories();
@@ -1530,13 +1675,14 @@ export function buildSeedData(
         code_prefix: 'PLK',
         students: pulikkalStudents,
         staff: pulikkalStaff,
-        settings: makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal'),
+        settings: pulikkalSettings,
         groups: pulikkalGroups,
         groupMembers: pulikkalGroupMembers,
         safetyClasses: pulikkalSafetyClasses,
         attendance: pulikkalAttendance,
         lastRemindedOn: new Map(),
         payments: pulikkalLedger.payments,
+        cashHandovers: pulikkalHandovers.cashHandovers,
         categories: pulikkalCategories,
         transactions: pulikkalTransactions,
         salaryOverrides: new Map(),
@@ -1545,7 +1691,7 @@ export function buildSeedData(
         activity: pulikkalLedger.activity,
         templates: makeDefaultTemplates(),
         outbox: pulikkalOutbox,
-        files: new Map(),
+        files: pulikkalFiles,
         counters: {
           student: pulikkalStudents.length,
           receipt: pulikkalLedger.receiptCounter,
@@ -1556,6 +1702,7 @@ export function buildSeedData(
         nextGroupMemberId: pulikkalGroupMembers.length + 1,
         nextSafetyClassId: pulikkalSafetyClasses.length + 1,
         nextPaymentId: pulikkalLedger.nextPaymentId,
+        nextHandoverId: pulikkalHandovers.nextHandoverId,
         nextCategoryId: pulikkalCategories.length + 1,
         nextTransactionId: pulikkalTransactions.length + 1,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
@@ -1576,6 +1723,7 @@ export function buildSeedData(
         attendance: [],
         lastRemindedOn: new Map(),
         payments: branch2Ledger.payments,
+        cashHandovers: branch2Handovers.cashHandovers,
         categories: branch2Categories,
         transactions: branch2Transactions,
         salaryOverrides: new Map(),
@@ -1595,6 +1743,7 @@ export function buildSeedData(
         nextGroupMemberId: 1,
         nextSafetyClassId: 1,
         nextPaymentId: branch2Ledger.nextPaymentId,
+        nextHandoverId: branch2Handovers.nextHandoverId,
         nextCategoryId: branch2Categories.length + 1,
         nextTransactionId: branch2Transactions.length + 1,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
@@ -1626,6 +1775,7 @@ export function createEmptyBranchStore(branch: {
     attendance: [],
     lastRemindedOn: new Map(),
     payments: [],
+    cashHandovers: [],
     categories,
     transactions: [],
     salaryOverrides: new Map(),
@@ -1652,6 +1802,7 @@ export function createEmptyBranchStore(branch: {
     nextGroupMemberId: 1,
     nextSafetyClassId: 1,
     nextPaymentId: 1,
+    nextHandoverId: 1,
     nextCategoryId: categories.length + 1,
     nextTransactionId: 1,
     nextClassEntryId: 1,

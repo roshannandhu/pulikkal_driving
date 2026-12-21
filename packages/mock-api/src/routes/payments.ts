@@ -5,6 +5,13 @@ import {
   epPay07ResponseSchema,
   epPay08RequestSchema,
   epPay08ResponseSchema,
+  epPay09RequestSchema,
+  epPay09ResponseSchema,
+  epPay10ResponseSchema,
+  epPay11RequestSchema,
+  epPay11ResponseSchema,
+  epPay12QuerySchema,
+  epPay12ResponseSchema,
   errorMessage,
   errorStatus,
   paymentsListResponseSchema,
@@ -16,9 +23,14 @@ import {
   todayIST,
   voidPaymentRequestSchema,
   voidPaymentResponseSchema,
+  type CashHandover,
+  type CashWithInstructor,
   type DuesItem,
   type DuesQuery,
   type EpPay08Request,
+  type EpPay09Request,
+  type EpPay11Request,
+  type EpPay12Query,
   type Payment,
   type PaymentsQuery,
   type RecordPaymentRequest,
@@ -86,6 +98,12 @@ export const paymentRoutes: RouteEntry[] = [
           if (q.method && p.method !== q.method) return false;
           if (q.kind && p.kind !== q.kind) return false;
           if (q.student_id && p.student.id !== Number(q.student_id)) return false;
+          if (
+            q.collected_by_staff_id &&
+            p.collected_by?.id !== Number(q.collected_by_staff_id)
+          ) {
+            return false;
+          }
           if (needle) {
             const hay = `${p.receipt_no} ${p.student.name} ${p.student.code} ${p.student.whatsapp} ${p.reference ?? ''}`.toLowerCase();
             if (!hay.includes(needle)) return false;
@@ -587,6 +605,253 @@ export const paymentRoutes: RouteEntry[] = [
         skipped,
         estimate: mockEstimate(eligible, now, isBranchSenderPaused(b, store)),
       };
+    },
+  },
+  {
+    ep: 'EP-PAY-09',
+    method: 'POST',
+    path: '/api/students/:id/collect',
+    branchScoped: true,
+    request: epPay09RequestSchema,
+    response: epPay09ResponseSchema,
+    run({ params, body, branch, store, user, now, client }) {
+      const b = branch!;
+      const id = parsePositiveId(params.id);
+      const req = body as EpPay09Request;
+      const student = findStudentRaw(b, id);
+      if (!student) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      if (student.category !== 'learning') {
+        throw new MockHttpError({
+          status: errorStatus('NOT_A_LEARNING_STUDENT'),
+          code: 'NOT_A_LEARNING_STUDENT',
+          message: errorMessage('NOT_A_LEARNING_STUDENT'),
+        });
+      }
+      if (user?.role === 'instructor' && student.instructor?.id !== user.staff_id) {
+        throw new MockHttpError({
+          status: errorStatus('FORBIDDEN'),
+          code: 'FORBIDDEN',
+          message: errorMessage('FORBIDDEN'),
+        });
+      }
+
+      const staffRow = b.staff.find((s) => s.id === user?.staff_id);
+      const instructorRef = staffRow
+        ? { id: staffRow.id, name: staffRow.name }
+        : { id: user?.staff_id ?? 1, name: user?.name ?? 'Instructor' };
+
+      const paidOn = todayIST(now);
+      const payment: Payment = {
+        id: b.nextPaymentId++,
+        kind: 'payment',
+        receipt_no: nextReceiptNo(b),
+        student: toStudentRef(student),
+        amount_paise: req.amount_paise,
+        method: req.method,
+        reference: req.reference?.trim() ? req.reference.trim() : null,
+        note: null,
+        paid_on: paidOn,
+        opening: false,
+        created_at: now.toISOString(),
+        created_by_name: instructorRef.name,
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+        collected_by: instructorRef,
+        handed_over_on: null,
+      };
+      b.payments.unshift(payment);
+
+      const money = computeStudentMoney(b, student);
+      const message = computeMessageResult(b, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(b, store, {
+          kind: 'payment_received',
+          student,
+          values: {
+            amount_paise: payment.amount_paise,
+            receipt_no: payment.receipt_no,
+            paid_on: payment.paid_on,
+            method: payment.method,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: instructorRef.name,
+        });
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'payment.collect',
+        entity: 'payments',
+        entity_id: payment.id,
+        student: toStudentRef(student),
+        summary: `${instructorRef.name} collected ${payment.receipt_no} from ${student.name}`,
+        after: {
+          receipt_no: payment.receipt_no,
+          amount_paise: payment.amount_paise,
+          method: payment.method,
+          collected_by_staff_id: instructorRef.id,
+        },
+        client,
+      });
+
+      return {
+        receipt_no: payment.receipt_no,
+        amount_paise: payment.amount_paise,
+        method: req.method,
+        paid_on: paidOn,
+        balance_paise: money.balance_paise,
+        message,
+      };
+    },
+  },
+  {
+    ep: 'EP-PAY-10',
+    method: 'GET',
+    path: '/api/cash-with-instructors',
+    branchScoped: true,
+    response: epPay10ResponseSchema,
+    run({ branch }) {
+      const b = branch!;
+      const byInstructor = new Map<
+        number,
+        { instructor: { id: number; name: string }; amount_paise: number; payments: Payment[] }
+      >();
+
+      for (const p of b.payments) {
+        if (
+          p.voided_at !== null ||
+          p.kind !== 'payment' ||
+          p.method !== 'cash' ||
+          p.collected_by === null ||
+          p.handed_over_on !== null
+        ) {
+          continue;
+        }
+        const entry = byInstructor.get(p.collected_by.id) ?? {
+          instructor: { ...p.collected_by },
+          amount_paise: 0,
+          payments: [],
+        };
+        entry.amount_paise += p.amount_paise;
+        entry.payments.push(structuredClone(p));
+        byInstructor.set(p.collected_by.id, entry);
+      }
+
+      const items: CashWithInstructor[] = [...byInstructor.values()]
+        .map((entry) => ({
+          instructor: entry.instructor,
+          amount_paise: entry.amount_paise,
+          count: entry.payments.length,
+          payments: entry.payments.sort((a, z) => z.id - a.id),
+        }))
+        .sort((a, z) => a.instructor.name.localeCompare(z.instructor.name));
+
+      const total_paise = items.reduce((sum, item) => sum + item.amount_paise, 0);
+      return { items, total_paise };
+    },
+  },
+  {
+    ep: 'EP-PAY-11',
+    method: 'POST',
+    path: '/api/cash-handovers',
+    branchScoped: true,
+    request: epPay11RequestSchema,
+    response: epPay11ResponseSchema,
+    run({ body, branch, user, now, client }) {
+      const b = branch!;
+      const req = body as EpPay11Request;
+      const staffRow = b.staff.find((s) => s.id === req.instructor_staff_id);
+      if (!staffRow) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+
+      const idSet = new Set(req.payment_ids);
+      const matched = b.payments.filter((p) => idSet.has(p.id));
+      if (matched.length === 0) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+
+      const receivedOn = req.received_on ?? todayIST(now);
+      let amount_paise = 0;
+      for (const p of matched) {
+        p.handed_over_on = receivedOn;
+        amount_paise += p.amount_paise;
+      }
+
+      const handover: CashHandover = {
+        id: b.nextHandoverId++,
+        instructor: { id: staffRow.id, name: staffRow.name },
+        amount_paise,
+        count: matched.length,
+        received_on: receivedOn,
+        note: req.note?.trim() ? req.note.trim() : null,
+        created_at: now.toISOString(),
+        created_by_name: user?.name ?? 'Staff',
+      };
+      b.cashHandovers.unshift(handover);
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'cash.handover',
+        entity: 'cash_handovers',
+        entity_id: handover.id,
+        summary: `Received cash from ${staffRow.name} (${matched.length} receipt(s))`,
+        after: {
+          instructor_staff_id: staffRow.id,
+          amount_paise,
+          count: matched.length,
+          received_on: receivedOn,
+        },
+        client,
+      });
+
+      return { handover: structuredClone(handover) };
+    },
+  },
+  {
+    ep: 'EP-PAY-12',
+    method: 'GET',
+    path: '/api/cash-handovers',
+    branchScoped: true,
+    query: epPay12QuerySchema,
+    response: epPay12ResponseSchema,
+    run({ query, branch }) {
+      const b = branch!;
+      const q = query as EpPay12Query;
+      const limit = q.limit ? Number(q.limit) : 50;
+      const offset = q.cursor && /^\d+$/.test(q.cursor) ? Number(q.cursor) : 0;
+
+      const filtered = b.cashHandovers
+        .filter((h) => {
+          if (q.instructor_staff_id && h.instructor.id !== Number(q.instructor_staff_id)) {
+            return false;
+          }
+          if (q.from && h.received_on < q.from) return false;
+          if (q.to && h.received_on > q.to) return false;
+          return true;
+        })
+        .sort((a, z) => z.id - a.id);
+
+      const items = filtered.slice(offset, offset + limit).map((h) => structuredClone(h));
+      const next_cursor = offset + limit < filtered.length ? String(offset + limit) : null;
+      return { items, next_cursor };
     },
   },
 ];

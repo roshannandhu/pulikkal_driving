@@ -83,16 +83,25 @@ export function isBlobLike(v: unknown): v is Blob {
   );
 }
 
-/** The only money fields an instructor may receive: a student's balance and extra class fee (D-073). */
+/** The only money fields an instructor may receive (D-073): balance & extra class fee on students, plus the endpoint's own single amount on EP-PAY-09 and EP-CLS-03. */
 const INSTRUCTOR_MONEY_FIELDS: ReadonlySet<string> = new Set(['balance_paise', 'extra_class_fee_paise']);
+const INSTRUCTOR_ENDPOINT_MONEY_FIELDS: Readonly<Partial<Record<EndpointId, ReadonlySet<string>>>> = {
+  'EP-PAY-09': new Set(['amount_paise', 'balance_paise']),
+  'EP-CLS-03': new Set(['added_fee_paise', 'balance_paise']),
+};
 
 /**
- * Contract helper for Stage F08/F09 branch routes:
- * guarantees instructor answers contain no money field (any key ending `_paise`) except the two
- * of INSTRUCTOR_MONEY_FIELDS.
+ * Contract helper for branch routes:
+ * guarantees instructor answers contain no money field (any key ending `_paise`) except the ones
+ * allowed by D-073 for that endpoint.
  */
-export function assertNoMoneyFieldsForInstructor(role: Role | undefined, payload: unknown): void {
+export function assertNoMoneyFieldsForInstructor(
+  role: Role | undefined,
+  payload: unknown,
+  ep?: EndpointId | null,
+): void {
   if (role !== 'instructor' || payload == null) return;
+  const allowed = (ep && INSTRUCTOR_ENDPOINT_MONEY_FIELDS[ep]) || INSTRUCTOR_MONEY_FIELDS;
   const seen = new Set<object>();
   function walk(value: unknown, path: string): void {
     if (value == null || typeof value !== 'object') return;
@@ -103,7 +112,7 @@ export function assertNoMoneyFieldsForInstructor(role: Role | undefined, payload
       return;
     }
     for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (key.endsWith('_paise') && !INSTRUCTOR_MONEY_FIELDS.has(key)) {
+      if (key.endsWith('_paise') && !allowed.has(key)) {
         throw new Error(`Instructor response leaked money field at ${path}.${key}`);
       }
       walk(val, `${path}.${key}`);

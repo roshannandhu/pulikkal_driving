@@ -96,4 +96,72 @@ describe('mock class routes (F09-S03)', () => {
     });
     expect(otherInst.status).toBe(403);
   });
+
+  it('EP-CLS-03 adds extra classes and fee, queues extra_classes message, and forbids instructor fee override (D-073)', async () => {
+    const staffHeaders = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
+    const instHeaders = { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' };
+
+    // A04: LMV (extra class fee ₹500), 25/25, fee 9,500, paid 4,000, balance 5,500
+    const res = await handle({
+      method: 'POST',
+      path: '/api/students/4/extra-classes',
+      query: {},
+      headers: staffHeaders,
+      body: { count: 2 },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      progress: {
+        total_classes: 27,
+        hours_per_class: 4,
+        completed_classes: 25,
+        class_status: 'almost',
+      },
+      added_fee_paise: 100000,
+      balance_paise: 650000,
+      message: 'queued',
+    });
+
+    const msgs = await handle({
+      method: 'GET',
+      path: '/api/students/4/messages',
+      query: {},
+      headers: staffHeaders,
+    });
+    expect((msgs.body as { items: { template_kind: string; body: string }[] }).items[0].template_kind).toBe(
+      'extra_classes',
+    );
+
+    // Instructor cannot override fee_per_class_paise or touch another instructor's student A07
+    const override = await handle({
+      method: 'POST',
+      path: '/api/students/4/extra-classes',
+      query: {},
+      headers: instHeaders,
+      body: { count: 1, fee_per_class_paise: 0 },
+    });
+    expect(override.status).toBe(403);
+
+    const otherInst = await handle({
+      method: 'POST',
+      path: '/api/students/7/extra-classes',
+      query: {},
+      headers: instHeaders,
+      body: { count: 1 },
+    });
+    expect(otherInst.status).toBe(403);
+
+    // StudentLite carries real balance_paise and extra_class_fee_paise
+    const instList = await handle({
+      method: 'GET',
+      path: '/api/students',
+      query: {},
+      headers: instHeaders,
+    });
+    const a04Lite = (
+      instList.body as { items: { id: number; balance_paise: number; extra_class_fee_paise: number }[] }
+    ).items.find((s) => s.id === 4);
+    expect(a04Lite?.balance_paise).toBe(650000);
+    expect(a04Lite?.extra_class_fee_paise).toBe(50000);
+  });
 });
