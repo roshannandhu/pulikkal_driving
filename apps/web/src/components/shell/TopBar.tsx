@@ -98,7 +98,12 @@ export function TopBar({ area, user, slug, branches, onOpenMenu }: TopBarProps) 
               className="focus-ring-on-dark inline-flex h-10 w-10 items-center justify-center rounded-full hover:opacity-90"
             >
               <span className="sr-only">Profile menu for </span>
-              <Avatar name={user.name} src={user.picture_url} size={32} />
+              <Avatar
+                name={user.name}
+                src={user.picture_url}
+                size={32}
+                className="ring-1 ring-white/25"
+              />
             </button>
           }
         />

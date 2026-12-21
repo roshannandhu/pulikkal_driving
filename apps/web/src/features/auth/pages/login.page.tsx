@@ -7,7 +7,7 @@ import { LaneBackground } from '../../../components/motion/LaneBackground';
 import { LoginBrandIntro, LoginCardIntro } from '../../../components/motion/LoginIntro';
 import { OfflineBanner } from '../../../components/shell/OfflineBanner';
 import { Button } from '../../../components/ui/Button';
-import { Card } from '../../../components/ui/Card';
+import { Card, CardBody } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
@@ -297,6 +297,7 @@ export function LoginPage({ variant }: LoginPageProps) {
         <main className="flex items-center justify-center bg-bg px-4 py-8 md:bg-surface md:px-8 md:py-12">
           <LoginCardIntro className="w-full max-w-[380px]">
             <Card className="w-full">
+              <CardBody>
               {!desktopParamsValid ? (
                 <p className="text-[14px] font-medium text-text" role="alert">
                   {DESKTOP_ONLY_TEXT}
@@ -506,6 +507,7 @@ export function LoginPage({ variant }: LoginPageProps) {
                   )}
                 </div>
               )}
+              </CardBody>
             </Card>
           </LoginCardIntro>
         </main>

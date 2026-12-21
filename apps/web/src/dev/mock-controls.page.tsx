@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { OfflineBanner } from '../components/shell/OfflineBanner';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
+import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Select } from '../components/ui/Select';
@@ -142,7 +142,11 @@ export function MockControlsPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Card title="Data & speed">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Data &amp; speed</CardTitle>
+            </CardHeader>
+            <CardBody>
             <div className="space-y-5">
               <div className="space-y-1.5">
                 <p className="text-[13px] font-semibold text-text">Data set</p>
@@ -195,9 +199,14 @@ export function MockControlsPage() {
                 </p>
               )}
             </div>
+            </CardBody>
           </Card>
 
-          <Card title="Fail next">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Fail next</CardTitle>
+            </CardHeader>
+            <CardBody>
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <p className="text-[13px] font-semibold text-text">Fail on</p>
@@ -247,11 +256,16 @@ export function MockControlsPage() {
                   : 'none'}
               </div>
             </div>
+            </CardBody>
           </Card>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Card title="Signed-in user">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Signed-in user</CardTitle>
+            </CardHeader>
+            <CardBody>
             {user ? (
               <div className="space-y-1 text-[14px]">
                 <p className="font-semibold text-text">{user.name}</p>
@@ -264,9 +278,14 @@ export function MockControlsPage() {
             ) : (
               <p className="text-[14px] text-text-muted">Not signed in.</p>
             )}
+            </CardBody>
           </Card>
 
-          <Card title="Quick links">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Quick links</CardTitle>
+            </CardHeader>
+            <CardBody>
             <ul className="space-y-2 text-[14px]">
               <li>
                 <Link to="/dev/components" className="font-semibold text-red underline">
@@ -297,6 +316,7 @@ export function MockControlsPage() {
                 </Link>
               </li>
             </ul>
+            </CardBody>
           </Card>
         </div>
       </main>

@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { Card } from '../../../components/ui/Card';
+import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { useMe } from '../../auth/api';
 import { ROLE_LABELS } from '../../auth/labels';
 import { getBranchShortName } from '../../../lib/branch-url';
@@ -44,7 +44,11 @@ export function HomePlaceholderPage({ area }: HomePlaceholderPageProps) {
         <p className="mt-1 truncate text-[13px] text-text-secondary">{branchLabel}</p>
       </div>
 
-      <Card title="Signed in">
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">Signed in</CardTitle>
+        </CardHeader>
+        <CardBody>
         <dl className="grid grid-cols-1 gap-4 text-[14px] sm:grid-cols-3">
           <div>
             <dt className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-muted">
@@ -65,6 +69,7 @@ export function HomePlaceholderPage({ area }: HomePlaceholderPageProps) {
             <dd className="mt-1 font-semibold text-text">{branchLabel}</dd>
           </div>
         </dl>
+        </CardBody>
       </Card>
     </div>
   );
