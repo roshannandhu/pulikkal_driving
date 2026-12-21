@@ -599,4 +599,13 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  {
+    id: 'SCR-ADMIN-USERS',
+    name: 'owner',
+    path: '/admin/users',
+    as: 'owner',
+    data: 'demo',
+    ready: '#main-content h1',
+    frame: true,
+  },
 ];

@@ -147,7 +147,15 @@ export function buildRoutes(): RouteObject[] {
             return { Component: AdminBranchesPage };
           },
         },
-        { path: 'users', element: <NotFoundPage /> },
+        {
+          path: 'users',
+          lazy: async () => {
+            const { AdminUsersPage } = await import(
+              '../features/admin/pages/admin-users.page'
+            );
+            return { Component: AdminUsersPage };
+          },
+        },
         {
           path: 'whatsapp',
           lazy: async () => {
