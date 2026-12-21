@@ -170,7 +170,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 ## F17 · Android: money, staff, groups, Road Safety Class, WhatsApp, owner overview
 
 - [x] F17-S01 · MOB-MONEY — 2026-12-21 (typecheck, Android export and lint pass; owner checks the list, detail sheet and bill image header in Expo Go)
-- [ ] F17-S02 · MOB-TXN-FORM
+- [x] F17-S02 · MOB-TXN-FORM — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 11 in Expo Go; real photo upload checked on real API)
 - [ ] F17-S03 · MOB-STAFF
 - [ ] F17-S04 · MOB-GROUPS
 - [ ] F17-S05 · MOB-SAFETY
