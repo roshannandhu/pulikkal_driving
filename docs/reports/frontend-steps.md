@@ -119,7 +119,7 @@ A step marked ★ is hard for a small model.
 - [x] F13-S02 · SCR-ADMIN-USERS — 2026-12-21
 - [x] F13-S03 · SCR-ADMIN-AUDIT and SCR-AUDIT — 2026-12-21
 - [x] F13-S04 · SCR-ADMIN-OVERVIEW — 2026-12-21
-- [ ] F13-S05 · Check stage F13, write its report, mark its tasks
+- [x] F13-S05 · Check stage F13, write its report, mark its tasks — 2026-12-21
 
 ## F14 · The whole web app: checks and fixes
 

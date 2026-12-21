@@ -36,6 +36,7 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { getBranchShortName } from '../../../lib/branch-url';
 import { useAdminOverview, usePauseAllSenders } from '../api';
 import { formatPausedReason } from '../components/SenderCard';
 
@@ -481,17 +482,29 @@ export function AdminOverviewPage() {
                             </div>
                           )}
                         </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-7">
-                          <ProgressBar
-                            label={`This hour ${sender.sent_this_hour} of ${sender.per_hour}`}
-                            value={sender.sent_this_hour}
-                            max={sender.per_hour}
-                          />
-                          <ProgressBar
-                            label={`Today ${sender.sent_today} of ${sender.per_day}`}
-                            value={sender.sent_today}
-                            max={sender.per_day}
-                          />
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">
+                          <div>
+                            <p className="tabular mb-1 text-[12px] text-text-secondary">
+                              {`This hour ${sender.sent_this_hour} of ${sender.per_hour}`}
+                            </p>
+                            <ProgressBar
+                              variant="usage"
+                              label={`This hour ${sender.sent_this_hour} of ${sender.per_hour}`}
+                              value={sender.sent_this_hour}
+                              max={sender.per_hour}
+                            />
+                          </div>
+                          <div>
+                            <p className="tabular mb-1 text-[12px] text-text-secondary">
+                              {`Today ${sender.sent_today} of ${sender.per_day}`}
+                            </p>
+                            <ProgressBar
+                              variant="usage"
+                              label={`Today ${sender.sent_today} of ${sender.per_day}`}
+                              value={sender.sent_today}
+                              max={sender.per_day}
+                            />
+                          </div>
                         </div>
                       </li>
                     );
@@ -528,7 +541,7 @@ export function AdminOverviewPage() {
                       )
                     }
                   >
-                    {entry.branch.name}
+                    {getBranchShortName(entry.branch)}
                   </Button>
                 ))}
               </div>
