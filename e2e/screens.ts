@@ -589,4 +589,14 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  // Stage F13
+  {
+    id: 'SCR-ADMIN-BRANCHES',
+    name: 'owner',
+    path: '/admin/branches',
+    as: 'owner',
+    data: 'demo',
+    ready: '#main-content h1',
+    frame: true,
+  },
 ];

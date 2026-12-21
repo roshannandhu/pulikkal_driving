@@ -34,7 +34,7 @@ export function Switch({
   return (
     <div
       className={cn(
-        'flex min-h-[44px] items-center justify-between gap-3 md:min-h-0',
+        'relative flex min-h-[44px] items-center justify-between gap-3 md:min-h-0',
         disabled && 'opacity-50',
         className,
       )}

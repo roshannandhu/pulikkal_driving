@@ -138,7 +138,15 @@ export function buildRoutes(): RouteObject[] {
       ),
       children: [
         { index: true, element: <HomePlaceholderPage area="admin" /> },
-        { path: 'branches', element: <NotFoundPage /> },
+        {
+          path: 'branches',
+          lazy: async () => {
+            const { AdminBranchesPage } = await import(
+              '../features/admin/pages/admin-branches.page'
+            );
+            return { Component: AdminBranchesPage };
+          },
+        },
         { path: 'users', element: <NotFoundPage /> },
         {
           path: 'whatsapp',

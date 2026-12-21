@@ -115,7 +115,7 @@ A step marked ★ is hard for a small model.
 
 ## F13 · The owner's area
 
-- [ ] F13-S01 · SCR-ADMIN-BRANCHES
+- [x] F13-S01 · SCR-ADMIN-BRANCHES — 2026-12-21
 - [ ] F13-S02 · SCR-ADMIN-USERS
 - [ ] F13-S03 · SCR-ADMIN-AUDIT and SCR-AUDIT
 - [ ] F13-S04 · SCR-ADMIN-OVERVIEW

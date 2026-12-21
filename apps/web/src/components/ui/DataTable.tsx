@@ -368,7 +368,7 @@ export function DataTable<T>({
         tabIndex={variant === 'scroll' ? 0 : undefined}
         role={variant === 'scroll' ? 'region' : undefined}
         aria-label={variant === 'scroll' ? (ariaLabel ?? 'Table') : undefined}
-        className="overflow-x-auto rounded-md border border-border bg-surface shadow-xs"
+        className="relative overflow-x-auto rounded-md border border-border bg-surface shadow-xs"
       >
         <table aria-label={ariaLabel} className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-20 bg-subtle">

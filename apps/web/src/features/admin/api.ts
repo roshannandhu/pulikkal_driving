@@ -1,25 +1,34 @@
 import type {
+  AdminAuditQuery,
+  AdminCreateBranchRequest,
+  AdminCreateUserRequest,
   AdminUpdateBranchRequest,
+  AdminUpdateUserRequest,
+  AdminUsersQuery,
   EpAdm11Request,
   EpAdm13Request,
   EpAdm14Request,
 } from '@pulikkal/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { queryKeys } from '../../lib/query-keys';
 
 export function useAdminSenders(refetchIntervalMs: number | false = 15_000) {
   return useQuery({
     queryKey: queryKeys.admin.senders,
-    queryFn: () => api.epAdm10({ branch: null }),
+    queryFn: () => api.epAdm10(),
     refetchInterval: refetchIntervalMs,
   });
 }
 
-export function useAdminSender(id: number | null, enabled: boolean, refetchIntervalMs: number | false = 2_000) {
+export function useAdminSender(
+  id: number | null,
+  enabled: boolean,
+  refetchIntervalMs: number | false = 2_000,
+) {
   return useQuery({
     queryKey: queryKeys.admin.sender(id ?? 0),
-    queryFn: () => api.epAdm12(id!, { branch: null }),
+    queryFn: () => api.epAdm12(id!),
     enabled: enabled && id !== null && id > 0,
     refetchInterval: refetchIntervalMs,
     retry: false,
@@ -29,14 +38,90 @@ export function useAdminSender(id: number | null, enabled: boolean, refetchInter
 export function useAdminBranches() {
   return useQuery({
     queryKey: queryKeys.admin.branches,
-    queryFn: () => api.epAdm01({ branch: null }),
+    queryFn: () => api.epAdm01(),
+  });
+}
+
+export function useCreateBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdminCreateBranchRequest) => api.epAdm02(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useUpdateBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: AdminUpdateBranchRequest }) =>
+      api.epAdm03(vars.id, vars.body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useAdminUsers(query: AdminUsersQuery) {
+  return useQuery({
+    queryKey: queryKeys.admin.users(query as Record<string, unknown>),
+    queryFn: () => api.epAdm04(query),
+  });
+}
+
+export function useCreateUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdminCreateUserRequest) => api.epAdm05(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+    },
+  });
+}
+
+export function useUpdateUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: AdminUpdateUserRequest }) =>
+      api.epAdm06(vars.id, vars.body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+    },
+  });
+}
+
+export function useAdminAudit(
+  filters: Omit<AdminAuditQuery, 'cursor'>,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.admin.audit(filters as Record<string, unknown>),
+    queryFn: ({ pageParam }) =>
+      api.epAdm08({
+        ...filters,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    enabled,
+  });
+}
+
+export function useAdminOverview(month: string) {
+  return useQuery({
+    queryKey: queryKeys.admin.overview(month),
+    queryFn: () => api.epAdm07({ month }),
+    refetchInterval: 60_000,
   });
 }
 
 export function useCreateSender() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: EpAdm11Request) => api.epAdm11(body, { branch: null }),
+    mutationFn: (body: EpAdm11Request) => api.epAdm11(body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
     },
@@ -47,7 +132,7 @@ export function useUpdateSender() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { id: number; body: EpAdm13Request }) =>
-      api.epAdm13(vars.id, vars.body, { branch: null }),
+      api.epAdm13(vars.id, vars.body),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
       queryClient.setQueryData(queryKeys.admin.sender(updated.id), updated);
@@ -59,7 +144,7 @@ export function useLinkSender() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { id: number; body: EpAdm14Request }) =>
-      api.epAdm14(vars.id, vars.body, { branch: null }),
+      api.epAdm14(vars.id, vars.body),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
       queryClient.setQueryData(queryKeys.admin.sender(updated.id), updated);
@@ -70,7 +155,7 @@ export function useLinkSender() {
 export function useLogoutSender() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.epAdm15(id, { branch: null }),
+    mutationFn: (id: number) => api.epAdm15(id),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
       queryClient.setQueryData(queryKeys.admin.sender(updated.id), updated);
@@ -81,9 +166,9 @@ export function useLogoutSender() {
 export function usePauseAllSenders() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (paused: boolean) => api.epAdm16({ paused }, { branch: null }),
+    mutationFn: (paused: boolean) => api.epAdm16({ paused }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
     },
   });
 }
@@ -91,7 +176,7 @@ export function usePauseAllSenders() {
 export function useDeleteSender() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.epAdm17(id, { branch: null }),
+    mutationFn: (id: number) => api.epAdm17(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
     },
@@ -102,10 +187,9 @@ export function useAssignBranchSender() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { branchId: number; body: AdminUpdateBranchRequest }) =>
-      api.epAdm03(vars.branchId, vars.body, { branch: null }),
+      api.epAdm03(vars.branchId, vars.body),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.branches });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.senders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
     },
   });
 }
