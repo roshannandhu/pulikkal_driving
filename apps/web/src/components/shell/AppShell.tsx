@@ -2,6 +2,7 @@ import type { BranchRef, User } from '@pulikkal/shared';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
+import { useAlerts } from '../../features/dashboard/api';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
 import { homeForUser } from '../../lib/branch-url';
 import { BottomNav } from './BottomNav';
@@ -11,6 +12,10 @@ import { TopBar } from './TopBar';
 
 const LazyCommandMenu = lazy(() =>
   import('./CommandMenu').then((m) => ({ default: m.CommandMenu })),
+);
+
+const LazyAlertsDrawer = lazy(() =>
+  import('./AlertsDrawer').then((m) => ({ default: m.AlertsDrawer })),
 );
 
 const LazyPaymentFormDialog = lazy(() =>
@@ -32,10 +37,17 @@ export interface AppShellProps {
 export function AppShell({ area, user, slug, branches }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const homePath = homeForUser(user);
+
+  const canSeeAlerts = area === 'branch' && Boolean(slug) && user.role !== 'instructor';
+  const alertsQuery = useAlerts(slug ?? '', canSeeAlerts);
+  const alertsBadgeCount = (alertsQuery.data?.items ?? []).filter(
+    (a) => a.level === 'warning' || a.level === 'danger',
+  ).length;
 
   const payParam = searchParams.get('pay');
   const canRecordPayment = area === 'branch' && Boolean(slug) && user.role !== 'instructor';
@@ -92,6 +104,8 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
           branches={branches}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenCommandMenu={area === 'branch' ? () => setCommandOpen(true) : undefined}
+          alertsCount={alertsBadgeCount}
+          onOpenAlerts={canSeeAlerts ? () => setAlertsOpen(true) : undefined}
         />
 
         <OfflineBanner />
@@ -126,6 +140,16 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
             onOpenChange={setCommandOpen}
             slug={slug}
             role={user.role}
+          />
+        </Suspense>
+      )}
+
+      {canSeeAlerts && slug && alertsOpen && (
+        <Suspense fallback={null}>
+          <LazyAlertsDrawer
+            slug={slug}
+            open={alertsOpen}
+            onOpenChange={setAlertsOpen}
           />
         </Suspense>
       )}

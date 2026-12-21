@@ -1,7 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { formatPhoneDisplay, type Role } from '@pulikkal/shared';
 import { Command } from 'cmdk';
-import { IndianRupee, Plus, Search, X } from 'lucide-react';
+import { IndianRupee, Plus, Search, Wallet, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useStudentSearch } from '../../features/students/api';
@@ -61,6 +61,11 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
     navigate(`/b/${slug}/payments?pay=1`);
   }
 
+  function handleAddExpense() {
+    onOpenChange(false);
+    navigate(`/b/${slug}/money?tab=expenses&new=1`);
+  }
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -115,6 +120,14 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
                   >
                     <IndianRupee className="h-4 w-4 text-text-secondary" aria-hidden="true" />
                     <span>Record payment</span>
+                  </Command.Item>
+                  <Command.Item
+                    value="shortcut-add-expense"
+                    onSelect={handleAddExpense}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-[14px] font-medium text-text outline-none data-[selected=true]:bg-muted"
+                  >
+                    <Wallet className="h-4 w-4 text-text-secondary" aria-hidden="true" />
+                    <span>Add expense</span>
                   </Command.Item>
                 </Command.Group>
               )}

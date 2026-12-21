@@ -20,3 +20,13 @@ export function useDashboard(slug: string, month?: string) {
     refetchInterval: 60_000,
   });
 }
+
+export function useAlerts(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).alerts,
+    queryFn: () => api.epDash03(),
+    enabled: Boolean(slug) && enabled,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}

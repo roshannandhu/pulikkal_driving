@@ -1,5 +1,5 @@
 import type { BranchRef, User } from '@pulikkal/shared';
-import { Menu, Search } from 'lucide-react';
+import { Bell, Menu, Search } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { Avatar } from '../ui/Avatar';
 import { IconButton } from '../ui/IconButton';
@@ -20,11 +20,12 @@ export interface TopBarProps {
   branches: BranchRef[];
   onOpenMenu: () => void;
   onOpenCommandMenu?: () => void;
+  alertsCount?: number;
+  onOpenAlerts?: () => void;
 }
 
 /**
  * CMP-TopBar (docs/07 §5.6, docs/09 §4.3).
- * Alerts bell (CMP-AlertsDrawer) arrives in F12.
  */
 export function TopBar({
   area,
@@ -33,6 +34,8 @@ export function TopBar({
   branches,
   onOpenMenu,
   onOpenCommandMenu,
+  alertsCount = 0,
+  onOpenAlerts,
 }: TopBarProps) {
   const isSuperAdmin = user.role === 'super_admin';
   const currentBranch =
@@ -108,23 +111,55 @@ export function TopBar({
         )}
       </div>
 
-      {/* Phone right group (< 768 px): search icon button in branch area */}
-      {area === 'branch' && onOpenCommandMenu && (
-        <div className="flex items-center md:hidden">
-          <IconButton
-            variant="dark"
-            size="lg"
-            aria-label="Search students"
-            title="Search students"
-            icon={<Search className="h-5 w-5" />}
-            onClick={onOpenCommandMenu}
-            className="focus-ring-on-dark"
-          />
+      {/* Phone right group (< 768 px): search + alerts in branch area */}
+      {area === 'branch' && (onOpenCommandMenu || onOpenAlerts) && (
+        <div className="flex items-center gap-1 md:hidden">
+          {onOpenCommandMenu && (
+            <IconButton
+              variant="dark"
+              size="lg"
+              aria-label="Search students"
+              title="Search students"
+              icon={<Search className="h-5 w-5" />}
+              onClick={onOpenCommandMenu}
+              className="focus-ring-on-dark"
+            />
+          )}
+          {onOpenAlerts && (
+            <button
+              type="button"
+              onClick={onOpenAlerts}
+              className="focus-ring-on-dark relative inline-flex h-11 w-11 items-center justify-center rounded-sm text-white hover:bg-charcoal"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              <span className="sr-only">Alerts</span>
+              {alertsCount > 0 && (
+                <span className="tabular absolute right-1 top-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-danger-text px-1 text-[11px] font-bold leading-[18px] text-white">
+                  {alertsCount > 9 ? '9+' : alertsCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       )}
 
       {/* Right group (>= 768 px) */}
       <div className="hidden items-center gap-3 md:flex">
+        {onOpenAlerts && (
+          <button
+            type="button"
+            onClick={onOpenAlerts}
+            className="focus-ring-on-dark relative inline-flex h-10 w-10 items-center justify-center rounded-sm text-white hover:bg-charcoal"
+          >
+            <Bell className="h-5 w-5" aria-hidden="true" />
+            <span className="sr-only">Alerts</span>
+            {alertsCount > 0 && (
+              <span className="tabular absolute right-0.5 top-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-danger-text px-1 text-[11px] font-bold leading-[18px] text-white">
+                {alertsCount > 9 ? '9+' : alertsCount}
+              </span>
+            )}
+          </button>
+        )}
         {isSuperAdmin && (
           <BranchSwitcher area={area} currentSlug={slug} branches={branches} />
         )}
