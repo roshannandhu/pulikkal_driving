@@ -82,7 +82,7 @@ A step marked ★ is hard for a small model.
 - [x] F11-S01 · Schemas and client functions: groups — 2026-12-21
 - [x] F11-S02 · Schemas and client functions: Road Safety Class, reminders, announcements — 2026-12-21
 - [x] F11-S03 · Mock: groups, and "learner's test passed" — 2026-12-21
-- [ ] F11-S04 · Mock: Road Safety Class, reminders, announcements, resending
+- [x] F11-S04 · Mock: Road Safety Class, reminders, announcements, resending — 2026-12-21
 - [ ] F11-S05 · SCR-GROUPS
 - [ ] F11-S06 · SCR-GROUP-DETAIL
 - [ ] F11-S07 · Students list: "Mark learner's test passed", "Set test date", the Group filter

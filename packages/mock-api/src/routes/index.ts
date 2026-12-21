@@ -5,6 +5,7 @@ import { dashboardRoutes } from './dashboard';
 import { fileRoutes } from './files';
 import { groupRoutes } from './groups';
 import { paymentRoutes } from './payments';
+import { safetyRoutes } from './safety';
 import { settingsRoutes } from './settings';
 import { staffRoutes } from './staff';
 import { studentRoutes } from './students';
@@ -21,6 +22,7 @@ export const ROUTES: RouteEntry[] = [
   ...staffRoutes,
   ...studentRoutes,
   ...groupRoutes,
+  ...safetyRoutes,
   ...classRoutes,
   ...paymentRoutes,
   ...waRoutes,

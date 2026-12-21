@@ -2,6 +2,9 @@ import {
   addDays,
   duesListResponseSchema,
   duesQuerySchema,
+  epPay07ResponseSchema,
+  epPay08RequestSchema,
+  epPay08ResponseSchema,
   errorMessage,
   errorStatus,
   paymentsListResponseSchema,
@@ -15,10 +18,13 @@ import {
   voidPaymentResponseSchema,
   type DuesItem,
   type DuesQuery,
+  type EpPay08Request,
   type Payment,
   type PaymentsQuery,
   type RecordPaymentRequest,
   type RecordRefundRequest,
+  type SkipReason,
+  type StudentRef,
   type VoidPaymentRequest,
 } from '@pulikkal/shared';
 import {
@@ -27,6 +33,8 @@ import {
   enqueueMockOutbox,
   findStudentRaw,
   hydrateStudent,
+  isBranchSenderPaused,
+  mockEstimate,
   nextReceiptNo,
   toStudentRef,
   toStudentRow,
@@ -409,7 +417,7 @@ export const paymentRoutes: RouteEntry[] = [
             ...toStudentRow(s),
             test_soon: days !== null && days >= 0 && days <= 7,
             overdue: days !== null && days < 0,
-            last_reminded_on: null,
+            last_reminded_on: branch!.lastRemindedOn.get(s.id) ?? null,
           };
         })
         // BR-FEE-14: earliest test_date first, no date last, then largest balance first
@@ -433,6 +441,147 @@ export const paymentRoutes: RouteEntry[] = [
           students: allDues.length,
           outstanding_paise,
         },
+      };
+    },
+  },
+  {
+    ep: 'EP-PAY-07',
+    method: 'POST',
+    path: '/api/students/:id/remind',
+    branchScoped: true,
+    response: epPay07ResponseSchema,
+    run({ params, branch, store, user, now, client }) {
+      const b = branch!;
+      const student = findStudentRaw(b, parsePositiveId(params.id));
+      if (!student) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const today = todayIST(now);
+      if (b.lastRemindedOn.get(student.id) === today) {
+        return { message: 'already_today' as const };
+      }
+      const result = computeMessageResult(b, store, student, 'fee_reminder');
+      if (result === 'queued') {
+        const money = computeStudentMoney(b, student);
+        enqueueMockOutbox(b, store, {
+          kind: 'fee_reminder',
+          student,
+          values: {
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+            test_date: student.test_date,
+          },
+          actorName: user?.name ?? null,
+          related_type: 'student',
+          related_id: student.id,
+        });
+        b.lastRemindedOn.set(student.id, today);
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'payment.remind',
+          entity: 'students',
+          entity_id: student.id,
+          student: toStudentRef(student),
+          summary: `Queued balance reminder for ${student.name}`,
+          client,
+        });
+      }
+      return { message: result };
+    },
+  },
+  {
+    ep: 'EP-PAY-08',
+    method: 'POST',
+    path: '/api/dues/remind',
+    branchScoped: true,
+    request: epPay08RequestSchema,
+    response: epPay08ResponseSchema,
+    run({ body, branch, store, user, now, client }) {
+      const b = branch!;
+      const req = body as EpPay08Request;
+      const today = todayIST(now);
+      let audienceIds: number[] = [];
+
+      if (req.scope === 'all') {
+        audienceIds = b.students
+          .filter((s) => s.status === 'active' && computeStudentMoney(b, s).balance_paise > 0)
+          .map((s) => s.id);
+      } else if (req.scope === 'group' && req.group_id) {
+        const memberIds = b.groupMembers
+          .filter((m) => m.group_id === req.group_id)
+          .map((m) => m.student_id);
+        audienceIds = memberIds;
+      } else if (req.scope === 'students' && req.student_ids) {
+        audienceIds = req.student_ids;
+      }
+
+      const skipped: { student: StudentRef; reason: SkipReason }[] = [];
+      let eligible = 0;
+
+      for (const sid of new Set(audienceIds)) {
+        const student = findStudentRaw(b, sid);
+        if (!student) continue;
+        if (student.status === 'archived') {
+          skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        const money = computeStudentMoney(b, student);
+        if (money.balance_paise <= 0) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_balance' });
+          continue;
+        }
+        if (student.wa_invalid) {
+          skipped.push({ student: toStudentRef(student), reason: 'invalid_number' });
+          continue;
+        }
+        if (student.wa_blocked) {
+          skipped.push({ student: toStudentRef(student), reason: 'blocked' });
+          continue;
+        }
+        if (b.lastRemindedOn.get(student.id) === today) {
+          skipped.push({ student: toStudentRef(student), reason: 'already_today' });
+          continue;
+        }
+        eligible += 1;
+        if (!req.dry_run) {
+          enqueueMockOutbox(b, store, {
+            kind: 'fee_reminder',
+            student,
+            values: {
+              total_fee_paise: money.total_fee_paise,
+              total_paid_paise: money.paid_paise,
+              balance_paise: money.balance_paise,
+              test_date: student.test_date,
+            },
+            actorName: user?.name ?? null,
+            related_type: 'student',
+            related_id: student.id,
+          });
+          b.lastRemindedOn.set(student.id, today);
+        }
+      }
+
+      if (!req.dry_run && eligible > 0) {
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'dues.remind',
+          entity: 'students',
+          entity_id: null,
+          summary: `Queued ${eligible} balance reminder(s)`,
+          after: { scope: req.scope, queued: eligible, skipped: skipped.length },
+          client,
+        });
+      }
+
+      return {
+        queued: req.dry_run ? 0 : eligible,
+        skipped,
+        estimate: mockEstimate(eligible, now, isBranchSenderPaused(b, store)),
       };
     },
   },

@@ -2,7 +2,6 @@ import type {
   AdminBranch,
   AuditEntry,
   BranchRef,
-  OutboxItem,
   Payment,
   SettingsResponse,
   Staff,
@@ -15,9 +14,12 @@ import { type MockDataSet, controls, registerStoreReloader } from './controls';
 import type { StoredClassEntry } from './derive';
 import {
   type BranchSeed,
+  type StoredAttendance,
   type StoredDocument,
   type StoredGroup,
   type StoredGroupMember,
+  type StoredOutboxItem,
+  type StoredSafetyClass,
   type StoredSender,
   type StoredUser,
   buildSeedData,
@@ -43,12 +45,15 @@ export interface BranchStore {
   settings: Required<SettingsResponse>;
   groups: StoredGroup[];
   groupMembers: StoredGroupMember[];
+  safetyClasses: StoredSafetyClass[];
+  attendance: StoredAttendance[];
+  lastRemindedOn: Map<number, string>;
   payments: Payment[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
   templates: WaTemplate[];
-  outbox: OutboxItem[];
+  outbox: StoredOutboxItem[];
   files: Map<string, Blob>;
   counters: {
     student: number;
@@ -58,6 +63,7 @@ export interface BranchStore {
   nextStaffId: number;
   nextGroupId: number;
   nextGroupMemberId: number;
+  nextSafetyClassId: number;
   nextPaymentId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
@@ -82,6 +88,9 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     settings: structuredClone(b.settings),
     groups: structuredClone(b.groups),
     groupMembers: structuredClone(b.groupMembers),
+    safetyClasses: structuredClone(b.safetyClasses),
+    attendance: structuredClone(b.attendance),
+    lastRemindedOn: new Map(b.lastRemindedOn),
     payments: structuredClone(b.payments),
     classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
@@ -94,6 +103,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextStaffId: b.nextStaffId,
     nextGroupId: b.nextGroupId,
     nextGroupMemberId: b.nextGroupMemberId,
+    nextSafetyClassId: b.nextSafetyClassId,
     nextPaymentId: b.nextPaymentId,
     nextClassEntryId: b.nextClassEntryId,
     nextDocumentId: b.nextDocumentId,

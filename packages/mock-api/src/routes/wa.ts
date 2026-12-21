@@ -6,6 +6,10 @@ import {
   epWa04ResponseSchema,
   epWa06QuerySchema,
   epWa06ResponseSchema,
+  epWa10RequestSchema,
+  epWa10ResponseSchema,
+  epWa11RequestSchema,
+  epWa11ResponseSchema,
   epWa12QuerySchema,
   errorMessage,
   errorStatus,
@@ -19,10 +23,23 @@ import {
   type EpWa03Request,
   type EpWa04Request,
   type EpWa06Query,
+  type EpWa10Request,
+  type EpWa11Request,
   type EpWa12Query,
+  type SkipReason,
+  type StudentRef,
   type WaTemplateKind,
 } from '@pulikkal/shared';
-import { computeStudentMoney, findStudentRaw } from '../derive';
+import {
+  computeStudentMoney,
+  enqueueMockOutbox,
+  findStudentRaw,
+  isBranchSenderPaused,
+  mockEstimate,
+  toPublicOutboxItem,
+  toStudentRef,
+} from '../derive';
+import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 import { resolveSenderView } from './wa-admin';
 
@@ -197,6 +214,8 @@ export const waRoutes: RouteEntry[] = [
           if (q.status && row.status !== q.status) return false;
           if (q.template_kind && row.template_kind !== q.template_kind) return false;
           if (q.student_id && row.student?.id !== Number(q.student_id)) return false;
+          if (q.related_type && row.related_type !== q.related_type) return false;
+          if (q.related_id && row.related_id !== Number(q.related_id)) return false;
           const day = todayIST(new Date(row.created_at));
           if (q.from && day < q.from) return false;
           if (q.to && day > q.to) return false;
@@ -209,7 +228,7 @@ export const waRoutes: RouteEntry[] = [
         })
         .sort((a, b) => b.id - a.id);
 
-      const items = filtered.slice(offset, offset + limit).map((r) => structuredClone(r));
+      const items = filtered.slice(offset, offset + limit).map(toPublicOutboxItem);
       const next_cursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor };
     },
@@ -232,7 +251,7 @@ export const waRoutes: RouteEntry[] = [
       }
       row.status = 'pending';
       row.last_error = null;
-      return structuredClone(row);
+      return toPublicOutboxItem(row);
     },
   },
   {
@@ -252,7 +271,7 @@ export const waRoutes: RouteEntry[] = [
         });
       }
       row.status = 'cancelled';
-      return structuredClone(row);
+      return toPublicOutboxItem(row);
     },
   },
   {
@@ -273,7 +292,249 @@ export const waRoutes: RouteEntry[] = [
       }
       row.status = 'sent_manual';
       row.sent_at = store.clock().toISOString();
-      return structuredClone(row);
+      return toPublicOutboxItem(row);
+    },
+  },
+  {
+    ep: 'EP-WA-10',
+    method: 'POST',
+    path: '/api/wa/announce',
+    branchScoped: true,
+    request: epWa10RequestSchema,
+    response: epWa10ResponseSchema,
+    run({ body, branch, store, user, now, client }) {
+      const b = branch!;
+      const req = body as EpWa10Request;
+      const paused = isBranchSenderPaused(b, store);
+
+      if (req.scope === 'group' && req.to_group_chat && req.group_id) {
+        const group = b.groups.find((g) => g.id === req.group_id);
+        if (!group) {
+          throw new MockHttpError({
+            status: errorStatus('NOT_FOUND'),
+            code: 'NOT_FOUND',
+            message: errorMessage('NOT_FOUND'),
+          });
+        }
+        if (!req.dry_run) {
+          const text = renderTemplate(
+            req.body,
+            formatTemplateValues({
+              student_name: group.name,
+              branch_name: b.settings.profile.name,
+              branch_phone: b.settings.profile.phone,
+            }),
+          );
+          const id = b.nextOutboxId++;
+          const nowIso = now.toISOString();
+          b.outbox.unshift({
+            id,
+            uid: `${b.code_prefix.toLowerCase()}-msg-${id}`,
+            template_kind: 'announcement',
+            target_type: 'group',
+            target: `${b.code_prefix}-group-${group.id}@g.us`,
+            student: null,
+            body: text,
+            priority: 3,
+            status: 'pending',
+            attempts: 0,
+            last_error: null,
+            send_after: nowIso,
+            expires_at: null,
+            sent_at: null,
+            delivered_at: null,
+            created_at: nowIso,
+            created_by_name: user?.name ?? null,
+            manual_link: null,
+            related_type: 'group',
+            related_id: group.id,
+          });
+          appendBranchActivity(b, {
+            actor: user,
+            action: 'wa.announce',
+            entity: 'groups',
+            entity_id: group.id,
+            summary: `Queued group announcement for ${group.name}`,
+            client,
+          });
+        }
+        return {
+          queued: req.dry_run ? 0 : 1,
+          skipped: [],
+          estimate: mockEstimate(1, now, paused),
+        };
+      }
+
+      let audienceIds: number[] = [];
+      if (req.scope === 'all_active') {
+        audienceIds = b.students.filter((s) => s.status === 'active').map((s) => s.id);
+      } else if (req.scope === 'group' && req.group_id) {
+        audienceIds = b.groupMembers
+          .filter((m) => m.group_id === req.group_id)
+          .map((m) => m.student_id);
+      } else if (req.scope === 'students' && req.student_ids) {
+        audienceIds = req.student_ids;
+      }
+
+      const skipped: { student: StudentRef; reason: SkipReason }[] = [];
+      let eligible = 0;
+      for (const sid of new Set(audienceIds)) {
+        const student = findStudentRaw(b, sid);
+        if (!student) continue;
+        if (student.status === 'archived') {
+          skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (student.wa_invalid) {
+          skipped.push({ student: toStudentRef(student), reason: 'invalid_number' });
+          continue;
+        }
+        if (student.wa_blocked) {
+          skipped.push({ student: toStudentRef(student), reason: 'blocked' });
+          continue;
+        }
+        eligible += 1;
+        if (!req.dry_run) {
+          const text = renderTemplate(
+            req.body,
+            formatTemplateValues({
+              student_name: student.name,
+              branch_name: b.settings.profile.name,
+              branch_phone: b.settings.profile.phone,
+            }),
+          );
+          const id = b.nextOutboxId++;
+          const nowIso = now.toISOString();
+          b.outbox.unshift({
+            id,
+            uid: `${b.code_prefix.toLowerCase()}-msg-${id}`,
+            template_kind: 'announcement',
+            target_type: 'phone',
+            target: student.whatsapp,
+            student: toStudentRef(student),
+            body: text,
+            priority: 3,
+            status: 'pending',
+            attempts: 0,
+            last_error: null,
+            send_after: nowIso,
+            expires_at: null,
+            sent_at: null,
+            delivered_at: null,
+            created_at: nowIso,
+            created_by_name: user?.name ?? null,
+            manual_link: `https://wa.me/91${student.whatsapp}?text=${encodeURIComponent(text)}`,
+          });
+        }
+      }
+
+      if (!req.dry_run && eligible > 0) {
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'wa.announce',
+          entity: 'outbox',
+          entity_id: null,
+          summary: `Queued announcement to ${eligible} student(s)`,
+          after: { scope: req.scope, queued: eligible },
+          client,
+        });
+      }
+
+      return {
+        queued: req.dry_run ? 0 : eligible,
+        skipped,
+        estimate: mockEstimate(eligible, now, paused),
+      };
+    },
+  },
+  {
+    ep: 'EP-WA-11',
+    method: 'POST',
+    path: '/api/wa/send-template',
+    branchScoped: true,
+    request: epWa11RequestSchema,
+    response: epWa11ResponseSchema,
+    run({ body, branch, store, user, now, client }) {
+      const b = branch!;
+      const req = body as EpWa11Request;
+      const today = todayIST(now);
+      let audienceIds: number[] = [];
+      if (req.group_id) {
+        audienceIds = b.groupMembers
+          .filter((m) => m.group_id === req.group_id)
+          .map((m) => m.student_id);
+      } else if (req.student_ids) {
+        audienceIds = req.student_ids;
+      }
+
+      const skipped: { student: StudentRef; reason: SkipReason }[] = [];
+      let eligible = 0;
+
+      for (const sid of new Set(audienceIds)) {
+        const student = findStudentRaw(b, sid);
+        if (!student) continue;
+        if (student.status === 'archived') {
+          skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (student.wa_invalid) {
+          skipped.push({ student: toStudentRef(student), reason: 'invalid_number' });
+          continue;
+        }
+        if (student.wa_blocked) {
+          skipped.push({ student: toStudentRef(student), reason: 'blocked' });
+          continue;
+        }
+        const alreadySentToday = b.outbox.some(
+          (r) =>
+            r.template_kind === req.kind &&
+            r.student?.id === student.id &&
+            r.status !== 'cancelled' &&
+            todayIST(new Date(r.created_at)) === today,
+        );
+        if (alreadySentToday) {
+          skipped.push({ student: toStudentRef(student), reason: 'already_today' });
+          continue;
+        }
+        eligible += 1;
+        if (!req.dry_run) {
+          const money = computeStudentMoney(b, student);
+          const group = b.groups.find((g) => g.id === req.group_id);
+          enqueueMockOutbox(b, store, {
+            kind: req.kind,
+            student,
+            values: {
+              total_fee_paise: money.total_fee_paise,
+              total_paid_paise: money.paid_paise,
+              balance_paise: money.balance_paise,
+              mock_test_link: b.settings.welcome.mock_test_link,
+              group_name: group?.name ?? '',
+              group_link: group?.invite_link ?? '',
+            },
+            actorName: user?.name ?? null,
+            related_type: 'student',
+            related_id: student.id,
+          });
+        }
+      }
+
+      if (!req.dry_run && eligible > 0) {
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'wa.send_template',
+          entity: 'outbox',
+          entity_id: null,
+          summary: `Queued ${eligible} ${req.kind} message(s)`,
+          after: { kind: req.kind, queued: eligible },
+          client,
+        });
+      }
+
+      return {
+        queued: req.dry_run ? 0 : eligible,
+        skipped,
+        estimate: mockEstimate(eligible, now, isBranchSenderPaused(b, store)),
+      };
     },
   },
   {

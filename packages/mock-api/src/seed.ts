@@ -16,7 +16,9 @@ import {
   type Payment,
   type PaymentStatus,
   type Ref,
+  type Reminder,
   type Role,
+  type SafetyClassStatus,
   type Sender,
   type SettingsResponse,
   type Staff,
@@ -73,6 +75,31 @@ export interface StoredGroupMember {
   invite_sent_at: string | null;
 }
 
+export interface StoredSafetyClass {
+  id: number;
+  name: string;
+  class_date: string;
+  start_time: string;
+  place: string | null;
+  note: string | null;
+  reminders: Reminder[];
+  status: SafetyClassStatus;
+  copied_from_id: number | null;
+}
+
+export interface StoredAttendance {
+  class_id: number;
+  student_id: number;
+  status: 'invited' | 'present' | 'absent';
+  marked_at: string | null;
+  marked_by_name: string | null;
+}
+
+export interface StoredOutboxItem extends OutboxItem {
+  related_type?: string | null;
+  related_id?: number | null;
+}
+
 export interface BranchSeed {
   slug: string;
   name: string;
@@ -82,12 +109,15 @@ export interface BranchSeed {
   settings: Required<SettingsResponse>;
   groups: StoredGroup[];
   groupMembers: StoredGroupMember[];
+  safetyClasses: StoredSafetyClass[];
+  attendance: StoredAttendance[];
+  lastRemindedOn: Map<number, string>;
   payments: Payment[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
   templates: WaTemplate[];
-  outbox: OutboxItem[];
+  outbox: StoredOutboxItem[];
   files: Map<string, Blob>;
   counters: {
     student: number;
@@ -97,6 +127,7 @@ export interface BranchSeed {
   nextStaffId: number;
   nextGroupId: number;
   nextGroupMemberId: number;
+  nextSafetyClassId: number;
   nextPaymentId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
@@ -239,7 +270,6 @@ function buildBranchStudents(
   instructor2Name: string,
 ): Student[] {
   const noSafety: StudentSafety = { state: 'none', date: null };
-  const tomorrowSafety: StudentSafety = { state: 'invited', date: addDays(today, 1) };
 
   const names =
     prefix === 'PLK'
@@ -305,7 +335,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-12-05',
       test_date: null,
       stage: 'learners_passed',
-      safety: tomorrowSafety,
       whatsapp: '9847011202',
     },
     {
@@ -323,7 +352,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-12-03',
       test_date: addDays(today, 3),
       stage: 'test_scheduled',
-      safety: tomorrowSafety,
       whatsapp: '9847011203',
     },
     {
@@ -341,7 +369,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-11-10',
       test_date: addDays(today, 7),
       stage: 'test_scheduled',
-      safety: { state: 'attended', date: '2026-12-13' },
       whatsapp: '9847011204',
     },
     {
@@ -738,6 +765,71 @@ export function buildSeedData(
       ? []
       : buildBranchStudents('PM2', today, branch2Staff[0].name, branch2Staff[1].name);
 
+  const pulikkalSafetyClasses: StoredSafetyClass[] =
+    dataset === 'empty'
+      ? []
+      : [
+          {
+            id: 1,
+            name: 'Road Safety Class',
+            class_date: '2026-12-13',
+            start_time: '09:00',
+            place: 'Main Hall',
+            note: null,
+            reminders: [],
+            status: 'done',
+            copied_from_id: null,
+          },
+          {
+            id: 2,
+            name: 'Road Safety Class',
+            class_date: addDays(today, 1),
+            start_time: '09:00',
+            place: 'Main Hall',
+            note: null,
+            reminders: [
+              { days_before: 1, time: '18:00' },
+              { days_before: 0, time: '07:00' },
+            ],
+            status: 'scheduled',
+            copied_from_id: null,
+          },
+        ];
+
+  const pulikkalAttendance: StoredAttendance[] =
+    dataset === 'empty'
+      ? []
+      : [
+          {
+            class_id: 1,
+            student_id: 4,
+            status: 'present',
+            marked_at: '2026-12-13T05:00:00Z',
+            marked_by_name: 'Priya',
+          },
+          {
+            class_id: 1,
+            student_id: 3,
+            status: 'absent',
+            marked_at: '2026-12-13T05:00:00Z',
+            marked_by_name: 'Priya',
+          },
+          {
+            class_id: 2,
+            student_id: 2,
+            status: 'invited',
+            marked_at: null,
+            marked_by_name: null,
+          },
+          {
+            class_id: 2,
+            student_id: 3,
+            status: 'invited',
+            marked_at: null,
+            marked_by_name: null,
+          },
+        ];
+
   // docs/13 §2 seed: batch period 2026-12-01 to 2026-12-31 in pulikkal only.
   const pulikkalGroups: StoredGroup[] =
     dataset === 'empty'
@@ -960,7 +1052,7 @@ export function buildSeedData(
     }));
   }
 
-  function makeDemoOutbox(prefix: string, branchName: string, students: Student[]): OutboxItem[] {
+  function makeDemoOutbox(prefix: string, branchName: string, students: Student[]): StoredOutboxItem[] {
     if (dataset !== 'demo' || students.length < 5) return [];
     const nowIso = clock().toISOString();
     const s1 = students[0];
@@ -1208,6 +1300,9 @@ export function buildSeedData(
         r.target_type === 'phone'
           ? `https://wa.me/91${r.target}?text=${encodeURIComponent(r.body)}`
           : null,
+      ...(r.kind === 'safety_class_reminder' && r.status === 'expired'
+        ? { related_type: 'safety_class', related_id: 2 }
+        : {}),
     }));
   }
 
@@ -1299,6 +1394,9 @@ export function buildSeedData(
         settings: makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal'),
         groups: pulikkalGroups,
         groupMembers: pulikkalGroupMembers,
+        safetyClasses: pulikkalSafetyClasses,
+        attendance: pulikkalAttendance,
+        lastRemindedOn: new Map(),
         payments: pulikkalLedger.payments,
         classLog: pulikkalLedger.classLog,
         documents: [],
@@ -1314,6 +1412,7 @@ export function buildSeedData(
         nextStaffId: pulikkalStaff.length + 1,
         nextGroupId: pulikkalGroups.length + 1,
         nextGroupMemberId: pulikkalGroupMembers.length + 1,
+        nextSafetyClassId: pulikkalSafetyClasses.length + 1,
         nextPaymentId: pulikkalLedger.nextPaymentId,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
         nextDocumentId: 1,
@@ -1329,6 +1428,9 @@ export function buildSeedData(
         settings: makeDefaultSettings('Pulikkal Motor Driving School, Branch 2', 'Branch 2'),
         groups: [],
         groupMembers: [],
+        safetyClasses: [],
+        attendance: [],
+        lastRemindedOn: new Map(),
         payments: branch2Ledger.payments,
         classLog: branch2Ledger.classLog,
         documents: [],
@@ -1344,6 +1446,7 @@ export function buildSeedData(
         nextStaffId: branch2Staff.length + 1,
         nextGroupId: 1,
         nextGroupMemberId: 1,
+        nextSafetyClassId: 1,
         nextPaymentId: branch2Ledger.nextPaymentId,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
         nextDocumentId: 1,
@@ -1369,6 +1472,9 @@ export function createEmptyBranchStore(branch: {
     settings: makeDefaultSettings(branch.name, branch.slug),
     groups: [],
     groupMembers: [],
+    safetyClasses: [],
+    attendance: [],
+    lastRemindedOn: new Map(),
     payments: [],
     classLog: [],
     documents: [],
@@ -1391,6 +1497,7 @@ export function createEmptyBranchStore(branch: {
     nextStaffId: 1,
     nextGroupId: 1,
     nextGroupMemberId: 1,
+    nextSafetyClassId: 1,
     nextPaymentId: 1,
     nextClassEntryId: 1,
     nextDocumentId: 1,

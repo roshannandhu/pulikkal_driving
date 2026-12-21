@@ -20,10 +20,11 @@ import {
   type StudentMoney,
   type StudentRef,
   type StudentRow,
+  type StudentSafety,
   type TemplateKind,
   type TemplateValueInput,
 } from '@pulikkal/shared';
-import type { StoredGroup, StoredGroupMember } from './seed';
+import type { StoredGroup, StoredGroupMember, StoredOutboxItem, StoredSafetyClass } from './seed';
 import type { BranchStore, MockStore } from './store';
 
 export interface StoredClassEntry extends ClassEntry {
@@ -80,6 +81,24 @@ export function computeClassProgress(
   };
 }
 
+export function deriveStudentSafety(branch: BranchStore, studentId: number): StudentSafety {
+  const rows = branch.attendance.filter((a) => a.student_id === studentId);
+  let attendedDate: string | null = null;
+  let invitedDate: string | null = null;
+  for (const row of rows) {
+    const cls = branch.safetyClasses.find((c) => c.id === row.class_id);
+    if (!cls || cls.status === 'cancelled') continue;
+    if (row.status === 'present') {
+      if (!attendedDate || cls.class_date > attendedDate) attendedDate = cls.class_date;
+    } else if (row.status === 'invited' && cls.status === 'scheduled') {
+      if (!invitedDate || cls.class_date < invitedDate) invitedDate = cls.class_date;
+    }
+  }
+  if (attendedDate) return { state: 'attended', date: attendedDate };
+  if (invitedDate) return { state: 'invited', date: invitedDate };
+  return { state: 'none', date: null };
+}
+
 export function hydrateStudent(branch: BranchStore, student: Student): Student {
   const cloned = structuredClone(student);
   cloned.money = computeStudentMoney(branch, student);
@@ -87,7 +106,33 @@ export function hydrateStudent(branch: BranchStore, student: Student): Student {
   const membership = branch.groupMembers.find((m) => m.student_id === student.id);
   const group = membership ? branch.groups.find((g) => g.id === membership.group_id) : undefined;
   cloned.group = group ? { id: group.id, name: group.name } : null;
+  cloned.safety = deriveStudentSafety(branch, student.id);
   return cloned;
+}
+
+export function resolveSafetyClassView(branch: BranchStore, cls: StoredSafetyClass) {
+  const rows = branch.attendance.filter((a) => a.class_id === cls.id);
+  return {
+    id: cls.id,
+    name: cls.name,
+    class_date: cls.class_date,
+    start_time: cls.start_time,
+    place: cls.place,
+    note: cls.note,
+    reminders: cls.reminders.map((r) => ({ ...r })),
+    status: cls.status,
+    copied_from_id: cls.copied_from_id,
+    counts: {
+      invited: rows.length,
+      present: rows.filter((r) => r.status === 'present').length,
+      absent: rows.filter((r) => r.status === 'absent').length,
+    },
+  };
+}
+
+export function toPublicOutboxItem(row: StoredOutboxItem): OutboxItem {
+  const { related_type: _rt, related_id: _ri, ...rest } = row;
+  return structuredClone(rest);
 }
 
 /**
@@ -131,7 +176,15 @@ export function toGroupMember(branch: BranchStore, row: StoredGroupMember): Grou
   };
 }
 
-export function mockEstimate(count: number, now: Date): Estimate {
+export function mockEstimate(count: number, now: Date, paused = false): Estimate {
+  if (paused) {
+    return {
+      count,
+      minutes: -1,
+      finishes_at: now.toISOString(),
+      spills_to_next_day: false,
+    };
+  }
   const minutes = count === 0 ? 0 : Math.ceil((count * 20) / 60);
   const finishesAt = new Date(now.getTime() + minutes * 60_000);
   return {
@@ -140,6 +193,15 @@ export function mockEstimate(count: number, now: Date): Estimate {
     finishes_at: finishesAt.toISOString(),
     spills_to_next_day: todayIST(finishesAt) !== todayIST(now),
   };
+}
+
+export function isBranchSenderPaused(branch: BranchStore, store: MockStore): boolean {
+  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
+  const sender =
+    centralBranch?.wa_sender_id != null
+      ? store.central.senders.find((s) => s.id === centralBranch.wa_sender_id)
+      : undefined;
+  return Boolean(sender?.paused);
 }
 
 export function queueGroupInvites(
@@ -247,13 +309,14 @@ export function computeMessageResult(
   branch: BranchStore,
   store: MockStore,
   student: Student,
-  kind: 'welcome' | 'payment' = 'payment',
+  kind: 'welcome' | 'payment' | 'fee_reminder' = 'payment',
 ): MessageResult {
   if (student.wa_invalid) return 'invalid_number';
   if (student.wa_blocked) return 'blocked';
   const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
   if (!centralBranch || centralBranch.wa_sender_id === null) return 'no_sender';
   if (kind === 'welcome' && !branch.settings.welcome.send_on_enrol) return 'off';
+  if (kind === 'fee_reminder' && !branch.settings.fee_reminder.enabled) return 'off';
   return 'queued';
 }
 
@@ -281,8 +344,10 @@ export function enqueueMockOutbox(
     student: Student;
     values: TemplateValueInput;
     actorName?: string | null;
+    related_type?: string | null;
+    related_id?: number | null;
   },
-): OutboxItem {
+): StoredOutboxItem {
   const tpl = branch.templates.find((t) => t.kind === args.kind);
   const bodyTemplate = tpl?.body ?? TEMPLATE_DEFAULTS[args.kind];
   const body = renderTemplate(
@@ -297,7 +362,7 @@ export function enqueueMockOutbox(
   );
   const id = branch.nextOutboxId++;
   const nowIso = store.clock().toISOString();
-  const row: OutboxItem = {
+  const row: StoredOutboxItem = {
     id,
     uid: `${branch.code_prefix.toLowerCase()}-msg-${id}`,
     template_kind: args.kind,
@@ -316,6 +381,8 @@ export function enqueueMockOutbox(
     created_at: nowIso,
     created_by_name: args.actorName ?? null,
     manual_link: `https://wa.me/91${args.student.whatsapp}?text=${encodeURIComponent(body)}`,
+    ...(args.related_type ? { related_type: args.related_type } : {}),
+    ...(args.related_id != null ? { related_id: args.related_id } : {}),
   };
   branch.outbox.unshift(row);
   return row;
