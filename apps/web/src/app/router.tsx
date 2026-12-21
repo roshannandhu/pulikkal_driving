@@ -59,17 +59,6 @@ function redirectAudit(args: {
   return `/b/${args.urlSlug ?? args.branchSlug ?? ''}`;
 }
 
-function guardedNotFound(
-  allowed: readonly Role[],
-  redirectTo: (args: { role: Role; branchSlug: string | null; urlSlug?: string }) => string,
-) {
-  return (
-    <RequireRole allowed={allowed} redirectTo={redirectTo}>
-      <NotFoundPage />
-    </RequireRole>
-  );
-}
-
 const isDevOrMock = import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock';
 
 const devRoutes: RouteObject[] = isDevOrMock
@@ -163,7 +152,15 @@ export function buildRoutes(): RouteObject[] {
             return { Component: AdminWaPage };
           },
         },
-        { path: 'audit', element: <NotFoundPage /> },
+        {
+          path: 'audit',
+          lazy: async () => {
+            const { AdminAuditPage } = await import(
+              '../features/admin/pages/admin-audit.page'
+            );
+            return { Component: AdminAuditPage };
+          },
+        },
         { path: '*', element: <NotFoundPage /> },
       ],
     },
@@ -448,7 +445,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'audit',
-          element: guardedNotFound(SA, redirectAudit),
+          lazy: async () => {
+            const { AuditPage } = await import('../features/audit/pages/audit.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA} redirectTo={redirectAudit}>
+                  <AuditPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         { path: '*', element: <NotFoundPage /> },
       ],
