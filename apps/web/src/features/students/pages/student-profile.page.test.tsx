@@ -77,4 +77,21 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     fireEvent.click(detailsBtns[0]);
     expect(await screen.findAllByText(/licence\.pdf/)).not.toHaveLength(0);
   });
+
+  it('reminds twice showing queued then already reminded today, and blocked text for A10', async () => {
+    const first = renderAt('/b/pulikkal/students/2', 'staff.a@test');
+    const remindBtn = await screen.findByRole('button', { name: 'Remind' });
+    fireEvent.click(remindBtn);
+    expect(await screen.findByText('Reminder queued for Rahul Menon.')).toBeInTheDocument();
+    fireEvent.click(remindBtn);
+    expect(
+      await screen.findByText('Rahul Menon was already reminded today.'),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    renderAt('/b/pulikkal/students/10', 'staff.a@test');
+    const blockedRemind = await screen.findByRole('button', { name: 'Remind' });
+    fireEvent.click(blockedRemind);
+    expect(await screen.findByText(/is marked Do not message\./i)).toBeInTheDocument();
+  });
 });

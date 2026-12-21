@@ -2,10 +2,12 @@ import type {
   EpWa03Request,
   EpWa04Request,
   EpWa06Query,
+  EpWa11Request,
   WaTemplateKind,
 } from '@pulikkal/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import { withIdempotencyRetry } from '../../lib/idempotency';
 import { queryKeys } from '../../lib/query-keys';
 
 export function useWaStatus(slug: string, refetchIntervalMs: number | false = 30_000) {
@@ -111,5 +113,20 @@ export function useWaEstimate(slug: string, count: number, enabled: boolean) {
     queryFn: () => api.epWa12({ count: String(count) }),
     enabled: Boolean(slug) && enabled && count >= 1 && count <= 5000,
     retry: false,
+  });
+}
+
+export function useSendTemplate(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: EpWa11Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epWa11(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_res, vars) => {
+      if (!vars.body.dry_run) {
+        invalidateWaQueries(queryClient, slug);
+      }
+    },
   });
 }

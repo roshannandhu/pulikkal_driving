@@ -1,5 +1,6 @@
 import type {
   DuesQuery,
+  EpPay08Request,
   PaymentsQuery,
   RecordPaymentRequest,
   RecordRefundRequest,
@@ -100,6 +101,36 @@ export function useVoidPayment(slug: string) {
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).paymentDetail(res.payment.id) });
       invalidateMoneyQueries(queryClient, slug, res.payment.student.id);
+    },
+  });
+}
+
+export function useRemindStudent(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { studentId: number; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epPay07(vars.studentId, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).dues() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).wa });
+    },
+  });
+}
+
+export function useRemindMany(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: EpPay08Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epPay08(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_res, vars) => {
+      if (!vars.body.dry_run) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).dues() });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).wa });
+      }
     },
   });
 }

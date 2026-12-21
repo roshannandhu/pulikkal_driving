@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   Archive,
   BellOff,
+  Calendar,
   ExternalLink,
   FileText,
   IndianRupee,
@@ -24,6 +25,7 @@ import {
   Trash2,
   TriangleAlert,
   UploadCloud,
+  Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -53,16 +55,19 @@ import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
+import { createIdempotencyKey } from '../../../lib/idempotency';
 import { compressImage } from '../../../lib/image-compress';
 import { ClassesTab } from '../../classes/components/ClassesTab';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
-import { usePayments } from '../../payments/api';
+import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
+import { usePayments, useRemindStudent } from '../../payments/api';
 import { CancelPaymentDialog } from '../../payments/components/cancel-payment.dialog';
 import { PaymentsTable } from '../../payments/components/PaymentsTable';
 import { RefundDialog } from '../../payments/components/refund.dialog';
 import { useSettings } from '../../settings/api';
-import { useStudentMessages } from '../../whatsapp/api';
+import { useSendTemplate, useStudentMessages } from '../../whatsapp/api';
 import { MessagesTable } from '../../whatsapp/components/MessagesTable';
+import { formatReminderToast, formatSkipReason } from '../../whatsapp/labels';
 import {
   useAddStudentDocument,
   useArchiveStudent,
@@ -73,7 +78,9 @@ import {
   useStudentHistory,
   useUpdateStudent,
 } from '../api';
+import { LearnersPassedDialog } from '../components/learners-passed.dialog';
 import { StudentFormDialog } from '../components/student-form.dialog';
+import { TestDateDialog } from '../components/test-date.dialog';
 import {
   DOCUMENT_KIND_LABELS,
   DOCUMENT_KIND_OPTIONS,
@@ -141,10 +148,15 @@ export function StudentProfilePage() {
   const restoreMutation = useRestoreStudent(slug, studentId ?? 0);
   const addDocMutation = useAddStudentDocument(slug, studentId ?? 0);
   const deleteDocMutation = useDeleteStudentDocument(slug, studentId ?? 0);
+  const remindMutation = useRemindStudent(slug);
+  const sendTemplateMutation = useSendTemplate(slug);
 
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  const [learnersOpen, setLearnersOpen] = useState(false);
+  const [testDateOpen, setTestDateOpen] = useState(false);
+  const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
   const [docDialogOpen, setDocDialogOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>('id_proof');
@@ -265,6 +277,45 @@ export function StudentProfilePage() {
     }
   }
 
+  async function handleRemind() {
+    if (!student) return;
+    try {
+      const res = await remindMutation.mutateAsync({
+        studentId: student.id,
+        idempotencyKey: createIdempotencyKey(),
+      });
+      const msg = formatReminderToast(student.name, res.message);
+      if (msg.tone === 'success') toast.success(msg.text);
+      else if (msg.tone === 'error') toast.error(msg.text);
+      else toast.info(msg.text);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'NO_BALANCE') {
+        toast.error('There is no balance to remind about.');
+      } else {
+        toast.error('Could not send reminder. Try again.');
+      }
+    }
+  }
+
+  async function handleResendWelcome() {
+    if (!student) return;
+    try {
+      const res = await sendTemplateMutation.mutateAsync({
+        body: { kind: 'welcome', student_ids: [student.id], dry_run: false },
+        idempotencyKey: createIdempotencyKey(),
+      });
+      if (res.queued > 0) {
+        toast.success('Welcome message queued.');
+      } else if (res.skipped[0]) {
+        toast.info(formatSkipReason(res.skipped[0].reason));
+      } else {
+        toast.info('Welcome message was not queued.');
+      }
+    } catch {
+      toast.error('Could not resend welcome message. Try again.');
+    }
+  }
+
   async function handleUploadDocument() {
     if (!docFile || docUploading) return;
     setDocError(null);
@@ -372,7 +423,22 @@ export function StudentProfilePage() {
           {/* Right summary cards */}
           <div className="space-y-4 lg:col-span-6">
             <Card>
-              <CardHeader>
+              <CardHeader
+                action={
+                  student.money.balance_paise > 0 ? (
+                    <Button
+                      variant="whatsapp"
+                      size="sm"
+                      icon={<MessageSquare className="h-3.5 w-3.5" />}
+                      loading={remindMutation.isPending}
+                      disabled={isArchived || isOffline}
+                      onClick={() => void handleRemind()}
+                    >
+                      Remind
+                    </Button>
+                  ) : undefined
+                }
+              >
                 <CardTitle as="h2">Fee</CardTitle>
               </CardHeader>
               <CardBody className="space-y-3">
@@ -469,13 +535,31 @@ export function StudentProfilePage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Card variant="compact">
-                <CardHeader>
+                <CardHeader
+                  action={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isArchived || isOffline}
+                      onClick={() => setAddToGroupOpen(true)}
+                    >
+                      Add to group
+                    </Button>
+                  }
+                >
                   <CardTitle as="h2">Group</CardTitle>
                 </CardHeader>
                 <CardBody>
-                  <p className="text-[14px] text-text">
-                    {student.group?.name ?? 'Not in a group'}
-                  </p>
+                  {student.group ? (
+                    <Link
+                      to={`/b/${slug}/groups/${student.group.id}`}
+                      className="inline-flex min-h-[44px] items-center text-[14px] font-semibold text-text hover:text-red hover:underline md:min-h-0"
+                    >
+                      {student.group.name}
+                    </Link>
+                  ) : (
+                    <p className="text-[14px] text-text-secondary">Not in a group</p>
+                  )}
                 </CardBody>
               </Card>
               <Card variant="compact">
@@ -587,6 +671,17 @@ export function StudentProfilePage() {
       label: 'Messages',
       content: (
         <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={sendTemplateMutation.isPending}
+              disabled={isArchived || isOffline}
+              onClick={() => void handleResendWelcome()}
+            >
+              Resend welcome
+            </Button>
+          </div>
           {messagesQuery.isLoading ? (
             <Skeleton shape="table" />
           ) : messagesQuery.isError ? (
@@ -856,6 +951,24 @@ export function StudentProfilePage() {
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     <span>Refund</span>
                   </DropdownMenu.Item>
+                  {!student.learners_passed_on && (
+                    <DropdownMenu.Item
+                      disabled={isArchived || isOffline}
+                      onSelect={() => setLearnersOpen(true)}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
+                    >
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                      <span>Mark learner&apos;s test passed</span>
+                    </DropdownMenu.Item>
+                  )}
+                  <DropdownMenu.Item
+                    disabled={isArchived || isOffline}
+                    onSelect={() => setTestDateOpen(true)}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
+                  >
+                    <Calendar className="h-4 w-4" aria-hidden="true" />
+                    <span>Set test date</span>
+                  </DropdownMenu.Item>
                   <DropdownMenu.Item
                     disabled={isArchived || isOffline}
                     onSelect={() => void handleToggleWaBlocked()}
@@ -1012,6 +1125,27 @@ export function StudentProfilePage() {
       </Dialog>
 
       {/* Keep unused navigate import avoided if not needed */}
+      <LearnersPassedDialog
+        slug={slug}
+        studentIds={[student.id]}
+        open={learnersOpen}
+        onOpenChange={setLearnersOpen}
+      />
+
+      <TestDateDialog
+        slug={slug}
+        studentIds={[student.id]}
+        open={testDateOpen}
+        onOpenChange={setTestDateOpen}
+      />
+
+      <AddToGroupDialog
+        slug={slug}
+        studentIds={[student.id]}
+        open={addToGroupOpen}
+        onOpenChange={setAddToGroupOpen}
+      />
+
       <span className="sr-only" data-branch={slug} onClick={() => navigate(`/b/${slug}/students`)} />
     </div>
   );

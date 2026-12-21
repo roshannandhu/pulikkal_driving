@@ -31,6 +31,8 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { useGroups } from '../../groups/api';
+import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
+import { RemindManyDialog } from '../../payments/components/remind-many.dialog';
 import { useSettings } from '../../settings/api';
 import { useStaff, useStudents } from '../api';
 import { LearnersPassedDialog } from '../components/learners-passed.dialog';
@@ -70,6 +72,8 @@ export function StudentsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [learnersOpen, setLearnersOpen] = useState(false);
   const [testDateOpen, setTestDateOpen] = useState(false);
+  const [addToGroupOpen, setAddToGroupOpen] = useState(false);
+  const [remindOpen, setRemindOpen] = useState(false);
   const isOffline = useIsOffline();
 
   const filters = useMemo<Omit<StudentsQuery, 'cursor'>>(() => {
@@ -583,6 +587,22 @@ export function StudentsPage() {
                 >
                   Set test date
                 </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isOffline}
+                  onClick={() => setAddToGroupOpen(true)}
+                >
+                  Add to group
+                </Button>
+                <Button
+                  variant="whatsapp"
+                  size="sm"
+                  disabled={isOffline}
+                  onClick={() => setRemindOpen(true)}
+                >
+                  Remind
+                </Button>
               </>
             }
             onRowClick={(r) => navigate(`/b/${slug}/students/${r.id}`)}
@@ -645,6 +665,23 @@ export function StudentsPage() {
         studentIds={tickedStudentIds}
         open={testDateOpen}
         onOpenChange={setTestDateOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
+
+      <AddToGroupDialog
+        slug={slug}
+        studentIds={tickedStudentIds}
+        open={addToGroupOpen}
+        onOpenChange={setAddToGroupOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
+
+      <RemindManyDialog
+        slug={slug}
+        studentIds={tickedStudentIds}
+        fixedScopeToStudents
+        open={remindOpen}
+        onOpenChange={setRemindOpen}
         onDone={() => setSelectedIds(new Set())}
       />
     </div>
