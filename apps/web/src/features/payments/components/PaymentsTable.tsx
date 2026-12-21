@@ -4,6 +4,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { OTHER_LABEL_BADGE, PAYMENT_KIND_BADGE } from '../../../components/ui/badge-tones';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { PAYMENT_METHOD_LABELS } from '../labels';
+import { PaymentRecordedBy } from './PaymentRecordedBy';
 
 export interface PaymentsTableProps {
   slug: string;
@@ -123,14 +124,7 @@ export function PaymentsTable({
       id: 'recorded_by',
       header: 'Recorded by',
       cardRole: 'meta',
-      cell: (row) => (
-        <div className="text-[12px] text-text-secondary">
-          <span className="font-medium text-text">{row.created_by_name}</span>
-          <span className="tabular block text-text-muted">
-            {formatDate(row.created_at.slice(0, 10))}
-          </span>
-        </div>
-      ),
+      cell: (row) => <PaymentRecordedBy payment={row} />,
     },
     {
       id: 'status',

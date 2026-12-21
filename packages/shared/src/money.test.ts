@@ -6,6 +6,7 @@ import {
   paiseToWholeRupees,
   percentChange,
   pricePerLitrePaise,
+  sumPaise,
   toPaise,
 } from './money';
 
@@ -68,6 +69,12 @@ describe('money helpers', () => {
     expect(() => formatINR(12.5)).toThrow(RangeError);
     expect(() => formatINR(Number.NaN)).toThrow(RangeError);
     expect(() => formatINR(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+
+  it('computes sumPaise using safe integers only', () => {
+    expect(sumPaise([])).toBe(0);
+    expect(sumPaise([50000, 150000, 25000])).toBe(225000);
+    expect(() => sumPaise([100, 20.5])).toThrow(RangeError);
   });
 
   it('computes balanceAfter using integer paise only', () => {

@@ -1,0 +1,195 @@
+import {
+  ApiError,
+  extraClassesSummary,
+  formatINR,
+  sumPaise,
+  type Student,
+} from '@pulikkal/shared';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../../../components/ui/Button';
+import { Dialog } from '../../../components/ui/Dialog';
+import { Input } from '../../../components/ui/Input';
+import { MoneyField } from '../../../components/ui/MoneyField';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { handleApiError } from '../../../lib/error-handler';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
+import { useAddExtraClasses } from '../api';
+
+export interface AddExtraClassesDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  slug: string;
+  student: Student;
+  defaultFeePaise: number;
+}
+
+/**
+ * Staff/owner "Add extra classes" dialog on SCR-STUDENT-PROFILE Classes tab (docs/09, BR-CLS-11, D-073).
+ */
+export function AddExtraClassesDialog({
+  open,
+  onOpenChange,
+  slug,
+  student,
+  defaultFeePaise,
+}: AddExtraClassesDialogProps) {
+  const isOffline = useIsOffline();
+  const addMutation = useAddExtraClasses(slug);
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
+  const inFlightRef = useRef(false);
+
+  const [countRaw, setCountRaw] = useState('1');
+  const [feePaise, setFeePaise] = useState<number | null>(defaultFeePaise);
+  const [countError, setCountError] = useState<string | undefined>(undefined);
+  const [feeError, setFeeError] = useState<string | undefined>(undefined);
+  const [ruleError, setRuleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setCountRaw('1');
+      setFeePaise(defaultFeePaise);
+      setCountError(undefined);
+      setFeeError(undefined);
+      setRuleError(null);
+      idemKeys.current.clear();
+    }
+  }, [open, student.id, defaultFeePaise]);
+
+  const parsedCount = /^\d+$/.test(countRaw.trim()) ? Number(countRaw.trim()) : null;
+  const validCount = parsedCount !== null && parsedCount >= 1 && parsedCount <= 20;
+  const validFee = feePaise !== null && feePaise >= 0;
+
+  const summary =
+    validCount && validFee && student.classes
+      ? extraClassesSummary({
+          count: parsedCount,
+          feePerClassPaise: feePaise,
+          balancePaise: student.money.balance_paise,
+          totalClasses: student.classes.total_classes,
+        })
+      : null;
+
+  async function handleAdd() {
+    if (isOffline || inFlightRef.current) return;
+    setCountError(undefined);
+    setFeeError(undefined);
+    setRuleError(null);
+
+    let hasError = false;
+    if (!validCount || parsedCount === null) {
+      setCountError('Enter a number from 1 to 20.');
+      hasError = true;
+    }
+    if (!validFee || feePaise === null) {
+      setFeeError('Enter 0 or more.');
+      hasError = true;
+    }
+    if (hasError || parsedCount === null || feePaise === null) return;
+
+    inFlightRef.current = true;
+    try {
+      const res = await sendWithKey(idemKeys.current, 'addExtraClasses', (key) =>
+        addMutation.mutateAsync({
+          studentId: student.id,
+          body: { count: parsedCount, fee_per_class_paise: feePaise },
+          idempotencyKey: key,
+        }),
+      );
+      const newTotalFee = sumPaise([student.money.total_fee_paise, res.added_fee_paise]);
+      toast.success(
+        `${parsedCount} extra ${parsedCount === 1 ? 'class' : 'classes'} added. The fee is now ${formatINR(newTotalFee)}. ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`,
+      );
+      onOpenChange(false);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        handleApiError(err, {
+          ruleMessages: {
+            CLASS_COUNT_OUT_OF_RANGE: 'The total cannot go above 100 classes.',
+            STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
+          },
+          onRuleError: (msg) => setRuleError(msg),
+          onFieldErrors: (fields) => {
+            if (fields.count) setCountError(fields.count);
+            if (fields.fee_per_class_paise) setFeeError(fields.fee_per_class_paise);
+          },
+        });
+      } else {
+        toast.error('Not saved. Check the internet and try again.');
+      }
+    } finally {
+      inFlightRef.current = false;
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title="Add extra classes"
+      footer={
+        <>
+          <Button
+            variant="ghost"
+            disabled={addMutation.isPending}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={addMutation.isPending}
+            disabled={isOffline}
+            onClick={() => void handleAdd()}
+          >
+            Add
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {ruleError && (
+          <div
+            role="alert"
+            className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+          >
+            {ruleError}
+          </div>
+        )}
+
+        <Input
+          label="Number of classes"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={20}
+          value={countRaw}
+          onChange={(e) => {
+            setCountRaw(e.target.value);
+            setCountError(undefined);
+          }}
+          error={countError}
+        />
+
+        <MoneyField
+          label="Fee per class"
+          value={feePaise}
+          onChange={(p) => {
+            setFeePaise(p);
+            setFeeError(undefined);
+          }}
+          error={feeError}
+        />
+
+        {summary && (
+          <p className="tabular text-[13px] text-text-secondary">
+            Adds {formatINR(summary.addedFeePaise)} to the fee. New total {summary.newTotalClasses}{' '}
+            classes. New balance {formatINR(summary.newBalancePaise)}.
+          </p>
+        )}
+      </div>
+    </Dialog>
+  );
+}

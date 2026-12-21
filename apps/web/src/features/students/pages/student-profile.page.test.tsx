@@ -94,4 +94,12 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     fireEvent.click(blockedRemind);
     expect(await screen.findByText(/is marked Do not message\./i)).toBeInTheDocument();
   });
+
+  it('shows Collected by Arun and With instructor / Handed in badges on demo Payments tab (F14B-S05, D-073)', async () => {
+    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
+    renderAt('/b/pulikkal/students/2?tab=payments', 'staff.a@test');
+    expect((await screen.findAllByText('Collected by Arun')).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findByText('With instructor')).toBeInTheDocument();
+    expect(await screen.findByText(/Handed in /)).toBeInTheDocument();
+  });
 });

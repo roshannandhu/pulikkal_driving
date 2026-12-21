@@ -75,6 +75,23 @@ export function formatINR(paise: number, options?: FormatINROptions): string {
 }
 
 /**
+ * Sum integer paise values safely without inline arithmetic in UI components.
+ */
+export function sumPaise(amounts: readonly number[]): number {
+  let total = 0;
+  for (const amount of amounts) {
+    if (!Number.isSafeInteger(amount)) {
+      throw new RangeError(`Expected integer paise, received: ${String(amount)}`);
+    }
+    total += amount;
+    if (!Number.isSafeInteger(total)) {
+      throw new RangeError('Sum exceeds safe integer range');
+    }
+  }
+  return total;
+}
+
+/**
  * Returns the remaining balance after subtracting an amount (both integer paise).
  * Used by screens to preview "Balance after this payment" without doing inline money math.
  */

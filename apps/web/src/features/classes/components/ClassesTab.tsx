@@ -16,8 +16,10 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { useSettings } from '../../settings/api';
 import { useStaff, useUpdateStudent } from '../../students/api';
 import { useClassLog, useMarkClass } from '../api';
+import { AddExtraClassesDialog } from './add-extra-classes.dialog';
 import { ChangeTotalClassesDialog } from './change-total.dialog';
 import { ClassCorrectionDialog } from './class-correction.dialog';
 import { toClassTimelineItems } from './MyStudentDrawer';
@@ -29,8 +31,7 @@ export interface ClassesTabProps {
 }
 
 /**
- * Classes tab on SCR-STUDENT-PROFILE (docs/09 §5), rendered for Learning students only.
- * Strictly zero money fields or endpoints.
+ * Classes tab on SCR-STUDENT-PROFILE (docs/09 §5), rendered for Learning students (staff/owner).
  */
 export function ClassesTab({ slug, student }: ClassesTabProps) {
   const isOffline = useIsOffline();
@@ -44,15 +45,21 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   const [lastDirection, setLastDirection] = useState<'up' | 'down' | null>(null);
   const [completedCourse, setCompletedCourse] = useState(false);
   const [reduceOpen, setReduceOpen] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(false);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [totalOpen, setTotalOpen] = useState(false);
   const [confirmSameDay, setConfirmSameDay] = useState(false);
 
   const classLogQuery = useClassLog(slug, student.id);
   const instructorsQuery = useStaff(slug, { instructors: '1' });
+  const settingsQuery = useSettings(slug);
   const markMutation = useMarkClass(slug);
   const updateStudentMutation = useUpdateStudent(slug, student.id);
   const idemKeys = useRef<IdempotencyKeys>(new Map());
+
+  const defaultExtraFeePaise =
+    settingsQuery.data?.licence_classes?.find((c) => c.code === student.licence_class)
+      ?.extra_class_fee_paise ?? 0;
 
   const progress = classLogQuery.data?.progress ?? student.classes;
   if (!progress) return null;
@@ -227,6 +234,14 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
               variant="secondary"
               size="sm"
               disabled={isArchived || isOffline}
+              onClick={() => setExtraOpen(true)}
+            >
+              Add extra classes
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isArchived || isOffline}
               onClick={() => setCorrectionOpen(true)}
             >
               Correction
@@ -275,6 +290,14 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
         totalClasses={total_classes}
         submitting={markMutation.isPending}
         onConfirm={handleReduce}
+      />
+
+      <AddExtraClassesDialog
+        open={extraOpen}
+        onOpenChange={setExtraOpen}
+        slug={slug}
+        student={student}
+        defaultFeePaise={defaultExtraFeePaise}
       />
 
       <ClassCorrectionDialog
