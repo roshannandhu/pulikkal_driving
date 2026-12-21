@@ -26,6 +26,15 @@ import {
   epGrp08ResponseSchema,
 } from './schemas/groups';
 import {
+  categorySchema,
+  epTxn01ResponseSchema,
+  epTxn02ResponseSchema,
+  epTxn03ResponseSchema,
+  epTxn04ResponseSchema,
+  epTxn05ResponseSchema,
+  epTxn08ResponseSchema,
+} from './schemas/money';
+import {
   duesListResponseSchema,
   epPay07ResponseSchema,
   epPay08ResponseSchema,
@@ -98,6 +107,7 @@ import type {
   BulkCommitResponse,
   BulkValidateRequest,
   BulkValidateResponse,
+  Category,
   ClientKind,
   ConfirmItem,
   CreateStaffRequest,
@@ -150,6 +160,19 @@ import type {
   EpSaf09Response,
   EpSaf10Query,
   EpSaf10Response,
+  EpTxn01Query,
+  EpTxn01Response,
+  EpTxn02Request,
+  EpTxn02Response,
+  EpTxn03Request,
+  EpTxn03Response,
+  EpTxn04Request,
+  EpTxn04Response,
+  EpTxn05Query,
+  EpTxn05Response,
+  EpTxn06Request,
+  EpTxn07Request,
+  EpTxn08Response,
   EpWa01Response,
   EpWa02Response,
   EpWa03Request,
@@ -1238,6 +1261,87 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/wa/estimate',
         query,
         schema: estimateSchema,
+        requestOptions,
+      });
+    },
+
+    // Money (docs/05 §13)
+    epTxn01(query?: EpTxn01Query, requestOptions?: RequestOptions): Promise<EpTxn01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/transactions',
+        query,
+        schema: epTxn01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epTxn02(body: EpTxn02Request, requestOptions?: RequestOptions): Promise<EpTxn02Response> {
+      return request({
+        method: 'POST',
+        path: '/api/transactions',
+        body,
+        schema: epTxn02ResponseSchema,
+        requestOptions,
+      });
+    },
+    epTxn03(
+      id: number,
+      body: EpTxn03Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpTxn03Response> {
+      return request({
+        method: 'PATCH',
+        path: `/api/transactions/${id}`,
+        body,
+        schema: epTxn03ResponseSchema,
+        requestOptions,
+      });
+    },
+    epTxn04(
+      id: number,
+      body: EpTxn04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpTxn04Response> {
+      return request({
+        method: 'POST',
+        path: `/api/transactions/${id}/void`,
+        body,
+        schema: epTxn04ResponseSchema,
+        requestOptions,
+      });
+    },
+    epTxn05(query?: EpTxn05Query, requestOptions?: RequestOptions): Promise<EpTxn05Response> {
+      return request({
+        method: 'GET',
+        path: '/api/expense-categories',
+        query,
+        schema: epTxn05ResponseSchema,
+        requestOptions,
+      });
+    },
+    epTxn06(body: EpTxn06Request, requestOptions?: RequestOptions): Promise<Category> {
+      return request({
+        method: 'POST',
+        path: '/api/expense-categories',
+        body,
+        schema: categorySchema,
+        requestOptions,
+      });
+    },
+    epTxn07(id: number, body: EpTxn07Request, requestOptions?: RequestOptions): Promise<Category> {
+      return request({
+        method: 'PATCH',
+        path: `/api/expense-categories/${id}`,
+        body,
+        schema: categorySchema,
+        requestOptions,
+      });
+    },
+    epTxn08(requestOptions?: RequestOptions): Promise<EpTxn08Response> {
+      return request({
+        method: 'GET',
+        path: '/api/vehicles',
+        schema: epTxn08ResponseSchema,
         requestOptions,
       });
     },

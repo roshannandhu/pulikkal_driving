@@ -28,6 +28,7 @@
     "./schemas/groups": "./src/schemas/groups.ts",
     "./schemas/gateway": "./src/schemas/gateway.ts",
     "./schemas/safety": "./src/schemas/safety.ts",
+    "./schemas/money": "./src/schemas/money.ts",
     "./templates": "./src/templates.ts",
     "./template-defaults": "./src/template-defaults.ts"
   },

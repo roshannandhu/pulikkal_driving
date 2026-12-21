@@ -567,4 +567,92 @@ describe('typed API client (P0-T08)', () => {
       dry_run: true,
     });
   });
+
+  it('sends money, category and vehicle requests (P6-T01)', async () => {
+    const category = {
+      id: 2,
+      name: 'Petrol',
+      type: 'expense',
+      system_key: 'petrol',
+      active: true,
+      sort_order: 2,
+    };
+    const transaction = {
+      id: 1,
+      type: 'expense',
+      category,
+      amount_paise: 150000,
+      txn_date: '2026-12-10',
+      method: 'cash',
+      note: null,
+      bill_key: null,
+      staff: null,
+      salary_kind: null,
+      salary_month: null,
+      vehicle_no: 'KL10AB1234',
+      litres_milli: 14500,
+      odometer_km: 12450,
+      station: 'HP Pump',
+      created_at: '2026-12-10T06:00:00Z',
+      created_by_name: 'Priya',
+      updated_at: null,
+      voided_at: null,
+      voided_by_name: null,
+      void_reason: null,
+    };
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url.startsWith('/api/transactions?') && method === 'GET') {
+        return jsonResponse({
+          items: [transaction],
+          next_cursor: null,
+          totals: { expense_paise: 150000, income_paise: 0, count: 1 },
+        });
+      }
+      if (url === '/api/transactions' && method === 'POST') {
+        return jsonResponse({ transaction });
+      }
+      if (url === '/api/transactions/1' && method === 'PATCH') {
+        return jsonResponse({ transaction });
+      }
+      if (url === '/api/transactions/1/void' && method === 'POST') {
+        return jsonResponse({ transaction });
+      }
+      if (url.startsWith('/api/expense-categories') && method === 'GET') {
+        return jsonResponse({ items: [category] });
+      }
+      if (url === '/api/expense-categories' && method === 'POST') {
+        return jsonResponse(category);
+      }
+      if (url === '/api/expense-categories/2' && method === 'PATCH') {
+        return jsonResponse(category);
+      }
+      if (url === '/api/vehicles' && method === 'GET') {
+        return jsonResponse({
+          items: [{ vehicle_no: 'KL10AB1234', last_odometer_km: 12450, last_date: '2026-12-10' }],
+        });
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epTxn01({ type: 'expense' });
+    await client.epTxn02({
+      type: 'expense',
+      category_id: 2,
+      amount_paise: 150000,
+      txn_date: '2026-12-10',
+      method: 'cash',
+    });
+    await client.epTxn03(1, { note: 'Updated' });
+    await client.epTxn04(1, { reason: 'Duplicate entry' });
+    await client.epTxn05({ active: 'yes' });
+    await client.epTxn06({ name: 'Tea', type: 'expense' });
+    await client.epTxn07(2, { sort_order: 3 });
+    await client.epTxn08();
+
+    expect(mockFetch).toHaveBeenCalledTimes(8);
+  });
 });

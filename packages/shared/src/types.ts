@@ -474,3 +474,47 @@ export type EpSaf09Response = z.infer<typeof epSaf09ResponseSchema>;
 export type SafetyCandidate = z.infer<typeof safetyCandidateSchema>;
 export type EpSaf10Query = z.infer<typeof epSaf10QuerySchema>;
 export type EpSaf10Response = z.infer<typeof epSaf10ResponseSchema>;
+
+import type {
+  categorySchema,
+  categorySystemKeySchema,
+  epTxn01QuerySchema,
+  epTxn01ResponseSchema,
+  epTxn02RequestSchema,
+  epTxn02ResponseSchema,
+  epTxn03RequestSchema,
+  epTxn03ResponseSchema,
+  epTxn04RequestSchema,
+  epTxn04ResponseSchema,
+  epTxn05QuerySchema,
+  epTxn05ResponseSchema,
+  epTxn06RequestSchema,
+  epTxn07RequestSchema,
+  epTxn08ResponseSchema,
+  salaryKindSchema,
+  transactionSchema,
+  transactionTotalsSchema,
+  txnTypeSchema,
+  vehicleItemSchema,
+} from './schemas/money';
+
+export type TxnType = z.infer<typeof txnTypeSchema>;
+export type CategorySystemKey = z.infer<typeof categorySystemKeySchema>;
+export type SalaryKind = z.infer<typeof salaryKindSchema>;
+export type Category = z.infer<typeof categorySchema>;
+export type Transaction = z.infer<typeof transactionSchema>;
+export type TransactionTotals = z.infer<typeof transactionTotalsSchema>;
+export type EpTxn01Query = z.infer<typeof epTxn01QuerySchema>;
+export type EpTxn01Response = z.infer<typeof epTxn01ResponseSchema>;
+export type EpTxn02Request = z.infer<typeof epTxn02RequestSchema>;
+export type EpTxn02Response = z.infer<typeof epTxn02ResponseSchema>;
+export type EpTxn03Request = z.infer<typeof epTxn03RequestSchema>;
+export type EpTxn03Response = z.infer<typeof epTxn03ResponseSchema>;
+export type EpTxn04Request = z.infer<typeof epTxn04RequestSchema>;
+export type EpTxn04Response = z.infer<typeof epTxn04ResponseSchema>;
+export type EpTxn05Query = z.infer<typeof epTxn05QuerySchema>;
+export type EpTxn05Response = z.infer<typeof epTxn05ResponseSchema>;
+export type EpTxn06Request = z.infer<typeof epTxn06RequestSchema>;
+export type EpTxn07Request = z.infer<typeof epTxn07RequestSchema>;
+export type VehicleItem = z.infer<typeof vehicleItemSchema>;
+export type EpTxn08Response = z.infer<typeof epTxn08ResponseSchema>;
