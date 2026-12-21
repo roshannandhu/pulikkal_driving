@@ -9,9 +9,15 @@ import { setRememberedUserEmail, setStoreClock } from './store';
 
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 
-// Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
-// This list becomes empty at the end of Stage F12.
-const NOT_YET_IMPLEMENTED = new Set<string>();
+// Endpoints whose mock routes arrive in step F14B-S02 (D-073).
+const NOT_YET_IMPLEMENTED = new Set<string>([
+  'EP-SET-03',
+  'EP-CLS-03',
+  'EP-PAY-09',
+  'EP-PAY-10',
+  'EP-PAY-11',
+  'EP-PAY-12',
+]);
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).
 const PERMANENTLY_EXCLUDED = new Set(['EP-GW-01', 'EP-GW-02', 'EP-AUTH-02']);
@@ -153,7 +159,7 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(nonNullEps.length).toBe(implemented.size);
 
     const allIds = Object.keys(PERMISSIONS);
-    expect(allIds).toHaveLength(104);
+    expect(allIds).toHaveLength(110);
 
     for (const id of NOT_YET_IMPLEMENTED) {
       expect(PERMISSIONS, `Stale NOT_YET_IMPLEMENTED entry: ${id}`).toHaveProperty(id);

@@ -333,6 +333,7 @@ const TEMPLATE_PRIORITY: Record<TemplateKind, number> = {
   refund_issued: 1,
   welcome: 2,
   group_invite: 2,
+  extra_classes: 2,
   safety_class_reminder: 3,
   safety_class_changed: 3,
   safety_class_cancelled: 3,

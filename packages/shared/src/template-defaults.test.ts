@@ -14,7 +14,7 @@ function parseTemplatesFromDocs(): Record<string, string> {
   }
 
   const found: Record<string, string> = {};
-  const blockRe = /`([a-z_]+)`\n```\n([\s\S]*?)\n```/g;
+  const blockRe = /`([a-z_]+)`[^\r\n]*\r?\n```\r?\n([\s\S]*?)\r?\n```/g;
   for (const match of sectionMatch[1].matchAll(blockRe)) {
     found[match[1]] = match[2];
   }
@@ -22,12 +22,12 @@ function parseTemplatesFromDocs(): Record<string, string> {
 }
 
 describe('template-defaults.ts byte-for-byte parity with docs/06 §6', () => {
-  it('matches all nine Malayalam template blocks byte for byte', () => {
+  it('matches all ten Malayalam template blocks byte for byte', () => {
     const docTemplates = parseTemplatesFromDocs();
     const docKeys = Object.keys(docTemplates);
     const codeKeys = Object.keys(TEMPLATE_DEFAULTS);
 
-    expect(docKeys.length).toBe(9);
+    expect(docKeys.length).toBe(10);
     expect(codeKeys.sort()).toEqual([...docKeys].sort());
 
     for (const [kind, docBody] of Object.entries(docTemplates)) {

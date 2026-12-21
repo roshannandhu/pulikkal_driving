@@ -69,7 +69,7 @@ describe('Template renderer (P4-T02)', () => {
 
   it('matches docs/06 §5.2 variable lists and flags unknown variables', () => {
     const kinds = Object.keys(TEMPLATE_DEFAULTS) as TemplateKind[];
-    expect(kinds).toHaveLength(9);
+    expect(kinds).toHaveLength(10);
 
     for (const kind of kinds) {
       expect(findUnknownVariables(kind, TEMPLATE_DEFAULTS[kind])).toEqual([]);
@@ -84,5 +84,39 @@ describe('Template renderer (P4-T02)', () => {
     expect(renderTemplate('*Hello* {student_name}\n\n\n{missing}\n\nBye', { student_name: 'Ana' })).toBe(
       '*Hello* Ana\n\nBye',
     );
+  });
+
+  it('T-WA-30: renders extra_classes with fee when > 0 and omits fee line when 0', () => {
+    const withFee = renderTemplate(
+      TEMPLATE_DEFAULTS.extra_classes,
+      formatTemplateValues({
+        student_name: 'Aarav Nair',
+        extra_classes: 1,
+        extra_fee_paise: 50000,
+        total_classes: 26,
+        total_fee_paise: 1000000,
+        total_paid_paise: 400000,
+        balance_paise: 600000,
+        branch_phone: '9847000000',
+      }),
+    );
+    expect(withFee).toContain('അധിക ക്ലാസുകളുടെ ഫീസ്: ₹500');
+    expect(withFee).toContain('ആകെ ക്ലാസുകൾ: 26');
+
+    const withoutFee = renderTemplate(
+      TEMPLATE_DEFAULTS.extra_classes,
+      formatTemplateValues({
+        student_name: 'Aarav Nair',
+        extra_classes: 1,
+        extra_fee_paise: 0,
+        total_classes: 26,
+        total_fee_paise: 950000,
+        total_paid_paise: 400000,
+        balance_paise: 550000,
+        branch_phone: '9847000000',
+      }),
+    );
+    expect(withoutFee).not.toContain('അധിക ക്ലാസുകളുടെ ഫീസ്');
+    expect(withoutFee).not.toContain('\n\n\n');
   });
 });

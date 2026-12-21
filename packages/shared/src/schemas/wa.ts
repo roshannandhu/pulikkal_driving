@@ -140,6 +140,7 @@ export const templateKindSchema = z.enum([
   'safety_class_reminder',
   'safety_class_changed',
   'safety_class_cancelled',
+  'extra_classes',
 ]);
 
 export const outboxStatusSchema = z.enum([

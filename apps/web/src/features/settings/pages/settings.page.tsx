@@ -156,6 +156,7 @@ export function SettingsPage() {
         label: '',
         fee_licence_only_paise: 0,
         fee_learning_paise: 0,
+        extra_class_fee_paise: 0,
         active: true,
       },
     ]);

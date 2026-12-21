@@ -69,6 +69,15 @@ const TEMPLATE_VARIABLES: Record<TemplateKind, readonly string[]> = {
     'class_time',
     'class_place',
   ],
+  extra_classes: [
+    ...COMMON_VARIABLES,
+    'total_fee',
+    'total_paid',
+    'balance',
+    'extra_classes',
+    'extra_fee',
+    'total_classes',
+  ],
 };
 
 export const ANNOUNCEMENT_VARIABLES = ['student_name', 'branch_name', 'branch_phone'] as const;
@@ -138,6 +147,9 @@ export interface TemplateValueInput {
   class_date?: string | null;
   class_time?: string | null;
   class_place?: string | null;
+  extra_classes?: number | string | null;
+  extra_fee_paise?: number | null;
+  total_classes?: number | string | null;
 }
 
 /**
@@ -164,6 +176,12 @@ export function formatTemplateValues(input: TemplateValueInput): Record<string, 
     class_date: input.class_date ? formatDateForMessage(input.class_date) : '',
     class_time: input.class_time ? formatTimeForMessage(input.class_time) : '',
     class_place: input.class_place ?? '',
+    extra_classes: input.extra_classes != null ? String(input.extra_classes) : '',
+    extra_fee:
+      input.extra_fee_paise != null && input.extra_fee_paise > 0
+        ? formatMoneyForMessage(input.extra_fee_paise)
+        : '',
+    total_classes: input.total_classes != null ? String(input.total_classes) : '',
   };
 }
 

@@ -191,6 +191,9 @@ export const waRoutes: RouteEntry[] = [
         class_date: today,
         class_time: '09:00',
         class_place: 'Main Hall',
+        extra_classes: 2,
+        extra_fee_paise: 100000,
+        total_classes: 27,
       });
 
       return { text: renderTemplate(rawBody, values) };

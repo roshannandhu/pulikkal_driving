@@ -102,6 +102,19 @@ export const TEMPLATE_DEFAULTS = {
 {class_date}-ന് നടത്താനിരുന്ന {class_name} റദ്ദാക്കിയിരിക്കുന്നു. പുതിയ തീയതി പിന്നീട് അറിയിക്കുന്നതാണ്.
 
 {branch_name}`,
+
+  extra_classes: `നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ കോഴ്സിൽ {extra_classes} അധിക ക്ലാസുകൾ ചേർത്തിരിക്കുന്നു.
+
+ആകെ ക്ലാസുകൾ: {total_classes}
+അധിക ക്ലാസുകളുടെ ഫീസ്: {extra_fee}
+
+ആകെ ഫീസ്: {total_fee}
+ഇതുവരെ അടച്ചത്: {total_paid}
+ബാക്കി തുക: {balance}
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}`,
 } as const;
 
 export type TemplateKind = keyof typeof TEMPLATE_DEFAULTS;

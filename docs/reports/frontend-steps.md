@@ -137,7 +137,7 @@ A step marked ★ is hard for a small model.
 
 These steps may run while F14 is blocked only on the architect's answers (`docs/14-build-plan.md` section 16, the note on F14B). Run them by ID: `/step F14B-S01`, and so on.
 
-- [!] F14B-S01 · Schemas, client functions, money helper and permission rows — blocked 2026-12-21: the card lists permissions.ts, template-defaults.ts and two web files, which the role table keeps out of contracts-builder's folders (rule 11). Shared schemas, client and money helper are done; the rest needs a decision. Report: this session's step report
+- [x] F14B-S01 · Schemas, client functions, money helper and permission rows — 2026-12-21
 - [ ] F14B-S02 · Mock: fees taken by instructors, cash hand-overs, extra classes, the UPI QR
 - [ ] F14B-S03 · Instructor screens: "Collect" and "Add extra class"
 - [ ] F14B-S04 · Settings: the extra class fee and the UPI QR card; the QR on the payment form

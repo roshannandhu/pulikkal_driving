@@ -36,7 +36,7 @@ import { WA_TEMPLATE_LABELS, WA_TEMPLATE_SENT_WHEN } from '../labels';
 const ALL_KINDS = Object.keys(WA_TEMPLATE_LABELS) as WaTemplateKind[];
 
 /**
- * SCR-WA-TEMPLATES (docs/09 §5, P4-T16): Read, edit, copy and preview the nine Malayalam templates.
+ * SCR-WA-TEMPLATES (docs/09 §5, P4-T16): Read, edit, copy and preview the ten Malayalam templates.
  * Owner edits; staff reads and previews only.
  */
 export function WaTemplatesPage() {

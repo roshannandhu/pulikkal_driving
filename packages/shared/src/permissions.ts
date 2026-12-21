@@ -43,10 +43,11 @@ export const PERMISSIONS = {
   'EP-GW-01': 'gateway',
   'EP-GW-02': 'gateway',
 
-  // Section 7: Settings, dashboard, search (6 endpoints)
+  // Section 7: Settings, dashboard, search (7 endpoints)
   'EP-SET-01': ALL,
   // EP-SET-02 checks per-key write roles in SETTINGS_KEY_ROLES below (docs/03 §3.1)
   'EP-SET-02': SA_ST,
+  'EP-SET-03': ALL,
   'EP-DASH-01': SA_ST,
   'EP-DASH-02': IN_ONLY,
   'EP-DASH-03': SA_ST,
@@ -69,11 +70,12 @@ export const PERMISSIONS = {
   'EP-STU-14': SA_ST,
   'EP-STU-15': SA_ST,
 
-  // Section 9: Classes (2 endpoints)
+  // Section 9: Classes (3 endpoints)
   'EP-CLS-01': ALL,
   'EP-CLS-02': ALL,
+  'EP-CLS-03': ALL,
 
-  // Section 10: Payments and dues (8 endpoints)
+  // Section 10: Payments and dues (12 endpoints)
   'EP-PAY-01': SA_ST,
   'EP-PAY-02': SA_ST,
   'EP-PAY-03': SA_ST,
@@ -82,6 +84,10 @@ export const PERMISSIONS = {
   'EP-PAY-06': SA_ST,
   'EP-PAY-07': SA_ST,
   'EP-PAY-08': SA_ST,
+  'EP-PAY-09': IN_ONLY,
+  'EP-PAY-10': SA_ST,
+  'EP-PAY-11': SA_ST,
+  'EP-PAY-12': SA_ST,
 
   // Section 11: Groups (8 endpoints)
   'EP-GRP-01': SA_ST,
@@ -156,6 +162,7 @@ export const SETTINGS_KEY_ROLES = {
   profile: SA_ST,
   class_defaults: SA_ST,
   licence_classes: SA_ST,
+  payment_qr: SA_ST,
   fee_reminder: SA,
   safety_class: SA,
   welcome: SA,

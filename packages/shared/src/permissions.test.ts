@@ -22,13 +22,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 104 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 110 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(104);
-    expect(keys.length).toBe(104);
-    expect(new Set(keys).size).toBe(104);
+    expect(docIds.size).toBe(110);
+    expect(keys.length).toBe(110);
+    expect(new Set(keys).size).toBe(110);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -54,17 +54,39 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(isRoleAllowed('EP-AUD-01', 'super_admin')).toBe(true);
     expect(isRoleAllowed('EP-AUD-01', 'staff')).toBe(false);
     expect(isRoleAllowed('EP-STF-01', 'instructor')).toBe(false);
+    expect(isRoleAllowed('EP-SET-03', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-SET-03', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-SET-03', 'instructor')).toBe(true);
+    expect(isRoleAllowed('EP-CLS-03', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-CLS-03', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-CLS-03', 'instructor')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-09', 'instructor')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-09', 'staff')).toBe(false);
+    expect(isRoleAllowed('EP-PAY-09', 'super_admin')).toBe(false);
+    expect(isRoleAllowed('EP-PAY-10', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-10', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-10', 'instructor')).toBe(false);
+    expect(isRoleAllowed('EP-PAY-11', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-11', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-11', 'instructor')).toBe(false);
+    expect(isRoleAllowed('EP-PAY-12', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-12', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-PAY-12', 'instructor')).toBe(false);
 
     expect(Object.keys(SETTINGS_KEY_ROLES).sort()).toEqual([
       'class_defaults',
       'fee_reminder',
       'groups',
       'licence_classes',
+      'payment_qr',
       'profile',
       'safety_class',
       'welcome',
     ]);
     expect(canWriteSettingKey('profile', 'staff')).toBe(true);
+    expect(canWriteSettingKey('payment_qr', 'staff')).toBe(true);
+    expect(canWriteSettingKey('payment_qr', 'super_admin')).toBe(true);
+    expect(canWriteSettingKey('payment_qr', 'instructor')).toBe(false);
     expect(canWriteSettingKey('fee_reminder', 'staff')).toBe(false);
     expect(canWriteSettingKey('fee_reminder', 'super_admin')).toBe(true);
   });

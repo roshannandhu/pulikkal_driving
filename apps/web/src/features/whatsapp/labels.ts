@@ -10,6 +10,7 @@ export const WA_TEMPLATE_LABELS: Record<WaTemplateKind, string> = {
   safety_class_reminder: 'Road Safety Class reminder',
   safety_class_changed: 'Road Safety Class changed',
   safety_class_cancelled: 'Road Safety Class cancelled',
+  extra_classes: 'Extra classes added',
 };
 
 export const WA_TEMPLATE_SENT_WHEN: Record<WaTemplateKind, string> = {
@@ -22,6 +23,7 @@ export const WA_TEMPLATE_SENT_WHEN: Record<WaTemplateKind, string> = {
   safety_class_reminder: 'Before a Road Safety Class.',
   safety_class_changed: 'The class was moved and staff chose to notify.',
   safety_class_cancelled: 'The class was cancelled and staff chose to notify.',
+  extra_classes: 'Extra classes are added.',
 };
 
 export const WA_MESSAGE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
