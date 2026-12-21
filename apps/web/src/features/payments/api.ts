@@ -1,6 +1,7 @@
 import type {
   DuesQuery,
   EpPay08Request,
+  EpPay11Request,
   PaymentsQuery,
   RecordPaymentRequest,
   RecordRefundRequest,
@@ -57,6 +58,8 @@ function invalidateMoneyQueries(queryClient: ReturnType<typeof useQueryClient>, 
     void queryClient.invalidateQueries({ queryKey: keys.studentDetail(studentId) });
   }
   void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+  void queryClient.invalidateQueries({ queryKey: keys.cash });
+  void queryClient.invalidateQueries({ queryKey: keys.wa });
 }
 
 export function useRecordPayment(slug: string) {
@@ -132,5 +135,40 @@ export function useRemindMany(slug: string) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).wa });
       }
     },
+  });
+}
+
+export function useCashWithInstructors(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).cashWithInstructors,
+    queryFn: () => api.epPay10(),
+    enabled: Boolean(slug) && enabled,
+  });
+}
+
+export function useMarkCashReceived(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: EpPay11Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epPay11(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const keys = queryKeys.branch(slug);
+      void queryClient.invalidateQueries({ queryKey: keys.cash });
+      void queryClient.invalidateQueries({ queryKey: keys.payments });
+    },
+  });
+}
+
+export function useCashHandovers(slug: string, instructorStaffId: number | null) {
+  const filters =
+    instructorStaffId !== null && instructorStaffId > 0
+      ? { instructor_staff_id: String(instructorStaffId) }
+      : {};
+  return useQuery({
+    queryKey: queryKeys.branch(slug).cashHandovers(filters),
+    queryFn: () => api.epPay12(filters),
+    enabled: Boolean(slug) && instructorStaffId !== null && instructorStaffId > 0,
   });
 }

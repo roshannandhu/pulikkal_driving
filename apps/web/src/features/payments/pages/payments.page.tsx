@@ -2,6 +2,7 @@ import {
   formatINR,
   monthOf,
   todayIST,
+  type CashWithInstructor,
   type Method,
   type Payment,
   type PaymentKind,
@@ -11,6 +12,7 @@ import { IndianRupee, Plus, ReceiptText, RotateCcw, XCircle } from 'lucide-react
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
+import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -19,11 +21,22 @@ import { LoadMore } from '../../../components/ui/LoadMore';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
-import { usePayments } from '../api';
+import { useStaff } from '../../students/api';
+import { useCashWithInstructors, usePayments } from '../api';
 import { CancelPaymentDialog } from '../components/cancel-payment.dialog';
+import { MarkReceivedDialog } from '../components/mark-received.dialog';
 import { PaymentsTable } from '../components/PaymentsTable';
 
-const FILTER_KEYS = ['q', 'from', 'to', 'method', 'kind', 'voided', 'opening'] as const;
+const FILTER_KEYS = [
+  'q',
+  'from',
+  'to',
+  'method',
+  'kind',
+  'voided',
+  'collected_by_staff_id',
+  'opening',
+] as const;
 
 function currentMonthRange(): { from: string; to: string } {
   const ym = monthOf(todayIST());
@@ -45,6 +58,7 @@ export function PaymentsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
+  const [handoverTarget, setHandoverTarget] = useState<CashWithInstructor | null>(null);
 
   const defaults = useMemo(() => currentMonthRange(), []);
 
@@ -63,12 +77,29 @@ export function PaymentsPage() {
     const voided = searchParams.get('voided');
     if (voided === 'yes' || voided === 'no' || voided === 'all') q.voided = voided;
     else q.voided = 'all';
+    const collectedBy = searchParams.get('collected_by_staff_id');
+    if (collectedBy && /^[1-9]\d*$/.test(collectedBy)) {
+      q.collected_by_staff_id = collectedBy;
+    }
     const opening = searchParams.get('opening');
     if (opening === 'yes') q.opening = 'yes';
     return q;
   }, [searchParams, defaults]);
 
   const paymentsQuery = usePayments(slug, filters);
+  const cashQuery = useCashWithInstructors(slug);
+  const instructorsQuery = useStaff(slug, { instructors: '1' });
+
+  const instructorOptions = useMemo(
+    () => [
+      { value: '', label: 'Anyone' },
+      ...(instructorsQuery.data?.items ?? []).map((s) => ({
+        value: String(s.id),
+        label: s.name,
+      })),
+    ],
+    [instructorsQuery.data],
+  );
 
   const rows = useMemo(() => {
     const pages = paymentsQuery.data?.pages ?? [];
@@ -173,6 +204,13 @@ export function PaymentsPage() {
         ]}
         wrapperClassName="md:w-[155px]"
       />
+      <Select
+        label="Collected by"
+        value={filters.collected_by_staff_id ?? ''}
+        onChange={(v) => updateFilter('collected_by_staff_id', v)}
+        options={instructorOptions}
+        wrapperClassName="md:w-[160px]"
+      />
       <div className="pb-1.5">
         <Checkbox
           label="Include opening figures"
@@ -197,6 +235,39 @@ export function PaymentsPage() {
           Record payment
         </Button>
       </div>
+
+      {(cashQuery.data?.items.length ?? 0) > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h2">Cash with instructors</CardTitle>
+          </CardHeader>
+          <CardBody className="divide-y divide-border p-0">
+            {cashQuery.data!.items.map((item) => (
+              <div
+                key={item.instructor.id}
+                className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px]">
+                  <span className="font-semibold text-text">{item.instructor.name}</span>
+                  <span className="tabular font-bold text-text">
+                    {formatINR(item.amount_paise)}
+                  </span>
+                  <span className="tabular text-text-muted">
+                    {item.count} {item.count === 1 ? 'receipt' : 'receipts'}
+                  </span>
+                </div>
+                <Button
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  onClick={() => setHandoverTarget(item)}
+                >
+                  Mark received
+                </Button>
+              </div>
+            ))}
+          </CardBody>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         <StatCard
@@ -290,6 +361,15 @@ export function PaymentsPage() {
         }}
         slug={slug}
         payment={cancelTarget}
+      />
+
+      <MarkReceivedDialog
+        open={Boolean(handoverTarget)}
+        onOpenChange={(open) => {
+          if (!open) setHandoverTarget(null);
+        }}
+        slug={slug}
+        item={handoverTarget}
       />
     </div>
   );

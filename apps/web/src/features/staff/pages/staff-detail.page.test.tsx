@@ -46,4 +46,11 @@ describe('SCR-STAFF-DETAIL (F12-S10)', () => {
     renderAt('/b/pulikkal/staff/999', 'owner@test');
     expect(await screen.findByText(/Page not found/i)).toBeInTheDocument();
   });
+
+  it('shows Cash handed in card with current cash and handover history for Arun in demo (F14B-S06, D-073)', async () => {
+    renderAt('/b/pulikkal/staff/1', 'staff.a@test');
+    expect(await screen.findByRole('heading', { name: 'Cash handed in' })).toBeInTheDocument();
+    expect(await screen.findByText('With Arun now: ₹1,000')).toBeInTheDocument();
+    expect(await screen.findByText('Handed in at office')).toBeInTheDocument();
+  });
 });

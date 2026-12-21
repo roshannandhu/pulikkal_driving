@@ -5,6 +5,7 @@ import {
   formatPhoneDisplay,
   monthOf,
   todayIST,
+  type CashHandover,
   type Method,
   type SalaryMonth,
   type Transaction,
@@ -22,7 +23,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
-import { Card, CardBody } from '../../../components/ui/Card';
+import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -38,6 +40,7 @@ import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useUpdateTransaction } from '../../money/api';
 import { CancelTxnDialog } from '../../money/components/cancel-txn.dialog';
 import { METHOD_LABELS } from '../../money/labels';
+import { useCashHandovers, useCashWithInstructors } from '../../payments/api';
 import {
   useStaffDetail,
   useStaffList,
@@ -88,6 +91,9 @@ export function StaffDetailPage() {
   const detailQuery = useStaffDetail(slug, staffId);
   const staffListQuery = useStaffList(slug);
   const salaryQuery = useStaffSalaryYear(slug, staffId, year);
+  const isInstructor = Boolean(detailQuery.data?.staff.is_instructor);
+  const cashQuery = useCashWithInstructors(slug, isInstructor);
+  const handoversQuery = useCashHandovers(slug, isInstructor ? staffId : null);
   const payableMutation = useUpdateSalaryPayable(slug);
   const updateTxnMutation = useUpdateTransaction(slug);
 
@@ -270,24 +276,101 @@ export function StaffDetailPage() {
         </CardBody>
       </Card>
 
-      {staff.is_instructor && (
-        <Card className="max-w-sm">
-          <CardBody className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Users className="h-5 w-5 text-text-muted" aria-hidden="true" />
-              <span className="text-[14px] font-medium text-text">
-                {`Students assigned: ${studentsAssigned}`}
+      {staff.is_instructor && (() => {
+        const withNowPaise =
+          cashQuery.data?.items.find((i) => i.instructor.id === staff.id)?.amount_paise ?? 0;
+        const handovers = handoversQuery.data?.items ?? [];
+        const handoverColumns: DataTableColumn<CashHandover>[] = [
+          {
+            id: 'received_on',
+            header: 'Received on',
+            cardRole: 'subtitle',
+            cell: (r) => (
+              <span className="tabular whitespace-nowrap text-[13px] text-text">
+                {formatDate(r.received_on)}
               </span>
-            </div>
-            <Link
-              to={`/b/${slug}/students?instructor_id=${staff.id}`}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[13px] font-semibold text-red hover:underline md:min-h-0 md:min-w-0"
-            >
-              View
-            </Link>
-          </CardBody>
-        </Card>
-      )}
+            ),
+          },
+          {
+            id: 'amount',
+            header: 'Amount',
+            align: 'right',
+            cardRole: 'value',
+            cell: (r) => (
+              <span className="tabular whitespace-nowrap text-[14px] font-bold text-text">
+                {formatINR(r.amount_paise)}
+              </span>
+            ),
+          },
+          {
+            id: 'count',
+            header: 'Receipts',
+            align: 'right',
+            cardRole: 'meta',
+            cell: (r) => <span className="tabular text-[13px] text-text-secondary">{r.count}</span>,
+          },
+          {
+            id: 'note',
+            header: 'Note',
+            cardRole: 'meta',
+            cell: (r) => (
+              <span className="text-[13px] text-text-secondary">{r.note ?? '—'}</span>
+            ),
+          },
+          {
+            id: 'created_by',
+            header: 'Recorded by',
+            cardRole: 'meta',
+            cell: (r) => (
+              <span className="text-[13px] text-text-secondary">{r.created_by_name}</span>
+            ),
+          },
+        ];
+
+        return (
+          <div className="space-y-4">
+            <Card className="max-w-sm">
+              <CardBody className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Users className="h-5 w-5 text-text-muted" aria-hidden="true" />
+                  <span className="text-[14px] font-medium text-text">
+                    {`Students assigned: ${studentsAssigned}`}
+                  </span>
+                </div>
+                <Link
+                  to={`/b/${slug}/students?instructor_id=${staff.id}`}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[13px] font-semibold text-red hover:underline md:min-h-0 md:min-w-0"
+                >
+                  View
+                </Link>
+              </CardBody>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle as="h2">Cash handed in</CardTitle>
+              </CardHeader>
+              <CardBody className="space-y-3">
+                <p className="tabular text-[14px] font-semibold text-text">
+                  With {staff.name} now: {formatINR(withNowPaise)}
+                </p>
+                {handoversQuery.isLoading ? (
+                  <Skeleton shape="text" />
+                ) : handovers.length === 0 ? (
+                  <p className="text-[14px] text-text-muted">No cash handed in yet.</p>
+                ) : (
+                  <DataTable
+                    columns={handoverColumns}
+                    rows={handovers}
+                    getRowId={(r) => String(r.id)}
+                    aria-label="Cash handed in"
+                  />
+                )}
+              </CardBody>
+            </Card>
+          </div>
+        );
+      })()}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="font-display text-[20px] font-bold uppercase tracking-[0.02em] text-text">
