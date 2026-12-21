@@ -20,6 +20,7 @@ export const queryKeys = {
   branch: (slug: string) => ({
     all: ['b', slug] as const,
     settings: ['b', slug, 'settings'] as const,
+    paymentQr: (fileKey: string) => ['b', slug, 'settings', 'payment-qr', fileKey] as const,
     dashboard: (month: string) => ['b', slug, 'dashboard', month] as const,
     dashboardInstructor: ['b', slug, 'dashboard', 'instructor'] as const,
     alerts: ['b', slug, 'alerts'] as const,
@@ -39,6 +40,10 @@ export const queryKeys = {
       ['b', slug, 'payments', 'list', filters] as const,
     paymentDetail: (id: number) => ['b', slug, 'payments', 'detail', id] as const,
     dues: (filters: Record<string, unknown> = {}) => ['b', slug, 'dues', filters] as const,
+    cash: ['b', slug, 'cash'] as const,
+    cashWithInstructors: ['b', slug, 'cash', 'with-instructors'] as const,
+    cashHandovers: (filters: Record<string, unknown> = {}) =>
+      ['b', slug, 'cash', 'handovers', filters] as const,
 
     groups: ['b', slug, 'groups'] as const,
     groupsList: (archived: boolean) => ['b', slug, 'groups', 'list', archived] as const,

@@ -13,6 +13,8 @@ import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useMarkClass, useMyStudents } from '../api';
+import { CollectDialog } from '../components/collect.dialog';
+import { ExtraClassDialog } from '../components/extra-class.dialog';
 import { MyStudentCard } from '../components/MyStudentCard';
 import { MyStudentDrawer } from '../components/MyStudentDrawer';
 import { ReduceClassDialog } from '../components/reduce-class.dialog';
@@ -29,6 +31,8 @@ export function useInstructorClassActions(slug: string) {
   const [directionMap, setDirectionMap] = useState<Record<number, 'up' | 'down'>>({});
   const [completedCourseIds, setCompletedCourseIds] = useState<Set<number>>(() => new Set());
   const [reduceStudent, setReduceStudent] = useState<StudentLite | null>(null);
+  const [collectStudent, setCollectStudent] = useState<StudentLite | null>(null);
+  const [extraClassStudent, setExtraClassStudent] = useState<StudentLite | null>(null);
   const [confirmSameDay, setConfirmSameDay] = useState<{
     student: StudentLite;
     classDate: string;
@@ -123,6 +127,10 @@ export function useInstructorClassActions(slug: string) {
     completedCourseIds,
     reduceStudent,
     setReduceStudent,
+    collectStudent,
+    setCollectStudent,
+    extraClassStudent,
+    setExtraClassStudent,
     confirmSameDay,
     setConfirmSameDay,
     runPlusOne,
@@ -141,7 +149,7 @@ export function MyStudentsPage() {
   const { slug = '' } = useParams<{ slug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [drawerStudent, setDrawerStudent] = useState<StudentLite | null>(null);
+  const [drawerStudentId, setDrawerStudentId] = useState<number | null>(null);
 
   const studentsQuery = useMyStudents(slug, search.trim() || undefined);
   const settingsQuery = useSettings(slug);
@@ -153,15 +161,17 @@ export function MyStudentsPage() {
     if (!studentParam || !studentsQuery.data) return;
     const match = studentsQuery.data.items.find((s) => String(s.id) === studentParam);
     if (match) {
-      setDrawerStudent(match);
+      setDrawerStudentId(match.id);
     }
   }, [studentParam, studentsQuery.data]);
 
   const items = studentsQuery.data?.items ?? [];
+  const drawerStudent =
+    drawerStudentId !== null ? (items.find((s) => s.id === drawerStudentId) ?? null) : null;
 
   function handleDrawerOpenChange(open: boolean) {
     if (!open) {
-      setDrawerStudent(null);
+      setDrawerStudentId(null);
       if (searchParams.has('student')) {
         setSearchParams(
           (prev) => {
@@ -240,7 +250,8 @@ export function MyStudentsPage() {
               licenceClasses={settingsQuery.data?.licence_classes}
               onPlusOne={(s) => void actions.runPlusOne(s)}
               onReduce={(s) => actions.setReduceStudent(s)}
-              onOpenDrawer={(s) => setDrawerStudent(s)}
+              onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+              onOpenDrawer={(s) => setDrawerStudentId(s.id)}
               onCourseCompleteToast={actions.handleCourseCompleteToast}
             />
           ))}
@@ -284,11 +295,40 @@ export function MyStudentsPage() {
         }}
       />
 
+      {actions.collectStudent && (
+        <CollectDialog
+          open={Boolean(actions.collectStudent)}
+          onOpenChange={(open) => {
+            if (!open) actions.setCollectStudent(null);
+          }}
+          slug={slug}
+          student={
+            items.find((s) => s.id === actions.collectStudent?.id) ?? actions.collectStudent
+          }
+        />
+      )}
+
+      {actions.extraClassStudent && (
+        <ExtraClassDialog
+          open={Boolean(actions.extraClassStudent)}
+          onOpenChange={(open) => {
+            if (!open) actions.setExtraClassStudent(null);
+          }}
+          slug={slug}
+          student={
+            items.find((s) => s.id === actions.extraClassStudent?.id) ?? actions.extraClassStudent
+          }
+        />
+      )}
+
       <MyStudentDrawer
         slug={slug}
         student={drawerStudent}
         onOpenChange={handleDrawerOpenChange}
         licenceClasses={settingsQuery.data?.licence_classes}
+        isOffline={actions.isOffline}
+        onCollect={(s) => actions.setCollectStudent(s)}
+        onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
       />
     </div>
   );

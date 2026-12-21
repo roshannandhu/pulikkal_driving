@@ -1,4 +1,9 @@
-import type { EpCls02Request, StudentLite } from '@pulikkal/shared';
+import type {
+  EpCls02Request,
+  EpCls03Request,
+  EpPay09Request,
+  StudentLite,
+} from '@pulikkal/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { withIdempotencyRetry } from '../../lib/idempotency';
@@ -49,6 +54,61 @@ export function useMarkClass(slug: string) {
       void queryClient.invalidateQueries({ queryKey: keys.studentDetail(vars.studentId) });
       void queryClient.invalidateQueries({ queryKey: keys.students });
       void queryClient.invalidateQueries({ queryKey: keys.dashboardInstructor });
+    },
+  });
+}
+
+/**
+ * Instructor fee collection (EP-PAY-09, BR-FEE-15, D-073).
+ */
+export function useCollectFee(slug: string) {
+  const queryClient = useQueryClient();
+  const keys = queryKeys.branch(slug);
+
+  return useMutation({
+    mutationFn: (vars: {
+      studentId: number;
+      body: EpPay09Request;
+      idempotencyKey: string;
+    }) =>
+      withIdempotencyRetry(() =>
+        api.epPay09(vars.studentId, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: keys.students });
+      void queryClient.invalidateQueries({ queryKey: keys.studentDetail(vars.studentId) });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: keys.payments });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+      void queryClient.invalidateQueries({ queryKey: keys.cash });
+      void queryClient.invalidateQueries({ queryKey: keys.wa });
+    },
+  });
+}
+
+/**
+ * Add extra classes with their fee (EP-CLS-03, BR-CLS-11, D-073).
+ */
+export function useAddExtraClasses(slug: string) {
+  const queryClient = useQueryClient();
+  const keys = queryKeys.branch(slug);
+
+  return useMutation({
+    mutationFn: (vars: {
+      studentId: number;
+      body: EpCls03Request;
+      idempotencyKey: string;
+    }) =>
+      withIdempotencyRetry(() =>
+        api.epCls03(vars.studentId, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: keys.students });
+      void queryClient.invalidateQueries({ queryKey: keys.studentDetail(vars.studentId) });
+      void queryClient.invalidateQueries({ queryKey: keys.studentClasses(vars.studentId) });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+      void queryClient.invalidateQueries({ queryKey: keys.wa });
     },
   });
 }

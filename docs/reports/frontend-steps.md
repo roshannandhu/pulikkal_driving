@@ -139,7 +139,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 - [x] F14B-S01 · Schemas, client functions, money helper and permission rows — 2026-12-21
 - [x] F14B-S02 · Mock: fees taken by instructors, cash hand-overs, extra classes, the UPI QR — 2026-12-21
-- [ ] F14B-S03 · Instructor screens: "Collect" and "Add extra class"
+- [x] F14B-S03 · Instructor screens: "Collect" and "Add extra class" — 2026-12-21
 - [ ] F14B-S04 · Settings: the extra class fee and the UPI QR card; the QR on the payment form
 - [ ] F14B-S05 · Profile: "Add extra classes" and "Collected by"
 - [ ] F14B-S06 · Payments: "Cash with instructors" and "Mark received"; staff detail: "Cash handed in"

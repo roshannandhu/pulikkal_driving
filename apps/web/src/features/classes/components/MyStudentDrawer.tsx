@@ -1,5 +1,6 @@
 import {
   formatDate,
+  formatINR,
   formatPhoneDisplay,
   type ClassEntry,
   type LicenceClassItem,
@@ -8,6 +9,7 @@ import {
 import { CalendarCheck, MessageCircle, Phone } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
 import { STAGE_BADGE } from '../../../components/ui/badge-tones';
+import { Button } from '../../../components/ui/Button';
 import { Drawer } from '../../../components/ui/Drawer';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { LPlate } from '../../../components/ui/LPlate';
@@ -21,6 +23,9 @@ export interface MyStudentDrawerProps {
   student: StudentLite | null;
   onOpenChange: (open: boolean) => void;
   licenceClasses?: LicenceClassItem[];
+  isOffline?: boolean;
+  onCollect?: (student: StudentLite) => void;
+  onAddExtraClass?: (student: StudentLite) => void;
 }
 
 export function formatClassEntryTitle(entry: ClassEntry): string {
@@ -64,6 +69,9 @@ export function MyStudentDrawer({
   student,
   onOpenChange,
   licenceClasses,
+  isOffline = false,
+  onCollect,
+  onAddExtraClass,
 }: MyStudentDrawerProps) {
   const classLogQuery = useClassLog(slug, student?.id ?? null, Boolean(student));
 
@@ -140,6 +148,36 @@ export function MyStudentDrawer({
               </dd>
             </div>
           </dl>
+
+          {(onCollect || onAddExtraClass) && (
+            <div className="space-y-3 rounded-md border border-border bg-surface p-4">
+              <p className="tabular text-[14px] font-semibold text-text">
+                Balance {formatINR(student.balance_paise)}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {onCollect && student.balance_paise > 0 && (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    disabled={isOffline}
+                    onClick={() => onCollect(student)}
+                  >
+                    Collect
+                  </Button>
+                )}
+                {onAddExtraClass && (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    disabled={isOffline}
+                    onClick={() => onAddExtraClass(student)}
+                  >
+                    Add extra class
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             <h3 className="text-[14px] font-bold text-text">Class history</h3>

@@ -1,4 +1,4 @@
-import { formatDate, type LicenceClassItem, type StudentLite } from '@pulikkal/shared';
+import { formatDate, formatINR, type LicenceClassItem, type StudentLite } from '@pulikkal/shared';
 import { Calendar, Check } from 'lucide-react';
 import { ClassTick } from '../../../components/motion/ClassTick';
 import { Badge } from '../../../components/ui/Badge';
@@ -19,12 +19,13 @@ export interface MyStudentCardProps {
   onPlusOne: (student: StudentLite) => void;
   onReduce: (student: StudentLite) => void;
   onOpenDrawer: (student: StudentLite) => void;
+  onAddExtraClass?: (student: StudentLite) => void;
   onCourseCompleteToast?: (student: StudentLite) => void;
 }
 
 /**
- * Student card shared by SCR-MY-STUDENTS and SCR-DASH-INSTRUCTOR (docs/09 §5).
- * Strictly zero money, notes, documents, or messages.
+ * Student card shared by SCR-MY-STUDENTS and SCR-DASH-INSTRUCTOR (docs/09 §5, D-073).
+ * The only money shown is the student's balance line when above 0.
  */
 export function MyStudentCard({
   student,
@@ -37,6 +38,7 @@ export function MyStudentCard({
   onPlusOne,
   onReduce,
   onOpenDrawer,
+  onAddExtraClass,
   onCourseCompleteToast,
 }: MyStudentCardProps) {
   const { completed_classes, total_classes, hours_per_class } = student.classes;
@@ -107,6 +109,12 @@ export function MyStudentCard({
                 Test: {formatDate(student.test_date)}
               </p>
             )}
+
+            {student.balance_paise > 0 && (
+              <p className="tabular text-[13px] font-medium text-text-secondary">
+                Balance {formatINR(student.balance_paise)}
+              </p>
+            )}
           </div>
         </div>
 
@@ -121,17 +129,30 @@ export function MyStudentCard({
           >
             −1
           </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            loading={isBusy}
-            disabled={isOffline || isComplete}
-            onClick={() => onPlusOne(student)}
-            className="min-h-[48px] flex-1"
-            aria-label={`+1 class for ${student.name}`}
-          >
-            +1 class
-          </Button>
+          {isComplete && onAddExtraClass ? (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={isOffline}
+              onClick={() => onAddExtraClass(student)}
+              className="min-h-[48px] flex-1"
+              aria-label={`Add extra class for ${student.name}`}
+            >
+              Add extra class
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              loading={isBusy}
+              disabled={isOffline || isComplete}
+              onClick={() => onPlusOne(student)}
+              className="min-h-[48px] flex-1"
+              aria-label={`+1 class for ${student.name}`}
+            >
+              +1 class
+            </Button>
+          )}
         </div>
       </CardBody>
     </Card>

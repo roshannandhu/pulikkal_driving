@@ -7,8 +7,9 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
-import type { StudentLite } from '@pulikkal/shared';
 import { useMe } from '../../auth/api';
+import { CollectDialog } from '../../classes/components/collect.dialog';
+import { ExtraClassDialog } from '../../classes/components/extra-class.dialog';
 import { MyStudentCard } from '../../classes/components/MyStudentCard';
 import { MyStudentDrawer } from '../../classes/components/MyStudentDrawer';
 import { ReduceClassDialog } from '../../classes/components/reduce-class.dialog';
@@ -26,7 +27,7 @@ export function DashInstructorPage() {
   const dashQuery = useInstructorDashboard(slug);
   const settingsQuery = useSettings(slug);
   const actions = useInstructorClassActions(slug);
-  const [drawerStudent, setDrawerStudent] = useState<StudentLite | null>(null);
+  const [drawerStudentId, setDrawerStudentId] = useState<number | null>(null);
 
   const { shouldAnimate } = useDashboardAnimationKey(slug, Boolean(dashQuery.data));
 
@@ -39,6 +40,11 @@ export function DashInstructorPage() {
       return a.name.localeCompare(b.name);
     });
   }, [dashQuery.data]);
+
+  const drawerStudent =
+    drawerStudentId !== null
+      ? (sortedItems.find((s) => s.id === drawerStudentId) ?? null)
+      : null;
 
   const firstName = meQuery.data?.user.name ?? 'Instructor';
 
@@ -119,7 +125,8 @@ export function DashInstructorPage() {
                   licenceClasses={settingsQuery.data?.licence_classes}
                   onPlusOne={(s) => void actions.runPlusOne(s)}
                   onReduce={(s) => actions.setReduceStudent(s)}
-                  onOpenDrawer={(s) => setDrawerStudent(s)}
+                  onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+                  onOpenDrawer={(s) => setDrawerStudentId(s.id)}
                   onCourseCompleteToast={actions.handleCourseCompleteToast}
                 />
               ))}
@@ -165,13 +172,43 @@ export function DashInstructorPage() {
         }}
       />
 
+      {actions.collectStudent && (
+        <CollectDialog
+          open={Boolean(actions.collectStudent)}
+          onOpenChange={(open) => {
+            if (!open) actions.setCollectStudent(null);
+          }}
+          slug={slug}
+          student={
+            sortedItems.find((s) => s.id === actions.collectStudent?.id) ?? actions.collectStudent
+          }
+        />
+      )}
+
+      {actions.extraClassStudent && (
+        <ExtraClassDialog
+          open={Boolean(actions.extraClassStudent)}
+          onOpenChange={(open) => {
+            if (!open) actions.setExtraClassStudent(null);
+          }}
+          slug={slug}
+          student={
+            sortedItems.find((s) => s.id === actions.extraClassStudent?.id) ??
+            actions.extraClassStudent
+          }
+        />
+      )}
+
       <MyStudentDrawer
         slug={slug}
         student={drawerStudent}
         onOpenChange={(open) => {
-          if (!open) setDrawerStudent(null);
+          if (!open) setDrawerStudentId(null);
         }}
         licenceClasses={settingsQuery.data?.licence_classes}
+        isOffline={actions.isOffline}
+        onCollect={(s) => actions.setCollectStudent(s)}
+        onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
       />
     </div>
   );

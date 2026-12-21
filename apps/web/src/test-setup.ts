@@ -24,3 +24,20 @@ if (!window.matchMedia) {
     }),
   });
 }
+
+if (typeof URL.createObjectURL !== 'function') {
+  let blobSeq = 0;
+  Object.defineProperty(URL, 'createObjectURL', {
+    writable: true,
+    configurable: true,
+    value: () => `blob:mock-${++blobSeq}`,
+  });
+}
+
+if (typeof URL.revokeObjectURL !== 'function') {
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    writable: true,
+    configurable: true,
+    value: () => {},
+  });
+}
