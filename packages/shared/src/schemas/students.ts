@@ -7,7 +7,9 @@ import {
   methodSchema,
   paymentSchema,
   positiveIntIdSchema,
+  queuedSchema,
   refSchema,
+  skipReasonSchema,
   studentRefSchema,
 } from './common';
 import { outboxItemSchema } from './wa';
@@ -41,14 +43,6 @@ export const documentKindSchema = z.enum([
   'medical',
   'other',
 ]);
-export const skipReasonSchema = z.enum([
-  'already_today',
-  'blocked',
-  'invalid_number',
-  'archived',
-  'no_balance',
-]);
-
 export const studentMoneySchema = z
   .object({
     total_fee_paise: z.number().int().min(0),
@@ -276,22 +270,7 @@ export const searchResponseSchema = z
   })
   .strict();
 
-export { estimateSchema };
-
-export const queuedSchema = z
-  .object({
-    queued: z.number().int().min(0),
-    skipped: z.array(
-      z
-        .object({
-          student: studentRefSchema,
-          reason: skipReasonSchema,
-        })
-        .strict(),
-    ),
-    estimate: estimateSchema,
-  })
-  .strict();
+export { estimateSchema, queuedSchema, skipReasonSchema };
 
 // EP-STU-07: Learner's test passed
 export const learnersPassedRequestSchema = z

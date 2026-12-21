@@ -5,6 +5,7 @@ import {
   estimateSchema,
   isoDateSchema,
   positiveIntIdSchema,
+  queuedSchema,
   studentRefSchema,
 } from './common';
 
@@ -269,6 +270,36 @@ export const epWa06QuerySchema = z
   .strict();
 
 export const epWa06ResponseSchema = createListResponseSchema(outboxItemSchema);
+
+// EP-WA-10: POST /api/wa/announce
+export const announceScopeSchema = z.enum(['students', 'group', 'all_active']);
+
+export const epWa10RequestSchema = z
+  .object({
+    body: z.string().trim().min(1).max(1000),
+    scope: announceScopeSchema,
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200).optional(),
+    group_id: positiveIntIdSchema.optional(),
+    to_group_chat: z.boolean().optional(),
+    dry_run: z.boolean(),
+  })
+  .strict();
+
+export const epWa10ResponseSchema = queuedSchema;
+
+// EP-WA-11: POST /api/wa/send-template
+export const sendTemplateKindSchema = z.enum(['welcome', 'group_invite']);
+
+export const epWa11RequestSchema = z
+  .object({
+    kind: sendTemplateKindSchema,
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200).optional(),
+    group_id: positiveIntIdSchema.optional(),
+    dry_run: z.boolean(),
+  })
+  .strict();
+
+export const epWa11ResponseSchema = queuedSchema;
 
 // EP-WA-12: GET /api/wa/estimate?count=
 export const epWa12QuerySchema = z

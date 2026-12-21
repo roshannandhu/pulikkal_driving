@@ -407,4 +407,164 @@ describe('typed API client (P0-T08)', () => {
       dry_run: true,
     });
   });
+
+  it('sends Road Safety Class, reminder and announcement requests (P5-T01)', async () => {
+    const safetyClass = {
+      id: 1,
+      name: 'Road Safety Class · December',
+      class_date: '2026-12-15',
+      start_time: '10:00',
+      place: 'Pulikkal Hall',
+      note: null,
+      reminders: [{ days_before: 1, time: '09:30' }],
+      status: 'scheduled',
+      copied_from_id: null,
+      counts: { invited: 5, present: 3, absent: 1 },
+    };
+    const attendance = {
+      student: { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '919876543210' },
+      status: 'present',
+      marked_at: '2026-12-15T05:00:00Z',
+      marked_by_name: 'Priya',
+    };
+    const estimate = {
+      count: 1,
+      minutes: 1,
+      finishes_at: '2026-12-21T10:01:00.000Z',
+      spills_to_next_day: false,
+    };
+    const queued = { queued: 1, skipped: [], estimate };
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url === '/api/safety-classes?status=scheduled' && method === 'GET') {
+        return jsonResponse({ items: [safetyClass], next_cursor: null });
+      }
+      if (url === '/api/safety-classes' && method === 'POST') {
+        return jsonResponse({
+          safety_class: safetyClass,
+          invited: 1,
+          left_out: [],
+          estimate,
+        });
+      }
+      if (url === '/api/safety-classes/1' && method === 'GET') {
+        return jsonResponse({
+          safety_class: safetyClass,
+          attendance: [attendance],
+          reminders_sent: [{ index: 0, queued: 1, sent: 1, failed: 0, expired: 0 }],
+        });
+      }
+      if (url === '/api/safety-classes/1' && method === 'PATCH') {
+        return jsonResponse({ safety_class: safetyClass, notified: queued });
+      }
+      if (url === '/api/safety-classes/1/cancel' && method === 'POST') {
+        return jsonResponse({ safety_class: { ...safetyClass, status: 'cancelled' }, notified: null });
+      }
+      if (url === '/api/safety-classes/1/invitees' && method === 'POST') {
+        return jsonResponse({ invited: 1, left_out: [] });
+      }
+      if (url === '/api/safety-classes/1/invitees/2' && method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/safety-classes/1/attendance' && method === 'PUT') {
+        return jsonResponse({ safety_class: safetyClass, attendance: [attendance] });
+      }
+      if (url === '/api/safety-classes/1/copy' && method === 'POST') {
+        return jsonResponse({ safety_class: safetyClass, invited: 1 });
+      }
+      if (url === '/api/safety-classes/candidates?group_ids=1%2C2' && method === 'GET') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/students/2/remind' && method === 'POST') {
+        return jsonResponse({ message: 'queued' });
+      }
+      if (url === '/api/dues/remind' && method === 'POST') {
+        return jsonResponse(queued);
+      }
+      if (url === '/api/wa/announce' && method === 'POST') {
+        return jsonResponse(queued);
+      }
+      if (url === '/api/wa/send-template' && method === 'POST') {
+        return jsonResponse(queued);
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epSaf01({ status: 'scheduled' });
+    await client.epSaf02({ class_date: '2026-12-15', start_time: '10:00' });
+    await client.epSaf03(1);
+    await client.epSaf04(1, { notify: true });
+    await client.epSaf05(1, { notify: false });
+    await client.epSaf06(1, { group_ids: [1], include_attended: false });
+    await client.epSaf07(1, 2);
+    await client.epSaf08(1, { marks: [{ student_id: 2, status: 'present' }] });
+    await client.epSaf09(1, { class_date: '2027-01-10', start_time: '11:00' });
+    await client.epSaf10({ group_ids: '1,2' });
+    await client.epPay07(2);
+    await client.epPay08({ scope: 'all', dry_run: true });
+    await client.epWa10({ body: 'Class tomorrow', scope: 'all_active', dry_run: true });
+    await client.epWa11({ kind: 'welcome', student_ids: [2], dry_run: true });
+
+    expect(mockFetch).toHaveBeenCalledTimes(14);
+    const calls = mockFetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0][0]).toBe('/api/safety-classes?status=scheduled');
+    expect(calls[0][1].method).toBe('GET');
+    expect(calls[1][0]).toBe('/api/safety-classes');
+    expect(calls[1][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({
+      class_date: '2026-12-15',
+      start_time: '10:00',
+    });
+    expect(calls[2][0]).toBe('/api/safety-classes/1');
+    expect(calls[2][1].method).toBe('GET');
+    expect(calls[3][0]).toBe('/api/safety-classes/1');
+    expect(calls[3][1].method).toBe('PATCH');
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({ notify: true });
+    expect(calls[4][0]).toBe('/api/safety-classes/1/cancel');
+    expect(calls[4][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[4][1].body))).toEqual({ notify: false });
+    expect(calls[5][0]).toBe('/api/safety-classes/1/invitees');
+    expect(calls[5][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[5][1].body))).toEqual({
+      group_ids: [1],
+      include_attended: false,
+    });
+    expect(calls[6][0]).toBe('/api/safety-classes/1/invitees/2');
+    expect(calls[6][1].method).toBe('DELETE');
+    expect(calls[7][0]).toBe('/api/safety-classes/1/attendance');
+    expect(calls[7][1].method).toBe('PUT');
+    expect(JSON.parse(String(calls[7][1].body))).toEqual({
+      marks: [{ student_id: 2, status: 'present' }],
+    });
+    expect(calls[8][0]).toBe('/api/safety-classes/1/copy');
+    expect(calls[8][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[8][1].body))).toEqual({
+      class_date: '2027-01-10',
+      start_time: '11:00',
+    });
+    expect(calls[9][0]).toBe('/api/safety-classes/candidates?group_ids=1%2C2');
+    expect(calls[9][1].method).toBe('GET');
+    expect(calls[10][0]).toBe('/api/students/2/remind');
+    expect(calls[10][1].method).toBe('POST');
+    expect(calls[11][0]).toBe('/api/dues/remind');
+    expect(calls[11][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[11][1].body))).toEqual({ scope: 'all', dry_run: true });
+    expect(calls[12][0]).toBe('/api/wa/announce');
+    expect(calls[12][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[12][1].body))).toEqual({
+      body: 'Class tomorrow',
+      scope: 'all_active',
+      dry_run: true,
+    });
+    expect(calls[13][0]).toBe('/api/wa/send-template');
+    expect(calls[13][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[13][1].body))).toEqual({
+      kind: 'welcome',
+      student_ids: [2],
+      dry_run: true,
+    });
+  });
 });

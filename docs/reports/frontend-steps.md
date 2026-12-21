@@ -80,7 +80,7 @@ A step marked ★ is hard for a small model.
 ## F11 · Groups, Road Safety Class, reminders and announcements
 
 - [x] F11-S01 · Schemas and client functions: groups — 2026-12-21
-- [ ] F11-S02 · Schemas and client functions: Road Safety Class, reminders, announcements
+- [x] F11-S02 · Schemas and client functions: Road Safety Class, reminders, announcements — 2026-12-21
 - [ ] F11-S03 · Mock: groups, and "learner's test passed"
 - [ ] F11-S04 · Mock: Road Safety Class, reminders, announcements, resending
 - [ ] F11-S05 · SCR-GROUPS

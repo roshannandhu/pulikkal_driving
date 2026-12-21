@@ -94,7 +94,11 @@ import type {
   duesItemSchema,
   duesListResponseSchema,
   duesQuerySchema,
+  duesRemindScopeSchema,
   duesTotalsSchema,
+  epPay07ResponseSchema,
+  epPay08RequestSchema,
+  epPay08ResponseSchema,
   paymentKindSchema,
   paymentSchema,
   paymentsListResponseSchema,
@@ -200,6 +204,10 @@ export type DuesItem = z.infer<typeof duesItemSchema>;
 export type DuesTotals = z.infer<typeof duesTotalsSchema>;
 export type DuesQuery = z.infer<typeof duesQuerySchema>;
 export type DuesListResponse = z.infer<typeof duesListResponseSchema>;
+export type EpPay07Response = z.infer<typeof epPay07ResponseSchema>;
+export type DuesRemindScope = z.infer<typeof duesRemindScopeSchema>;
+export type EpPay08Request = z.infer<typeof epPay08RequestSchema>;
+export type EpPay08Response = z.infer<typeof epPay08ResponseSchema>;
 
 export type ClassEntryKind = z.infer<typeof classEntryKindSchema>;
 export type ClassAction = z.infer<typeof classActionSchema>;
@@ -296,6 +304,7 @@ export type FilePurpose = z.infer<typeof filePurposeSchema>;
 export type FileUploadResponse = z.infer<typeof fileUploadResponseSchema>;
 
 import type {
+  announceScopeSchema,
   epAdm10ResponseSchema,
   epAdm11RequestSchema,
   epAdm13RequestSchema,
@@ -309,6 +318,10 @@ import type {
   epWa04ResponseSchema,
   epWa06QuerySchema,
   epWa06ResponseSchema,
+  epWa10RequestSchema,
+  epWa10ResponseSchema,
+  epWa11RequestSchema,
+  epWa11ResponseSchema,
   epWa12QuerySchema,
   gatewayHealthSchema,
   outboxItemSchema,
@@ -316,6 +329,7 @@ import type {
   outboxTargetTypeSchema,
   senderDesiredSchema,
   senderLinkMethodSchema,
+  sendTemplateKindSchema,
   senderSchema,
   senderStatusSchema,
   templateKindSchema,
@@ -347,6 +361,35 @@ import type {
   epGw02RequestSchema,
   epGw02ResponseSchema,
 } from './schemas/gateway';
+import type {
+  attendanceMarkSchema,
+  attendanceSchema,
+  attendanceStatusSchema,
+  epSaf01QuerySchema,
+  epSaf01ResponseSchema,
+  epSaf02RequestSchema,
+  epSaf02ResponseSchema,
+  epSaf03ResponseSchema,
+  epSaf04RequestSchema,
+  epSaf04ResponseSchema,
+  epSaf05RequestSchema,
+  epSaf05ResponseSchema,
+  epSaf06RequestSchema,
+  epSaf06ResponseSchema,
+  epSaf08RequestSchema,
+  epSaf08ResponseSchema,
+  epSaf09RequestSchema,
+  epSaf09ResponseSchema,
+  epSaf10QuerySchema,
+  epSaf10ResponseSchema,
+  reminderSchema,
+  remindersSentItemSchema,
+  safetyCandidateSchema,
+  safetyClassCountsSchema,
+  safetyClassSchema,
+  safetyClassStatusSchema,
+  safetyLeftOutSchema,
+} from './schemas/safety';
 
 export type SenderStatus = z.infer<typeof senderStatusSchema>;
 export type SenderDesired = z.infer<typeof senderDesiredSchema>;
@@ -373,6 +416,12 @@ export type EpWa04Request = z.infer<typeof epWa04RequestSchema>;
 export type EpWa04Response = z.infer<typeof epWa04ResponseSchema>;
 export type EpWa06Query = z.infer<typeof epWa06QuerySchema>;
 export type EpWa06Response = z.infer<typeof epWa06ResponseSchema>;
+export type AnnounceScope = z.infer<typeof announceScopeSchema>;
+export type EpWa10Request = z.infer<typeof epWa10RequestSchema>;
+export type EpWa10Response = z.infer<typeof epWa10ResponseSchema>;
+export type SendTemplateKind = z.infer<typeof sendTemplateKindSchema>;
+export type EpWa11Request = z.infer<typeof epWa11RequestSchema>;
+export type EpWa11Response = z.infer<typeof epWa11ResponseSchema>;
 export type EpWa12Query = z.infer<typeof epWa12QuerySchema>;
 
 export type GroupGender = z.infer<typeof groupGenderSchema>;
@@ -397,3 +446,31 @@ export type EpGw01Request = z.infer<typeof epGw01RequestSchema>;
 export type EpGw01Response = z.infer<typeof epGw01ResponseSchema>;
 export type EpGw02Request = z.infer<typeof epGw02RequestSchema>;
 export type EpGw02Response = z.infer<typeof epGw02ResponseSchema>;
+
+export type Reminder = z.infer<typeof reminderSchema>;
+export type SafetyClassStatus = z.infer<typeof safetyClassStatusSchema>;
+export type SafetyClassCounts = z.infer<typeof safetyClassCountsSchema>;
+export type SafetyClass = z.infer<typeof safetyClassSchema>;
+export type AttendanceStatus = z.infer<typeof attendanceStatusSchema>;
+export type Attendance = z.infer<typeof attendanceSchema>;
+export type SafetyLeftOut = z.infer<typeof safetyLeftOutSchema>;
+export type EpSaf01Query = z.infer<typeof epSaf01QuerySchema>;
+export type EpSaf01Response = z.infer<typeof epSaf01ResponseSchema>;
+export type EpSaf02Request = z.infer<typeof epSaf02RequestSchema>;
+export type EpSaf02Response = z.infer<typeof epSaf02ResponseSchema>;
+export type RemindersSentItem = z.infer<typeof remindersSentItemSchema>;
+export type EpSaf03Response = z.infer<typeof epSaf03ResponseSchema>;
+export type EpSaf04Request = z.infer<typeof epSaf04RequestSchema>;
+export type EpSaf04Response = z.infer<typeof epSaf04ResponseSchema>;
+export type EpSaf05Request = z.infer<typeof epSaf05RequestSchema>;
+export type EpSaf05Response = z.infer<typeof epSaf05ResponseSchema>;
+export type EpSaf06Request = z.infer<typeof epSaf06RequestSchema>;
+export type EpSaf06Response = z.infer<typeof epSaf06ResponseSchema>;
+export type AttendanceMark = z.infer<typeof attendanceMarkSchema>;
+export type EpSaf08Request = z.infer<typeof epSaf08RequestSchema>;
+export type EpSaf08Response = z.infer<typeof epSaf08ResponseSchema>;
+export type EpSaf09Request = z.infer<typeof epSaf09RequestSchema>;
+export type EpSaf09Response = z.infer<typeof epSaf09ResponseSchema>;
+export type SafetyCandidate = z.infer<typeof safetyCandidateSchema>;
+export type EpSaf10Query = z.infer<typeof epSaf10QuerySchema>;
+export type EpSaf10Response = z.infer<typeof epSaf10ResponseSchema>;

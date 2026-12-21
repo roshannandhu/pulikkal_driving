@@ -149,3 +149,26 @@ export const estimateSchema = z
     spills_to_next_day: z.boolean(),
   })
   .strict();
+
+export const skipReasonSchema = z.enum([
+  'already_today',
+  'blocked',
+  'invalid_number',
+  'archived',
+  'no_balance',
+]);
+
+export const queuedSchema = z
+  .object({
+    queued: z.number().int().min(0),
+    skipped: z.array(
+      z
+        .object({
+          student: studentRefSchema,
+          reason: skipReasonSchema,
+        })
+        .strict(),
+    ),
+    estimate: estimateSchema,
+  })
+  .strict();

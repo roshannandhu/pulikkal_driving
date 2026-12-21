@@ -4,6 +4,8 @@ import {
   methodSchema,
   paymentKindSchema,
   paymentSchema,
+  positiveIntIdSchema,
+  queuedSchema,
 } from './common';
 import {
   messageResultSchema,
@@ -167,3 +169,24 @@ export const duesListResponseSchema = z
     totals: duesTotalsSchema,
   })
   .strict();
+
+// EP-PAY-07: POST /api/students/:id/remind
+export const epPay07ResponseSchema = z
+  .object({
+    message: z.union([messageResultSchema, z.literal('already_today')]),
+  })
+  .strict();
+
+// EP-PAY-08: POST /api/dues/remind
+export const duesRemindScopeSchema = z.enum(['all', 'group', 'students']);
+
+export const epPay08RequestSchema = z
+  .object({
+    scope: duesRemindScopeSchema,
+    group_id: positiveIntIdSchema.optional(),
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200).optional(),
+    dry_run: z.boolean(),
+  })
+  .strict();
+
+export const epPay08ResponseSchema = queuedSchema;

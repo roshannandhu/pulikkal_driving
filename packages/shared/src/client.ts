@@ -27,11 +27,24 @@ import {
 } from './schemas/groups';
 import {
   duesListResponseSchema,
+  epPay07ResponseSchema,
+  epPay08ResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
   recordPaymentResponseSchema,
   voidPaymentResponseSchema,
 } from './schemas/payments';
+import {
+  epSaf01ResponseSchema,
+  epSaf02ResponseSchema,
+  epSaf03ResponseSchema,
+  epSaf04ResponseSchema,
+  epSaf05ResponseSchema,
+  epSaf06ResponseSchema,
+  epSaf08ResponseSchema,
+  epSaf09ResponseSchema,
+  epSaf10ResponseSchema,
+} from './schemas/safety';
 import { settingsResponseSchema, settingValueSchemas } from './schemas/settings';
 import {
   staffDetailResponseSchema,
@@ -60,6 +73,8 @@ import {
   epWa02ResponseSchema,
   epWa04ResponseSchema,
   epWa06ResponseSchema,
+  epWa10ResponseSchema,
+  epWa11ResponseSchema,
   estimateSchema,
   outboxItemSchema,
   senderSchema,
@@ -115,6 +130,26 @@ import type {
   EpGrp07Response,
   EpGrp08Request,
   EpGrp08Response,
+  EpPay07Response,
+  EpPay08Request,
+  EpPay08Response,
+  EpSaf01Query,
+  EpSaf01Response,
+  EpSaf02Request,
+  EpSaf02Response,
+  EpSaf03Response,
+  EpSaf04Request,
+  EpSaf04Response,
+  EpSaf05Request,
+  EpSaf05Response,
+  EpSaf06Request,
+  EpSaf06Response,
+  EpSaf08Request,
+  EpSaf08Response,
+  EpSaf09Request,
+  EpSaf09Response,
+  EpSaf10Query,
+  EpSaf10Response,
   EpWa01Response,
   EpWa02Response,
   EpWa03Request,
@@ -122,6 +157,10 @@ import type {
   EpWa04Response,
   EpWa06Query,
   EpWa06Response,
+  EpWa10Request,
+  EpWa10Response,
+  EpWa11Request,
+  EpWa11Response,
   EpWa12Query,
   Estimate,
   FilePurpose,
@@ -778,7 +817,7 @@ export function createApiClient(options: ApiClientOptions) {
       });
     },
 
-    // Payments and dues (docs/05 §10; reminders come in Stage F11)
+    // Payments and dues (docs/05 §10)
     epPay01(query?: PaymentsQuery, requestOptions?: RequestOptions): Promise<PaymentsListResponse> {
       return request({
         method: 'GET',
@@ -841,6 +880,23 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/dues',
         query,
         schema: duesListResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay07(id: number, requestOptions?: RequestOptions): Promise<EpPay07Response> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/remind`,
+        schema: epPay07ResponseSchema,
+        requestOptions,
+      });
+    },
+    epPay08(body: EpPay08Request, requestOptions?: RequestOptions): Promise<EpPay08Response> {
+      return request({
+        method: 'POST',
+        path: '/api/dues/remind',
+        body,
+        schema: epPay08ResponseSchema,
         requestOptions,
       });
     },
@@ -931,6 +987,116 @@ export function createApiClient(options: ApiClientOptions) {
       });
     },
 
+    // Road Safety Class (docs/05 §12)
+    epSaf01(query?: EpSaf01Query, requestOptions?: RequestOptions): Promise<EpSaf01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/safety-classes',
+        query,
+        schema: epSaf01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf02(body: EpSaf02Request, requestOptions?: RequestOptions): Promise<EpSaf02Response> {
+      return request({
+        method: 'POST',
+        path: '/api/safety-classes',
+        body,
+        schema: epSaf02ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf03(id: number, requestOptions?: RequestOptions): Promise<EpSaf03Response> {
+      return request({
+        method: 'GET',
+        path: `/api/safety-classes/${id}`,
+        schema: epSaf03ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf04(
+      id: number,
+      body: EpSaf04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpSaf04Response> {
+      return request({
+        method: 'PATCH',
+        path: `/api/safety-classes/${id}`,
+        body,
+        schema: epSaf04ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf05(
+      id: number,
+      body: EpSaf05Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpSaf05Response> {
+      return request({
+        method: 'POST',
+        path: `/api/safety-classes/${id}/cancel`,
+        body,
+        schema: epSaf05ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf06(
+      id: number,
+      body: EpSaf06Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpSaf06Response> {
+      return request({
+        method: 'POST',
+        path: `/api/safety-classes/${id}/invitees`,
+        body,
+        schema: epSaf06ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf07(id: number, studentId: number, requestOptions?: RequestOptions): Promise<void> {
+      return request({
+        method: 'DELETE',
+        path: `/api/safety-classes/${id}/invitees/${studentId}`,
+        allowNoContent: true,
+        requestOptions,
+      });
+    },
+    epSaf08(
+      id: number,
+      body: EpSaf08Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpSaf08Response> {
+      return request({
+        method: 'PUT',
+        path: `/api/safety-classes/${id}/attendance`,
+        body,
+        schema: epSaf08ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf09(
+      id: number,
+      body: EpSaf09Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpSaf09Response> {
+      return request({
+        method: 'POST',
+        path: `/api/safety-classes/${id}/copy`,
+        body,
+        schema: epSaf09ResponseSchema,
+        requestOptions,
+      });
+    },
+    epSaf10(query?: EpSaf10Query, requestOptions?: RequestOptions): Promise<EpSaf10Response> {
+      return request({
+        method: 'GET',
+        path: '/api/safety-classes/candidates',
+        query,
+        schema: epSaf10ResponseSchema,
+        requestOptions,
+      });
+    },
+
     // Staff records (docs/05 §14; salary endpoints come in Stage F12)
     epStf01(query?: StaffQuery, requestOptions?: RequestOptions): Promise<StaffListResponse> {
       return request({
@@ -972,7 +1138,7 @@ export function createApiClient(options: ApiClientOptions) {
       });
     },
 
-    // WhatsApp (docs/05 §16; announce and send-template arrive in Stage F11)
+    // WhatsApp (docs/05 §16)
     epWa01(requestOptions?: RequestOptions): Promise<EpWa01Response> {
       return request({
         method: 'GET',
@@ -1045,6 +1211,24 @@ export function createApiClient(options: ApiClientOptions) {
         method: 'POST',
         path: `/api/wa/outbox/${id}/mark-sent`,
         schema: outboxItemSchema,
+        requestOptions,
+      });
+    },
+    epWa10(body: EpWa10Request, requestOptions?: RequestOptions): Promise<EpWa10Response> {
+      return request({
+        method: 'POST',
+        path: '/api/wa/announce',
+        body,
+        schema: epWa10ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa11(body: EpWa11Request, requestOptions?: RequestOptions): Promise<EpWa11Response> {
+      return request({
+        method: 'POST',
+        path: '/api/wa/send-template',
+        body,
+        schema: epWa11ResponseSchema,
         requestOptions,
       });
     },

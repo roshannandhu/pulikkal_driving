@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   duesListResponseSchema,
+  epPay07ResponseSchema,
+  epPay08RequestSchema,
+  epPay08ResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
   recordPaymentRequestSchema,
@@ -114,5 +117,41 @@ describe('payment schemas (P3-T01)', () => {
         totals: { students: 0, outstanding_paise: 0 },
       }).success,
     ).toBe(true);
+  });
+
+  it('validates EP-PAY-07 and EP-PAY-08 reminders (P5-T01)', () => {
+    expect(epPay07ResponseSchema.safeParse({ message: 'queued' }).success).toBe(true);
+    expect(epPay07ResponseSchema.safeParse({ message: 'already_today' }).success).toBe(true);
+    expect(epPay07ResponseSchema.safeParse({ message: 'sent' }).success).toBe(false);
+    expect(epPay07ResponseSchema.safeParse({ message: 'queued', extra: true }).success).toBe(false);
+
+    expect(epPay08RequestSchema.safeParse({ scope: 'all', dry_run: true }).success).toBe(true);
+    expect(
+      epPay08RequestSchema.safeParse({ scope: 'group', group_id: 1, dry_run: false }).success,
+    ).toBe(true);
+    expect(
+      epPay08RequestSchema.safeParse({ scope: 'students', student_ids: [1, 2], dry_run: false })
+        .success,
+    ).toBe(true);
+    expect(epPay08RequestSchema.safeParse({ scope: 'everyone', dry_run: true }).success).toBe(false);
+    expect(
+      epPay08RequestSchema.safeParse({ scope: 'all', dry_run: true, extra: true }).success,
+    ).toBe(false);
+
+    const estimate = {
+      count: 2,
+      minutes: 1,
+      finishes_at: '2026-12-21T10:02:00.000Z',
+      spills_to_next_day: false,
+    };
+    expect(epPay08ResponseSchema.safeParse({ queued: 2, skipped: [], estimate }).success).toBe(
+      true,
+    );
+    expect(epPay08ResponseSchema.safeParse({ queued: -1, skipped: [], estimate }).success).toBe(
+      false,
+    );
+    expect(
+      epPay08ResponseSchema.safeParse({ queued: 2, skipped: [], estimate, extra: true }).success,
+    ).toBe(false);
   });
 });

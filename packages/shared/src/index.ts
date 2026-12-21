@@ -20,5 +20,6 @@ export * from './schemas/files';
 export * from './schemas/wa';
 export * from './schemas/groups';
 export * from './schemas/gateway';
+export * from './schemas/safety';
 export * from './types';
 export * from './client';

@@ -3,6 +3,10 @@ import {
   epAdm13RequestSchema,
   epAdm14RequestSchema,
   epWa03RequestSchema,
+  epWa10RequestSchema,
+  epWa10ResponseSchema,
+  epWa11RequestSchema,
+  epWa11ResponseSchema,
   epWa12QuerySchema,
   outboxItemSchema,
   senderSchema,
@@ -109,5 +113,67 @@ describe('WhatsApp schemas (P4-T01)', () => {
         branches: [],
       }).success,
     ).toBe(true);
+  });
+
+  it('validates EP-WA-10 and EP-WA-11 announcements and templates (P5-T01)', () => {
+    expect(
+      epWa10RequestSchema.safeParse({ body: 'Class tomorrow', scope: 'all_active', dry_run: true })
+        .success,
+    ).toBe(true);
+    expect(
+      epWa10RequestSchema.safeParse({
+        body: 'Hello',
+        scope: 'students',
+        student_ids: [1, 2],
+        dry_run: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      epWa10RequestSchema.safeParse({
+        body: 'Hello',
+        scope: 'group',
+        group_id: 1,
+        to_group_chat: true,
+        dry_run: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      epWa10RequestSchema.safeParse({ body: 'Hello', scope: 'everyone', dry_run: true }).success,
+    ).toBe(false);
+    expect(
+      epWa10RequestSchema.safeParse({ body: '', scope: 'all_active', dry_run: true }).success,
+    ).toBe(false);
+    expect(
+      epWa10RequestSchema.safeParse({
+        body: 'Hi',
+        scope: 'all_active',
+        dry_run: true,
+        extra: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      epWa11RequestSchema.safeParse({ kind: 'welcome', student_ids: [1], dry_run: true }).success,
+    ).toBe(true);
+    expect(
+      epWa11RequestSchema.safeParse({ kind: 'group_invite', group_id: 1, dry_run: false }).success,
+    ).toBe(true);
+    expect(
+      epWa11RequestSchema.safeParse({ kind: 'payment_received', dry_run: true }).success,
+    ).toBe(false);
+    expect(
+      epWa11RequestSchema.safeParse({ kind: 'welcome', dry_run: true, extra: true }).success,
+    ).toBe(false);
+
+    const estimate = {
+      count: 1,
+      minutes: 1,
+      finishes_at: '2026-12-21T10:01:00.000Z',
+      spills_to_next_day: false,
+    };
+    expect(epWa10ResponseSchema.safeParse({ queued: 1, skipped: [], estimate }).success).toBe(true);
+    expect(
+      epWa11ResponseSchema.safeParse({ queued: 1, skipped: [], estimate, extra: true }).success,
+    ).toBe(false);
   });
 });
