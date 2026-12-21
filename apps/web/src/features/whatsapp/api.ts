@@ -2,6 +2,7 @@ import type {
   EpWa03Request,
   EpWa04Request,
   EpWa06Query,
+  EpWa10Request,
   EpWa11Request,
   WaTemplateKind,
 } from '@pulikkal/shared';
@@ -113,6 +114,21 @@ export function useWaEstimate(slug: string, count: number, enabled: boolean) {
     queryFn: () => api.epWa12({ count: String(count) }),
     enabled: Boolean(slug) && enabled && count >= 1 && count <= 5000,
     retry: false,
+  });
+}
+
+export function useAnnounce(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: EpWa10Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epWa10(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_res, vars) => {
+      if (!vars.body.dry_run) {
+        invalidateWaQueries(queryClient, slug);
+      }
+    },
   });
 }
 

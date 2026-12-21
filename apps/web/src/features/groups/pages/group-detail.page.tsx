@@ -1,7 +1,7 @@
 import { ApiError, formatDate, type GroupMember } from '@pulikkal/shared';
 import { ArrowLeft, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
@@ -36,6 +36,7 @@ import { formatPeriodRange } from '../labels';
  */
 export function GroupDetailPage() {
   const { slug = '', id = '' } = useParams<{ slug: string; id: string }>();
+  const navigate = useNavigate();
   const groupId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
   const isOffline = useIsOffline();
 
@@ -326,6 +327,14 @@ export function GroupDetailPage() {
               onClick={() => setAddOpen(true)}
             >
               Add students
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<MessageSquare className="h-4 w-4" />}
+              disabled={isOffline}
+              onClick={() => navigate(`/b/${slug}/whatsapp?announce=group:${group.id}`)}
+            >
+              Post in group
             </Button>
             <Button
               variant="ghost"

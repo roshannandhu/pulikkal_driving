@@ -1,6 +1,6 @@
 import { formatPhoneDisplay, type EpWa06Query, type OutboxStatus } from '@pulikkal/shared';
 import { FileText, MessageSquare, Settings2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { SENDER_STATUS_BADGE } from '../../../components/ui/badge-tones';
@@ -19,6 +19,7 @@ import { formatPausedReason } from '../../admin/components/SenderCard';
 import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
 import { useWaMessages, useWaStatus } from '../api';
+import { AnnouncementDialog } from '../components/announcement.dialog';
 import { MessagesTable } from '../components/MessagesTable';
 import {
   minutesToClockTime,
@@ -36,7 +37,20 @@ export function WaLogPage() {
   const { slug = '' } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [announceOpen, setAnnounceOpen] = useState(false);
+  const [announceGroupId, setAnnounceGroupId] = useState<number | null>(null);
   const meQuery = useMe();
+
+  useEffect(() => {
+    const param = searchParams.get('announce');
+    if (param && param.startsWith('group:')) {
+      const idNum = Number(param.slice('group:'.length));
+      if (Number.isInteger(idNum) && idNum > 0) {
+        setAnnounceGroupId(idNum);
+        setAnnounceOpen(true);
+      }
+    }
+  }, [searchParams]);
   const settingsQuery = useSettings(slug);
 
   const isOwner = meQuery.data?.user.role === 'super_admin';
@@ -136,6 +150,16 @@ export function WaLogPage() {
           WhatsApp messages
         </h1>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="whatsapp"
+            icon={<MessageSquare className="h-4 w-4" />}
+            onClick={() => {
+              setAnnounceGroupId(null);
+              setAnnounceOpen(true);
+            }}
+          >
+            New announcement
+          </Button>
           <Button
             variant="secondary"
             icon={<FileText className="h-4 w-4" />}
@@ -326,6 +350,25 @@ export function WaLogPage() {
           />
         </>
       )}
+
+      <AnnouncementDialog
+        slug={slug}
+        open={announceOpen}
+        initialGroupId={announceGroupId}
+        onOpenChange={(open) => {
+          setAnnounceOpen(open);
+          if (!open && searchParams.get('announce')) {
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete('announce');
+                return next;
+              },
+              { replace: true },
+            );
+          }
+        }}
+      />
     </div>
   );
 }
