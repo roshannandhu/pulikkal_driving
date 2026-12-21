@@ -1,0 +1,69 @@
+import { controls, installMockApi, type MockDataSet } from '@pulikkal/mock-api';
+import { render } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { AppProviders, createAppQueryClient } from './app/providers';
+import { buildRoutes } from './app/router';
+import { appStatus } from './lib/app-status';
+
+let currentMockEmail: string | null = null;
+
+export function setupMockApp(data: MockDataSet = 'demo'): void {
+  const originalFetch = globalThis.fetch;
+  const OriginalRequest = globalThis.Request;
+
+  beforeEach(() => {
+    // Node 24 undici Request rejects jsdom's AbortSignal inside React Router 7 createMemoryRouter.
+    globalThis.Request = class PatchedRequest extends OriginalRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        if (init && 'signal' in init) {
+          const { signal: _sig, ...rest } = init;
+          super(input, rest);
+        } else {
+          super(input, init);
+        }
+      }
+    };
+    currentMockEmail = null;
+    localStorage.clear();
+    appStatus.resetForTests(false);
+    controls.set({ data, speed: 'instant', offline: false, failNext: null });
+    installMockApi({
+      remember: {
+        get: () => currentMockEmail,
+        set: (email) => {
+          currentMockEmail = email;
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    globalThis.Request = OriginalRequest;
+    globalThis.fetch = originalFetch;
+    appStatus.resetForTests(false);
+    vi.restoreAllMocks();
+  });
+}
+
+export function renderAt(path: string, userEmail: string | null = null) {
+  currentMockEmail = userEmail;
+  installMockApi({
+    remember: {
+      get: () => currentMockEmail,
+      set: (email) => {
+        currentMockEmail = email;
+      },
+    },
+  });
+  const queryClient = createAppQueryClient();
+  const router = createMemoryRouter(buildRoutes(), { initialEntries: [path] });
+
+  const utils = render(
+    <AppProviders queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+
+  return { ...utils, router, queryClient };
+}

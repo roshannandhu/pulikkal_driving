@@ -1,10 +1,7 @@
-import { controls, installMockApi } from '@pulikkal/mock-api';
 import { ApiError } from '@pulikkal/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppProviders, createAppQueryClient } from '../../app/providers';
-import { buildRoutes } from '../../app/router';
+import { describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '../../app/providers';
 import { appStatus } from '../../lib/app-status';
 import {
   getBranchShortName,
@@ -13,32 +10,9 @@ import {
 } from '../../lib/branch-url';
 import { withIdempotencyRetry } from '../../lib/idempotency';
 import { LOGIN_ERROR_TEXT } from '../../features/auth/labels';
+import { renderAt, setupMockApp } from '../../test-utils';
 import { OfflineBanner } from './OfflineBanner';
 import { getBottomNavItems, getSidebarSections, isNavItemActive } from './nav-config';
-
-let currentMockEmail: string | null = null;
-
-function renderAt(path: string, initialUserEmail: string | null = null) {
-  currentMockEmail = initialUserEmail;
-  installMockApi({
-    remember: {
-      get: () => currentMockEmail,
-      set: (email) => {
-        currentMockEmail = email;
-      },
-    },
-  });
-  const queryClient = createAppQueryClient();
-  const router = createMemoryRouter(buildRoutes(), { initialEntries: [path] });
-
-  const utils = render(
-    <AppProviders queryClient={queryClient}>
-      <RouterProvider router={router} />
-    </AppProviders>,
-  );
-
-  return { ...utils, router, queryClient };
-}
 
 describe('branch-url helpers', () => {
   it('extracts X-Branch slug ONLY from /b/:slug and excludes login pages', () => {
@@ -171,41 +145,7 @@ describe('idempotency retry helper', () => {
 });
 
 describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
-  const originalFetch = globalThis.fetch;
-  const OriginalRequest = globalThis.Request;
-
-  beforeEach(() => {
-    // Node 24 undici Request rejects jsdom's AbortSignal inside React Router 7 createMemoryRouter.
-    globalThis.Request = class PatchedRequest extends OriginalRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) {
-        if (init && 'signal' in init) {
-          const { signal: _sig, ...rest } = init;
-          super(input, rest);
-        } else {
-          super(input, init);
-        }
-      }
-    };
-    currentMockEmail = null;
-    localStorage.clear();
-    appStatus.resetForTests(false);
-    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
-    installMockApi({
-      remember: {
-        get: () => currentMockEmail,
-        set: (email) => {
-          currentMockEmail = email;
-        },
-      },
-    });
-  });
-
-  afterEach(() => {
-    globalThis.Request = OriginalRequest;
-    globalThis.fetch = originalFetch;
-    appStatus.resetForTests(false);
-    vi.restoreAllMocks();
-  });
+  setupMockApp();
 
   it('redirects unauthenticated branch route to branch login with ?next= and shows session notice', async () => {
     const { router } = renderAt('/b/pulikkal/students', null);

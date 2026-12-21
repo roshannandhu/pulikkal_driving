@@ -17,7 +17,7 @@ A step marked ★ is hard for a small model.
 - [x] F07-S03 · Fix two faults the screen check found in the components — 2026-12-21
 - [x] F07-S04 · Make five components big enough to tap on a phone — 2026-12-21
 - [x] F07-S05 ★ · Load the animation features after the first screen — 2026-12-21
-- [ ] F07-S06 · One shared helper for screen tests, and the missing test of SCR-ERROR
+- [x] F07-S06 · One shared helper for screen tests, and the missing test of SCR-ERROR — 2026-12-21
 - [ ] F07-S07 · Check stage F07, write its report, mark its tasks
 
 ## F08 · Students, import and branch settings
