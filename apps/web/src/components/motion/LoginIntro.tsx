@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useReduceMotion } from './MotionProvider';
 import { ShinyText } from './ShinyText';
@@ -36,7 +36,7 @@ export function LoginBrandIntro({ className }: LoginBrandIntroProps) {
       data-reduced={reduceMotion ? 'true' : 'false'}
       className={`relative z-10 flex flex-col items-center gap-4 text-center ${className ?? ''}`}
     >
-      <motion.div
+      <m.div
         className="mb-3 h-28 w-28 overflow-hidden rounded-full"
         initial={reduceMotion ? false : { opacity: 0, scale: 0.9, rotate: -15 }}
         animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -49,11 +49,11 @@ export function LoginBrandIntro({ className }: LoginBrandIntroProps) {
           height={112}
           className="h-full w-full object-cover"
         />
-      </motion.div>
+      </m.div>
 
       <h1 className="font-display text-2xl font-bold uppercase tracking-[0.02em] text-white md:text-[28px]">
         {SCHOOL_WORDS.map((word, idx) => (
-          <motion.span
+          <m.span
             key={word}
             className="mr-1.5 inline-block last:mr-0"
             initial={reduceMotion ? false : { opacity: 0, y: 6 }}
@@ -65,7 +65,7 @@ export function LoginBrandIntro({ className }: LoginBrandIntroProps) {
             }}
           >
             {word}
-          </motion.span>
+          </m.span>
         ))}
       </h1>
 
@@ -92,7 +92,7 @@ export function LoginCardIntro({ children, className }: LoginCardIntroProps) {
   const { reduceMotion } = useReduceMotion();
 
   return (
-    <motion.div
+    <m.div
       data-motion="M-login-intro-card"
       data-reduced={reduceMotion ? 'true' : 'false'}
       className={className}
@@ -105,7 +105,7 @@ export function LoginCardIntro({ children, className }: LoginCardIntroProps) {
       }}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 

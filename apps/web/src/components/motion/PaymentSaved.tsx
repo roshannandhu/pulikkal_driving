@@ -1,5 +1,6 @@
 import { formatINR } from '@pulikkal/shared/money';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode } from 'react';
 import { CountUp } from './CountUp';
 import { useReduceMotion } from './MotionProvider';
@@ -63,7 +64,7 @@ export function PaymentSaved({
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {!saved ? (
-          <motion.div
+          <m.div
             key="payment-form"
             initial={reduceMotion ? false : { opacity: 1 }}
             exit={
@@ -73,9 +74,9 @@ export function PaymentSaved({
             }
           >
             {form}
-          </motion.div>
+          </m.div>
         ) : (
-          <motion.div
+          <m.div
             key="payment-receipt"
             initial={reduceMotion ? false : { opacity: 0, y: MOTION_CONSTANTS.cardRisePx }}
             animate={{ opacity: 1, y: 0 }}
@@ -99,7 +100,7 @@ export function PaymentSaved({
                   {formatINR(amountPaise)}
                 </p>
               </div>
-              <motion.span
+              <m.span
                 initial={reduceMotion ? false : { scale: 1.15, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={
@@ -110,7 +111,7 @@ export function PaymentSaved({
                 className="tabular inline-flex items-center rounded-sm border border-border-strong bg-subtle px-2.5 py-1 text-[13px] font-bold text-text"
               >
                 {receiptNo}
-              </motion.span>
+              </m.span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -155,7 +156,7 @@ export function PaymentSaved({
               aria-valuetext={`${formatINR(newPaidPaise)} of ${formatINR(safeTotal)} paid`}
               className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
             >
-              <motion.div
+              <m.div
                 className={`h-full w-full origin-left rounded-full ${
                   isPaidFull ? 'bg-success' : 'bg-red'
                 }`}
@@ -170,7 +171,7 @@ export function PaymentSaved({
             </div>
 
             {messageLine && (
-              <motion.div
+              <m.div
                 initial={reduceMotion ? false : { opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={
@@ -181,11 +182,11 @@ export function PaymentSaved({
                 className="text-[13px] leading-[1.45] text-text-secondary"
               >
                 {messageLine}
-              </motion.div>
+              </m.div>
             )}
 
             {actions && <div className="flex flex-wrap gap-2 pt-1">{actions}</div>}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

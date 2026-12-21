@@ -1,5 +1,6 @@
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { dialogIn, dialogOut, MOTION_CONSTANTS, sheetIn, sheetOut } from '../motion/transitions';
@@ -111,7 +112,7 @@ export function ConfirmDialog({
         {open && (
           <AlertDialog.Portal forceMount>
             <AlertDialog.Overlay forceMount asChild>
-              <motion.div
+              <m.div
                 data-motion={isPhone ? 'M-sheet' : 'M-dialog'}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1, transition: enterTransition }}
@@ -126,7 +127,7 @@ export function ConfirmDialog({
                 if (loading) e.preventDefault();
               }}
             >
-              <motion.div
+              <m.div
                 data-sheet={isPhone ? 'true' : undefined}
                 data-motion={isPhone ? 'M-sheet' : 'M-dialog'}
                 initial={panelInitial}
@@ -203,7 +204,7 @@ export function ConfirmDialog({
                     </Button>
                   </ButtonGroup>
                 </div>
-              </motion.div>
+              </m.div>
             </AlertDialog.Content>
           </AlertDialog.Portal>
         )}

@@ -1,5 +1,5 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useId } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { spring } from '../motion/transitions';
@@ -81,7 +81,7 @@ export function Tabs({
                       aria-hidden="true"
                     />
                   ) : (
-                    <motion.span
+                    <m.span
                       data-motion="M-tab-underline"
                       layoutId={`tab-${groupId}`}
                       transition={spring}

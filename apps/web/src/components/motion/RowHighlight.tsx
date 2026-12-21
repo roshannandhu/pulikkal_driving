@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useReduceMotion } from './MotionProvider';
 import { MOTION_CONSTANTS, standardEase } from './transitions';
@@ -54,7 +54,7 @@ export function RowHighlight({ active, children, className, onComplete }: RowHig
             className="pointer-events-none absolute inset-0 rounded-[inherit] bg-red-soft"
           />
         ) : (
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 rounded-[inherit] bg-red-soft"
             initial={{ opacity: 1 }}

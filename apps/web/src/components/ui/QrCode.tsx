@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -196,7 +196,7 @@ export function QrCode({
 
         {/* M-qr-pulse ring (450 ms) */}
         {effectiveState === 'refreshed' && !reduceMotion && (
-          <motion.div
+          <m.div
             key={pulseKey}
             data-motion="M-qr-pulse"
             initial={{ opacity: 0.6, scale: 1 }}
@@ -215,7 +215,7 @@ export function QrCode({
 
           {(effectiveState === 'showing' || effectiveState === 'refreshed') &&
             (matrix ? (
-              <motion.svg
+              <m.svg
                 key={effectiveState === 'refreshed' ? `qr-${pulseKey}` : 'qr-static'}
                 role="img"
                 aria-label="WhatsApp linking QR code"
@@ -232,7 +232,7 @@ export function QrCode({
               >
                 <rect width={matrix.size} height={matrix.size} fill="var(--color-white)" />
                 <path d={matrix.pathData} fill="var(--color-black)" />
-              </motion.svg>
+              </m.svg>
             ) : (
               <Skeleton shape="custom" delayMs={0} className="aspect-square w-full max-w-[240px] rounded-sm" />
             ))}

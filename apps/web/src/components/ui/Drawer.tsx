@@ -1,5 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -60,7 +61,7 @@ export function Drawer({
         {open && (
           <DialogPrimitive.Portal forceMount>
             <DialogPrimitive.Overlay forceMount asChild>
-              <motion.div
+              <m.div
                 data-motion="M-drawer"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1, transition: drawerIn }}
@@ -78,7 +79,7 @@ export function Drawer({
                 }
               }}
             >
-              <motion.div
+              <m.div
                 data-motion="M-drawer"
                 initial={initial}
                 animate={{ ...animate, transition: drawerIn }}
@@ -123,7 +124,7 @@ export function Drawer({
                     {footer}
                   </div>
                 )}
-              </motion.div>
+              </m.div>
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
         )}

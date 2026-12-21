@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { WifiOff } from 'lucide-react';
 import { useEffect } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -32,7 +33,7 @@ export function OfflineBanner() {
   return (
     <AnimatePresence>
       {isOffline && (
-        <motion.div
+        <m.div
           role="alert"
           aria-live="assertive"
           data-testid="offline-banner"
@@ -45,7 +46,7 @@ export function OfflineBanner() {
           <WifiOff className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" aria-hidden="true" />
           <span className="md:hidden">No internet. Changes cannot be saved.</span>
           <span className="hidden md:inline">No internet connection. Changes cannot be saved.</span>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import type { ReactNode } from 'react';
 import { useReduceMotion } from './MotionProvider';
 import { MOTION_CONSTANTS, fadeRise, ms } from './transitions';
@@ -16,7 +16,7 @@ export function PageTransition({ children, className }: PageTransitionProps) {
   const { reduceMotion } = useReduceMotion();
 
   return (
-    <motion.div
+    <m.div
       data-motion="M-page"
       data-reduced={reduceMotion ? 'true' : 'false'}
       className={className}
@@ -25,6 +25,6 @@ export function PageTransition({ children, className }: PageTransitionProps) {
       transition={reduceMotion ? { duration: ms.instant } : fadeRise}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

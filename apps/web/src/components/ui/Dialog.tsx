@@ -1,5 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -171,7 +172,7 @@ export function Dialog({
           {open && (
             <DialogPrimitive.Portal forceMount>
               <DialogPrimitive.Overlay forceMount asChild>
-                <motion.div
+                <m.div
                   data-motion={isPhone ? 'M-sheet' : 'M-dialog'}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1, transition: enterTransition }}
@@ -210,7 +211,7 @@ export function Dialog({
                   }
                 }}
               >
-                <motion.div
+                <m.div
                   data-sheet={isPhone ? 'true' : undefined}
                   data-motion={isPhone ? 'M-sheet' : 'M-dialog'}
                   initial={panelInitial}
@@ -264,7 +265,7 @@ export function Dialog({
                       {footer}
                     </div>
                   )}
-                </motion.div>
+                </m.div>
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           )}

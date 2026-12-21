@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { Children, type ReactNode } from 'react';
 import { useReduceMotion } from './MotionProvider';
 import { MOTION_CONSTANTS, listItemIn } from './transitions';
@@ -32,7 +32,7 @@ export function Stagger({ children, className, itemClassName }: StaggerProps) {
 
   if (items.length > MOTION_CONSTANTS.staggerBulkThreshold) {
     return (
-      <motion.div
+      <m.div
         data-motion="M-list-stagger"
         data-bulk="true"
         className={className}
@@ -45,7 +45,7 @@ export function Stagger({ children, className, itemClassName }: StaggerProps) {
             {child}
           </div>
         ))}
-      </motion.div>
+      </m.div>
     );
   }
 
@@ -54,7 +54,7 @@ export function Stagger({ children, className, itemClassName }: StaggerProps) {
       {items.map((child, idx) => {
         const cappedIdx = Math.min(idx, MOTION_CONSTANTS.staggerLimit - 1);
         return (
-          <motion.div
+          <m.div
             key={idx}
             className={itemClassName}
             initial={{ opacity: 0, y: MOTION_CONSTANTS.listRisePx }}
@@ -65,7 +65,7 @@ export function Stagger({ children, className, itemClassName }: StaggerProps) {
             }}
           >
             {child}
-          </motion.div>
+          </m.div>
         );
       })}
     </div>

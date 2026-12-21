@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect, useState } from 'react';
 import { Counter } from './Counter';
 import { CourseComplete } from './CourseComplete';
@@ -138,7 +139,7 @@ export function ClassTick({
                         strokeLinecap="round"
                       />
                     ) : (
-                      <motion.path
+                      <m.path
                         key="seg-animated"
                         d={d}
                         stroke={arcColor}
@@ -173,7 +174,7 @@ export function ClassTick({
                 transform={`rotate(-90 ${cx} ${cy})`}
               />
             ) : (
-              <motion.circle
+              <m.circle
                 cx={cx}
                 cy={cy}
                 r={r}
@@ -225,7 +226,7 @@ export function ClassTick({
       {(hoursLabel || remainingLabel) && (
         <div className="relative min-h-[38px] min-w-[140px] text-center">
           <AnimatePresence initial={false}>
-            <motion.div
+            <m.div
               key={`${hoursLabel ?? ''}|${remainingLabel ?? ''}`}
               initial={reduceMotion ? false : { opacity: 0 }}
               animate={{
@@ -243,7 +244,7 @@ export function ClassTick({
             >
               {hoursLabel && <p className="font-semibold text-text">{hoursLabel}</p>}
               {remainingLabel && <p className="text-text-muted">{remainingLabel}</p>}
-            </motion.div>
+            </m.div>
           </AnimatePresence>
         </div>
       )}

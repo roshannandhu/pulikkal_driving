@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { type HTMLMotionProps, motion } from 'motion/react';
+import { type HTMLMotionProps } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { pressDown } from '../motion/transitions';
@@ -65,7 +66,7 @@ export function IconButton({
   const canPress = !isDisabled && !reduceMotion;
 
   return (
-    <motion.button
+    <m.button
       type={type}
       aria-label={ariaLabel}
       title={title ?? ariaLabel}
@@ -85,6 +86,6 @@ export function IconButton({
       >
         {icon}
       </span>
-    </motion.button>
+    </m.button>
   );
 }

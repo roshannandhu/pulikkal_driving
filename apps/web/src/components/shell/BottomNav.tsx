@@ -1,5 +1,5 @@
 import type { Role } from '@pulikkal/shared';
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -55,7 +55,7 @@ export function BottomNav({ area, role, slug, onOpenMore }: BottomNavProps) {
           : false;
 
         return (
-          <motion.button
+          <m.button
             key={item.id}
             type="button"
             whileTap={reduceMotion ? undefined : { scale: 0.96, transition: pressDown }}
@@ -79,7 +79,7 @@ export function BottomNav({ area, role, slug, onOpenMore }: BottomNavProps) {
                   className="absolute inset-x-3 top-0 h-[3px] rounded-b-full bg-red"
                 />
               ) : (
-                <motion.span
+                <m.span
                   layoutId="bottomnav-active-bar"
                   aria-hidden="true"
                   transition={spring}
@@ -88,7 +88,7 @@ export function BottomNav({ area, role, slug, onOpenMore }: BottomNavProps) {
               ))}
             <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="max-w-full truncate">{item.label}</span>
-          </motion.button>
+          </m.button>
         );
       })}
     </nav>

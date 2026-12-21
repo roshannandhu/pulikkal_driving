@@ -6,7 +6,8 @@
  * vertical rolling (±60% height + opacity via spring) using `custom` variants so reversing
  * from +1 to -1 never collides (docs/08 §4.2 M-class-tick); reduced motion swaps instantly.
  */
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useReduceMotion } from './MotionProvider';
 import { spring } from './transitions';
 
@@ -52,7 +53,7 @@ export function Counter({ value, direction = 'up', className }: CounterProps) {
       className={`tabular relative inline-flex overflow-hidden font-display font-bold leading-none ${className ?? ''}`}
     >
       <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-        <motion.span
+        <m.span
           key={value}
           custom={direction}
           variants={rollVariants}
@@ -63,7 +64,7 @@ export function Counter({ value, direction = 'up', className }: CounterProps) {
           className="inline-block"
         >
           {value}
-        </motion.span>
+        </m.span>
       </AnimatePresence>
     </span>
   );

@@ -1,6 +1,7 @@
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { type HTMLMotionProps, motion } from 'motion/react';
+import { type HTMLMotionProps } from 'motion/react';
+import * as m from 'motion/react-m';
 import {
   type ButtonHTMLAttributes,
   createContext,
@@ -295,7 +296,7 @@ export function Button({
       : style;
 
   return (
-    <motion.button
+    <m.button
       ref={ref}
       type={type}
       disabled={isDisabled}
@@ -321,6 +322,6 @@ export function Button({
           {iconRight}
         </span>
       )}
-    </motion.button>
+    </m.button>
   );
 }

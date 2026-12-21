@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect, useRef } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { ringChange, ringMount } from '../motion/transitions';
@@ -75,7 +75,7 @@ export function ProgressBar({
           style={{ transform: `scaleX(${ratio})` }}
         />
       ) : (
-        <motion.div
+        <m.div
           data-motion="M-ring-draw"
           className={cn('h-full w-full origin-left rounded-full', fillClass)}
           initial={{ scaleX: 0 }}

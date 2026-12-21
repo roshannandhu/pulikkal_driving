@@ -1,4 +1,4 @@
-import { MotionConfig } from 'motion/react';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import {
   type ReactNode,
   createContext,
@@ -10,6 +10,8 @@ import {
 } from 'react';
 
 const REDUCE_MOTION_STORAGE_KEY = 'pm.reduceMotion';
+
+const loadFeatures = () => import('./features').then((mod) => mod.default);
 
 interface ReduceMotionContextValue {
   /** True when either the system preference or the in-app switch requests reduced motion. */
@@ -87,7 +89,11 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 
   return (
     <ReduceMotionContext.Provider value={value}>
-      <MotionConfig reducedMotion={userSetting ? 'always' : 'user'}>{children}</MotionConfig>
+      <MotionConfig reducedMotion={userSetting ? 'always' : 'user'}>
+        <LazyMotion features={loadFeatures} strict>
+          {children}
+        </LazyMotion>
+      </MotionConfig>
     </ReduceMotionContext.Provider>
   );
 }

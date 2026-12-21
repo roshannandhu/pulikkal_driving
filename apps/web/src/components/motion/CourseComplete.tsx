@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useReduceMotion } from './MotionProvider';
 import { ms, standardEase } from './transitions';
@@ -64,7 +64,7 @@ export function CourseComplete({
   const isCompact = sizePx <= 80;
 
   return (
-    <motion.div
+    <m.div
       data-motion="M-course-complete"
       data-active={showFinished ? 'true' : 'false'}
       data-reduced={reduceMotion ? 'true' : 'false'}
@@ -81,7 +81,7 @@ export function CourseComplete({
 
       {showFinished && (
         <>
-          <motion.svg
+          <m.svg
             width={sizePx}
             height={sizePx}
             viewBox={`0 0 ${sizePx} ${sizePx}`}
@@ -93,9 +93,9 @@ export function CourseComplete({
             transition={skipAnim ? { duration: 0 } : { duration: ms.emphasis, ease: standardEase }}
           >
             <circle cx={c} cy={c} r={r} stroke="var(--color-success)" strokeWidth={strokeWidth} />
-          </motion.svg>
+          </m.svg>
 
-          <motion.span
+          <m.span
             className={
               isCompact
                 ? 'pointer-events-none absolute bottom-1 select-none rounded-[3px] border border-success-text bg-surface/95 px-1.5 py-0.5 font-display text-[9px] font-bold uppercase leading-none tracking-[0.04em] text-success-text shadow-xs'
@@ -114,9 +114,9 @@ export function CourseComplete({
             }
           >
             COMPLETED
-          </motion.span>
+          </m.span>
         </>
       )}
-    </motion.div>
+    </m.div>
   );
 }

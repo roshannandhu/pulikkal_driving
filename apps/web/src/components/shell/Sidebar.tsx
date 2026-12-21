@@ -1,7 +1,8 @@
 import type { BranchRef, User } from '@pulikkal/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { ChevronUp, Plus, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -231,7 +232,7 @@ export function Sidebar({
           {mobileOpen && (
             <DialogPrimitive.Portal forceMount>
               <DialogPrimitive.Overlay forceMount asChild>
-                <motion.div
+                <m.div
                   data-motion="M-drawer"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1, transition: drawerIn }}
@@ -240,7 +241,7 @@ export function Sidebar({
                 />
               </DialogPrimitive.Overlay>
               <DialogPrimitive.Content forceMount asChild>
-                <motion.aside
+                <m.aside
                   data-motion="M-drawer"
                   data-shell-chrome="true"
                   data-testid="drawer-sidebar"
@@ -263,7 +264,7 @@ export function Sidebar({
                     onClose={() => onMobileOpenChange(false)}
                     onNavigate={() => onMobileOpenChange(false)}
                   />
-                </motion.aside>
+                </m.aside>
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           )}

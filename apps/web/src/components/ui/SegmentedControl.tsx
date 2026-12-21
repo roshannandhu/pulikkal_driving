@@ -1,5 +1,5 @@
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { type ReactNode, useId } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { spring } from '../motion/transitions';
@@ -80,7 +80,7 @@ export function SegmentedControl({
                   aria-hidden="true"
                 />
               ) : (
-                <motion.span
+                <m.span
                   data-motion="M-tab-underline"
                   layoutId={`seg-${groupId}`}
                   transition={spring}

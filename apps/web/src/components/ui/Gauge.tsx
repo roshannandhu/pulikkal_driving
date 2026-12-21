@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect, useRef } from 'react';
 import { CountUp } from '../motion/CountUp';
 import { useReduceMotion } from '../motion/MotionProvider';
@@ -149,7 +149,7 @@ export function Gauge({
               strokeDasharray={`${ratio} 1`}
             />
           ) : (
-            <motion.path
+            <m.path
               data-motion="M-gauge-sweep"
               d={trackPath}
               stroke={arcColor}
@@ -175,7 +175,7 @@ export function Gauge({
             />
           </g>
         ) : (
-          <motion.g
+          <m.g
             data-motion="M-gauge-sweep"
             style={{ transformOrigin: `${cx}px ${cy}px` }}
             initial={{ rotate: startDeg }}
@@ -191,7 +191,7 @@ export function Gauge({
               strokeWidth={2}
               strokeLinecap="round"
             />
-          </motion.g>
+          </m.g>
         )}
 
         {/* Red hub */}

@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect, useRef } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { ringChange, ringMount } from '../motion/transitions';
@@ -162,7 +162,7 @@ export function ProgressRing({
                       strokeLinecap="round"
                     />
                   ) : (
-                    <motion.path
+                    <m.path
                       data-motion="M-ring-draw"
                       d={d}
                       stroke={arcColor}
@@ -195,7 +195,7 @@ export function ProgressRing({
                   transform={`rotate(-90 ${cx} ${cy})`}
                 />
               ) : (
-                <motion.circle
+                <m.circle
                   data-motion="M-ring-draw"
                   cx={cx}
                   cy={cy}

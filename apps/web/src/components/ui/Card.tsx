@@ -1,4 +1,5 @@
-import { type HTMLMotionProps, motion } from 'motion/react';
+import { type HTMLMotionProps } from 'motion/react';
+import * as m from 'motion/react-m';
 import {
   createContext,
   type HTMLAttributes,
@@ -11,7 +12,7 @@ import { useReduceMotion } from '../motion/MotionProvider';
 import { pressDown } from '../motion/transitions';
 import { cn } from './cn';
 
-const MotionLink = motion.create(Link);
+const MotionLink = m.create(Link);
 
 const CardCompactContext = createContext(false);
 
@@ -68,9 +69,9 @@ export function Card({
   if (href) {
     return (
       <CardCompactContext.Provider value={isCompact}>
-        <motion.a href={href} className={baseClass} onClick={onClick} {...tapProps}>
+        <m.a href={href} className={baseClass} onClick={onClick} {...tapProps}>
           {children}
-        </motion.a>
+        </m.a>
       </CardCompactContext.Provider>
     );
   }
@@ -78,7 +79,7 @@ export function Card({
   if (isInteractive && onClick) {
     return (
       <CardCompactContext.Provider value={isCompact}>
-        <motion.div
+        <m.div
           role="button"
           tabIndex={0}
           onClick={onClick}
@@ -93,7 +94,7 @@ export function Card({
           {...(props as HTMLMotionProps<'div'>)}
         >
           {children}
-        </motion.div>
+        </m.div>
       </CardCompactContext.Provider>
     );
   }

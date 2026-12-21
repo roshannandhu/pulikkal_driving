@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useReduceMotion } from './MotionProvider';
 import { spring } from './transitions';
 
@@ -36,7 +36,7 @@ export function SuccessCheck({ size = 16, className }: SuccessCheckProps) {
   }
 
   return (
-    <motion.svg
+    <m.svg
       data-motion="M-success-check"
       data-reduced="false"
       width={size}
@@ -53,12 +53,12 @@ export function SuccessCheck({ size = 16, className }: SuccessCheckProps) {
       animate={{ scale: 1, opacity: 1 }}
       transition={spring}
     >
-      <motion.path
+      <m.path
         d="M5 13l4 4L19 7"
         initial={{ pathLength: 0 }}
         animate={{ pathLength: 1 }}
         transition={spring}
       />
-    </motion.svg>
+    </m.svg>
   );
 }
