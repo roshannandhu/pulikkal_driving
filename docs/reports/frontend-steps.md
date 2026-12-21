@@ -91,7 +91,7 @@ A step marked ★ is hard for a small model.
 - [x] F11-S10 · SCR-SAFETY-DETAIL, part 1: the header and its actions — 2026-12-21
 - [x] F11-S11 · SCR-SAFETY-DETAIL, part 2: attendance and reminders — 2026-12-21
 - [x] F11-S12 · Reminders on SCR-DUES and on the dashboard — 2026-12-21
-- [ ] F11-S13 · SCR-WA-SETTINGS
+- [x] F11-S13 · SCR-WA-SETTINGS — 2026-12-21
 - [ ] F11-S14 · The announcement composer
 - [ ] F11-S15 · Check stage F11, write its report, mark its tasks
 

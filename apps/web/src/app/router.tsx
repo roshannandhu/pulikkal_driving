@@ -353,7 +353,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'whatsapp/settings',
-          element: guardedNotFound(SA, redirectWaSettings),
+          lazy: async () => {
+            const { WaSettingsPage } = await import('../features/whatsapp/pages/wa-settings.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA} redirectTo={redirectWaSettings}>
+                  <WaSettingsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'reports',

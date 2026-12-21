@@ -1,5 +1,5 @@
 import { formatPhoneDisplay, type EpWa06Query, type OutboxStatus } from '@pulikkal/shared';
-import { FileText, MessageSquare } from 'lucide-react';
+import { FileText, MessageSquare, Settings2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
@@ -135,13 +135,24 @@ export function WaLogPage() {
         <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
           WhatsApp messages
         </h1>
-        <Button
-          variant="secondary"
-          icon={<FileText className="h-4 w-4" />}
-          onClick={() => navigate(`/b/${slug}/whatsapp/templates`)}
-        >
-          Templates
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            icon={<FileText className="h-4 w-4" />}
+            onClick={() => navigate(`/b/${slug}/whatsapp/templates`)}
+          >
+            Templates
+          </Button>
+          {isOwner && (
+            <Button
+              variant="ghost"
+              icon={<Settings2 className="h-4 w-4" />}
+              onClick={() => navigate(`/b/${slug}/whatsapp/settings`)}
+            >
+              Automation settings
+            </Button>
+          )}
+        </div>
       </div>
 
       {statusQuery.isLoading ? (

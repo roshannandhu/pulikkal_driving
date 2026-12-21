@@ -472,4 +472,12 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  {
+    id: 'SCR-WA-SETTINGS',
+    name: 'owner',
+    path: '/b/pulikkal/whatsapp/settings',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
 ];
