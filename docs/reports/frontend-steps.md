@@ -87,7 +87,7 @@ A step marked ★ is hard for a small model.
 - [x] F11-S06 · SCR-GROUP-DETAIL — 2026-12-21
 - [x] F11-S07 · Students list: "Mark learner's test passed", "Set test date", the Group filter — 2026-12-21
 - [x] F11-S08 · "Add to group" and "Remind" on the list, and the same actions on the profile — 2026-12-21
-- [ ] F11-S09 · SCR-SAFETY
+- [x] F11-S09 · SCR-SAFETY — 2026-12-21
 - [ ] F11-S10 · SCR-SAFETY-DETAIL, part 1: the header and its actions
 - [ ] F11-S11 · SCR-SAFETY-DETAIL, part 2: attendance and reminders
 - [ ] F11-S12 · Reminders on SCR-DUES and on the dashboard
