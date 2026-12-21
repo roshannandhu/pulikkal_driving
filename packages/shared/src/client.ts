@@ -5,6 +5,7 @@ import {
   adminBranchSchema,
   adminBranchesListResponseSchema,
   adminUsersListResponseSchema,
+  epAdm07ResponseSchema,
 } from './schemas/admin';
 import {
   authGoogleResponseSchema,
@@ -12,9 +13,14 @@ import {
   meResponseSchema,
   publicBranchResponseSchema,
 } from './schemas/auth';
+import { epAud01ResponseSchema } from './schemas/audit';
 import { epCls01ResponseSchema, epCls02ResponseSchema } from './schemas/classes';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
-import { epDash01ResponseSchema, epDash02ResponseSchema } from './schemas/dashboard';
+import {
+  epDash01ResponseSchema,
+  epDash02ResponseSchema,
+  epDash03ResponseSchema,
+} from './schemas/dashboard';
 import { fileUploadResponseSchema } from './schemas/files';
 import {
   epGrp01ResponseSchema,
@@ -43,6 +49,13 @@ import {
   recordPaymentResponseSchema,
   voidPaymentResponseSchema,
 } from './schemas/payments';
+import { epRep01ResponseSchema } from './schemas/reports';
+import {
+  epStf05ResponseSchema,
+  epStf07ResponseSchema,
+  epStf08ResponseSchema,
+  salaryMonthSchema,
+} from './schemas/salary';
 import {
   epSaf01ResponseSchema,
   epSaf02ResponseSchema,
@@ -116,18 +129,23 @@ import type {
   CreateStudentResponse,
   DuesListResponse,
   DuesQuery,
+  EpAdm07Query,
+  EpAdm07Response,
   EpAdm10Response,
   EpAdm11Request,
   EpAdm13Request,
   EpAdm14Request,
   EpAdm16Request,
   EpAdm16Response,
+  EpAud01Query,
+  EpAud01Response,
   EpCls01Response,
   EpCls02Request,
   EpCls02Response,
   EpDash01Query,
   EpDash01Response,
   EpDash02Response,
+  EpDash03Response,
   EpGrp01Query,
   EpGrp01Response,
   EpGrp02Request,
@@ -143,6 +161,8 @@ import type {
   EpPay07Response,
   EpPay08Request,
   EpPay08Response,
+  EpRep01Query,
+  EpRep01Response,
   EpSaf01Query,
   EpSaf01Response,
   EpSaf02Request,
@@ -160,6 +180,13 @@ import type {
   EpSaf09Response,
   EpSaf10Query,
   EpSaf10Response,
+  EpStf05Query,
+  EpStf05Response,
+  EpStf06Request,
+  EpStf07Request,
+  EpStf07Response,
+  EpStf08Query,
+  EpStf08Response,
   EpTxn01Query,
   EpTxn01Response,
   EpTxn02Request,
@@ -200,6 +227,8 @@ import type {
   RecordPaymentRequest,
   RecordPaymentResponse,
   RecordRefundRequest,
+  ReportKind,
+  SalaryMonth,
   SearchQuery,
   SearchResponse,
   Sender,
@@ -512,6 +541,15 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/admin/users/${id}`,
         body,
         schema: userSchema,
+        requestOptions,
+      });
+    },
+    epAdm07(query?: EpAdm07Query, requestOptions?: RequestOptions): Promise<EpAdm07Response> {
+      return request({
+        method: 'GET',
+        path: '/api/admin/overview',
+        query,
+        schema: epAdm07ResponseSchema,
         requestOptions,
       });
     },
@@ -1346,6 +1384,88 @@ export function createApiClient(options: ApiClientOptions) {
       });
     },
 
+    epDash03(requestOptions?: RequestOptions): Promise<EpDash03Response> {
+      return request({
+        method: 'GET',
+        path: '/api/alerts',
+        schema: epDash03ResponseSchema,
+        requestOptions,
+      });
+    },
+    // Salary (docs/05 §14)
+    epStf05(
+      id: number,
+      query?: EpStf05Query,
+      requestOptions?: RequestOptions,
+    ): Promise<EpStf05Response> {
+      return request({
+        method: 'GET',
+        path: `/api/staff/${id}/salary`,
+        query,
+        schema: epStf05ResponseSchema,
+        requestOptions,
+      });
+    },
+    epStf06(
+      id: number,
+      month: string,
+      body: EpStf06Request,
+      requestOptions?: RequestOptions,
+    ): Promise<SalaryMonth> {
+      return request({
+        method: 'PUT',
+        path: `/api/staff/${id}/salary/${month}`,
+        body,
+        schema: salaryMonthSchema,
+        requestOptions,
+      });
+    },
+    epStf07(
+      id: number,
+      body: EpStf07Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpStf07Response> {
+      return request({
+        method: 'POST',
+        path: `/api/staff/${id}/salary-payments`,
+        body,
+        schema: epStf07ResponseSchema,
+        requestOptions,
+      });
+    },
+    epStf08(query?: EpStf08Query, requestOptions?: RequestOptions): Promise<EpStf08Response> {
+      return request({
+        method: 'GET',
+        path: '/api/salary',
+        query,
+        schema: epStf08ResponseSchema,
+        requestOptions,
+      });
+    },
+    // Reports (docs/05 §15)
+    epRep01(
+      kind: ReportKind,
+      query?: EpRep01Query,
+      requestOptions?: RequestOptions,
+    ): Promise<EpRep01Response> {
+      return request({
+        method: 'GET',
+        path: `/api/reports/${kind}`,
+        query,
+        schema: epRep01ResponseSchema,
+        requestOptions,
+      });
+    },
+    // Branch audit (docs/05 §17)
+    epAud01(query?: EpAud01Query, requestOptions?: RequestOptions): Promise<EpAud01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/audit',
+        query,
+        schema: epAud01ResponseSchema,
+        requestOptions,
+      });
+    },
     // Files (docs/05 §17)
     epFile01(
       file: Blob,

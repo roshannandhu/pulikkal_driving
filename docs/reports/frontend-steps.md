@@ -98,7 +98,7 @@ A step marked ★ is hard for a small model.
 ## F12 · Money, staff, the full dashboard and reports
 
 - [x] F12-S01 · Schemas and client functions: expenses, income, categories, vehicles — 2026-12-21
-- [ ] F12-S02 · Schemas and client functions: salary, reports, alerts, owner overview, activity log
+- [x] F12-S02 · Schemas and client functions: salary, reports, alerts, owner overview, activity log — 2026-12-21
 - [ ] F12-S03 · Mock: expenses, petrol, other income, categories, vehicles
 - [ ] F12-S04 · Mock: salary, alerts, the owner overview and the activity log
 - [ ] F12-S05 ★ · Mock: the eleven reports

@@ -71,3 +71,22 @@ export const epDash02ResponseSchema = z
     items: z.array(studentLiteSchema),
   })
   .strict();
+
+export const alertLevelSchema = z.enum(['info', 'warning', 'danger']);
+
+export const alertSchema = z
+  .object({
+    code: z.string().min(1),
+    level: alertLevelSchema,
+    count: z.number().int().min(0).nullable(),
+    message: z.string().min(1),
+    link: z.string().nullable(),
+  })
+  .strict();
+
+// EP-DASH-03: GET /api/alerts
+export const epDash03ResponseSchema = z
+  .object({
+    items: z.array(alertSchema),
+  })
+  .strict();

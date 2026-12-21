@@ -6,10 +6,14 @@ import type {
   adminBranchesListResponseSchema,
   adminCreateBranchRequestSchema,
   adminCreateUserRequestSchema,
+  adminOverviewBranchSchema,
+  adminOverviewVoidsSchema,
   adminUpdateBranchRequestSchema,
   adminUpdateUserRequestSchema,
   adminUsersListResponseSchema,
   adminUsersQuerySchema,
+  epAdm07QuerySchema,
+  epAdm07ResponseSchema,
 } from './schemas/admin';
 import type {
   authGoogleAndroidResponseSchema,
@@ -80,11 +84,14 @@ import type {
   epCls02ResponseSchema,
 } from './schemas/classes';
 import type {
+  alertLevelSchema,
+  alertSchema,
   dashboardExpenseBreakdownItemSchema,
   dashboardTrendItemSchema,
   epDash01QuerySchema,
   epDash01ResponseSchema,
   epDash02ResponseSchema,
+  epDash03ResponseSchema,
   monthFiguresSchema,
   nowFiguresSchema,
   previousMonthFiguresSchema,
@@ -518,3 +525,57 @@ export type EpTxn06Request = z.infer<typeof epTxn06RequestSchema>;
 export type EpTxn07Request = z.infer<typeof epTxn07RequestSchema>;
 export type VehicleItem = z.infer<typeof vehicleItemSchema>;
 export type EpTxn08Response = z.infer<typeof epTxn08ResponseSchema>;
+
+import type {
+  epStf05QuerySchema,
+  epStf05ResponseSchema,
+  epStf06RequestSchema,
+  epStf07RequestSchema,
+  epStf07ResponseSchema,
+  epStf08QuerySchema,
+  epStf08ResponseSchema,
+  salaryMonthSchema,
+  salaryOverviewItemSchema,
+  salaryTotalsSchema,
+} from './schemas/salary';
+import type {
+  epRep01QuerySchema,
+  epRep01ResponseSchema,
+  reportCellValueSchema,
+  reportColumnSchema,
+  reportColumnTypeSchema,
+  reportKindSchema,
+  reportRowSchema,
+} from './schemas/reports';
+import type { epAud01QuerySchema, epAud01ResponseSchema } from './schemas/audit';
+
+export type AlertLevel = z.infer<typeof alertLevelSchema>;
+export type Alert = z.infer<typeof alertSchema>;
+export type EpDash03Response = z.infer<typeof epDash03ResponseSchema>;
+
+export type EpAdm07Query = z.infer<typeof epAdm07QuerySchema>;
+export type AdminOverviewBranch = z.infer<typeof adminOverviewBranchSchema>;
+export type AdminOverviewVoids = z.infer<typeof adminOverviewVoidsSchema>;
+export type EpAdm07Response = z.infer<typeof epAdm07ResponseSchema>;
+
+export type SalaryMonth = z.infer<typeof salaryMonthSchema>;
+export type EpStf05Query = z.infer<typeof epStf05QuerySchema>;
+export type EpStf05Response = z.infer<typeof epStf05ResponseSchema>;
+export type EpStf06Request = z.infer<typeof epStf06RequestSchema>;
+export type EpStf07Request = z.infer<typeof epStf07RequestSchema>;
+export type EpStf07Response = z.infer<typeof epStf07ResponseSchema>;
+export type EpStf08Query = z.infer<typeof epStf08QuerySchema>;
+export type SalaryOverviewItem = z.infer<typeof salaryOverviewItemSchema>;
+export type SalaryTotals = z.infer<typeof salaryTotalsSchema>;
+export type EpStf08Response = z.infer<typeof epStf08ResponseSchema>;
+
+export type ReportKind = z.infer<typeof reportKindSchema>;
+export type ReportColumnType = z.infer<typeof reportColumnTypeSchema>;
+export type ReportColumn = z.infer<typeof reportColumnSchema>;
+export type ReportCellValue = z.infer<typeof reportCellValueSchema>;
+export type ReportRow = z.infer<typeof reportRowSchema>;
+export type EpRep01Query = z.infer<typeof epRep01QuerySchema>;
+export type EpRep01Response = z.infer<typeof epRep01ResponseSchema>;
+
+export type EpAud01Query = z.infer<typeof epAud01QuerySchema>;
+export type EpAud01Response = z.infer<typeof epAud01ResponseSchema>;

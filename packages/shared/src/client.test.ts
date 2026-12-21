@@ -655,4 +655,145 @@ describe('typed API client (P0-T08)', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(8);
   });
+
+  it('sends salary, report, alert, overview and audit requests (P6-T01)', async () => {
+    const staff = {
+      id: 1,
+      name: 'Arun',
+      phone: '9847000011',
+      designation: 'Instructor',
+      is_instructor: true,
+      monthly_salary_paise: 1800000,
+      join_date: '2025-01-01',
+      address: null,
+      notes: null,
+      user_id: 3,
+      active: true,
+    };
+    const salaryMonth = {
+      month: '2026-12',
+      payable_paise: 1800000,
+      paid_paise: 0,
+      pending_paise: 1800000,
+      bonus_paise: 0,
+      note: null,
+      payments: [],
+    };
+    const tx = {
+      id: 1,
+      type: 'expense',
+      category: {
+        id: 1,
+        name: 'Salary',
+        type: 'expense',
+        system_key: 'salary',
+        active: true,
+        sort_order: 1,
+      },
+      amount_paise: 500000,
+      txn_date: '2026-12-10',
+      method: 'cash',
+      note: null,
+      bill_key: null,
+      staff: { id: 1, name: 'Arun' },
+      salary_kind: 'advance',
+      salary_month: '2026-12',
+      vehicle_no: null,
+      litres_milli: null,
+      odometer_km: null,
+      station: null,
+      created_at: '2026-12-10T06:00:00Z',
+      created_by_name: 'Priya',
+      updated_at: null,
+      voided_at: null,
+      voided_by_name: null,
+      void_reason: null,
+    };
+    const monthFigs = {
+      fee_income_paise: 0,
+      other_income_paise: 0,
+      expenses_paise: 0,
+      net_paise: 0,
+      previous: {
+        fee_income_paise: 0,
+        other_income_paise: 0,
+        expenses_paise: 0,
+        net_paise: 0,
+      },
+    };
+    const nowFigs = {
+      students_active: 0,
+      students_licence_only: 0,
+      students_learning: 0,
+      outstanding_paise: 0,
+      collection_ratio: 0,
+      classes_this_month: 0,
+      salary_pending_paise: 0,
+    };
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url.startsWith('/api/staff/1/salary?year=2026') && method === 'GET') {
+        return jsonResponse({ staff, months: [salaryMonth] });
+      }
+      if (url === '/api/staff/1/salary/2026-12' && method === 'PUT') {
+        return jsonResponse(salaryMonth);
+      }
+      if (url === '/api/staff/1/salary-payments' && method === 'POST') {
+        return jsonResponse({ transaction: tx, month: salaryMonth });
+      }
+      if (url.startsWith('/api/salary?month=2026-12') && method === 'GET') {
+        return jsonResponse({
+          month: '2026-12',
+          items: [],
+          totals: { payable_paise: 0, paid_paise: 0, pending_paise: 0, bonus_paise: 0 },
+        });
+      }
+      if (url.startsWith('/api/reports/collections') && method === 'GET') {
+        return jsonResponse({
+          kind: 'collections',
+          from: '2026-12-01',
+          to: '2026-12-20',
+          columns: [],
+          rows: [],
+          totals: null,
+        });
+      }
+      if (url === '/api/alerts' && method === 'GET') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/admin/overview?month=2026-12' && method === 'GET') {
+        return jsonResponse({
+          month: '2026-12',
+          branches: [],
+          combined: { month: monthFigs, now: nowFigs },
+          senders: [],
+          voids: { count: 0, amount_paise: 0 },
+        });
+      }
+      if (url === '/api/audit?entity=payments' && method === 'GET') {
+        return jsonResponse({ items: [], next_cursor: null });
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epStf05(1, { year: '2026' });
+    await client.epStf06(1, '2026-12', { payable_paise: 1800000, note: 'Same' });
+    await client.epStf07(1, {
+      salary_kind: 'advance',
+      salary_month: '2026-12',
+      amount_paise: 500000,
+      method: 'cash',
+      txn_date: '2026-12-10',
+    });
+    await client.epStf08({ month: '2026-12' });
+    await client.epRep01('collections', { from: '2026-12-01', to: '2026-12-20' });
+    await client.epDash03();
+    await client.epAdm07({ month: '2026-12' });
+    await client.epAud01({ entity: 'payments' });
+
+    expect(mockFetch).toHaveBeenCalledTimes(8);
+  });
 });

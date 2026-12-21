@@ -5,10 +5,13 @@ import {
   createListResponseSchema,
   emailSchema,
   isoDateSchema,
+  monthSchema,
   positiveIntIdSchema,
   roleSchema,
   userSchema,
 } from './common';
+import { alertSchema, monthFiguresSchema, nowFiguresSchema } from './dashboard';
+import { senderSchema } from './wa';
 
 export const adminBranchSchema = branchRefSchema
   .extend({
@@ -124,3 +127,41 @@ export const adminAuditQuerySchema = z
   .strict();
 
 export const adminAuditListResponseSchema = createListResponseSchema(auditEntrySchema);
+
+// EP-ADM-07: GET /api/admin/overview?month=YYYY-MM
+export const epAdm07QuerySchema = z
+  .object({
+    month: monthSchema.optional(),
+  })
+  .strict();
+
+export const adminOverviewBranchSchema = z
+  .object({
+    branch: branchRefSchema,
+    month: monthFiguresSchema,
+    now: nowFiguresSchema,
+    alerts: z.array(alertSchema),
+  })
+  .strict();
+
+export const adminOverviewVoidsSchema = z
+  .object({
+    count: z.number().int().min(0),
+    amount_paise: z.number().int().min(0),
+  })
+  .strict();
+
+export const epAdm07ResponseSchema = z
+  .object({
+    month: monthSchema,
+    branches: z.array(adminOverviewBranchSchema),
+    combined: z
+      .object({
+        month: monthFiguresSchema,
+        now: nowFiguresSchema,
+      })
+      .strict(),
+    senders: z.array(senderSchema),
+    voids: adminOverviewVoidsSchema,
+  })
+  .strict();

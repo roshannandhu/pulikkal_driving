@@ -22,5 +22,8 @@ export * from './schemas/groups';
 export * from './schemas/gateway';
 export * from './schemas/safety';
 export * from './schemas/money';
+export * from './schemas/salary';
+export * from './schemas/reports';
+export * from './schemas/audit';
 export * from './types';
 export * from './client';
