@@ -1,5 +1,6 @@
 import { controls } from './controls';
 import { handle } from './handle';
+import { isBlobLike, isFormDataLike } from './routes/types';
 import { setRememberSync, setRememberedUserEmail } from './store';
 
 export interface InstallMockApiOptions {
@@ -69,7 +70,7 @@ export function installMockApi(options?: InstallMockApiOptions): () => void {
     });
 
     let body: unknown = undefined;
-    if (init?.body instanceof FormData) {
+    if (isFormDataLike(init?.body)) {
       body = init.body;
     } else {
       let rawBody: string | undefined;
@@ -105,7 +106,7 @@ export function installMockApi(options?: InstallMockApiOptions): () => void {
       return new Response(null, { status: 204, headers: answer.headers });
     }
 
-    if (answer.body instanceof Blob) {
+    if (isBlobLike(answer.body)) {
       return new Response(answer.body, {
         status: answer.status,
         headers: answer.headers,

@@ -1,5 +1,5 @@
 import type { BranchRef, User } from '@pulikkal/shared';
-import { Menu } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { Avatar } from '../ui/Avatar';
 import { IconButton } from '../ui/IconButton';
@@ -19,13 +19,21 @@ export interface TopBarProps {
   slug?: string;
   branches: BranchRef[];
   onOpenMenu: () => void;
+  onOpenCommandMenu?: () => void;
 }
 
 /**
  * CMP-TopBar (docs/07 §5.6, docs/09 §4.3).
- * Search box (CMP-CommandMenu) arrives in F08 and alerts bell (CMP-AlertsDrawer) in F12.
+ * Alerts bell (CMP-AlertsDrawer) arrives in F12.
  */
-export function TopBar({ area, user, slug, branches, onOpenMenu }: TopBarProps) {
+export function TopBar({
+  area,
+  user,
+  slug,
+  branches,
+  onOpenMenu,
+  onOpenCommandMenu,
+}: TopBarProps) {
   const isSuperAdmin = user.role === 'super_admin';
   const currentBranch =
     area === 'branch' ? branches.find((b) => b.slug === slug) : undefined;
@@ -74,6 +82,24 @@ export function TopBar({ area, user, slug, branches, onOpenMenu }: TopBarProps) 
           )}
         </div>
 
+        {/* Tablet/Desktop search trigger (branch area only, docs/09 §4.3) */}
+        {area === 'branch' && onOpenCommandMenu && (
+          <button
+            type="button"
+            data-testid="topbar-search-trigger"
+            onClick={onOpenCommandMenu}
+            className="focus-ring-on-dark hidden h-10 min-w-[220px] items-center justify-between gap-3 rounded-sm border border-white/20 bg-charcoal px-3 text-[13px] text-white/80 hover:border-white/40 hover:text-white md:inline-flex lg:min-w-[280px]"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Search students</span>
+            </span>
+            <kbd className="rounded border border-white/25 px-1.5 py-0.5 text-[11px] font-medium text-white/80">
+              Ctrl K
+            </kbd>
+          </button>
+        )}
+
         {/* Mock data badge (mock mode only, docs/17 §3) */}
         {LazyMockBadge && (
           <Suspense fallback={null}>
@@ -81,6 +107,21 @@ export function TopBar({ area, user, slug, branches, onOpenMenu }: TopBarProps) 
           </Suspense>
         )}
       </div>
+
+      {/* Phone right group (< 768 px): search icon button in branch area */}
+      {area === 'branch' && onOpenCommandMenu && (
+        <div className="flex items-center md:hidden">
+          <IconButton
+            variant="dark"
+            size="lg"
+            aria-label="Search students"
+            title="Search students"
+            icon={<Search className="h-5 w-5" />}
+            onClick={onOpenCommandMenu}
+            className="focus-ring-on-dark"
+          />
+        </div>
+      )}
 
       {/* Right group (>= 768 px) */}
       <div className="hidden items-center gap-3 md:flex">

@@ -29,18 +29,18 @@ A step marked ★ is hard for a small model.
 - [x] F08-S05 · Mock routes: students list, add, read, edit, archive, restore, search — 2026-12-21
 - [x] F08-S06 · Mock routes: test date, import, documents, history, settings, staff, files — 2026-12-21
 - [x] F08-S07 · CSV reading, header matching and CSV writing — 2026-12-21
-- [ ] F08-S08 · Reading a chosen .csv or .xlsx file into rows
-- [ ] F08-S09 · SCR-STUDENTS, part 1: the list, its filters and its three states
-- [ ] F08-S10 · SCR-STUDENTS, part 2: ticking rows and the selection bar
-- [ ] F08-S11 · The search box in the top bar (CMP-CommandMenu)
-- [ ] F08-S12 · SCR-STUDENT-FORM, part 1: adding a student
-- [ ] F08-S13 · SCR-STUDENT-FORM, part 2: editing a student
-- [ ] F08-S14 · SCR-STUDENT-PROFILE, part 1: header, actions and the Overview tab
-- [ ] F08-S15 · SCR-STUDENT-PROFILE, part 2: the Documents and History tabs
-- [ ] F08-S16 · SCR-BULK-IMPORT, part 1: the file and the columns
-- [ ] F08-S17 · SCR-BULK-IMPORT, part 2: the check and the import
-- [ ] F08-S18 · SCR-SETTINGS
-- [ ] F08-S19 · Check stage F08, write its report, mark its tasks
+- [x] F08-S08 · Reading a chosen .csv or .xlsx file into rows — 2026-12-21
+- [x] F08-S09 · SCR-STUDENTS, part 1: the list, its filters and its three states — 2026-12-21
+- [x] F08-S10 · SCR-STUDENTS, part 2: ticking rows and the selection bar — 2026-12-21
+- [x] F08-S11 · The search box in the top bar (CMP-CommandMenu) — 2026-12-21
+- [x] F08-S12 · SCR-STUDENT-FORM, part 1: adding a student — 2026-12-21
+- [x] F08-S13 · SCR-STUDENT-FORM, part 2: editing a student — 2026-12-21
+- [x] F08-S14 · SCR-STUDENT-PROFILE, part 1: header, actions and the Overview tab — 2026-12-21
+- [x] F08-S15 · SCR-STUDENT-PROFILE, part 2: the Documents and History tabs — 2026-12-21
+- [x] F08-S16 · SCR-BULK-IMPORT, part 1: the file and the columns — 2026-12-21
+- [x] F08-S17 · SCR-BULK-IMPORT, part 2: the check and the import — 2026-12-21
+- [x] F08-S18 · SCR-SETTINGS — 2026-12-21
+- [x] F08-S19 · Check stage F08, write its report, mark its tasks — 2026-12-21
 
 ## F09 · Classes and fees
 

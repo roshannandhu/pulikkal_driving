@@ -58,7 +58,7 @@ export function Tabs({
                 disabled={item.disabled}
                 className={cn(
                   'ui-transition-colors relative inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-3.5 text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-50',
-                  active ? 'text-red' : 'text-text-muted hover:text-text',
+                  active ? 'text-red' : 'text-text-secondary hover:text-text',
                 )}
               >
                 <span>{item.label}</span>

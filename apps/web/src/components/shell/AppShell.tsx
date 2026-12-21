@@ -1,5 +1,5 @@
 import type { BranchRef, User } from '@pulikkal/shared';
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
@@ -8,6 +8,10 @@ import { BottomNav } from './BottomNav';
 import { OfflineBanner } from './OfflineBanner';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+
+const LazyCommandMenu = lazy(() =>
+  import('./CommandMenu').then((m) => ({ default: m.CommandMenu })),
+);
 
 export interface AppShellProps {
   area: 'admin' | 'branch';
@@ -21,9 +25,22 @@ export interface AppShellProps {
  */
 export function AppShell({ area, user, slug, branches }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const homePath = homeForUser(user);
+
+  useEffect(() => {
+    if (area !== 'branch') return;
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [area]);
 
   return (
     <div className="min-h-screen bg-bg">
@@ -43,13 +60,14 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
         onMobileOpenChange={setMobileMenuOpen}
       />
 
-      <div className="flex min-h-screen flex-col lg:pl-[var(--sidebar-w)]">
+      <div className="flex min-h-screen min-w-0 flex-col lg:pl-[var(--sidebar-w)]">
         <TopBar
           area={area}
           user={user}
           slug={slug}
           branches={branches}
           onOpenMenu={() => setMobileMenuOpen(true)}
+          onOpenCommandMenu={area === 'branch' ? () => setCommandOpen(true) : undefined}
         />
 
         <OfflineBanner />
@@ -76,6 +94,17 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
         slug={slug}
         onOpenMore={() => setMobileMenuOpen(true)}
       />
+
+      {area === 'branch' && slug && commandOpen && (
+        <Suspense fallback={null}>
+          <LazyCommandMenu
+            open={commandOpen}
+            onOpenChange={setCommandOpen}
+            slug={slug}
+            role={user.role}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

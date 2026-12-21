@@ -160,15 +160,44 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'students',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { StudentsPage } = await import('../features/students/pages/students.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <StudentsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'students/import',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { BulkImportPage } = await import('../features/students/pages/bulk-import.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <BulkImportPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'students/:id',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { StudentProfilePage } = await import(
+              '../features/students/pages/student-profile.page'
+            );
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <StudentProfilePage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'payments',
@@ -232,7 +261,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'settings',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { SettingsPage } = await import('../features/settings/pages/settings.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <SettingsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'audit',

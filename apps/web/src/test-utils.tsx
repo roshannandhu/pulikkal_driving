@@ -13,6 +13,16 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
   const OriginalRequest = globalThis.Request;
 
   beforeEach(() => {
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = function scrollIntoView() {};
+    }
     // Node 24 undici Request rejects jsdom's AbortSignal inside React Router 7 createMemoryRouter.
     globalThis.Request = class PatchedRequest extends OriginalRequest {
       constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -28,6 +38,7 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
     localStorage.clear();
     appStatus.resetForTests(false);
     controls.set({ data, speed: 'instant', offline: false, failNext: null });
+    controls.reset();
     installMockApi({
       remember: {
         get: () => currentMockEmail,

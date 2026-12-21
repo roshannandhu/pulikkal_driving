@@ -73,7 +73,7 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
                   isDone && 'bg-black text-white',
                   isCurrent && !isFailed && 'bg-red text-white',
                   isFailed && 'border border-red bg-red-soft text-danger-text',
-                  !isDone && !isCurrent && 'border border-border-strong bg-surface text-text-muted',
+                  !isDone && !isCurrent && 'border border-border-strong bg-surface text-text-secondary',
                 )}
               >
                 {isDone ? (
@@ -91,7 +91,7 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
                     ? 'font-semibold text-text'
                     : isDone
                       ? 'font-medium text-text-secondary'
-                      : 'text-text-muted',
+                      : 'text-text-secondary',
                 )}
               >
                 {step.label}

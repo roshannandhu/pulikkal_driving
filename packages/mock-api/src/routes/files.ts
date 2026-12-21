@@ -5,7 +5,7 @@ import {
   fileUploadResponseSchema,
   todayIST,
 } from '@pulikkal/shared';
-import { MockHttpError, type RouteEntry } from './types';
+import { MockHttpError, isBlobLike, isFormDataLike, type RouteEntry } from './types';
 
 function makeUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -33,7 +33,7 @@ export const fileRoutes: RouteEntry[] = [
     branchScoped: true,
     response: fileUploadResponseSchema,
     run({ body, branch, now }) {
-      if (!(body instanceof FormData)) {
+      if (!isFormDataLike(body)) {
         throw new MockHttpError({
           status: errorStatus('VALIDATION'),
           code: 'VALIDATION',
@@ -54,7 +54,7 @@ export const fileRoutes: RouteEntry[] = [
         });
       }
 
-      if (!(file instanceof Blob)) {
+      if (!isBlobLike(file)) {
         throw new MockHttpError({
           status: errorStatus('VALIDATION'),
           code: 'VALIDATION',
@@ -66,7 +66,7 @@ export const fileRoutes: RouteEntry[] = [
       const day = todayIST(now);
       const yyyy = day.slice(0, 4);
       const mm = day.slice(5, 7);
-      const fileName = file instanceof File ? file.name : 'upload.bin';
+      const fileName = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name : 'upload.bin';
       const ext = extensionForFile(fileName, file.type);
       const key = `${purposeParsed.data}/${yyyy}/${mm}/${makeUuid()}.${ext}`;
 

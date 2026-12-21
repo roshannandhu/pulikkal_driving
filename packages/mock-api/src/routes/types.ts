@@ -64,6 +64,25 @@ export class MockHttpError extends Error {
   }
 }
 
+export function isFormDataLike(v: unknown): v is FormData {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as FormData).get === 'function' &&
+    typeof (v as FormData).append === 'function'
+  );
+}
+
+export function isBlobLike(v: unknown): v is Blob {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as Blob).size === 'number' &&
+    typeof (v as Blob).type === 'string' &&
+    typeof (v as Blob).slice === 'function'
+  );
+}
+
 /**
  * Contract helper for Stage F08/F09 branch routes:
  * guarantees instructor answers never contain money fields (any key ending `_paise`).

@@ -278,8 +278,8 @@ export function DataTable<T>({
                     </div>
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+                      <div className="min-w-[175px] flex-1">
                         {titleCols.map((c) => (
                           <div
                             key={c.id}
@@ -298,7 +298,7 @@ export function DataTable<T>({
                         ))}
                       </div>
                       {valueCols.length > 0 && (
-                        <div className="shrink-0 text-right">
+                        <div className="ml-auto shrink-0 text-right">
                           {valueCols.map((c) => (
                             <div
                               key={c.id}
@@ -360,7 +360,7 @@ export function DataTable<T>({
           <thead className="sticky top-0 z-20 bg-subtle">
             <tr className="border-b border-border">
               {hasSelection && (
-                <th scope="col" className="w-11 px-4 py-3">
+                <th scope="col" className="w-9 px-2 py-3">
                   <Checkbox
                     label={<span className="sr-only">Select all loaded rows</span>}
                     checked={allLoadedSelected}
@@ -386,7 +386,7 @@ export function DataTable<T>({
                     aria-sort={ariaSort}
                     style={col.width ? { width: col.width } : undefined}
                     className={cn(
-                      'whitespace-nowrap px-4 py-3 text-[12px] font-bold uppercase leading-[1.3] tracking-[0.04em] text-text-muted',
+                      'whitespace-nowrap px-2 py-3 text-[12px] font-bold uppercase leading-[1.3] tracking-[0.04em] text-text-muted 2xl:px-3',
                       col.align === 'right' && 'text-right',
                       col.align === 'center' && 'text-center',
                       isStickyFirst && 'sticky left-0 z-30 bg-subtle',
@@ -418,7 +418,7 @@ export function DataTable<T>({
               {rowActions && (
                 <th
                   scope="col"
-                  className="whitespace-nowrap px-4 py-3 text-right text-[12px] font-bold uppercase leading-[1.3] tracking-[0.04em] text-text-muted"
+                  className="whitespace-nowrap px-2 py-3 text-right text-[12px] font-bold uppercase leading-[1.3] tracking-[0.04em] text-text-muted 2xl:px-3"
                 >
                   Actions
                 </th>
@@ -456,7 +456,7 @@ export function DataTable<T>({
                 >
                   {hasSelection && (
                     <td
-                      className="px-4 py-3"
+                      className="px-2 py-3"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Checkbox
@@ -472,7 +472,7 @@ export function DataTable<T>({
                       <td
                         key={col.id}
                         className={cn(
-                          'px-4 py-3 text-[14px] leading-[1.4] text-text',
+                          'px-2 py-3 text-[14px] leading-[1.4] text-text 2xl:px-3',
                           col.align === 'right' && 'tabular text-right',
                           col.align === 'center' && 'text-center',
                           isStickyFirst && 'sticky left-0 z-10 bg-inherit font-medium',
@@ -483,7 +483,7 @@ export function DataTable<T>({
                     );
                   })}
                   {rowActions && (
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-2 py-3 text-right 2xl:px-3">
                       <RowActionsCell actions={actions} />
                     </td>
                   )}

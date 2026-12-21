@@ -1,0 +1,983 @@
+import {
+  addDays,
+  balanceAfter,
+  cleanIndianPhone,
+  formatINR,
+  isValidIndianPhone,
+  todayIST,
+  type ConfirmItem,
+  type CreateStudentRequest,
+  type Method,
+  type Student,
+  type StudentCategory,
+  type StudentGender,
+  type UpdateStudentRequest,
+} from '@pulikkal/shared';
+import { Car, IdCard } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { Link, useNavigate } from 'react-router';
+import { Button, ButtonGroup } from '../../../components/ui/Button';
+import { ConfirmDialog, type SoftRuleItem } from '../../../components/ui/ConfirmDialog';
+import { DateField } from '../../../components/ui/DateField';
+import { Dialog } from '../../../components/ui/Dialog';
+import { Input } from '../../../components/ui/Input';
+import { LPlate } from '../../../components/ui/LPlate';
+import { MoneyField } from '../../../components/ui/MoneyField';
+import { PhoneField } from '../../../components/ui/PhoneField';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
+import { Select } from '../../../components/ui/Select';
+import { Skeleton } from '../../../components/ui/Skeleton';
+import { Textarea } from '../../../components/ui/Textarea';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { handleApiError } from '../../../lib/error-handler';
+import { useIdempotencyKey } from '../../../lib/idempotency';
+import { useSettings } from '../../settings/api';
+import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api';
+import { STUDENT_FORM_RULE_MESSAGES } from '../labels';
+
+interface StudentFormValues {
+  name: string;
+  whatsapp: string;
+  gender: StudentGender | '';
+  licence_class: string;
+  enrol_date: string;
+  total_fee_paise: number | null;
+  instructor_staff_id: string;
+  alt_phone: string;
+  dob: string;
+  licence_app_no: string;
+  address: string;
+  notes: string;
+  // Create-only first payment
+  first_amount_paise: number | null;
+  first_method: Method;
+  first_reference: string;
+  // Edit-only fields
+  fee_change_reason: string;
+  total_classes: string;
+  classes_change_reason: string;
+}
+
+export interface StudentFormDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  slug: string;
+  mode: 'create' | 'edit';
+  studentId?: number | null;
+  onSaved?: (student: Student) => void;
+}
+
+function formatDuplicateMessage(items: ConfirmItem[]): SoftRuleItem[] {
+  return items.map((item) => {
+    const data = item.data as
+      | { matches?: { code?: string; name?: string; category?: string }[] }
+      | undefined;
+    if (Array.isArray(data?.matches) && data.matches.length > 0) {
+      const list = data.matches
+        .map((m) => `${m.code ?? ''} ${m.name ?? ''} (${m.category === 'learning' ? 'Learning' : 'Licence Only'})`)
+        .join(', ');
+      return {
+        code: item.code,
+        message: `This number is already used by ${list}. Save anyway?`,
+      };
+    }
+    return {
+      code: item.code,
+      message: item.message || 'This WhatsApp number is already used by another student. Save anyway?',
+    };
+  });
+}
+
+function isStaffStudent(val: unknown): val is Student {
+  return Boolean(val && typeof val === 'object' && 'money' in val);
+}
+
+/**
+ * SCR-STUDENT-FORM (docs/09 §5): Add or edit a student in one dialog (bottom sheet on phones).
+ */
+export function StudentFormDialog({
+  open,
+  onOpenChange,
+  slug,
+  mode,
+  studentId = null,
+  onSaved,
+}: StudentFormDialogProps) {
+  const navigate = useNavigate();
+  const isOffline = useIsOffline();
+  const idempotency = useIdempotencyKey();
+
+  const settingsQuery = useSettings(slug);
+  const instructorsQuery = useStaff(slug, { instructors: '1', active: '1' });
+  const studentQuery = useStudent(slug, mode === 'edit' && open ? studentId : null);
+  const createMutation = useCreateStudent(slug);
+  const updateMutation = useUpdateStudent(slug, studentId ?? 0);
+
+  const [category, setCategory] = useState<StudentCategory | null>(
+    mode === 'create' ? null : null,
+  );
+  const [feeTouched, setFeeTouched] = useState(false);
+  const [ruleError, setRuleError] = useState<string | null>(null);
+  const [confirmItems, setConfirmItems] = useState<ConfirmItem[] | null>(null);
+  const [pendingCreatePayload, setPendingCreatePayload] = useState<CreateStudentRequest | null>(
+    null,
+  );
+  const submittingRef = useRef(false);
+
+  const today = todayIST();
+  const minEnrolDate = addDays(today, -365);
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    setError,
+    formState: { errors, isDirty, isSubmitting },
+  } = useForm<StudentFormValues>({
+    defaultValues: {
+      name: '',
+      whatsapp: '',
+      gender: '',
+      licence_class: '',
+      enrol_date: today,
+      total_fee_paise: null,
+      instructor_staff_id: '',
+      alt_phone: '',
+      dob: '',
+      licence_app_no: '',
+      address: '',
+      notes: '',
+      first_amount_paise: null,
+      first_method: 'cash',
+      first_reference: '',
+      fee_change_reason: '',
+      total_classes: '25',
+      classes_change_reason: '',
+    },
+  });
+
+  const existingStudent =
+    mode === 'edit' && studentQuery.data && isStaffStudent(studentQuery.data.student)
+      ? studentQuery.data.student
+      : null;
+
+  const settings = settingsQuery.data;
+  const activeClasses = (settings?.licence_classes ?? []).filter((c) => c.active);
+  const classOptions = activeClasses.filter((c) =>
+    category === 'learning' ? c.fee_learning_paise > 0 : true,
+  );
+  const classDefaults = settings?.class_defaults ?? { total_classes: 25, hours_per_class: 4 };
+
+  // Reset form state whenever dialog opens or switches mode
+  useEffect(() => {
+    if (!open) return;
+    setRuleError(null);
+    setConfirmItems(null);
+    setPendingCreatePayload(null);
+    submittingRef.current = false;
+    if (mode === 'create') {
+      idempotency.rotate();
+      setCategory(null);
+      setFeeTouched(false);
+      reset({
+        name: '',
+        whatsapp: '',
+        gender: '',
+        licence_class: '',
+        enrol_date: today,
+        total_fee_paise: null,
+        instructor_staff_id: '',
+        alt_phone: '',
+        dob: '',
+        licence_app_no: '',
+        address: '',
+        notes: '',
+        first_amount_paise: null,
+        first_method: 'cash',
+        first_reference: '',
+        fee_change_reason: '',
+        total_classes: String(classDefaults.total_classes),
+        classes_change_reason: '',
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, studentId]);
+
+  // Populate fields when editing
+  useEffect(() => {
+    if (!open || mode !== 'edit' || !existingStudent) return;
+    setCategory(existingStudent.category);
+    setFeeTouched(true);
+    reset({
+      name: existingStudent.name,
+      whatsapp: existingStudent.whatsapp,
+      gender: existingStudent.gender ?? '',
+      licence_class: existingStudent.licence_class,
+      enrol_date: existingStudent.enrol_date,
+      total_fee_paise: existingStudent.money.total_fee_paise,
+      instructor_staff_id: existingStudent.instructor ? String(existingStudent.instructor.id) : '',
+      alt_phone: existingStudent.alt_phone ?? '',
+      dob: existingStudent.dob ?? '',
+      licence_app_no: existingStudent.licence_app_no ?? '',
+      address: existingStudent.address ?? '',
+      notes: existingStudent.notes ?? '',
+      first_amount_paise: null,
+      first_method: 'cash',
+      first_reference: '',
+      fee_change_reason: '',
+      total_classes: String(existingStudent.classes?.total_classes ?? classDefaults.total_classes),
+      classes_change_reason: '',
+    });
+  }, [open, mode, existingStudent, reset, classDefaults.total_classes]);
+
+  const watchedClass = watch('licence_class');
+  const watchedTotalFee = watch('total_fee_paise');
+  const watchedFirstAmount = watch('first_amount_paise');
+  const watchedTotalClasses = watch('total_classes');
+
+  // Pick a default licence class once settings load after a category is chosen
+  useEffect(() => {
+    if (mode !== 'create' || !category || watchedClass || classOptions.length === 0) return;
+    setValue('licence_class', classOptions[0].code, { shouldDirty: false });
+  }, [mode, category, watchedClass, classOptions, setValue]);
+
+  // Auto-fill fee from selected class and category until manually edited
+  useEffect(() => {
+    if (mode !== 'create' || !category || !watchedClass || feeTouched) return;
+    const found = activeClasses.find((c) => c.code === watchedClass);
+    if (!found) return;
+    const defaultFee =
+      category === 'learning' ? found.fee_learning_paise : found.fee_licence_only_paise;
+    setValue('total_fee_paise', defaultFee, { shouldDirty: false });
+  }, [mode, category, watchedClass, feeTouched, activeClasses, setValue]);
+
+  const feeChangedInEdit =
+    mode === 'edit' &&
+    existingStudent !== null &&
+    watchedTotalFee !== null &&
+    watchedTotalFee !== existingStudent.money.total_fee_paise;
+
+  const classesChangedInEdit =
+    mode === 'edit' &&
+    existingStudent !== null &&
+    category === 'learning' &&
+    existingStudent.category === 'learning' &&
+    Number(watchedTotalClasses) !== (existingStudent.classes?.total_classes ?? 0);
+
+  function handleSelectCategory(next: StudentCategory) {
+    setCategory(next);
+    setFeeTouched(false);
+    setRuleError(null);
+    const available = activeClasses.filter((c) =>
+      next === 'learning' ? c.fee_learning_paise > 0 : true,
+    );
+    const currentValid = available.some((c) => c.code === watchedClass);
+    if (!currentValid) {
+      setValue('licence_class', available[0]?.code ?? '', { shouldDirty: false });
+    }
+    if (next === 'licence_only') {
+      setValue('instructor_staff_id', '', { shouldDirty: false });
+    }
+  }
+
+  async function executeCreate(payload: CreateStudentRequest) {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setRuleError(null);
+    try {
+      const result = await createMutation.mutateAsync({
+        body: payload,
+        idempotencyKey: idempotency.getKey(),
+      });
+      idempotency.rotateAfterServerResponse();
+      const msgLine =
+        result.message === 'queued'
+          ? 'Welcome message queued.'
+          : result.message === 'no_sender'
+            ? 'No WhatsApp number is linked to this branch, so no message was sent.'
+            : undefined;
+      toast.success(
+        msgLine ? `Student ${result.student.code} saved. ${msgLine}` : `Student ${result.student.code} saved.`,
+      );
+      setConfirmItems(null);
+      setPendingCreatePayload(null);
+      onOpenChange(false);
+      if (onSaved) {
+        onSaved(result.student);
+      } else {
+        navigate(`/b/${slug}/students/${result.student.id}`);
+      }
+    } catch (err) {
+      idempotency.rotateAfterServerResponse();
+      handleApiError(err, {
+        ruleMessages: STUDENT_FORM_RULE_MESSAGES,
+        onFieldErrors: (fields) => {
+          for (const [k, msg] of Object.entries(fields)) {
+            setError(k as keyof StudentFormValues, { message: msg });
+          }
+        },
+        onConfirmRequired: (items) => {
+          setPendingCreatePayload(payload);
+          setConfirmItems(items);
+        },
+        onRuleError: (msg) => {
+          setRuleError(msg);
+        },
+      });
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  async function onSubmit(values: StudentFormValues) {
+    if (!category || submittingRef.current) return;
+    setRuleError(null);
+
+    const name = values.name.trim();
+    const cleanedPhone = cleanIndianPhone(values.whatsapp);
+    const cleanedAlt = values.alt_phone.trim() ? cleanIndianPhone(values.alt_phone) : '';
+
+    let hasClientError = false;
+    if (name.length < 2 || name.length > 80) {
+      setError('name', { message: "Enter the student's name (2 to 80 characters)." });
+      hasClientError = true;
+    }
+    if (!isValidIndianPhone(cleanedPhone)) {
+      setError('whatsapp', {
+        message: 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9.',
+      });
+      hasClientError = true;
+    }
+    if (cleanedAlt && !isValidIndianPhone(cleanedAlt)) {
+      setError('alt_phone', {
+        message: 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9.',
+      });
+      hasClientError = true;
+    }
+    if (values.gender !== 'male' && values.gender !== 'female') {
+      setError('gender', { message: 'Choose Male or Female.' });
+      hasClientError = true;
+    }
+    if (!values.licence_class) {
+      setError('licence_class', { message: 'Choose a licence class.' });
+      hasClientError = true;
+    }
+    if (values.total_fee_paise === null || values.total_fee_paise < 0) {
+      setError('total_fee_paise', { message: 'Enter the total fee (0 or more).' });
+      hasClientError = true;
+    }
+
+    if (mode === 'create') {
+      if (values.enrol_date > today) {
+        setError('enrol_date', { message: 'The enrolment date cannot be after today.' });
+        hasClientError = true;
+      } else if (values.enrol_date < minEnrolDate) {
+        setError('enrol_date', {
+          message: 'The enrolment date cannot be more than 365 days back.',
+        });
+        hasClientError = true;
+      }
+      if (values.first_amount_paise !== null) {
+        const fee = values.total_fee_paise ?? 0;
+        if (values.first_amount_paise < 100 || values.first_amount_paise > fee) {
+          setError('first_amount_paise', {
+            message: 'Enter an amount from ₹1 up to the total fee.',
+          });
+          hasClientError = true;
+        }
+        if (!values.first_method) {
+          setError('first_method', { message: 'Choose how it was paid.' });
+          hasClientError = true;
+        }
+      }
+      if (hasClientError) return;
+
+      const payload: CreateStudentRequest = {
+        category,
+        name,
+        whatsapp: cleanedPhone,
+        gender: values.gender as StudentGender,
+        licence_class: values.licence_class,
+        enrol_date: values.enrol_date,
+        total_fee_paise: values.total_fee_paise ?? 0,
+        ...(cleanedAlt ? { alt_phone: cleanedAlt } : {}),
+        ...(values.dob ? { dob: values.dob } : {}),
+        ...(values.address.trim() ? { address: values.address.trim() } : {}),
+        ...(values.licence_app_no.trim() ? { licence_app_no: values.licence_app_no.trim() } : {}),
+        ...(category === 'learning' && values.instructor_staff_id
+          ? { instructor_staff_id: Number(values.instructor_staff_id) }
+          : {}),
+        ...(values.notes.trim() ? { notes: values.notes.trim() } : {}),
+        ...(values.first_amount_paise !== null && values.first_amount_paise >= 100
+          ? {
+              initial_payment: {
+                amount_paise: values.first_amount_paise,
+                method: values.first_method,
+                ...(values.first_reference.trim()
+                  ? { reference: values.first_reference.trim() }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+
+      await executeCreate(payload);
+      return;
+    }
+
+    // Edit mode: validate reasons & send only changed fields
+    if (!existingStudent) return;
+    if (feeChangedInEdit && values.fee_change_reason.trim().length < 5) {
+      setError('fee_change_reason', { message: 'Give a reason of at least 5 characters.' });
+      hasClientError = true;
+    }
+    if (classesChangedInEdit) {
+      const n = Number(values.total_classes);
+      if (!Number.isInteger(n) || n < 1 || n > 100) {
+        setError('total_classes', {
+          message: STUDENT_FORM_RULE_MESSAGES.CLASS_COUNT_OUT_OF_RANGE,
+        });
+        hasClientError = true;
+      }
+      if (values.classes_change_reason.trim().length < 5) {
+        setError('classes_change_reason', { message: 'Give a reason of at least 5 characters.' });
+        hasClientError = true;
+      }
+    }
+    if (hasClientError) return;
+
+    const patch: UpdateStudentRequest = {};
+    if (name !== existingStudent.name) patch.name = name;
+    if (cleanedPhone !== existingStudent.whatsapp) patch.whatsapp = cleanedPhone;
+    const prevAlt = existingStudent.alt_phone ?? '';
+    if (cleanedAlt !== prevAlt) patch.alt_phone = cleanedAlt || null;
+    if (values.gender !== (existingStudent.gender ?? '')) {
+      patch.gender = values.gender === '' ? null : values.gender;
+    }
+    if (values.licence_class !== existingStudent.licence_class) {
+      patch.licence_class = values.licence_class;
+    }
+    const prevDob = existingStudent.dob ?? '';
+    if (values.dob !== prevDob) patch.dob = values.dob || null;
+    const prevAddr = existingStudent.address ?? '';
+    if (values.address.trim() !== prevAddr) patch.address = values.address.trim() || null;
+    const prevAppNo = existingStudent.licence_app_no ?? '';
+    if (values.licence_app_no.trim() !== prevAppNo) {
+      patch.licence_app_no = values.licence_app_no.trim() || null;
+    }
+    const prevNotes = existingStudent.notes ?? '';
+    if (values.notes.trim() !== prevNotes) patch.notes = values.notes.trim() || null;
+    if (category !== existingStudent.category) patch.category = category;
+    const prevInst = existingStudent.instructor ? String(existingStudent.instructor.id) : '';
+    if (category === 'learning' && values.instructor_staff_id !== prevInst) {
+      patch.instructor_staff_id = values.instructor_staff_id
+        ? Number(values.instructor_staff_id)
+        : null;
+    }
+    if (feeChangedInEdit && values.total_fee_paise !== null) {
+      patch.total_fee_paise = values.total_fee_paise;
+      patch.fee_change_reason = values.fee_change_reason.trim();
+    }
+    if (classesChangedInEdit) {
+      patch.total_classes = Number(values.total_classes);
+      patch.classes_change_reason = values.classes_change_reason.trim();
+    }
+
+    if (Object.keys(patch).length === 0) {
+      onOpenChange(false);
+      return;
+    }
+
+    submittingRef.current = true;
+    try {
+      const result = await updateMutation.mutateAsync(patch);
+      toast.success('Saved.');
+      onOpenChange(false);
+      onSaved?.(result.student);
+    } catch (err) {
+      handleApiError(err, {
+        ruleMessages: STUDENT_FORM_RULE_MESSAGES,
+        onFieldErrors: (fields) => {
+          for (const [k, msg] of Object.entries(fields)) {
+            setError(k as keyof StudentFormValues, { message: msg });
+          }
+        },
+        onRuleError: (msg) => {
+          setRuleError(msg);
+        },
+      });
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  const isBusy = isSubmitting || createMutation.isPending || updateMutation.isPending;
+  const dialogTitle = mode === 'create' ? 'Add student' : 'Edit student';
+  const showFooterForm = category !== null && (mode === 'create' || existingStudent !== null);
+  const balancePreview = balanceAfter(watchedTotalFee ?? 0, watchedFirstAmount ?? 0);
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={dialogTitle}
+        size="lg"
+        dirty={isDirty}
+        footer={
+          showFooterForm ? (
+            <ButtonGroup>
+              <Button variant="ghost" disabled={isBusy} onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="student-form"
+                variant="primary"
+                loading={isBusy}
+                disabled={isOffline || (mode === 'create' && activeClasses.length === 0)}
+              >
+                {mode === 'create' ? 'Save student' : 'Save changes'}
+              </Button>
+            </ButtonGroup>
+          ) : undefined
+        }
+      >
+        {mode === 'edit' && studentQuery.isLoading ? (
+          <Skeleton shape="text" />
+        ) : mode === 'create' && settings && activeClasses.length === 0 ? (
+          <div className="space-y-3 py-4 text-center">
+            <p className="text-[14px] text-text-secondary">Add a licence class in Settings first.</p>
+            <Link
+              to={`/b/${slug}/settings`}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-sm bg-black px-4 text-[14px] font-semibold text-white"
+              onClick={() => onOpenChange(false)}
+            >
+              Open Settings
+            </Link>
+          </div>
+        ) : mode === 'create' && category === null ? (
+          <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => handleSelectCategory('licence_only')}
+              className="flex min-h-[120px] cursor-pointer flex-col items-start gap-2 rounded-md border border-border bg-surface p-5 text-left transition-colors hover:border-black"
+            >
+              <div className="flex items-center gap-2">
+                <LPlate size={28} variant="licence" />
+                <IdCard className="h-5 w-5 text-text-muted" aria-hidden="true" />
+              </div>
+              <span className="font-display text-[22px] font-bold uppercase leading-[1.1] text-text">
+                Licence Only
+              </span>
+              <span className="text-[13px] text-text-secondary">
+                No driving classes required. Test and licence processing only.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectCategory('learning')}
+              className="flex min-h-[120px] cursor-pointer flex-col items-start gap-2 rounded-md border border-border bg-surface p-5 text-left transition-colors hover:border-red"
+            >
+              <div className="flex items-center gap-2">
+                <LPlate size={28} variant="learning" />
+                <Car className="h-5 w-5 text-red" aria-hidden="true" />
+              </div>
+              <span className="font-display text-[22px] font-bold uppercase leading-[1.1] text-text">
+                Learning
+              </span>
+              <span className="text-[13px] text-text-secondary">
+                {classDefaults.total_classes} classes × {classDefaults.hours_per_class} hours
+              </span>
+            </button>
+          </div>
+        ) : (
+          <form
+            id="student-form"
+            noValidate
+            onSubmit={handleSubmit(onSubmit)}
+            className="space-y-5"
+          >
+            {/* Category heading */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-subtle px-3 py-2">
+              <div className="flex items-center gap-2">
+                <LPlate size={20} variant={category === 'licence_only' ? 'licence' : 'learning'} />
+                <span className="text-[14px] font-semibold text-text">
+                  {category === 'learning' ? 'Learning student' : 'Licence Only student'}
+                </span>
+              </div>
+              {mode === 'create' ? (
+                <button
+                  type="button"
+                  onClick={() => setCategory(null)}
+                  className="text-[13px] font-semibold text-red hover:underline"
+                >
+                  Change
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSelectCategory(category === 'learning' ? 'licence_only' : 'learning')
+                  }
+                  className="text-[13px] font-semibold text-red hover:underline"
+                >
+                  Change category
+                </button>
+              )}
+            </div>
+
+            {ruleError && (
+              <div
+                role="alert"
+                className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+              >
+                {ruleError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Controller
+                name="name"
+                control={control}
+                render={({ field }) => (
+                  <Input
+                    {...field}
+                    label="Name"
+                    required
+                    placeholder="Full name"
+                    error={errors.name?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                name="whatsapp"
+                control={control}
+                render={({ field }) => (
+                  <PhoneField
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    label="WhatsApp number"
+                    required
+                    error={errors.whatsapp?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                name="gender"
+                control={control}
+                render={({ field }) => (
+                  <div className="space-y-1.5">
+                    <span className="block text-[13px] font-semibold text-text">
+                      Gender <span className="text-red">*</span>
+                    </span>
+                    <SegmentedControl
+                      aria-label="Gender"
+                      value={field.value}
+                      onChange={(v) => field.onChange(v as StudentGender)}
+                      options={[
+                        { value: 'male', label: 'Male' },
+                        { value: 'female', label: 'Female' },
+                      ]}
+                      fullWidth
+                    />
+                    {errors.gender?.message && (
+                      <p role="alert" className="text-[12px] text-danger-text">
+                        {errors.gender.message}
+                      </p>
+                    )}
+                  </div>
+                )}
+              />
+
+              <Controller
+                name="licence_class"
+                control={control}
+                render={({ field }) => (
+                  <Select
+                    label="Licence class"
+                    required
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder="Choose class"
+                    options={classOptions.map((c) => ({
+                      value: c.code,
+                      label: c.label,
+                    }))}
+                    error={errors.licence_class?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                name="enrol_date"
+                control={control}
+                render={({ field }) => (
+                  <DateField
+                    label="Enrolment date"
+                    required
+                    value={field.value}
+                    onChange={field.onChange}
+                    min={minEnrolDate}
+                    max={today}
+                    disabled={mode === 'edit'}
+                    error={errors.enrol_date?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                name="total_fee_paise"
+                control={control}
+                render={({ field }) => (
+                  <MoneyField
+                    label="Total fee"
+                    required
+                    value={field.value}
+                    onChange={(paise) => {
+                      setFeeTouched(true);
+                      field.onChange(paise);
+                    }}
+                    error={errors.total_fee_paise?.message}
+                  />
+                )}
+              />
+
+              {feeChangedInEdit && (
+                <div className="md:col-span-2">
+                  <Controller
+                    name="fee_change_reason"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        label="Reason for changing the fee"
+                        required
+                        placeholder="Give a reason (at least 5 characters)"
+                        error={errors.fee_change_reason?.message}
+                      />
+                    )}
+                  />
+                </div>
+              )}
+
+              {category === 'learning' && (
+                <Controller
+                  name="instructor_staff_id"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      label="Instructor"
+                      value={field.value}
+                      onChange={field.onChange}
+                      options={[
+                        { value: '', label: 'Not assigned' },
+                        ...(instructorsQuery.data?.items ?? []).map((s) => ({
+                          value: String(s.id),
+                          label: s.name,
+                        })),
+                      ]}
+                    />
+                  )}
+                />
+              )}
+
+              {mode === 'edit' && category === 'learning' && (
+                <Controller
+                  name="total_classes"
+                  control={control}
+                  render={({ field }) => (
+                    <Input
+                      {...field}
+                      type="number"
+                      min={1}
+                      max={100}
+                      label="Total classes"
+                      error={errors.total_classes?.message}
+                    />
+                  )}
+                />
+              )}
+
+              {classesChangedInEdit && (
+                <div className="md:col-span-2">
+                  <Controller
+                    name="classes_change_reason"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        label="Reason for changing the classes"
+                        required
+                        placeholder="Give a reason (at least 5 characters)"
+                        error={errors.classes_change_reason?.message}
+                      />
+                    )}
+                  />
+                </div>
+              )}
+
+              <Controller
+                name="alt_phone"
+                control={control}
+                render={({ field }) => (
+                  <PhoneField
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    label="Alternative phone"
+                    error={errors.alt_phone?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                name="dob"
+                control={control}
+                render={({ field }) => (
+                  <DateField
+                    label="Date of birth"
+                    value={field.value}
+                    onChange={field.onChange}
+                    max={today}
+                  />
+                )}
+              />
+
+              <Controller
+                name="licence_app_no"
+                control={control}
+                render={({ field }) => (
+                  <Input
+                    {...field}
+                    label="Licence application number"
+                    placeholder="Optional"
+                  />
+                )}
+              />
+
+              <div className="md:col-span-2">
+                <Controller
+                  name="address"
+                  control={control}
+                  render={({ field }) => (
+                    <Textarea
+                      {...field}
+                      label="Address"
+                      rows={2}
+                      placeholder="Optional"
+                    />
+                  )}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <Controller
+                  name="notes"
+                  control={control}
+                  render={({ field }) => (
+                    <Textarea
+                      {...field}
+                      label="Notes"
+                      rows={2}
+                      placeholder="Office notes (never shown to instructors)"
+                    />
+                  )}
+                />
+              </div>
+            </div>
+
+            {/* First payment section (create only) */}
+            {mode === 'create' && (
+              <div className="space-y-4 rounded-md border border-border bg-subtle p-4">
+                <h3 className="text-[14px] font-semibold text-text">First payment (optional)</h3>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Controller
+                    name="first_amount_paise"
+                    control={control}
+                    render={({ field }) => (
+                      <MoneyField
+                        label="Amount"
+                        value={field.value}
+                        onChange={field.onChange}
+                        balancePaise={watchedTotalFee ?? undefined}
+                        showFullBalanceChip={Boolean(watchedTotalFee && watchedTotalFee > 0)}
+                        error={errors.first_amount_paise?.message}
+                      />
+                    )}
+                  />
+                  <Controller
+                    name="first_method"
+                    control={control}
+                    render={({ field }) => (
+                      <div className="space-y-1.5">
+                        <span className="block text-[13px] font-semibold text-text">Method</span>
+                        <SegmentedControl
+                          aria-label="First payment method"
+                          value={field.value}
+                          onChange={(v) => field.onChange(v as Method)}
+                          options={[
+                            { value: 'cash', label: 'Cash' },
+                            { value: 'upi', label: 'UPI' },
+                            { value: 'bank', label: 'Bank' },
+                            { value: 'other', label: 'Other' },
+                          ]}
+                          fullWidth
+                        />
+                      </div>
+                    )}
+                  />
+                  <div className="md:col-span-2">
+                    <Controller
+                      name="first_reference"
+                      control={control}
+                      render={({ field }) => (
+                        <Input
+                          {...field}
+                          label="Reference"
+                          placeholder="UPI reference or cheque number"
+                        />
+                      )}
+                    />
+                  </div>
+                </div>
+                <p className="tabular text-[13px] font-medium text-text-secondary">
+                  Balance after this payment:{' '}
+                  <span className="font-semibold text-text">{formatINR(balancePreview)}</span>
+                </p>
+              </div>
+            )}
+          </form>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmItems !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setConfirmItems(null);
+            setPendingCreatePayload(null);
+          }
+        }}
+        softRules={confirmItems ? formatDuplicateMessage(confirmItems) : undefined}
+        loading={isBusy}
+        onConfirm={() => {
+          if (!pendingCreatePayload || !confirmItems) return;
+          const codes = confirmItems.map((i) => i.code);
+          void executeCreate({
+            ...pendingCreatePayload,
+            confirm: codes,
+          });
+        }}
+      />
+    </>
+  );
+}

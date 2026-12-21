@@ -8,6 +8,7 @@ import {
   type MockRequest,
   type RouteEntry,
   assertNoMoneyFieldsForInstructor,
+  isBlobLike,
 } from './routes/types';
 import { findUserByEmail, getStore } from './store';
 
@@ -328,11 +329,11 @@ export async function handleWithRoutes(
     }
   }
 
-  if (matchedRoute.response && !(output instanceof Blob)) {
+  if (matchedRoute.response && !isBlobLike(output)) {
     matchedRoute.response.parse(output);
   }
 
-  if (output instanceof Blob) {
+  if (isBlobLike(output)) {
     return {
       status: matchedRoute.status ?? 200,
       headers: { 'Content-Type': output.type || 'application/octet-stream' },
