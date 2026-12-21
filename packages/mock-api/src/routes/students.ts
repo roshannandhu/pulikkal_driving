@@ -12,6 +12,8 @@ import {
   errorMessage,
   errorStatus,
   isValidIndianPhone,
+  learnersPassedRequestSchema,
+  learnersPassedResponseSchema,
   searchQuerySchema,
   searchResponseSchema,
   studentDetailResponseSchema,
@@ -34,6 +36,8 @@ import {
   type CreateStudentRequest,
   type ImportRow,
   type ImportRowStatus,
+  type LearnersPassedRequest,
+  type LearnersPassedResponse,
   type MessageResult,
   type Payment,
   type PaymentStatus,
@@ -46,7 +50,14 @@ import {
   type TestDateRequest,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
-import { enqueueMockOutbox, hydrateStudent } from '../derive';
+import {
+  enqueueMockOutbox,
+  hydrateStudent,
+  mockEstimate,
+  queueGroupInvites,
+  resolveGroupView,
+} from '../derive';
+import type { StoredGroupMember } from '../seed';
 import type { BranchStore, MockStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
@@ -627,6 +638,124 @@ export const studentRoutes: RouteEntry[] = [
       });
 
       return { student: hydrateStudent(branch!, student) };
+    },
+  },
+  {
+    ep: 'EP-STU-07',
+    method: 'POST',
+    path: '/api/students/learners-passed',
+    branchScoped: true,
+    request: learnersPassedRequestSchema,
+    response: learnersPassedResponseSchema,
+    run({ body, branch, user, store, now, client }) {
+      const b = branch!;
+      const req = body as LearnersPassedRequest;
+      const actorName = user?.name ?? 'Staff';
+      let updated = 0;
+      const placed: LearnersPassedResponse['placed'] = [];
+      const unplaced: LearnersPassedResponse['unplaced'] = [];
+      const skipped: LearnersPassedResponse['skipped'] = [];
+      const newlyAddedByGroup = new Map<number, StoredGroupMember[]>();
+
+      for (const id of req.student_ids) {
+        const student = b.students.find((s) => s.id === id);
+        if (!student) continue;
+        if (student.status === 'archived') {
+          skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (student.learners_passed_on !== null) {
+          skipped.push({ student: toStudentRef(student), reason: 'already_passed' });
+          continue;
+        }
+        const prevStage = student.stage;
+        student.learners_passed_on = req.passed_on;
+        if (student.stage === 'enrolled' || student.stage === 'learners_applied') {
+          student.stage = 'learners_passed';
+        }
+        updated += 1;
+
+        const existing = b.groupMembers.find((m) => m.student_id === student.id);
+        let placedGroupName: string | null = null;
+        if (existing) {
+          const group = b.groups.find((g) => g.id === existing.group_id);
+          if (group) {
+            placed.push({
+              student: toStudentRef(student),
+              group: { id: group.id, name: group.name },
+            });
+            placedGroupName = group.name;
+          }
+        } else if (student.gender === null) {
+          unplaced.push({ student: toStudentRef(student), reason: 'no_gender' });
+        } else {
+          const group = b.groups.find(
+            (g) =>
+              !g.archived &&
+              g.gender === student.gender &&
+              g.start_date <= req.passed_on &&
+              req.passed_on <= g.end_date,
+          );
+          if (!group) {
+            unplaced.push({ student: toStudentRef(student), reason: 'no_group' });
+          } else {
+            const row: StoredGroupMember = {
+              id: b.nextGroupMemberId++,
+              group_id: group.id,
+              student_id: student.id,
+              source: 'learners_passed',
+              added_at: now.toISOString(),
+              added_by_name: actorName,
+              invite_sent_at: null,
+            };
+            b.groupMembers.push(row);
+            const rows = newlyAddedByGroup.get(group.id) ?? [];
+            rows.push(row);
+            newlyAddedByGroup.set(group.id, rows);
+            placed.push({
+              student: toStudentRef(student),
+              group: { id: group.id, name: group.name },
+            });
+            placedGroupName = group.name;
+          }
+        }
+
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'student.learners_passed',
+          entity: 'students',
+          entity_id: student.id,
+          student: toStudentRef(student),
+          summary: `Marked ${student.name} as passed on ${req.passed_on}`,
+          before: { learners_passed_on: null, stage: prevStage },
+          after: {
+            learners_passed_on: req.passed_on,
+            stage: student.stage,
+            group: placedGroupName,
+          },
+          client,
+        });
+      }
+
+      let queued = 0;
+      const inviteSkipped: LearnersPassedResponse['invites']['skipped'] = [];
+      for (const [groupId, members] of newlyAddedByGroup) {
+        const group = b.groups.find((g) => g.id === groupId);
+        if (!group) continue;
+        const view = resolveGroupView(b, group, now);
+        if (view.wa_status !== 'ready' && view.wa_status !== 'manual') continue;
+        const result = queueGroupInvites(b, store, group, members, actorName, false);
+        queued += result.queued;
+        inviteSkipped.push(...result.skipped);
+      }
+
+      return {
+        updated,
+        placed,
+        unplaced,
+        skipped,
+        invites: { queued, skipped: inviteSkipped, estimate: mockEstimate(queued, now) },
+      };
     },
   },
   {

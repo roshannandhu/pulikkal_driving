@@ -9,6 +9,9 @@ import {
   type AuditEntry,
   type ClassProgress,
   type ClassStatus,
+  type GroupGender,
+  type GroupMemberSource,
+  type GroupWaStatus,
   type OutboxItem,
   type Payment,
   type PaymentStatus,
@@ -47,6 +50,29 @@ export interface StoredSender extends Sender {
   link_started_at: number | null;
 }
 
+export interface StoredGroup {
+  id: number;
+  name: string;
+  gender: GroupGender;
+  start_date: string;
+  end_date: string;
+  wa_status: GroupWaStatus;
+  invite_link: string | null;
+  wa_error: string | null;
+  archived: boolean;
+  created_at: string;
+}
+
+export interface StoredGroupMember {
+  id: number;
+  group_id: number;
+  student_id: number;
+  source: GroupMemberSource;
+  added_at: string;
+  added_by_name: string;
+  invite_sent_at: string | null;
+}
+
 export interface BranchSeed {
   slug: string;
   name: string;
@@ -54,6 +80,8 @@ export interface BranchSeed {
   students: Student[];
   staff: Staff[];
   settings: Required<SettingsResponse>;
+  groups: StoredGroup[];
+  groupMembers: StoredGroupMember[];
   payments: Payment[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
@@ -67,6 +95,8 @@ export interface BranchSeed {
   };
   nextStudentId: number;
   nextStaffId: number;
+  nextGroupId: number;
+  nextGroupMemberId: number;
   nextPaymentId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
@@ -196,7 +226,6 @@ interface StudentSeedRow {
   archived_reason?: string | null;
   wa_blocked?: boolean;
   wa_invalid?: boolean;
-  group?: Ref | null;
   safety?: StudentSafety;
   whatsapp: string;
   licence_app_no?: string | null;
@@ -205,13 +234,10 @@ interface StudentSeedRow {
 
 function buildBranchStudents(
   prefix: string,
-  shortName: string,
   today: string,
   instructor1Name: string,
   instructor2Name: string,
 ): Student[] {
-  const boysGroup: Ref = { id: 1, name: `${shortName} Boys Dec 2026` };
-  const girlsGroup: Ref = { id: 2, name: `${shortName} Girls Dec 2026` };
   const noSafety: StudentSafety = { state: 'none', date: null };
   const tomorrowSafety: StudentSafety = { state: 'invited', date: addDays(today, 1) };
 
@@ -279,7 +305,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-12-05',
       test_date: null,
       stage: 'learners_passed',
-      group: boysGroup,
       safety: tomorrowSafety,
       whatsapp: '9847011202',
     },
@@ -298,7 +323,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-12-03',
       test_date: addDays(today, 3),
       stage: 'test_scheduled',
-      group: girlsGroup,
       safety: tomorrowSafety,
       whatsapp: '9847011203',
     },
@@ -317,7 +341,6 @@ function buildBranchStudents(
       learners_passed_on: '2026-11-10',
       test_date: addDays(today, 7),
       stage: 'test_scheduled',
-      group: girlsGroup,
       safety: { state: 'attended', date: '2026-12-13' },
       whatsapp: '9847011204',
     },
@@ -512,7 +535,7 @@ function buildBranchStudents(
       status: row.status ?? 'active',
       archived_at: row.archived_at ?? null,
       archived_reason: row.archived_reason ?? null,
-      group: row.group ?? null,
+      group: null,
       safety: row.safety ?? noSafety,
       created_at: SEED_TIMESTAMP,
       created_by_name: 'Priya',
@@ -709,11 +732,74 @@ export function buildSeedData(
   const pulikkalStudents =
     dataset === 'empty'
       ? []
-      : buildBranchStudents('PLK', 'Pulikkal', today, pulikkalStaff[0].name, pulikkalStaff[1].name);
+      : buildBranchStudents('PLK', today, pulikkalStaff[0].name, pulikkalStaff[1].name);
   const branch2Students =
     dataset === 'empty'
       ? []
-      : buildBranchStudents('PM2', 'Branch 2', today, branch2Staff[0].name, branch2Staff[1].name);
+      : buildBranchStudents('PM2', today, branch2Staff[0].name, branch2Staff[1].name);
+
+  // docs/13 §2 seed: batch period 2026-12-01 to 2026-12-31 in pulikkal only.
+  const pulikkalGroups: StoredGroup[] =
+    dataset === 'empty'
+      ? []
+      : [
+          {
+            id: 1,
+            name: 'Pulikkal Boys Dec 2026',
+            gender: 'male',
+            start_date: '2026-12-01',
+            end_date: '2026-12-31',
+            wa_status: 'ready',
+            invite_link: 'https://chat.whatsapp.com/pulikkal-boys-dec-2026',
+            wa_error: null,
+            archived: false,
+            created_at: SEED_TIMESTAMP,
+          },
+          {
+            id: 2,
+            name: 'Pulikkal Girls Dec 2026',
+            gender: 'female',
+            start_date: '2026-12-01',
+            end_date: '2026-12-31',
+            wa_status: 'ready',
+            invite_link: 'https://chat.whatsapp.com/pulikkal-girls-dec-2026',
+            wa_error: null,
+            archived: false,
+            created_at: SEED_TIMESTAMP,
+          },
+        ];
+  const pulikkalGroupMembers: StoredGroupMember[] =
+    dataset === 'empty'
+      ? []
+      : [
+          {
+            id: 1,
+            group_id: 1,
+            student_id: 2,
+            source: 'learners_passed',
+            added_at: SEED_TIMESTAMP,
+            added_by_name: 'Priya',
+            invite_sent_at: SEED_TIMESTAMP,
+          },
+          {
+            id: 2,
+            group_id: 2,
+            student_id: 3,
+            source: 'learners_passed',
+            added_at: SEED_TIMESTAMP,
+            added_by_name: 'Priya',
+            invite_sent_at: null,
+          },
+          {
+            id: 3,
+            group_id: 2,
+            student_id: 4,
+            source: 'manual',
+            added_at: SEED_TIMESTAMP,
+            added_by_name: 'Priya',
+            invite_sent_at: null,
+          },
+        ];
 
   function buildLedgerSeeds(
     prefix: string,
@@ -1211,6 +1297,8 @@ export function buildSeedData(
         students: pulikkalStudents,
         staff: pulikkalStaff,
         settings: makeDefaultSettings('Pulikkal Motor Driving School', 'Pulikkal'),
+        groups: pulikkalGroups,
+        groupMembers: pulikkalGroupMembers,
         payments: pulikkalLedger.payments,
         classLog: pulikkalLedger.classLog,
         documents: [],
@@ -1224,6 +1312,8 @@ export function buildSeedData(
         },
         nextStudentId: pulikkalStudents.length + 1,
         nextStaffId: pulikkalStaff.length + 1,
+        nextGroupId: pulikkalGroups.length + 1,
+        nextGroupMemberId: pulikkalGroupMembers.length + 1,
         nextPaymentId: pulikkalLedger.nextPaymentId,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
         nextDocumentId: 1,
@@ -1237,6 +1327,8 @@ export function buildSeedData(
         students: branch2Students,
         staff: branch2Staff,
         settings: makeDefaultSettings('Pulikkal Motor Driving School, Branch 2', 'Branch 2'),
+        groups: [],
+        groupMembers: [],
         payments: branch2Ledger.payments,
         classLog: branch2Ledger.classLog,
         documents: [],
@@ -1250,6 +1342,8 @@ export function buildSeedData(
         },
         nextStudentId: branch2Students.length + 1,
         nextStaffId: branch2Staff.length + 1,
+        nextGroupId: 1,
+        nextGroupMemberId: 1,
         nextPaymentId: branch2Ledger.nextPaymentId,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
         nextDocumentId: 1,
@@ -1273,6 +1367,8 @@ export function createEmptyBranchStore(branch: {
     students: [],
     staff: [],
     settings: makeDefaultSettings(branch.name, branch.slug),
+    groups: [],
+    groupMembers: [],
     payments: [],
     classLog: [],
     documents: [],
@@ -1293,6 +1389,8 @@ export function createEmptyBranchStore(branch: {
     },
     nextStudentId: 1,
     nextStaffId: 1,
+    nextGroupId: 1,
+    nextGroupMemberId: 1,
     nextPaymentId: 1,
     nextClassEntryId: 1,
     nextDocumentId: 1,

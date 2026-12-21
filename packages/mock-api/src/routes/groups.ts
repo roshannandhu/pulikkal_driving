@@ -1,0 +1,434 @@
+import {
+  epGrp01QuerySchema,
+  epGrp01ResponseSchema,
+  epGrp02RequestSchema,
+  epGrp02ResponseSchema,
+  epGrp03ResponseSchema,
+  epGrp04RequestSchema,
+  epGrp04ResponseSchema,
+  epGrp05RequestSchema,
+  epGrp05ResponseSchema,
+  epGrp07ResponseSchema,
+  epGrp08RequestSchema,
+  epGrp08ResponseSchema,
+  errorMessage,
+  errorStatus,
+  type EpGrp01Query,
+  type EpGrp02Request,
+  type EpGrp04Request,
+  type EpGrp05Request,
+  type EpGrp08Request,
+  type GroupGender,
+  type GroupMember,
+  type GroupMemberSource,
+  type Queued,
+} from '@pulikkal/shared';
+import {
+  mockEstimate,
+  queueGroupInvites,
+  resolveGroupView,
+  toGroupMember,
+} from '../derive';
+import type { StoredGroup, StoredGroupMember } from '../seed';
+import { appendBranchActivity, type BranchStore } from '../store';
+import { MockHttpError, type RouteEntry } from './types';
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+function parsePositiveId(raw: string, field = 'id'): number {
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new MockHttpError({
+      status: errorStatus('VALIDATION'),
+      code: 'VALIDATION',
+      message: errorMessage('VALIDATION'),
+      fields: { [field]: 'Invalid ID' },
+    });
+  }
+  return Number(raw);
+}
+
+function notFound(): MockHttpError {
+  return new MockHttpError({
+    status: errorStatus('NOT_FOUND'),
+    code: 'NOT_FOUND',
+    message: errorMessage('NOT_FOUND'),
+  });
+}
+
+function findGroupOrThrow(branch: BranchStore, id: number): StoredGroup {
+  const group = branch.groups.find((g) => g.id === id);
+  if (!group) throw notFound();
+  return group;
+}
+
+function buildGroupName(pattern: string, shortName: string, gender: GroupGender, startDate: string): string {
+  const [year, month] = startDate.split('-');
+  const monthShort = SHORT_MONTHS[Number(month) - 1] ?? '';
+  return pattern
+    .replaceAll('{branch}', shortName)
+    .replaceAll('{gender}', gender === 'male' ? 'Boys' : 'Girls')
+    .replaceAll('{month}', monthShort)
+    .replaceAll('{year}', year ?? '');
+}
+
+function addMemberRow(
+  branch: BranchStore,
+  groupId: number,
+  studentId: number,
+  source: GroupMemberSource,
+  now: Date,
+  actorName: string,
+): StoredGroupMember {
+  const row: StoredGroupMember = {
+    id: branch.nextGroupMemberId++,
+    group_id: groupId,
+    student_id: studentId,
+    source,
+    added_at: now.toISOString(),
+    added_by_name: actorName,
+    invite_sent_at: null,
+  };
+  branch.groupMembers.push(row);
+  return row;
+}
+
+function emptyQueued(now: Date): Queued {
+  return { queued: 0, skipped: [], estimate: mockEstimate(0, now) };
+}
+
+function isGroupInvitable(group: StoredGroup): boolean {
+  return group.wa_status === 'ready' || group.wa_status === 'manual';
+}
+
+export const groupRoutes: RouteEntry[] = [
+  {
+    ep: 'EP-GRP-01',
+    method: 'GET',
+    path: '/api/groups',
+    branchScoped: true,
+    query: epGrp01QuerySchema,
+    response: epGrp01ResponseSchema,
+    run({ query, branch, now }) {
+      const b = branch!;
+      const q = query as EpGrp01Query;
+      const showArchived = q.archived === 'yes';
+      const items = b.groups
+        .filter((g) => showArchived || !g.archived)
+        .sort((a, c) => c.start_date.localeCompare(a.start_date) || a.id - c.id)
+        .map((g) => resolveGroupView(b, g, now));
+      const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
+      const unplaced = b.students.filter(
+        (s) => s.status === 'active' && s.learners_passed_on !== null && !memberIds.has(s.id),
+      ).length;
+      return { items, unplaced };
+    },
+  },
+  {
+    ep: 'EP-GRP-02',
+    method: 'POST',
+    path: '/api/groups/batch',
+    branchScoped: true,
+    request: epGrp02RequestSchema,
+    response: epGrp02ResponseSchema,
+    run({ body, branch, user, now, client }) {
+      const b = branch!;
+      const req = body as EpGrp02Request;
+      const pattern = b.settings.groups.name_pattern;
+      const shortName = b.settings.profile.short_name;
+      const actorName = user?.name ?? 'System';
+      const createdAt = now.toISOString();
+
+      const male: StoredGroup = {
+        id: b.nextGroupId++,
+        name: buildGroupName(pattern, shortName, 'male', req.start_date),
+        gender: 'male',
+        start_date: req.start_date,
+        end_date: req.end_date,
+        wa_status: 'creating',
+        invite_link: null,
+        wa_error: null,
+        archived: false,
+        created_at: createdAt,
+      };
+      const female: StoredGroup = {
+        id: b.nextGroupId++,
+        name: buildGroupName(pattern, shortName, 'female', req.start_date),
+        gender: 'female',
+        start_date: req.start_date,
+        end_date: req.end_date,
+        wa_status: 'creating',
+        invite_link: null,
+        wa_error: null,
+        archived: false,
+        created_at: createdAt,
+      };
+      b.groups.push(male, female);
+
+      // BR-GRP-08: place already-passed unplaced students whose pass date is inside the period.
+      const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
+      let placed = 0;
+      for (const student of b.students) {
+        if (student.status !== 'active') continue;
+        if (student.learners_passed_on === null) continue;
+        if (memberIds.has(student.id)) continue;
+        if (student.gender !== 'male' && student.gender !== 'female') continue;
+        const passedOn = student.learners_passed_on;
+        if (passedOn < req.start_date || passedOn > req.end_date) continue;
+        const target = student.gender === 'male' ? male : female;
+        addMemberRow(b, target.id, student.id, 'learners_passed', now, actorName);
+        memberIds.add(student.id);
+        placed += 1;
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.batch_create',
+        entity: 'groups',
+        entity_id: male.id,
+        summary: `Created batch period ${req.start_date} to ${req.end_date} with ${male.name} and ${female.name}`,
+        after: { start_date: req.start_date, end_date: req.end_date, placed },
+        client,
+      });
+
+      return {
+        groups: [resolveGroupView(b, male, now), resolveGroupView(b, female, now)],
+        placed,
+      };
+    },
+  },
+  {
+    ep: 'EP-GRP-03',
+    method: 'GET',
+    path: '/api/groups/:id',
+    branchScoped: true,
+    response: epGrp03ResponseSchema,
+    run({ params, branch, now }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const members = b.groupMembers
+        .filter((m) => m.group_id === group.id)
+        .sort((a, c) => a.id - c.id)
+        .map((m) => toGroupMember(b, m))
+        .filter((m): m is GroupMember => m !== null);
+      return { group: resolveGroupView(b, group, now), members };
+    },
+  },
+  {
+    ep: 'EP-GRP-04',
+    method: 'PATCH',
+    path: '/api/groups/:id',
+    branchScoped: true,
+    request: epGrp04RequestSchema,
+    response: epGrp04ResponseSchema,
+    run({ params, body, branch, user, store, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp04Request;
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+
+      if (req.name !== undefined) {
+        before.name = group.name;
+        after.name = req.name;
+        group.name = req.name;
+      }
+      if (req.start_date !== undefined) {
+        before.start_date = group.start_date;
+        after.start_date = req.start_date;
+        group.start_date = req.start_date;
+      }
+      if (req.end_date !== undefined) {
+        before.end_date = group.end_date;
+        after.end_date = req.end_date;
+        group.end_date = req.end_date;
+      }
+      if (req.archived !== undefined) {
+        before.archived = group.archived;
+        after.archived = req.archived;
+        group.archived = req.archived;
+      }
+      if (req.invite_link !== undefined) {
+        before.invite_link = group.invite_link;
+        after.invite_link = req.invite_link;
+        group.invite_link = req.invite_link;
+        if (req.invite_link !== null) {
+          group.wa_status = 'manual';
+          group.wa_error = null;
+          after.wa_status = 'manual';
+          const waiting = b.groupMembers.filter(
+            (m) => m.group_id === group.id && m.invite_sent_at === null,
+          );
+          queueGroupInvites(b, store, group, waiting, user?.name ?? null, false);
+        }
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.update',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Updated group ${group.name}`,
+        before,
+        after,
+        client,
+      });
+
+      return { group: resolveGroupView(b, group, now) };
+    },
+  },
+  {
+    ep: 'EP-GRP-05',
+    method: 'POST',
+    path: '/api/groups/:id/members',
+    branchScoped: true,
+    request: epGrp05RequestSchema,
+    response: epGrp05ResponseSchema,
+    run({ params, body, branch, user, store, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp05Request;
+      const actorName = user?.name ?? 'Staff';
+      let added = 0;
+      let moved = 0;
+      const addedRows: StoredGroupMember[] = [];
+
+      for (const studentId of req.student_ids) {
+        const student = b.students.find((s) => s.id === studentId);
+        if (!student) continue;
+        const existing = b.groupMembers.find((m) => m.student_id === studentId);
+        if (existing?.group_id === group.id) continue;
+        if (existing) {
+          b.groupMembers = b.groupMembers.filter((m) => m !== existing);
+          const row = addMemberRow(b, group.id, studentId, 'manual', now, actorName);
+          addedRows.push(row);
+          moved += 1;
+        } else {
+          const row = addMemberRow(b, group.id, studentId, 'manual', now, actorName);
+          addedRows.push(row);
+          added += 1;
+        }
+      }
+
+      const view = resolveGroupView(b, group, now);
+      let invites = emptyQueued(now);
+      if (req.send_invites && isGroupInvitable(group)) {
+        invites = queueGroupInvites(b, store, group, addedRows, actorName, false);
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.members_add',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Added ${added + moved} member(s) to ${view.name}`,
+        after: { added, moved, queued: invites.queued },
+        client,
+      });
+
+      return { added, moved, invites };
+    },
+  },
+  {
+    ep: 'EP-GRP-06',
+    method: 'DELETE',
+    path: '/api/groups/:id/members/:studentId',
+    branchScoped: true,
+    status: 204,
+    run({ params, branch, user, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const studentId = parsePositiveId(params.studentId, 'studentId');
+      const index = b.groupMembers.findIndex(
+        (m) => m.group_id === group.id && m.student_id === studentId,
+      );
+      if (index === -1) throw notFound();
+      b.groupMembers.splice(index, 1);
+      const student = b.students.find((s) => s.id === studentId);
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.member_remove',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Removed ${student?.name ?? `student ${studentId}`} from ${group.name}`,
+        after: { student_id: studentId },
+        client,
+      });
+    },
+  },
+  {
+    ep: 'EP-GRP-07',
+    method: 'POST',
+    path: '/api/groups/:id/wa-group',
+    branchScoped: true,
+    response: epGrp07ResponseSchema,
+    run({ params, branch, user, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      group.wa_status = 'creating';
+      group.wa_error = null;
+      group.created_at = now.toISOString();
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.create_wa',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Queued WhatsApp group creation for ${group.name}`,
+        client,
+      });
+      return { group: resolveGroupView(b, group, now) };
+    },
+  },
+  {
+    ep: 'EP-GRP-08',
+    method: 'POST',
+    path: '/api/groups/:id/send-invites',
+    branchScoped: true,
+    request: epGrp08RequestSchema,
+    response: epGrp08ResponseSchema,
+    run({ params, body, branch, user, store, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp08Request;
+      const members = b.groupMembers
+        .filter((m) => m.group_id === group.id)
+        .sort((a, c) => a.id - c.id);
+
+      let audience: StoredGroupMember[];
+      if (req.student_ids) {
+        const wanted = new Set(req.student_ids);
+        audience = members.filter((m) => wanted.has(m.student_id));
+      } else if (req.resend) {
+        audience = members;
+      } else {
+        audience = members.filter((m) => m.invite_sent_at === null);
+      }
+
+      const result = queueGroupInvites(b, store, group, audience, user?.name ?? null, req.dry_run);
+      if (!req.dry_run) {
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'group.send_invites',
+          entity: 'groups',
+          entity_id: group.id,
+          summary: `Queued ${result.queued} invite link(s) for ${group.name}`,
+          after: { queued: result.queued, skipped: result.skipped.length },
+          client,
+        });
+      }
+      return result;
+    },
+  },
+];

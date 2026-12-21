@@ -16,6 +16,8 @@ import type { StoredClassEntry } from './derive';
 import {
   type BranchSeed,
   type StoredDocument,
+  type StoredGroup,
+  type StoredGroupMember,
   type StoredSender,
   type StoredUser,
   buildSeedData,
@@ -39,6 +41,8 @@ export interface BranchStore {
   students: Student[];
   staff: Staff[];
   settings: Required<SettingsResponse>;
+  groups: StoredGroup[];
+  groupMembers: StoredGroupMember[];
   payments: Payment[];
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
@@ -52,6 +56,8 @@ export interface BranchStore {
   };
   nextStudentId: number;
   nextStaffId: number;
+  nextGroupId: number;
+  nextGroupMemberId: number;
   nextPaymentId: number;
   nextClassEntryId: number;
   nextDocumentId: number;
@@ -74,6 +80,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     students: structuredClone(b.students),
     staff: structuredClone(b.staff),
     settings: structuredClone(b.settings),
+    groups: structuredClone(b.groups),
+    groupMembers: structuredClone(b.groupMembers),
     payments: structuredClone(b.payments),
     classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
@@ -84,6 +92,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     counters: { ...b.counters },
     nextStudentId: b.nextStudentId,
     nextStaffId: b.nextStaffId,
+    nextGroupId: b.nextGroupId,
+    nextGroupMemberId: b.nextGroupMemberId,
     nextPaymentId: b.nextPaymentId,
     nextClassEntryId: b.nextClassEntryId,
     nextDocumentId: b.nextDocumentId,

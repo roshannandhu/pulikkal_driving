@@ -12,18 +12,9 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F11: groups, Road Safety Class, learners-passed, reminders, announce, send-template
-  'EP-STU-07',
+  // F11: Road Safety Class, reminders, announce, send-template
   'EP-PAY-07',
   'EP-PAY-08',
-  'EP-GRP-01',
-  'EP-GRP-02',
-  'EP-GRP-03',
-  'EP-GRP-04',
-  'EP-GRP-05',
-  'EP-GRP-06',
-  'EP-GRP-07',
-  'EP-GRP-08',
   'EP-SAF-01',
   'EP-SAF-02',
   'EP-SAF-03',

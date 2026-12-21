@@ -3,12 +3,18 @@ import {
   formatTemplateValues,
   renderTemplate,
   TEMPLATE_DEFAULTS,
+  todayIST,
   type ClassEntry,
   type ClassProgress,
   type ClassStatus,
+  type Estimate,
+  type Group,
+  type GroupMember,
   type MessageResult,
   type OutboxItem,
   type PaymentStatus,
+  type Queued,
+  type SkipReason,
   type Student,
   type StudentLite,
   type StudentMoney,
@@ -17,6 +23,7 @@ import {
   type TemplateKind,
   type TemplateValueInput,
 } from '@pulikkal/shared';
+import type { StoredGroup, StoredGroupMember } from './seed';
 import type { BranchStore, MockStore } from './store';
 
 export interface StoredClassEntry extends ClassEntry {
@@ -77,7 +84,108 @@ export function hydrateStudent(branch: BranchStore, student: Student): Student {
   const cloned = structuredClone(student);
   cloned.money = computeStudentMoney(branch, student);
   cloned.classes = computeClassProgress(branch, student);
+  const membership = branch.groupMembers.find((m) => m.student_id === student.id);
+  const group = membership ? branch.groups.find((g) => g.id === membership.group_id) : undefined;
+  cloned.group = group ? { id: group.id, name: group.name } : null;
   return cloned;
+}
+
+/**
+ * Clock-based group creation state (docs/17 §2.3 rule 4, zero timers):
+ * a `creating` group becomes `ready` with an invite link 5 seconds after creation.
+ */
+export function resolveGroupView(branch: BranchStore, group: StoredGroup, now: Date): Group {
+  if (group.wa_status === 'creating') {
+    const elapsedMs = now.getTime() - Date.parse(group.created_at);
+    if (elapsedMs >= 5000) {
+      group.wa_status = 'ready';
+      group.wa_error = null;
+      group.invite_link = `https://chat.whatsapp.com/mock-${branch.code_prefix.toLowerCase()}-${group.gender}-${group.id}`;
+    }
+  }
+  const members = branch.groupMembers.filter((m) => m.group_id === group.id);
+  return {
+    id: group.id,
+    name: group.name,
+    gender: group.gender,
+    start_date: group.start_date,
+    end_date: group.end_date,
+    wa_status: group.wa_status,
+    invite_link: group.invite_link,
+    wa_error: group.wa_error,
+    archived: group.archived,
+    member_count: members.length,
+    invited_count: members.filter((m) => m.invite_sent_at !== null).length,
+  };
+}
+
+export function toGroupMember(branch: BranchStore, row: StoredGroupMember): GroupMember | null {
+  const student = branch.students.find((s) => s.id === row.student_id);
+  if (!student) return null;
+  return {
+    student: toStudentRef(student),
+    source: row.source,
+    added_at: row.added_at,
+    added_by_name: row.added_by_name,
+    invite_sent_at: row.invite_sent_at,
+  };
+}
+
+export function mockEstimate(count: number, now: Date): Estimate {
+  const minutes = count === 0 ? 0 : Math.ceil((count * 20) / 60);
+  const finishesAt = new Date(now.getTime() + minutes * 60_000);
+  return {
+    count,
+    minutes,
+    finishes_at: finishesAt.toISOString(),
+    spills_to_next_day: todayIST(finishesAt) !== todayIST(now),
+  };
+}
+
+export function queueGroupInvites(
+  branch: BranchStore,
+  store: MockStore,
+  group: StoredGroup,
+  members: StoredGroupMember[],
+  actorName: string | null,
+  dryRun: boolean,
+): Queued {
+  const now = store.clock();
+  const skipped: { student: StudentRef; reason: SkipReason }[] = [];
+  let eligible = 0;
+
+  for (const member of members) {
+    const student = findStudentRaw(branch, member.student_id);
+    if (!student) continue;
+    if (student.status === 'archived') {
+      skipped.push({ student: toStudentRef(student), reason: 'archived' });
+      continue;
+    }
+    if (student.wa_invalid) {
+      skipped.push({ student: toStudentRef(student), reason: 'invalid_number' });
+      continue;
+    }
+    if (student.wa_blocked) {
+      skipped.push({ student: toStudentRef(student), reason: 'blocked' });
+      continue;
+    }
+    eligible += 1;
+    if (!dryRun) {
+      enqueueMockOutbox(branch, store, {
+        kind: 'group_invite',
+        student,
+        values: { group_name: group.name, group_link: group.invite_link ?? '' },
+        actorName,
+      });
+      member.invite_sent_at = now.toISOString();
+    }
+  }
+
+  return {
+    queued: dryRun ? 0 : eligible,
+    skipped,
+    estimate: mockEstimate(eligible, now),
+  };
 }
 
 export function toStudentRef(s: Student): StudentRef {
