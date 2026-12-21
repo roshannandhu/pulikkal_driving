@@ -12,6 +12,7 @@ export function useMe() {
     queryKey: queryKeys.me,
     queryFn: () => api.epAuth04(),
     staleTime: FIVE_MINUTES_MS,
+    retryOnMount: false,
     retry: (failureCount, error) => {
       if (error instanceof ApiError) return false;
       return failureCount < 2;

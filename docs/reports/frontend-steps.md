@@ -13,7 +13,7 @@ A step marked ★ is hard for a small model.
 ## F07 · Login, app frame and navigation (finishing)
 
 - [x] F07-S01 · Save what exists and record the starting numbers — 2026-12-21
-- [ ] F07-S02 · Fix three faults the screen check found in the app frame
+- [x] F07-S02 · Fix three faults the screen check found in the app frame — 2026-12-21
 - [ ] F07-S03 · Fix two faults the screen check found in the components
 - [ ] F07-S04 · Make five components big enough to tap on a phone
 - [ ] F07-S05 ★ · Load the animation features after the first screen

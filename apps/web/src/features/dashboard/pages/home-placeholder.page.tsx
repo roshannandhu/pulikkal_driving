@@ -41,7 +41,7 @@ export function HomePlaceholderPage({ area }: HomePlaceholderPageProps) {
         <h1 className="truncate text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-text md:text-[26px]">
           {title}
         </h1>
-        <p className="mt-1 truncate text-[13px] text-text-muted">{branchLabel}</p>
+        <p className="mt-1 truncate text-[13px] text-text-secondary">{branchLabel}</p>
       </div>
 
       <Card title="Signed in">

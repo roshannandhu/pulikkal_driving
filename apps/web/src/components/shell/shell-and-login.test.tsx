@@ -365,4 +365,17 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('It will work again after 5:30 am.')).toBeInTheDocument();
   });
+
+  it('shows SCR-NOT-FOUND with sign-in action to a signed-out visitor at an unknown address', async () => {
+    renderAt('/no-such-page', null);
+    expect(await screen.findByText(/Page not found/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to sign-in' })).toBeInTheDocument();
+  });
+
+  it('gives the profile button its accessible name from its content', async () => {
+    renderAt('/b/pulikkal', 'staff.a@test');
+    expect(
+      await screen.findByRole('button', { name: 'Profile menu for Priya' }),
+    ).toBeInTheDocument();
+  });
 });
