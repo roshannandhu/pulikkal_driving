@@ -153,7 +153,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F15-S03 · Component kit, part 2: ring, gauge, sheet, toast and the motion patterns — 2026-12-21
 - [x] F15-S04 · MOB-LOGIN, the session and the no-internet banner — 2026-12-21
 - [x] F15-S05 · Navigation by role — 2026-12-21
-- [ ] F15-S06 · MOB-HOME and MOB-MORE
+- [x] F15-S06 · MOB-HOME and MOB-MORE — 2026-12-21
 - [ ] F15-S07 · Check stage F15 with the owner
 
 ## F16 · Android: instructor screens, students and payments
