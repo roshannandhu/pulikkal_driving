@@ -261,7 +261,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'groups',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { GroupsPage } = await import('../features/groups/pages/groups.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <GroupsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'groups/:id',

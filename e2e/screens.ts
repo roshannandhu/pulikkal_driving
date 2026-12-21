@@ -397,4 +397,30 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  // Stage F11
+  {
+    id: 'SCR-GROUPS',
+    name: 'owner',
+    path: '/b/pulikkal/groups',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-GROUPS',
+    name: 'staff',
+    path: '/b/pulikkal/groups',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-GROUPS',
+    name: 'empty',
+    path: '/b/pulikkal/groups',
+    as: 'staff',
+    data: 'empty',
+    ready: 'text=/No batch period yet/i',
+    frame: true,
+  },
 ];

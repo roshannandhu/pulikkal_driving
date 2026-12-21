@@ -1,4 +1,4 @@
-import type { OutboxStatus, WaTemplateKind } from '@pulikkal/shared';
+import { formatDate, type Estimate, type MessageResult, type OutboxStatus, type SkipReason, type WaTemplateKind } from '@pulikkal/shared';
 
 export const WA_TEMPLATE_LABELS: Record<WaTemplateKind, string> = {
   welcome: 'Welcome',
@@ -76,4 +76,50 @@ export function formatEstimateFinishTime(iso: string): string {
     hour12: true,
     timeZone: 'Asia/Kolkata',
   });
+}
+
+export const SKIP_REASON_LABELS: Record<SkipReason, string> = {
+  already_today: 'Already reminded today',
+  blocked: 'Do not message',
+  invalid_number: 'Not on WhatsApp',
+  archived: 'Archived',
+  no_balance: 'No balance',
+};
+
+export function formatSkipReason(reason: string): string {
+  return SKIP_REASON_LABELS[reason as SkipReason] ?? reason;
+}
+
+/**
+ * Formats an API Estimate object without computing any durations client-side (docs/09 SCR-DUES).
+ */
+export function formatEstimateLine(estimate: Estimate): string {
+  if (estimate.minutes === -1) {
+    return 'Sending is paused. The messages will wait.';
+  }
+  const time = formatEstimateFinishTime(estimate.finishes_at);
+  if (estimate.spills_to_next_day) {
+    return `Finishes on ${formatDate(estimate.finishes_at.slice(0, 10))} around ${time}.`;
+  }
+  return `Takes about ${formatEstimateDuration(estimate.minutes)}. Finishes around ${time}.`;
+}
+
+export function formatReminderToast(name: string, result: MessageResult | 'already_today'): {
+  tone: 'success' | 'info' | 'error';
+  text: string;
+} {
+  switch (result) {
+    case 'queued':
+      return { tone: 'success', text: `Reminder queued for ${name}.` };
+    case 'already_today':
+      return { tone: 'info', text: `${name} was already reminded today.` };
+    case 'blocked':
+      return { tone: 'info', text: `${name} is marked Do not message.` };
+    case 'invalid_number':
+      return { tone: 'error', text: `${name}'s number is not on WhatsApp.` };
+    case 'off':
+      return { tone: 'info', text: 'Balance reminders are switched off.' };
+    case 'no_sender':
+      return { tone: 'error', text: 'No WhatsApp number is linked to this branch.' };
+  }
 }
