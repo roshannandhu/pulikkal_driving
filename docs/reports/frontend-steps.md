@@ -180,7 +180,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 ## F18 · The whole Android app: checks and fixes
 
-- [ ] F18-S01 · The device script, as a sheet for the owner
+- [x] F18-S01 · The device script, as a sheet for the owner — 2026-12-21 (36 rows + 3 extra checks written; all boxes intentionally blank)
 - [ ] F18-S02 · Android reviews, and the fixes from the owner's sheet
 - [ ] F18-S03 · Check stage F18 with the owner
 
