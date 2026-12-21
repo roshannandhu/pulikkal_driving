@@ -107,6 +107,35 @@ describe('CMP-DataTable (T-UI-05)', () => {
     );
     expect(screen.getByRole('table', { name: 'Report' })).toBeInTheDocument();
   });
+
+  it('makes scroll-variant DataTable frame keyboard-focusable with region role (D-071)', () => {
+    mockIsPhone = false;
+    const { rerender } = renderUI(
+      <DataTable
+        aria-label="Sample"
+        variant="scroll"
+        columns={COLUMNS}
+        rows={ROWS}
+        getRowId={(r) => r.id}
+      />,
+    );
+    const region = screen.getByRole('region', { name: 'Sample' });
+    expect(region).toHaveAttribute('tabindex', '0');
+
+    rerender(
+      <MemoryRouter>
+        <MotionProvider>
+          <DataTable
+            aria-label="Sample"
+            columns={COLUMNS}
+            rows={ROWS}
+            getRowId={(r) => r.id}
+          />
+        </MotionProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('region', { name: 'Sample' })).not.toBeInTheDocument();
+  });
 });
 
 describe('CMP-Dialog and CMP-ConfirmDialog (T-UI-06, T-UI-09)', () => {

@@ -350,7 +350,12 @@ export function DataTable<T>({
 
   return (
     <div className={cn(selectedCount > 0 && 'pb-20', className)}>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface shadow-xs">
+      <div
+        tabIndex={variant === 'scroll' ? 0 : undefined}
+        role={variant === 'scroll' ? 'region' : undefined}
+        aria-label={variant === 'scroll' ? (ariaLabel ?? 'Table') : undefined}
+        className="overflow-x-auto rounded-md border border-border bg-surface shadow-xs"
+      >
         <table aria-label={ariaLabel} className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-20 bg-subtle">
             <tr className="border-b border-border">

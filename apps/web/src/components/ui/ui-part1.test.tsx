@@ -259,6 +259,21 @@ describe('Fields and controls (T-UI-09, T-UI-11)', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('uses text-text-muted for a native Select showing its placeholder (D-071)', () => {
+    renderWithMotion(
+      <Select
+        label="Branch"
+        placeholder="Choose a branch"
+        value=""
+        onChange={() => undefined}
+        options={[{ value: 'pulikkal', label: 'Pulikkal' }]}
+      />,
+    );
+    const select = screen.getByLabelText('Branch');
+    expect(select).toHaveClass('text-text-muted');
+    expect(select).not.toHaveClass('text-text-subtle');
+  });
+
   it('renders Malayalam Textarea with lang="ml" and character counter', () => {
     renderWithMotion(
       <Textarea

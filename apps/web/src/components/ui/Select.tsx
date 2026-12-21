@@ -363,7 +363,7 @@ export const Select = forwardRef<HTMLSelectElement | HTMLButtonElement, SelectPr
                     )}
                   >
                     <span
-                      className={cn('min-w-0 truncate', !selectedOption && 'text-text-subtle')}
+                      className={cn('min-w-0 truncate', !selectedOption && 'text-text-muted')}
                     >
                       {selectedOption ? selectedOption.label : placeholder}
                     </span>
@@ -417,7 +417,7 @@ export const Select = forwardRef<HTMLSelectElement | HTMLButtonElement, SelectPr
                       )}
                     >
                       <span
-                        className={cn('min-w-0 truncate', !selectedOption && 'text-text-subtle')}
+                        className={cn('min-w-0 truncate', !selectedOption && 'text-text-muted')}
                       >
                         {selectedOption ? selectedOption.label : placeholder}
                       </span>
@@ -498,7 +498,7 @@ export const Select = forwardRef<HTMLSelectElement | HTMLButtonElement, SelectPr
               className={cn(
                 'ui-transition-colors ui-select-native h-12 w-full rounded-sm border border-border-strong bg-surface py-0 pl-3 pr-9 text-[16px] leading-normal text-text outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:text-text-subtle md:h-10 md:text-[14px]',
                 hasError ? 'ui-field-error' : !disabled && 'ui-field-focus',
-                placeholder && !value && 'text-text-subtle',
+                placeholder && !value && 'text-text-muted',
                 className,
               )}
               {...rest}
