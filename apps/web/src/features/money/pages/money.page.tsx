@@ -36,6 +36,7 @@ import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useCategories, useTransactions, useVehicles } from '../api';
 import { CancelTxnDialog } from '../components/cancel-txn.dialog';
+import { CategoryDrawer } from '../components/CategoryDrawer';
 import { TxnFormDialog } from '../components/txn-form.dialog';
 import {
   formatLitres,
@@ -62,6 +63,7 @@ export function MoneyPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const tab = parseTab(searchParams.get('tab'));
   const defaultMonth = useMemo(() => monthOf(todayIST()), []);
@@ -506,7 +508,11 @@ export function MoneyPage() {
             onChange={(v) => updateParam('month', v || defaultMonth)}
             wrapperClassName="w-[170px]"
           />
-          <Button variant="secondary" icon={<Tags className="h-4 w-4" />} disabled>
+          <Button
+            variant="secondary"
+            icon={<Tags className="h-4 w-4" />}
+            onClick={() => setCategoriesOpen(true)}
+          >
             Categories
           </Button>
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNew}>
@@ -530,6 +536,13 @@ export function MoneyPage() {
         onOpenChange={(open) => {
           if (!open) closeForm();
         }}
+        onOpenCategories={() => setCategoriesOpen(true)}
+      />
+
+      <CategoryDrawer
+        slug={slug}
+        open={categoriesOpen}
+        onOpenChange={setCategoriesOpen}
       />
 
       <CancelTxnDialog

@@ -104,7 +104,7 @@ A step marked ★ is hard for a small model.
 - [x] F12-S05 ★ · Mock: the eleven reports — 2026-12-21
 - [x] F12-S06 · SCR-MONEY — 2026-12-21
 - [x] F12-S07 · SCR-TXN-FORM — 2026-12-21
-- [ ] F12-S08 · The category manager
+- [x] F12-S08 · The category manager — 2026-12-21
 - [ ] F12-S09 · SCR-STAFF
 - [ ] F12-S10 · SCR-STAFF-DETAIL
 - [ ] F12-S11 · SCR-DASH in full
