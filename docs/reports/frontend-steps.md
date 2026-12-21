@@ -186,4 +186,4 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 ## F19 · Summary and hand-over
 
-- [ ] F19-S01 · The summary page
+- [x] F19-S01 · The summary page — 2026-12-21 (docs/reports/frontend-summary.md written; F18-S02 and F18-S03 stay open awaiting the owner's filled phone sheet)
