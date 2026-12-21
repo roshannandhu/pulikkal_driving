@@ -157,8 +157,8 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-MY-STUDENTS
 - **Purpose** The instructor's list. The most used screen: it must open in under 2 seconds and reach a +1 in two taps. **Roles** instructor.
-- **Data** `EP-DASH-02` (stats and `items: StudentLite[]`). Nothing with money is requested.
-- **Layout** Title "My students" → four small stats (students, marked today, this month, almost done) → search field → list. Row (72 high): ring 44 showing `completed/total`, name (16, weight 600), code and licence class (13, `colors.textMuted`), progress label (BR-CLS-09), chevron. Order: not completed first, then by name.
+- **Data** `EP-DASH-02` (stats and `items: StudentLite[]`). The only money in it is each student's `balance_paise` and `extra_class_fee_paise` (D-073).
+- **Layout** Title "My students" → four small stats (students, marked today, this month, almost done) → search field → list. Row (72 high): ring 44 showing `completed/total`, name (16, weight 600), code and licence class (13, `colors.textMuted`), progress label (BR-CLS-09), "Balance ₹5,000" (13, `colors.red`) when the balance is above 0, chevron. Order: not completed first, then by name.
 - **Actions**
 
 | Action | Does | Feedback |
@@ -170,9 +170,9 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **Motion** `M-list-stagger` on first load; `M-ring-draw` on visible rings.
 
 ### MOB-CLASS-TAP
-- **Purpose** Add or reduce one class for one student. **Roles** instructor (own students), staff, super_admin.
-- **Data** `EP-STU-03`, `EP-CLS-01`.
-- **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done" → "Reduce by 1" button: 48 high, outline → history list (date, kind, who, note, count after).
+- **Purpose** Add or reduce one class for one student; for an instructor also take a fee and add extra classes (D-073). **Roles** instructor (own students), staff, super_admin.
+- **Data** `EP-STU-03`, `EP-CLS-01`; the UPI QR: `EP-SET-01` (`payment_qr`) and `EP-SET-03`.
+- **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done"; when the course is completed, "Add extra class" takes its place with the same size and colour → "Reduce by 1" button: 48 high, outline → "Balance ₹5,000" with the "Collect" button (outline, 48 high; instructor only; hidden when the balance is 0) → "Add extra class" button (outline, 48 high; hidden while it stands in the +1 place) → history list (date, kind, who, note, count after).
 - **Actions**
 
 | Action | Endpoint | Request | Feedback |
@@ -181,8 +181,10 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Same-day confirmation | `EP-CLS-02` again | Same body plus `confirm: ["SAME_DAY_CLASS"]`, with a new key | Sheet: "A class is already marked for this date. Add another?" with "Go back" and "Continue anyway" (BR-CLS-07) |
 | Reduce by 1 | `EP-CLS-02` | `{ action: "reduce", note }` + key | Sheet with a reason field; Confirm enabled at 5 characters (BR-CLS-04). On 200: ring steps back, toast "Reduced to 11 of 25" |
 | Answer has `completed_course: true` | — | — | `M-course-complete`, success haptic, banner "Course completed" (BR-CLS-10) |
+| Collect (instructor) | `EP-PAY-09` | `{ amount_paise, method: "cash" \| "upi", reference? }` + one key per opening of the sheet | Sheet "Collect from Rahul": balance, amount (number keypad) with the chip "Full balance", Cash · UPI; with UPI the branch QR picture (240 wide, "Scan to pay") when one is set, nothing when none is set, and an optional UPI reference; button "Save ₹2,000", 56 high. On 200: success haptic, toast "₹2,000 received · receipt PLK-R-000123", the balance updates (BR-FEE-15) |
+| Add extra class | `EP-CLS-03` | `{ count }` + one key per opening of the sheet | Sheet "Extra classes for Rahul": a stepper from 1 to 20 (default 1) and the line "₹500 per class · ₹500 added to the fee · new total 26"; Confirm. On 200: the ring's total updates, toast "1 extra class added" (BR-CLS-11). The fee per class is never typed on Android |
 | Call / WhatsApp | `tel:` and `https://wa.me/91…` links | — | Opens the phone or WhatsApp |
-- **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `STUDENT_ARCHIVED`: buttons disabled with a note.
+- **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. Collect and Add extra class are disabled while offline and while their request is pending. `AMOUNT_EXCEEDS_BALANCE`: refetch the balance and show the server message. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `STUDENT_ARCHIVED`: buttons disabled with a note.
 - **Validation** Reason trimmed, 5 to 200 characters. Date limited by the control.
 - **Motion** `M-press` on both buttons; `M-class-tick`; `M-course-complete`; `M-sheet`; `M-toast`.
 
@@ -229,8 +231,8 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-PAYMENT-FORM
 - **Purpose** Record one payment in under 15 seconds. **Roles** staff, super_admin.
-- **Data** `EP-STU-03` (for the balance), `EP-PAY-02`.
-- **Layout** Student name and code → "Balance ₹5,000" in Barlow Condensed 32 → amount field (number keypad, 32) with chips "Full balance" and "Half" → method: Cash · UPI · Bank · Other → reference (shown for UPI and Bank) → date (default today) → note → button "Save ₹3,000", 56 high.
+- **Data** `EP-STU-03` (for the balance), `EP-PAY-02`; the UPI QR: `EP-SET-01` (`payment_qr`) and `EP-SET-03`.
+- **Layout** Student name and code → "Balance ₹5,000" in Barlow Condensed 32 → amount field (number keypad, 32) with chips "Full balance" and "Half" → method: Cash · UPI · Bank · Other → with UPI and a QR set (BR-FEE-16), the QR picture 240 wide with "Scan to pay"; nothing when none is set → reference (shown for UPI and Bank) → date (default today) → note → button "Save ₹3,000", 56 high.
 - **Actions**
 
 | Action | Endpoint | Feedback |

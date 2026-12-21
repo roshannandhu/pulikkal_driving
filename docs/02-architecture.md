@@ -81,7 +81,7 @@ The complete dependency list of each app is in its own document: web in `07` and
 │           ├── dates.ts        todayIST, addDays, monthOf, formatDate
 │           ├── status.ts       paymentStatus (BR-FEE-08), classStatus (BR-CLS-09)
 │           ├── templates.ts    WhatsApp template renderer (BR-WA-21..23)
-│           ├── template-defaults.ts  the nine default Malayalam template bodies (06 §6)
+│           ├── template-defaults.ts  the ten default Malayalam template bodies (06 §6)
 │           ├── csv.ts          parseCSVText, autoMapHeaders, toCSV
 │           └── tokens.ts       colours, spacing, radii, durations for web and Android
 ├── apps/
@@ -178,7 +178,7 @@ request /api/...
   7 route handler   validates input with the shared Zod schema → calls the service
   8 service         business rules; builds one db.batch([...]) so all writes commit together,
                     including the audit row and any outbox row
-  9 response        mapped to the role's data shape (instructors never receive money fields)
+  9 response        mapped to the role's data shape (instructors receive no money fields except own students' balance and extra class fee, D-073)
 ```
 
 A `db.batch()` is one SQLite transaction: if any statement fails, none take effect. Every write operation that touches more than one row MUST be a single batch.

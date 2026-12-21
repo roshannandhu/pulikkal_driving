@@ -99,10 +99,12 @@ type Student = {
   safety: { state: 'attended' | 'invited' | 'none'; date: string | null };   // BR-SAF-08
   created_at: string; created_by_name: string }
 
-// Instructor (BR-STU-13). No money, notes, group or safety.
+// Instructor (BR-STU-13). No notes, group or safety. Money only as the balance and the fee of one
+// extra class of the student's licence class (D-073).
 type StudentLite = { id: number; code: string; name: string; whatsapp: string; alt_phone: string | null;
                      gender: 'male' | 'female' | null; licence_class: string; stage: string;
-                     test_date: string | null; classes: ClassProgress }
+                     test_date: string | null; classes: ClassProgress;
+                     balance_paise: number; extra_class_fee_paise: number }
 
 type StudentRow = Pick<Student, 'id'|'code'|'category'|'name'|'whatsapp'|'gender'|'licence_class'|'stage'|'test_date'
                                |'instructor'|'money'|'classes'|'wa_invalid'|'wa_blocked'|'status'|'enrol_date'>
@@ -110,7 +112,12 @@ type StudentRow = Pick<Student, 'id'|'code'|'category'|'name'|'whatsapp'|'gender
 type Payment = { id: number; kind: 'payment' | 'refund'; receipt_no: string; student: StudentRef;
                  amount_paise: number; method: Method; reference: string | null; note: string | null;
                  paid_on: string; opening: boolean; created_at: string; created_by_name: string;
-                 voided_at: string | null; voided_by_name: string | null; void_reason: string | null }
+                 voided_at: string | null; voided_by_name: string | null; void_reason: string | null;
+                 collected_by: Ref | null;        // the instructor who took it (BR-FEE-15)
+                 handed_over_on: string | null }  // cash taken by an instructor: the hand-over's received_on (BR-FEE-17)
+
+type CashHandover = { id: number; instructor: Ref; amount_paise: number; count: number; received_on: string;
+                      note: string | null; created_at: string; created_by_name: string }   // BR-FEE-17
 
 type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'opening'; delta: number;
                     class_date: string; instructor: Ref | null; note: string | null;
@@ -263,8 +270,9 @@ The response lists every sender in the central database, including ones the gate
 
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
-| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, safety_class, welcome, groups }`; an instructor receives only `profile` and `class_defaults` | 03 §3.1 |
+| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, safety_class, welcome, groups, payment_qr }`; an instructor receives only `profile`, `class_defaults` and `payment_qr` | 03 §3.1 |
 | EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after |
+| EP-SET-03 | `GET /api/settings/payment-qr` | SA ST IN | — | the picture of `settings.payment_qr`, `Cache-Control: private, max-age=300` | BR-FEE-16 (D-073). `NOT_FOUND` when none is set. Read only from the resolved branch's bucket |
 | EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests_soon: StudentRow[], activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03 |
 | EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04 |
 | EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07 |
@@ -328,11 +336,18 @@ Import values arrive as the text found in the file. Money is typed in rupees the
 **Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` `CONFIRM_REQUIRED` (`SAME_DAY_CLASS`) `FORBIDDEN` `VALIDATION`.
 **Rules** BR-CLS-01..10.
 
+### EP-CLS-03 · `POST /api/students/:id/extra-classes` · Idem
+**Roles** SA ST IN (own students; an instructor may not send `fee_per_class_paise`). D-073.
+**Body** `{ count: number /* 1 to 20 */, fee_per_class_paise?: number /* SA ST only; default: the licence class's extra_class_fee_paise */ }`
+**200** `{ progress: ClassProgress, added_fee_paise: number, balance_paise: number, message: MessageResult }`
+**Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` (the new total would pass 100) `FORBIDDEN` (another instructor's student, or an instructor sent `fee_per_class_paise`) `VALIDATION`.
+**Rules** BR-CLS-11, BR-WA-62.
+
 ## 10. Payments and dues (branch)
 
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
-| EP-PAY-01 | `GET /api/payments` | SA ST | `from, to, method, kind, voided (yes\|no\|all, default all), opening (yes\|no, default no), q, student_id` | list of `Payment` plus `totals: { received_paise, refunded_paise, voided_paise, count }` for the filter | Newest first |
+| EP-PAY-01 | `GET /api/payments` | SA ST | `from, to, method, kind, voided (yes\|no\|all, default all), opening (yes\|no, default no), q, student_id, collected_by_staff_id` | list of `Payment` plus `totals: { received_paise, refunded_paise, voided_paise, count }` for the filter | Newest first |
 | EP-PAY-02 | `POST /api/students/:id/payments` · Idem | SA ST | `{ amount_paise, method, reference?, note?, paid_on? }` | `{ payment: Payment, money: StudentMoney, message: MessageResult }` | BR-FEE-02..05, BR-WA-41 |
 | EP-PAY-03 | `POST /api/students/:id/refunds` · Idem | SA ST | `{ amount_paise, method, reason, reference?, paid_on? }` | same as EP-PAY-02 | BR-FEE-07, BR-WA-43 |
 | EP-PAY-04 | `GET /api/payments/:id` | SA ST | — | `{ payment: Payment, money: StudentMoney, branch: { name, address, phone }, student: Pick<Student,'code'\|'name'\|'category'\|'licence_class'\|'whatsapp'> }` | Everything the receipt page needs |
@@ -340,8 +355,12 @@ Import values arrive as the text found in the file. Money is typed in rupees the
 | EP-PAY-06 | `GET /api/dues` | SA ST | `category, group_id, test_within_days, q` | list of `StudentRow & { test_soon: boolean, overdue: boolean, last_reminded_on: string \| null }` plus `totals: { students, outstanding_paise }` | BR-FEE-14 |
 | EP-PAY-07 | `POST /api/students/:id/remind` · Idem | SA ST | — | `{ message: MessageResult \| "already_today" }` | BR-FEE-11, BR-FEE-13, BR-WA-45. `NO_BALANCE` |
 | EP-PAY-08 | `POST /api/dues/remind` · Idem | SA ST | `{ scope: "all" \| "group" \| "students", group_id?, student_ids?, dry_run: boolean }` | `Queued` (with `queued` = 0 on a dry run and `estimate.count` = what would be queued) | BR-FEE-12, BR-FEE-13, BR-WA-45 |
+| EP-PAY-09 | `POST /api/students/:id/collect` · Idem | IN (own students) | `{ amount_paise, method: "cash" \| "upi", reference? }` | `{ receipt_no, amount_paise, method, paid_on, balance_paise, message: MessageResult }` | BR-FEE-15, BR-WA-41 (D-073). `NOT_A_LEARNING_STUDENT`, `FORBIDDEN` for another instructor's student |
+| EP-PAY-10 | `GET /api/cash-with-instructors` | SA ST | — | `{ items: { instructor: Ref, amount_paise, count, payments: Payment[] }[], total_paise }` | BR-FEE-17. An instructor with nothing pending is left out |
+| EP-PAY-11 | `POST /api/cash-handovers` · Idem | SA ST | `{ instructor_staff_id, payment_ids: number[] /* 1 to 200 */, received_on?, note? }` | `{ handover: CashHandover }` | BR-FEE-17. `WRONG_STATUS` when a payment is not cash still with that instructor |
+| EP-PAY-12 | `GET /api/cash-handovers` | SA ST | `instructor_staff_id, from, to` | list of `CashHandover` | BR-FEE-17. Newest first |
 
-**Errors** for EP-PAY-02, 03, 05: `STUDENT_ARCHIVED` `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `BACKDATE_NOTE_REQUIRED` `ALREADY_VOIDED` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE`.
+**Errors** for EP-PAY-02, 03, 05, 09: `STUDENT_ARCHIVED` `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `BACKDATE_NOTE_REQUIRED` `ALREADY_VOIDED` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE`.
 
 ## 11. Groups (branch)
 
@@ -446,12 +465,12 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 | ID | Method and path | Roles | Body / query | 200 | Notes |
 |---|---|---|---|---|---|
-| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill`) | `{ key, mime, size_bytes }` | Max 5 MB. Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`. Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. `FILE_TOO_LARGE` `FILE_TYPE` |
+| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill` \| `payment_qr`) | `{ key, mime, size_bytes }` | Max 5 MB. Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`; `payment_qr` takes pictures only (BR-FEE-16). Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. `FILE_TOO_LARGE` `FILE_TYPE` |
 | EP-FILE-02 | `GET /api/files/*key` | SA ST | — | the file, `Cache-Control: private, max-age=300` | Served only from the resolved branch's bucket. `NOT_FOUND` |
 | EP-AUD-01 | `GET /api/audit` | SA | `from, to, action, entity, actor_id, q` | list of `AuditEntry` | The branch's full audit log |
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 6 settings and dashboard, 15 students, 2 classes, 8 payments, 8 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 11 WhatsApp, 3 files and audit: **104 endpoints**.
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 15 students, 3 classes, 12 payments, 8 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 11 WhatsApp, 3 files and audit: **110 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

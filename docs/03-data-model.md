@@ -185,7 +185,8 @@ Setting keys and their JSON shapes:
 |---|---|---|
 | `profile` | `{"name":"Pulikkal Motor Driving School","short_name":"Pulikkal","address":"","phone":""}` (`short_name` is used in WhatsApp group names) | staff, super_admin |
 | `class_defaults` | `{"total_classes":25,"hours_per_class":4}` | staff, super_admin |
-| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_licence_only_paise":350000,"fee_learning_paise":950000,"active":true}, …]` defaults below | staff, super_admin |
+| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_licence_only_paise":350000,"fee_learning_paise":950000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. `extra_class_fee_paise` is the fee for one extra class of a Learning student (BR-CLS-11, D-073) | staff, super_admin |
+| `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
 | `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
 | `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
@@ -193,13 +194,13 @@ Setting keys and their JSON shapes:
 
 Default `licence_classes` (fees are placeholders until the owner gives real ones):
 
-| code | label | Licence Only fee | Learning fee |
-|---|---|---|---|
-| `LMV` | LMV (Car) | ₹3,500 | ₹9,500 |
-| `MCWG` | MCWG (Two-wheeler) | ₹2,800 | ₹6,000 |
-| `LMV_MCWG` | LMV + MCWG | ₹4,500 | ₹10,500 |
-| `HEAVY` | Heavy / Transport | ₹6,500 | ₹14,000 |
-| `RENEWAL` | Renewal | ₹2,200 | not offered (`fee_learning_paise` = 0) |
+| code | label | Licence Only fee | Learning fee | Extra class fee |
+|---|---|---|---|---|
+| `LMV` | LMV (Car) | ₹3,500 | ₹9,500 | ₹500 |
+| `MCWG` | MCWG (Two-wheeler) | ₹2,800 | ₹6,000 | ₹300 |
+| `LMV_MCWG` | LMV + MCWG | ₹4,500 | ₹10,500 | ₹500 |
+| `HEAVY` | Heavy / Transport | ₹6,500 | ₹14,000 | ₹800 |
+| `RENEWAL` | Renewal | ₹2,200 | not offered (`fee_learning_paise` = 0) | ₹0 (no Learning) |
 
 Rules for setting values (checked by the API when a setting is saved):
 
@@ -213,7 +214,8 @@ Rules for setting values (checked by the API when a setting is saved):
 | `class_defaults.hours_per_class` | 1 to 12 |
 | `licence_classes[].code` | 2 to 12 capital letters, digits or underscores; unique; never changed once a student uses it |
 | `licence_classes[].label` | 2 to 40 characters |
-| `licence_classes[]` fees | 0 to 100,000,000 paise |
+| `licence_classes[]` fees, including `extra_class_fee_paise` | 0 to 100,000,000 paise |
+| `payment_qr.file_key` | `null`, or a key under `payment_qr/` in the branch's own bucket, uploaded with `EP-FILE-01` (`purpose: payment_qr`) |
 | `fee_reminder.days_before` | Whole numbers 0 to 30, at most 5 values, no repeats |
 | `fee_reminder.send_time`, reminder `time` | `HH:MM`, inside the sender's sending hours is recommended, not enforced |
 | `safety_class.default_name` | 2 to 60 characters |
@@ -346,15 +348,18 @@ CREATE TABLE payments (
   created_at      TEXT    NOT NULL,
   created_by      INTEGER NOT NULL,
   created_by_name TEXT    NOT NULL,
+  collected_by_staff_id INTEGER REFERENCES staff(id),   -- the instructor who took the fee (BR-FEE-15); NULL when the office recorded it
   voided_at       TEXT,
   voided_by       INTEGER,
   voided_by_name  TEXT,
   void_reason     TEXT,
-  CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+  CHECK ((voided_at IS NULL) = (void_reason IS NULL)),
+  CHECK (collected_by_staff_id IS NULL OR (kind = 'payment' AND opening = 0 AND method IN ('cash','upi')))
 );
 CREATE INDEX payments_student ON payments(student_id, id);
 CREATE INDEX payments_paid_on ON payments(paid_on, id);
 CREATE INDEX payments_voided  ON payments(voided_at) WHERE voided_at IS NOT NULL;
+CREATE INDEX payments_collected ON payments(collected_by_staff_id, id) WHERE collected_by_staff_id IS NOT NULL;
 ```
 
 Triggers (payments are never edited or deleted; the cache follows the ledger):
@@ -389,7 +394,8 @@ BEGIN
       OR NEW.receipt_no <> OLD.receipt_no OR NEW.amount_paise <> OLD.amount_paise
       OR NEW.method <> OLD.method OR NEW.paid_on <> OLD.paid_on OR NEW.opening <> OLD.opening
       OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by
-      OR NEW.reference IS NOT OLD.reference OR NEW.note IS NOT OLD.note;
+      OR NEW.reference IS NOT OLD.reference OR NEW.note IS NOT OLD.note
+      OR NEW.collected_by_staff_id IS NOT OLD.collected_by_staff_id;
   SELECT RAISE(ABORT, 'VOID_WOULD_GO_NEGATIVE')
    WHERE OLD.kind = 'payment'
      AND (SELECT paid_paise FROM students WHERE id = OLD.student_id) < OLD.amount_paise;
@@ -411,6 +417,44 @@ BEGIN SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE'); END;
 ```
 
 The only update a payment row ever receives is the one that sets the four `void…` columns once.
+
+Cash hand-overs (BR-FEE-17, D-073). A cash payment with `collected_by_staff_id` set, not cancelled, and with no `cash_handover_items` row is "with the instructor". A hand-over is a new row; the payment rows are never touched:
+
+```sql
+CREATE TABLE cash_handovers (
+  id                  INTEGER PRIMARY KEY,
+  uid                 TEXT    NOT NULL UNIQUE,
+  instructor_staff_id INTEGER NOT NULL REFERENCES staff(id),
+  amount_paise        INTEGER NOT NULL CHECK (amount_paise > 0),   -- the sum of its payments
+  received_on         TEXT    NOT NULL,                             -- business date the office received the cash
+  note                TEXT,
+  created_at          TEXT    NOT NULL,
+  created_by          INTEGER NOT NULL,
+  created_by_name     TEXT    NOT NULL
+);
+CREATE INDEX cash_handovers_instructor ON cash_handovers(instructor_staff_id, id);
+
+CREATE TABLE cash_handover_items (
+  handover_id INTEGER NOT NULL REFERENCES cash_handovers(id),
+  payment_id  INTEGER NOT NULL UNIQUE REFERENCES payments(id),   -- a payment is handed over once
+  PRIMARY KEY (handover_id, payment_id)
+);
+
+CREATE TRIGGER cash_handover_items_guard BEFORE INSERT ON cash_handover_items
+BEGIN
+  SELECT RAISE(ABORT, 'WRONG_STATUS')
+   WHERE NOT EXISTS (SELECT 1 FROM payments p, cash_handovers h
+                      WHERE p.id = NEW.payment_id AND h.id = NEW.handover_id
+                        AND p.method = 'cash' AND p.voided_at IS NULL
+                        AND p.collected_by_staff_id = h.instructor_staff_id);
+END;
+CREATE TRIGGER cash_handovers_no_update BEFORE UPDATE ON cash_handovers BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
+CREATE TRIGGER cash_handovers_no_delete BEFORE DELETE ON cash_handovers BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
+CREATE TRIGGER cash_handover_items_no_update BEFORE UPDATE ON cash_handover_items BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
+CREATE TRIGGER cash_handover_items_no_delete BEFORE DELETE ON cash_handover_items BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
+```
+
+The API writes the hand-over row, its items and the audit row in one batch, with `amount_paise` equal to the sum of the items' payments.
 
 ### 3.5 Class log
 
@@ -605,7 +649,8 @@ Salary, advance and bonus payments are rows of `transactions` in the system cate
 CREATE TABLE wa_templates (
   kind            TEXT PRIMARY KEY
                   CHECK (kind IN ('welcome','payment_received','payment_cancelled','refund_issued','fee_reminder',
-                                  'group_invite','safety_class_reminder','safety_class_changed','safety_class_cancelled')),
+                                  'group_invite','safety_class_reminder','safety_class_changed','safety_class_cancelled',
+                                  'extra_classes')),
   body            TEXT    NOT NULL,
   enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
   updated_at      TEXT    NOT NULL,
@@ -679,9 +724,9 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABO
 | Table | Rows |
 |---|---|
 | `counters` | `('student', 0)`, `('receipt', 0)` |
-| `settings` | The seven keys in section 3.1 with their defaults; `profile.name` set per branch |
+| `settings` | The eight keys in section 3.1 with their defaults; `profile.name` set per branch |
 | `expense_categories` | Expense: Salary (`salary`), Petrol (`petrol`), Vehicle maintenance, Rent, Electricity, Office expenses, Insurance, RTO and government fees, Marketing, Other expense. Income: Other income |
-| `wa_templates` | The nine kinds with the Malayalam default bodies from `06`, section 6, all enabled |
+| `wa_templates` | The ten kinds with the Malayalam default bodies from `06`, section 6, all enabled |
 
 ## 5. Generated identifiers
 

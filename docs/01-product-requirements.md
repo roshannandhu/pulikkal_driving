@@ -15,7 +15,7 @@ Pulikkal Motor Driving School (since 2011) runs two branches. Today student reco
 |---|---|---|---|
 | Super Admin (`super_admin`) | Owner | Web, `.exe`, Android | Everything in both branches; users; WhatsApp numbers, templates, limits |
 | Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money |
-| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class. No fees, no money, no other students |
+| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; add extra classes at the set fee; record a fee they take in cash or by UPI (D-073). No other money, no other students |
 
 Students do not log in. They only receive WhatsApp messages.
 
@@ -27,8 +27,8 @@ Exact permissions: `12-security-and-permissions.md`.
 |---|---|---|
 | M1 | Sign-in and branches | Google sign-in button; a login page per branch; Super Admin switches between branches |
 | M2 | Students | Two types (Licence Only, Learning); single and bulk add; profile; documents; licence stages; learner's test passed; test date; archive |
-| M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; full history |
-| M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders |
+| M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
+| M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
 | M5 | Groups | Batch periods that create a male and a female WhatsApp group; placement after the learner's test; invite links |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income |
@@ -70,6 +70,9 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S10 | I pay a salary or an advance and see what is still pending for each staff member | `BR-SAL-01..06`, `SCR-STAFF` |
 | US-S11 | I see this month's income, expenses and net for my branch | `BR-DSH-01..06`, `SCR-DASH` |
 | US-S12 | I print or share a receipt | `SCR-RECEIPT` |
+| US-S13 | When a student wants more classes, at joining or after the last class, I add them and their fee is added at the set fee per class, which I can change for that student; the student is told | `BR-CLS-11`, `SCR-STUDENT-PROFILE` |
+| US-S14 | I see the cash each instructor has taken and not yet handed in, and I mark it received when they give it to me | `BR-FEE-17`, `SCR-PAYMENTS` |
+| US-S15 | I upload our UPI QR picture once, and it is shown whenever someone takes a fee by UPI | `BR-FEE-16`, `SCR-SETTINGS` |
 
 ### 4.3 Instructor
 
@@ -78,6 +81,8 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-I1 | I see only my students with their class count | `BR-STU-13`, `MOB-MY-STUDENTS` |
 | US-I2 | After a class I tap +1 once and it is saved with my name and the time | `BR-CLS-02`, `MOB-CLASS-TAP` |
 | US-I3 | If I tapped by mistake I reduce by one and give a reason | `BR-CLS-04` |
+| US-I4 | When a student pays me in cash or by UPI, I record it and the student gets the WhatsApp receipt | `BR-FEE-15`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee | `BR-CLS-11`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 
 ## 5. Requirements that apply everywhere
 

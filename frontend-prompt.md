@@ -1551,7 +1551,7 @@ content-writer (P1-T18)
 isolation-and-money-reviewer
 - X-Branch is taken only from the URL slug. No request body or query names a branch.
 - Every branch query key starts ['b', slug, …]. The cache is cleared on branch switch and on sign-out.
-- As instructor: no amount, note, document or message on any reachable screen or in any answer.
+- As instructor: no note, document or message on any reachable screen or in any answer, and no amount except each own student's balance and extra class fee and the receipt of a fee they record (D-073).
 - No component adds, subtracts or derives money, balances or statuses: search apps/web for arithmetic
   on fields ending _paise outside packages/shared helpers.
 - Every money, class and message action sends an Idempotency-Key and cannot be submitted twice.
@@ -1738,7 +1738,7 @@ and 3, BR-STU-02 to 07, BR-FEE-11 to 14 · docs/08 sections 4.2 to 4.4 and 8 · 
 BUILD, IN DETAIL (each screen exactly as its section of docs/10)
 MOB-MY-STUDENTS (P7-T05) · instructor
 - Four small stats, a search that filters the loaded list in memory, rows with a ring showing
-  completed / total. Not completed first, then by name. Nothing with money is requested.
+  completed / total. Not completed first, then by name. The only money requested is each student's balance and extra class fee (D-073).
 MOB-CLASS-TAP (P7-T05) · instructor for own students, staff, owner
 - The large ring with the count, the hours line, the date choice (chips Today and Yesterday for an
   instructor; a date field for staff), the +1 button (full width, at least the height docs/10 gives),
@@ -1783,7 +1783,7 @@ CHECKS
   and phone; add a Learning student with a first payment, with the keyboard never hiding the field
   being typed; the profile matches the web app for the same student; a double tap on Save gives one
   payment; the receipt is offered to share; Remind twice shows "already today" the second time; the instructor
-  sees only own students and no amount; +1 moves the ring with a vibration, −1 asks for a reason.
+  sees only own students and no amount but their balances (D-073); +1 moves the ring with a vibration, −1 asks for a reason.
 - Time the flow "open the app → find a student → +1 saved" three times. Report the times; the target
   is under 10 seconds.
 - Every failure text of each screen seen with "fail next" in the mock controls; loading, empty and
@@ -1953,7 +1953,7 @@ responsive-checker (P7-T15)
   table (screen × size × font × role), and a clear line on what was seen on a real phone, on an
   emulator, or not at all.
 isolation-and-money-reviewer
-- As instructor: no amount on any screen; no field ending _paise in any answer; only own students.
+- As instructor: no amount on any screen and no field ending _paise in any answer, except each own student's balance and extra class fee and the answer of EP-PAY-09 (D-073); only own students.
 - As staff of one branch: only that branch after sign-in; a request sent with the other branch's slug
   in X-Branch is refused with BRANCH_FORBIDDEN.
 - The token is kept only in secure storage, and "Sign out" removes it.
@@ -4277,6 +4277,151 @@ Done when: `docs/reports/frontend-F14.md` exists with the test counts, the cover
 Commit: `P1-T18, P8-T02 to P8-T04: stage F14 checked and marked`
 <!-- END STEP F14-S09 -->
 
+### Stage F14B · Instructor fees, extra classes and the branch UPI QR (D-073)
+
+Tasks: P3-T17, P3-T21, P3-T22. The decision is D-073 in `docs/16-decisions-log.md`. Every screen of this stage already exists: the steps add controls to them. This stage may run while F14 waits for the architect (`docs/14-build-plan.md` section 16, the note on F14B). Run its steps by their IDs, for example `/step F14B-S01`: `/step next` stops at the blocked F14 steps.
+
+<!-- STEP F14B-S01 -->
+#### F14B-S01 · Schemas, client functions, money helper and permission rows (D-073)
+Recipe: R-SCHEMA · Role: `contracts-builder` · Task: P3-T17 (part 1 of 2)
+Read only: `docs/16-decisions-log.md` the row `D-073` · `docs/05-api-reference.md`: in `## 3.` the types `StudentLite`, `Payment`, `CashHandover`; in `## 7.` the rows `EP-SET-01` and `EP-SET-03`; in `## 9.` the block `EP-CLS-03`; in `## 10.` the rows `EP-PAY-01` and `EP-PAY-09` to `EP-PAY-12`; in `## 17.` the row `EP-FILE-01` · `docs/03-data-model.md` `### 3.1`: the rows `licence_classes` and `payment_qr` of the settings table and of the rules table · `docs/06-whatsapp-automation.md` `### 5.1 Kinds`, `### 5.2 Variables`, and in `## 6.` the block `extra_classes` · `docs/09-web-app-screens.md` in `### SCR-WA-TEMPLATES` the table of kinds.
+Build:
+- `schemas/students.ts`: `studentLiteSchema` gains `balance_paise` and `extra_class_fee_paise` (whole numbers, 0 or more).
+- `schemas/payments.ts`: `paymentSchema` gains `collected_by` (a `Ref` or null) and `handed_over_on` (a date or null); `cashHandoverSchema`; the query of EP-PAY-01 gains `collected_by_staff_id`; the request and answer of EP-PAY-09 (method `cash` or `upi` only; the schema refuses `paid_on` and `note`); the answer of EP-PAY-10; the request and answer of EP-PAY-11 (`payment_ids` 1 to 200); the query and answer of EP-PAY-12.
+- `schemas/classes.ts`: the request and answer of EP-CLS-03 (`count` 1 to 20; `fee_per_class_paise` optional, 0 to 100,000,000).
+- `schemas/settings.ts`: each licence class gains `extra_class_fee_paise`; the key `payment_qr` with `{ file_key: string | null }`; an instructor's answer of EP-SET-01 has `profile`, `class_defaults` and `payment_qr`.
+- `schemas/files.ts`: the upload `purpose` gains `payment_qr`.
+- `money.ts`: `extraClassesSummary({ count, feePerClassPaise, balancePaise, totalClasses })` returning `{ addedFeePaise, newBalancePaise, newTotalClasses }`, so no screen works out paise itself.
+- `permissions.ts`: rows `EP-SET-03` (SA ST IN), `EP-CLS-03` (SA ST IN), `EP-PAY-09` (IN), `EP-PAY-10`, `EP-PAY-11`, `EP-PAY-12` (SA ST); staff and the Super Admin may write the setting key `payment_qr`.
+- `template-defaults.ts` and `templates.ts`: the kind `extra_classes` with the body of `docs/06` section 6, copied exactly, and its variables `{extra_classes}`, `{extra_fee}`, `{total_classes}`; `{extra_fee}` renders empty when it is 0.
+- `client.ts`: `epSet03` (answers a Blob), `epCls03`, `epPay09` to `epPay12`.
+- So that the workspace still builds before step F14B-S02: add the six new IDs to `NOT_YET_IMPLEMENTED` in `packages/mock-api/src/mock-api.test.ts`; add the label "Extra classes added" and the line "Extra classes are added." to the two maps in `apps/web/src/features/whatsapp/labels.ts` (as `web-builder`); and wherever `pnpm typecheck` fails only because an object of a changed shape lacks a new field (mock routes, test fixtures), add the field with a neutral value: `balance_paise: 0`, `extra_class_fee_paise: 0`, `collected_by: null`, `handed_over_on: null`. List each such file in the report.
+Files: change `packages/shared/src/schemas/students.ts`, `payments.ts`, `classes.ts`, `settings.ts`, `files.ts` and their test files, `money.ts`, `money.test.ts`, `permissions.ts`, `permissions.test.ts`, `template-defaults.ts`, `templates.ts` and their test files, `types.ts`, `index.ts`, `client.ts`, `client.test.ts` · `packages/mock-api/src/mock-api.test.ts` · `apps/web/src/features/whatsapp/labels.ts` · the files the typecheck names.
+Imitate: the rows and schemas already in the same files (`EP-PAY-02` for a request with a key, `EP-FILE-02` for an answer that is a file).
+Left out: mock routes (step F14B-S02); screens (steps F14B-S03 to S06).
+Tests: as recipe R-SCHEMA point 7. Also: EP-PAY-09 refuses `method: "bank"` and a `paid_on` field; EP-CLS-03 refuses `count` 0 and 21; `extraClassesSummary` for 2 classes at ₹500 with balance ₹5,500 and total 25 gives ₹1,000, ₹6,500 and 27; the `extra_classes` body rendered with `extra_fee` 0 has no fee line; `permissions.ts` has 110 rows.
+Done when: `pnpm test` and `pnpm typecheck` pass.
+Commit: `P3-T17: schemas, client and permissions for instructor fees and extra classes`
+<!-- END STEP F14B-S01 -->
+
+<!-- STEP F14B-S02 -->
+#### F14B-S02 · Mock: fees taken by instructors, cash hand-overs, extra classes, the UPI QR
+Recipe: R-MOCK · Role: `contracts-builder` · Task: P3-T17 (part 2 of 2)
+Read only: `docs/04-business-rules.md` the rows `BR-STU-13`, `BR-CLS-11`, `BR-FEE-15`, `BR-FEE-16`, `BR-FEE-17` · `docs/05-api-reference.md` the rows and blocks named in step F14B-S01 · `docs/17-frontend-first.md` section 2.2 step 7, section 2.3 rule 1, and section 2.5 the rows "Fees taken by instructors" and "UPI QR" · `docs/03-data-model.md` the default licence classes table (column "Extra class fee").
+Build:
+- Settings in every data set: each licence class gets its `extra_class_fee_paise` from the defaults table; `payment_qr` is `{ "file_key": null }`, except in `demo` for `pulikkal`, where it names a sample picture kept in the store.
+- The instructor's `StudentLite` (EP-STU-01 and EP-DASH-02 for an instructor): `balance_paise` = fee − paid; `extra_class_fee_paise` from the student's licence class.
+- `routes/payments.ts`: every `Payment` carries `collected_by` and `handed_over_on`. EP-PAY-09: an own Learning student only (`403 FORBIDDEN` for another instructor's student); a new payment with the next receipt number, `paid_on` today, `collected_by_staff_id` = the instructor, a `payment_received` message, the answer of `docs/05`. EP-PAY-10: the instructors' cash payments that are not cancelled and not handed over, grouped by instructor. EP-PAY-11: a hand-over with its items; its payments get `handed_over_on`. EP-PAY-12: the hand-overs, newest first, with the filters. EP-PAY-01: the `collected_by_staff_id` filter.
+- `routes/classes.ts`: EP-CLS-03 raises `total_classes` and the fee, queues an `extra_classes` message rendered with `template-defaults.ts`, and answers as `docs/05`. An instructor sending `fee_per_class_paise` gets `403 FORBIDDEN`.
+- `routes/settings.ts`: EP-SET-03 answers the picture, or `404 NOT_FOUND` when `file_key` is null (the sample may be a small built-in PNG); EP-SET-02 saves `payment_qr`; EP-SET-01 gives an instructor `payment_qr` too.
+- `routes/files.ts`: EP-FILE-01 takes `purpose: payment_qr` for pictures.
+- The `demo` rows of `docs/17` section 2.5: three collections by Arun (one handed over), and the QR in `pulikkal` only.
+Files: change `packages/mock-api/src/seed.ts`, `store.ts`, `routes/payments.ts`, `routes/classes.ts`, `routes/settings.ts`, `routes/files.ts`, `routes/students.ts`, `routes/dashboard.ts`, their test files, `mock-api.test.ts` (remove the six IDs from `NOT_YET_IMPLEMENTED`), and any other file of `packages/mock-api/src` that builds these shapes.
+Imitate: EP-PAY-02 in `packages/mock-api/src/routes/payments.ts` (a new payment with its message).
+Left out: rule refusals the mock does not enforce (`docs/17` section 2.3 rule 1): `AMOUNT_EXCEEDS_BALANCE`, `WRONG_STATUS` and `CLASS_COUNT_OUT_OF_RANGE` reach the screens only through "fail next".
+Tests: T-MOCK-01 for the six new routes in the three data sets. In `seed`: Arun collects ₹2,000 in cash from A02, then A02's balance is 3,000 and one `payment_received` message is queued; EP-PAY-10 lists Arun with ₹2,000 and 1 receipt; EP-PAY-11 with that payment empties EP-PAY-10 and sets its `handed_over_on`; a UPI collection never appears in EP-PAY-10; EP-CLS-03 with 2 for A04 gives total 27 and fee 10,500; as Arun, EP-PAY-09 for A07 gives 403; EP-SET-03 gives 404 in `seed` and a picture in `demo` for `pulikkal`.
+Done when: `pnpm --filter @pulikkal/mock-api test` and `pnpm typecheck` pass; `NOT_YET_IMPLEMENTED` is empty again.
+Commit: `P3-T17: mock routes for instructor fees, hand-overs, extra classes and the UPI QR`
+<!-- END STEP F14B-S02 -->
+
+<!-- STEP F14B-S03 -->
+#### F14B-S03 · Instructor screens: "Collect" and "Add extra class"
+Recipe: R-EXTEND · Role: `web-builder` · Task: P3-T21
+Read only: `docs/09-web-app-screens.md` `### SCR-MY-STUDENTS`: the card's balance line, "Add extra class" in the place of "+1 class", the drawer's two buttons, the rows "Collect → Save" and "Add extra class → Add", and the validation table · `### SCR-DASH-INSTRUCTOR` its "Actions" line · in `## 2.` the invalidation rows for EP-PAY-09 and EP-CLS-03 · `docs/04-business-rules.md` the rows `BR-FEE-15` and `BR-CLS-11`.
+Build:
+- `MyStudentCard`: the line "Balance ₹…" when `balance_paise` is above 0 (`formatINR`); for a completed student, the button "Add extra class" (primary, lg) instead of the disabled "+1 class".
+- `MyStudentDrawer`: the balance, then "Collect" (primary, hidden at balance 0) and "Add extra class" (secondary).
+- `features/settings/components/PaymentQr.tsx` with a hook `usePaymentQr` in `features/settings/api.ts`: reads EP-SET-01, fetches EP-SET-03 only when `payment_qr.file_key` is set, shows the picture with the caption "Scan to pay", and shows nothing on 404 or when none is set. Step F14B-S04 reuses it.
+- `features/classes/components/collect.dialog.tsx`: the fields and texts of the row "Collect → Save"; Cash / UPI; with UPI, `PaymentQr` and the optional reference; "Balance after" with `balanceAfter` from `@pulikkal/shared`; the key through `sendWithKey` of `lib/idempotency.ts`, one per opening; the message line of SCR-PAYMENT-FORM (reuse the function the payment form uses).
+- `features/classes/components/extra-class.dialog.tsx`: Number of classes 1 to 20 (default 1) and the line of the row "Add extra class → Add", with the amounts from `extraClassesSummary`; `sendWithKey`.
+- Hooks `useCollectFee` (EP-PAY-09) and `useAddExtraClasses` (EP-CLS-03) in `features/classes/api.ts`, with the invalidations of `docs/09` section 2. Add `cash` to `lib/query-keys.ts`.
+- SCR-DASH-INSTRUCTOR shows the same cards, so it gets the controls with no other change: check it.
+- `e2e/flows/t-e2e-05.spec.ts`: the check `not.toContain('₹')` becomes "every `₹` on the page is inside a "Balance ₹…" line" (`docs/13` T-E2E-05 changed with D-073).
+- `features/dashboard/pages/dash-instructor.page.test.tsx` checks `not.toContain('₹')`. D-073 changed the document, so this one existing assertion may change (an exception to recipe R-EXTEND point 5): every `₹` must sit in a "Balance ₹…" line, and `_paise` must still never appear as text. Change nothing else in that test.
+Files: change `apps/web/src/features/classes/components/MyStudentCard.tsx`, `MyStudentDrawer.tsx`, `features/classes/api.ts`, `features/classes/pages/my-students.page.tsx` (only if the dialogs open from the page), `features/settings/api.ts`, `lib/query-keys.ts`, `features/dashboard/pages/dash-instructor.page.test.tsx` (the one assertion above), `e2e/flows/t-e2e-05.spec.ts`, and their test files · create `features/settings/components/PaymentQr.tsx`, `features/classes/components/collect.dialog.tsx`, `extra-class.dialog.tsx`, and a test file for each.
+Imitate: `features/payments/components/payment-form.dialog.tsx` (amount, chip, method, message line) and `features/classes/components/reduce-class.dialog.tsx` (a small dialog opened from a card).
+Left out: everything for staff (steps F14B-S04 to S06).
+Tests: the Collect dialog shows the QR only when one is set; "Full balance" fills the balance; a second "Save" after no answer sends the same key (spy on `fetch` as `payment-form.dialog.test.tsx` does); a completed student's card shows "Add extra class"; for count 2 at ₹500 the line reads "₹500 per class · ₹1,000 will be added to the fee · new total 27 classes".
+Done when: `pnpm test`, `pnpm lint` and `pnpm typecheck` pass; `pnpm e2e:mock --grep "SCR-MY-STUDENTS|SCR-DASH-INSTRUCTOR|T-E2E-05"` passes.
+Commit: `P3-T21: instructor collect and extra class`
+<!-- END STEP F14B-S03 -->
+
+<!-- STEP F14B-S04 -->
+#### F14B-S04 · Settings: the extra class fee and the UPI QR card; the QR on the payment form
+Recipe: R-EXTEND · Role: `web-builder` · Task: P3-T22 (part 1 of 3)
+Read only: `docs/09-web-app-screens.md` `### SCR-SETTINGS`: the third card's new column, the fourth card, the rows "Upload / Replace (UPI QR)" and "Remove (UPI QR)" · `### SCR-PAYMENT-FORM` the sentence that starts "With UPI chosen" · `docs/04-business-rules.md` the row `BR-FEE-16` · `docs/03-data-model.md` the rules row `payment_qr.file_key`.
+Build:
+- SCR-SETTINGS, card 3: the column "Extra class fee" (CMP-MoneyField), saved with the rest of `licence_classes`; on a phone, one more field on each class's card.
+- SCR-SETTINGS, card 4 "UPI QR code": `PaymentQr` (240 px) or the empty text; "Upload" ("Replace" when set): reduce the picture to 1600 px with the helper the document upload uses, EP-FILE-01 with `purpose: "payment_qr"`, then EP-SET-02 `payment_qr` with `{ file_key }`; "Remove" with its confirm text, then `{ file_key: null }`; the toasts and the two file texts of `docs/09`.
+- SCR-PAYMENT-FORM: with UPI chosen, `PaymentQr` (220 px) under the method; nothing with the other methods or when none is set.
+Files: change `apps/web/src/features/settings/pages/settings.page.tsx`, `features/settings/api.ts`, `features/payments/components/payment-form.dialog.tsx`, and their test files.
+Imitate: the document upload in `features/students/pages/student-profile.page.tsx` (picture reduction, then EP-FILE-01).
+Left out: the profile, the payments list and staff detail (steps F14B-S05 and S06).
+Tests: card 4 shows the empty text when no QR is set and the picture when one is; "Remove" asks first, then saves `null`; the payment form shows the QR only with UPI and only when one is set; a PDF chosen for the QR shows "Use a picture (JPG, PNG, WebP)."
+Done when: `pnpm test`, `pnpm lint` and `pnpm typecheck` pass; `pnpm e2e:mock --grep "SCR-SETTINGS|SCR-PAYMENT-FORM"` passes.
+Commit: `P3-T22: extra class fee and UPI QR in settings; QR on the payment form`
+<!-- END STEP F14B-S04 -->
+
+<!-- STEP F14B-S05 -->
+#### F14B-S05 · Profile: "Add extra classes" and "Collected by"
+Recipe: R-EXTEND · Role: `web-builder` · Task: P3-T22 (part 2 of 3)
+Read only: `docs/09-web-app-screens.md` `### SCR-STUDENT-PROFILE`: the Data line, the Classes tab line, the row "Add extra classes → Add", the three new validation rows, and the Payments tab line ("Recorded by") · `docs/04-business-rules.md` the row `BR-CLS-11`.
+Build:
+- Classes tab: the secondary button "Add extra classes" before "Correction"; a dialog `add-extra-classes.dialog.tsx` with Number of classes (1 to 20, default 1), Fee per class (CMP-MoneyField, starting at the student's licence class's `extra_class_fee_paise` from EP-SET-01, may be changed), and the line of `docs/09` with the amounts from `extraClassesSummary`; it sends `{ count, fee_per_class_paise }` with `useAddExtraClasses` of step F14B-S03 and `sendWithKey`.
+- Payments tab: "Recorded by" reads "Collected by {name}" when `collected_by` is set; for a cash collection, the badge "With instructor" while `handed_over_on` is null, else "Handed in {date}". Put this in one small component, because step F14B-S06 reuses it on the payments list.
+Files: change `apps/web/src/features/classes/components/ClassesTab.tsx`, the component that draws the Payments tab rows (`features/payments/components/PaymentsTable.tsx`, or `features/students/pages/student-profile.page.tsx` if the tab draws its own rows), and their test files · create `features/classes/components/add-extra-classes.dialog.tsx` and its test.
+Imitate: `features/classes/components/change-total.dialog.tsx`.
+Left out: the payments list and staff detail (step F14B-S06).
+Tests: the dialog starts at the licence class's fee; changing the fee changes the line; it sends `fee_per_class_paise`; the row of a collection shows "Collected by Arun" and "With instructor".
+Done when: `pnpm test`, `pnpm lint` and `pnpm typecheck` pass; `pnpm e2e:mock --grep SCR-STUDENT-PROFILE` passes.
+Commit: `P3-T22: add extra classes on the student profile`
+<!-- END STEP F14B-S05 -->
+
+<!-- STEP F14B-S06 -->
+#### F14B-S06 · Payments: "Cash with instructors" and "Mark received"; staff detail: "Cash handed in"
+Recipe: R-EXTEND · Role: `web-builder` · Task: P3-T22 (part 3 of 3)
+Read only: `docs/09-web-app-screens.md` `### SCR-PAYMENTS`: Purpose, Data, the cash card, the filter "Collected by", the row "Mark received → Save", the two new validation rows, and the phone layout sentence on the cash card · `### SCR-STAFF-DETAIL`: Data and the card "Cash handed in" · `docs/04-business-rules.md` the row `BR-FEE-17`.
+Build:
+- SCR-PAYMENTS: the card "Cash with instructors" from EP-PAY-10, shown only when it has items; "Mark received" opens `mark-received.dialog.tsx` (the receipts with checkboxes, all ticked; Received on; Note; the total line; the button "Mark ₹… received"; `sendWithKey`; on `WRONG_STATUS` its text and a refetch); the filter "Collected by" (`collected_by_staff_id`; instructors from EP-STF-01 with `instructors=1`); in the rows, the "Collected by" component of step F14B-S05.
+- SCR-STAFF-DETAIL, for an instructor: the card "Cash handed in" with the line "With {name} now: ₹…" (EP-PAY-10) and the hand-overs (EP-PAY-12 with `instructor_staff_id`); the empty text.
+- Hooks `useCashWithInstructors`, `useMarkCashReceived`, `useCashHandovers` in `features/payments/api.ts`, with the invalidations of `docs/09` section 2. The total line adds the ticked amounts with a helper in `packages/shared/src/money.ts` (add `sumPaise(list)` with a test if none exists, acting as `contracts-builder`).
+Files: change `apps/web/src/features/payments/pages/payments.page.tsx`, `features/payments/api.ts`, `features/payments/components/PaymentsTable.tsx`, `features/staff/pages/staff-detail.page.tsx`, and their test files · create `features/payments/components/mark-received.dialog.tsx` and its test.
+Imitate: `features/payments/components/remind-many.dialog.tsx` (a list with checkboxes in a dialog).
+Left out: nothing of D-073 on the web remains after this step.
+Tests: the card is hidden when EP-PAY-10 is empty; unticking a receipt lowers the total; saving sends the ticked IDs only; `WRONG_STATUS` shows its text; the staff detail card lists a hand-over.
+Done when: `pnpm test`, `pnpm lint` and `pnpm typecheck` pass; `pnpm e2e:mock --grep "SCR-PAYMENTS|SCR-STAFF-DETAIL"` passes.
+Commit: `P3-T22: cash with instructors and hand-overs`
+<!-- END STEP F14B-S06 -->
+
+<!-- STEP F14B-S07 -->
+#### F14B-S07 · End-to-end flow T-E2E-15 and the screen check
+Recipe: R-E2E · Role: `qa-tester` · Task: P3-T21, P3-T22 (acceptance)
+Read only: `docs/13-testing-and-qa.md` section 10, the rows `T-E2E-05` and `T-E2E-15` · `e2e/flows/users.ts` · `e2e/screens.ts`.
+Build:
+- `e2e/flows/t-e2e-15.spec.ts`: the flow of `docs/13` T-E2E-15 on data `seed`. Change from Arun to Priya with `switchUser` of `e2e/flows/users.ts`.
+- `e2e/screens.ts`: an entry for SCR-SETTINGS as `staff.a@test` on data `demo`, so the QR card is seen with its picture; and an entry for any new dialog that opens from an address.
+Files: create `e2e/flows/t-e2e-15.spec.ts` · change `e2e/screens.ts`.
+Imitate: `e2e/flows/t-e2e-14.spec.ts` (two people in one flow).
+Tests: the flow at three widths.
+Done when: `pnpm e2e:mock --grep "T-E2E-05|T-E2E-15"` passes at 360, 768 and 1280 px, and the whole `pnpm e2e:mock` has no new failure. T-E2E-06 still fails until F14-Q-01 is answered: that is known, not new.
+Commit: `P3-T21, P3-T22: end-to-end flow T-E2E-15`
+<!-- END STEP F14B-S07 -->
+
+<!-- STEP F14B-S08 -->
+#### F14B-S08 · Check stage F14B, write its report, mark its tasks
+Recipe: R-CHECK · Role: `orchestrator` · Task: P3-T17, P3-T21, P3-T22
+Read only: as recipe R-CHECK says, for stage F14B. This stage has no block in Part A: use the checks on this card in place of a Part A "CHECKS" block, and copy no "Look at it yourself" list; write your own in "Nobody has looked yet".
+Checkers to write a section for: `responsive-checker`, `isolation-and-money-reviewer`, `code-reviewer`.
+Extra checks for this stage:
+- `isolation-and-money-reviewer`: answer `docs/12-security-and-permissions.md` section 12, questions 3, 4 and 11, for the mock and the web app. In the mock, as `instructor.a@test`: EP-PAY-09 and EP-CLS-03 for A07 answer 403; EP-CLS-03 with `fee_per_class_paise` answers 403; EP-PAY-01, 10, 11 and 12 answer 403; EP-STU-01 items have exactly the `StudentLite` keys.
+- `git grep -nE "_paise\s*[-+*/]|[-+*/]\s*[A-Za-z_.]*_paise" -- apps/web/src` finds nothing new.
+- `git grep -n "createIdempotencyKey()" -- apps/web/src` finds only `lib/idempotency.ts` and `features/students/pages/bulk-import.page.tsx`: every new dialog sends its key through `sendWithKey`.
+- The texts of the new controls equal `docs/09` word for word (the rows named in steps F14B-S03 to S06).
+Marks, when no `must fix` is open: `P3-T17` → `[x]`; `P3-T21` and `P3-T22` → `[m]`.
+Done when: `docs/reports/frontend-F14B.md` exists with the three checker sections; the three tasks are marked.
+Commit: `P3-T17, P3-T21, P3-T22: stage F14B checked and marked`
+<!-- END STEP F14B-S08 -->
+
 ### Stage F15 · Android: set-up, component kit, sign-in and navigation
 
 Tasks: P7-T01, P7-T03, P7-T02, P7-T04. The app runs in Expo Go in mock mode. This tool cannot see a phone: after every Android step the owner opens the app in Expo Go and looks. Before starting: Expo Go on the phone, phone and computer on the same Wi-Fi.
@@ -4410,25 +4555,27 @@ Tasks: P7-T05, P7-T06, P7-T07, P7-T08, P7-T09. The instructor's flow comes first
 #### F16-S01 · MOB-MY-STUDENTS
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T05 (part 1 of 2)
 Read only: `docs/10-mobile-app.md` `### MOB-MY-STUDENTS` · `docs/05-api-reference.md` `### EP-STU-01`, row `EP-DASH-02` · `docs/13-testing-and-qa.md` section 9, step 9.
-Build, at `app/(instructor)/(tabs)/index.tsx`: four small figures; a search box that filters the loaded list in memory; rows with a ring showing completed of total. Not completed first, then by name. Tapping a row opens `app/(instructor)/students/[id].tsx` (a placeholder until step F16-S02). Nothing with money is requested or shown.
+Build, at `app/(instructor)/(tabs)/index.tsx`: four small figures; a search box that filters the loaded list in memory; rows with a ring showing completed of total, and "Balance ₹…" in `colors.red` when `balance_paise` is above 0 (D-073). Not completed first, then by name. Tapping a row opens `app/(instructor)/students/[id].tsx` (a placeholder until step F16-S02). The balance line is the only money shown.
 Files: change `apps/mobile/app/(instructor)/(tabs)/index.tsx` · create `app/(instructor)/students/[id].tsx` (placeholder).
 Imitate: `apps/mobile/app/(staff)/(tabs)/index.tsx`.
-Left out: the class counter (step F16-S02).
-Done when: typecheck and the `expo export` pass; `git grep -nE "_paise|formatINR|epPay" -- "apps/mobile/app/(instructor)"` finds nothing. Under "Not seen": device script step 9.
+Left out: the class counter, "Collect" and "Add extra class" (step F16-S02).
+Done when: typecheck and the `expo export` pass; `git grep -nE "total_fee_paise|paid_paise|epPay0[1-8]|epPay1[0-2]" -- "apps/mobile/app/(instructor)"` finds nothing. Under "Not seen": device script step 9.
 Commit: `P7-T05: Android my students`
 <!-- END STEP F16-S01 -->
 
 <!-- STEP F16-S02 -->
 #### F16-S02 · MOB-CLASS-TAP
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T05 (part 2 of 2)
-Read only: `docs/10-mobile-app.md` `### MOB-CLASS-TAP`, `## 10. Motion on Android` · `docs/05-api-reference.md` `## 9. Classes (branch)` · `docs/04-business-rules.md` `## 2. Classes` · `docs/13-testing-and-qa.md` section 9, step 10.
+Read only: `docs/10-mobile-app.md` `### MOB-CLASS-TAP`, `## 10. Motion on Android` · `docs/05-api-reference.md` `## 9. Classes (branch)` (with `EP-CLS-03`), the rows `EP-PAY-09` and `EP-SET-03` · `docs/04-business-rules.md` `## 2. Classes` (with `BR-CLS-11`), the row `BR-FEE-15` · `docs/13-testing-and-qa.md` section 9, step 10.
 Build, as one component `ClassTapScreen` used by `app/(instructor)/students/[id].tsx` and `app/(staff)/students/[id]/classes.tsx`:
 - The large ring with the count, the hours line, the date choice (the chips Today and Yesterday for an instructor; a date field for staff), the +1 button (full width, at least 64 high), "Reduce by 1", the history.
 - +1: one key at the press, the button disabled until the answer, nothing changes before the answer; then M-class-tick, the medium haptic and the toast. `CONFIRM_REQUIRED` with `SAME_DAY_CLASS` opens the confirm sheet. "Reduce by 1" asks for a reason. M-course-complete when the answer says `completed_course`.
 - The disabled states and the three error cases of the screen's "States" line.
+- For an instructor (D-073): under "Reduce by 1", the balance and "Collect" (hidden at 0), a sheet with the amount and "Full balance", Cash or UPI, with UPI the branch QR picture from EP-SET-03 when EP-SET-01 says `payment_qr.file_key` is set (nothing otherwise) and an optional reference; EP-PAY-09 with one key per opening of the sheet (`expo-crypto` `randomUUID`); the success haptic and the toast of `docs/10`.
+- "Add extra class": a sheet with a stepper from 1 to 20 and the line of `docs/10` (amounts from `extraClassesSummary` of `@pulikkal/shared`); EP-CLS-03 with `{ count }`; one key per opening. When the course is completed, it stands in the +1 place with the same size and colour.
 Files: create `apps/mobile/src/screens/ClassTapScreen.tsx`, `app/(staff)/students/[id]/classes.tsx` · change `app/(instructor)/students/[id].tsx`.
 Imitate: `apps/mobile/app/(instructor)/(tabs)/index.tsx`.
-Left out: class correction and changing the total: web only.
+Left out: class correction and changing the total: web only. A typed fee per extra class: web only.
 Done when: typecheck and the `expo export` pass. Under "Not seen": device script step 10, and the time for "open the app → find a student → +1 saved", three times (the target is under 10 seconds).
 Commit: `P7-T05: Android class counter`
 <!-- END STEP F16-S02 -->
@@ -4482,10 +4629,10 @@ Commit: `P7-T07: Android student form`
 <!-- STEP F16-S06 -->
 #### F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT
 Recipe: R-ANDROID-SCREEN · Role: `mobile-builder` · Task: P7-T08
-Read only: `docs/10-mobile-app.md` `### MOB-PAYMENT-FORM`, `### MOB-RECEIPT` · `docs/05-api-reference.md` rows `EP-PAY-02`, `EP-PAY-04`, `EP-PAY-05` · `docs/04-business-rules.md` `## 3. Fees` · `docs/13-testing-and-qa.md` section 9, steps 6 and 7.
+Read only: `docs/10-mobile-app.md` `### MOB-PAYMENT-FORM`, `### MOB-RECEIPT` · `docs/05-api-reference.md` rows `EP-PAY-02`, `EP-PAY-04`, `EP-PAY-05`, `EP-SET-03` · `docs/04-business-rules.md` `## 3. Fees` · `docs/13-testing-and-qa.md` section 9, steps 6 and 7.
 Install: `pnpm --filter @pulikkal/mobile exec expo install expo-print expo-sharing`.
 Build:
-- `app/(staff)/students/[id]/pay.tsx`: the balance large, the amount with "Full balance" and "Half", method, reference, date, note, and the button "Save ₹…". The line of the balance after the payment uses `balanceAfter` from `@pulikkal/shared`. On success M-payment-saved, the success haptic, then the receipt.
+- `app/(staff)/students/[id]/pay.tsx`: the balance large, the amount with "Full balance" and "Half", method, reference, date, note, and the button "Save ₹…". With UPI chosen and a QR set (EP-SET-01 `payment_qr`), the picture from EP-SET-03, 240 wide, captioned "Scan to pay"; nothing when none is set (BR-FEE-16, D-073). The line of the balance after the payment uses `balanceAfter` from `@pulikkal/shared`. On success M-payment-saved, the success haptic, then the receipt.
 - `app/(staff)/payments/[id].tsx`: the receipt card; a cancelled payment with the red band and its reason; Share (a PDF made from the receipt's HTML in `src/lib/receipt.ts`), Print, Done; and in the menu "Cancel payment" with a reason (EP-PAY-05).
 - One key for each opening of the form; the button disabled from the press until the answer.
 Files: create the two route files and `apps/mobile/src/lib/receipt.ts`.
@@ -4643,7 +4790,7 @@ Commit: `P7-T15: device script sheet for the owner`
 Recipe: none (this card is complete) · Role: `isolation-and-money-reviewer`, `code-reviewer`, then `mobile-builder` · Task: P7-T15
 Read only: `docs/agents/isolation-and-money-reviewer.md` · `docs/agents/code-reviewer.md` · `docs/10-mobile-app.md` `## 1. Purpose and scope` (the "Web only" column), `## 9.`, `## 11.` · the owner's filled sheet `docs/reports/frontend-F18-qa-tester.md`.
 Do:
-1. As `isolation-and-money-reviewer`, by reading and by search: as instructor no amount on any screen and no money endpoint called; a staff member's requests name no other branch; the token is kept only in secure storage and "Sign out" deletes it; every money and class request carries an idempotency key and its button is disabled until the answer. Write `docs/reports/frontend-F18-isolation-and-money-reviewer.md`.
+1. As `isolation-and-money-reviewer`, by reading and by search: as instructor no amount on any screen but own students' balances, extra class fees and the receipt of a collection, and no money endpoint called other than EP-PAY-09 and EP-CLS-03, within BR-FEE-15 and BR-CLS-11 (D-073); a staff member's requests name no other branch; the token is kept only in secure storage and "Sign out" deletes it; every money and class request carries an idempotency key and its button is disabled until the answer. Write `docs/reports/frontend-F18-isolation-and-money-reviewer.md`.
 2. As `code-reviewer`: `apps/mobile` against `docs/10`: screen texts, validation, endpoints, nothing from the "Web only" list built, nothing copied from `packages/shared`, no library outside `docs/10` section 2. Write `docs/reports/frontend-F18-code-reviewer.md`.
 3. As `mobile-builder`: for every `must fix` of the two reports, and every row the owner marked as failed on the sheet, make the smallest change. List each fix in `docs/reports/frontend-F18-fixes.md` with a line starting `- [x]`. A row the owner has not filled in yet is not a finding.
 4. If the owner's sheet is still empty, do points 1 and 2 only, do not tick this step, and say "Waiting for the owner's sheet".

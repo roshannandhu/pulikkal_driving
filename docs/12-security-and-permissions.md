@@ -4,7 +4,7 @@
 
 1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
 2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
-3. **Least data.** An instructor's responses contain no money, notes, documents or messages.
+3. **Least data.** An instructor's responses contain no notes, documents or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073).
 4. **Nothing disappears.** Money rows, class rows and audit rows cannot be edited or deleted, by constraint.
 5. **No passwords.** Google sign-in only; only listed, active emails get in.
 6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session.
@@ -21,12 +21,16 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Manage users, branches | yes | no | no |
 | Link WhatsApp numbers, set limits, pause all | yes | no | no |
 | Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
-| Edit branch settings (`profile`, `class_defaults`, `licence_classes`) | yes | yes | no |
+| Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`) | yes | yes | no |
+| See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes |
 | Students: list, add, edit, archive, import, documents | yes | yes | own students, read only, limited fields |
 | Mark learner's test passed, set test date | yes | yes | no |
 | Classes: +1 and −1 | yes | yes | own students |
 | Classes: correction, change total classes | yes | yes | no |
+| Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee |
 | Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no |
+| Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance |
+| Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no |
 | Groups and invites | yes | yes | no |
 | Road Safety Class and attendance | yes | yes | no |
 | Expenses, petrol, other income, categories | yes | yes | no |
@@ -42,7 +46,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 
 | Rule | Detail |
 |---|---|
-| Instructor student shape | `StudentLite` only (`05`, section 3; BR-STU-13). Built by a separate mapper function, never by deleting fields from the full shape |
+| Instructor student shape | `StudentLite` only (`05`, section 3; BR-STU-13), whose only money fields are `balance_paise` and `extra_class_fee_paise` (D-073). Built by a separate mapper function, never by deleting fields from the full shape |
 | Instructor class history | Own students' `ClassEntry` rows, all fields |
 | Staff salary | Visible to Branch Staff of that branch. Instructors never see salary, including their own |
 | Central data in branch screens | A branch user sees names of users only where the branch row stored them (`created_by_name`). `EP-STF-03` shows a staff member's login email to staff |
@@ -68,7 +72,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | # | Threat | Control | Test |
 |---|---|---|---|
 | S1 | Branch user reads or changes the other branch | Resolver from session; `X-Branch` mismatch → 403 and central audit row; lint rule on bindings | `T-ISO-*` for every branch endpoint |
-| S2 | Instructor calls money or other students' endpoints directly | `permissions.ts` check in `role.ts`; reach check in services | `T-ROLE-*` |
+| S2 | Instructor calls money or other students' endpoints directly | `permissions.ts` check in `role.ts`; reach check in services. The only money endpoints an instructor may call are `EP-PAY-09` and `EP-CLS-03`, for own students, within BR-FEE-15 and BR-CLS-11 | `T-ROLE-*` |
 | S3 | Stolen session cookie | `HttpOnly`, `Secure`, short idle life, revoke on deactivation, logout everywhere by switching the user off and on | `T-AUTH-*` |
 | S4 | Cross-site request forgery | `SameSite=Lax` plus `Origin` and `X-Requested-With` checks on every non-GET cookie request | `T-AUTH-07` |
 | S5 | Script injection | React escapes output; no `dangerouslySetInnerHTML`; template bodies and notes are plain text; strict Content-Security-Policy | `T-SEC-01` |
@@ -83,6 +87,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
+| S17 | An instructor keeps cash taken from a student, records a wrong amount, or adds classes the student did not ask for (D-073) | The student gets a WhatsApp receipt for every collection (BR-WA-41) and a message for every extra class (BR-WA-62); cash stays listed under the instructor until the office marks it received (BR-FEE-17); amount up to the balance, today only, cash or UPI only; the fee per extra class comes from settings; audit rows; the office cancels a wrong entry | `T-FEE-22` to `T-FEE-26`, `T-CLS-14` |
 
 ## 6. Audit log
 
@@ -92,9 +97,9 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Area | Actions |
 |---|---|
-| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.category_change` `student.stage` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
 | Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
-| Fees | `payment.create` `payment.void` `refund.create` |
+| Fees | `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` |
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
 | Road Safety | `safety.create` `safety.update` `safety.cancel` `safety.copy` `safety.invitees_add` `safety.invitee_remove` `safety.attendance` |
 | Money | `transaction.create` `transaction.update` `transaction.void` `category.create` `category.update` |
@@ -109,7 +114,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 ### 6.3 Visible activity (dashboard "Recent activity", BR-DSH-03)
 
-`student.create` `student.archive` `student.learners_passed` `class.complete` `class.course_completed` `payment.create` `payment.void` `refund.create` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
+`student.create` `student.archive` `student.learners_passed` `student.extra_classes` `class.complete` `class.course_completed` `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
 
 ### 6.4 What is stored
 
@@ -139,7 +144,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Size | Up to 5 MB after the client compresses images to at most 1600 px on the long side, JPEG quality 80 |
 | Types | JPEG, PNG, WebP, PDF, checked from the first bytes, not the name |
 | Storage key | `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch's own bucket |
-| Download | Only through `EP-FILE-02`, which reads only the resolved branch's bucket. No public links |
+| Download | Only through `EP-FILE-02`, and the branch's UPI QR picture through `EP-SET-03` (D-073); both read only the resolved branch's bucket. No public links |
 | Deleting | Documents are marked deleted; the object stays for backup purposes |
 
 ## 9. Secrets and configuration
@@ -189,11 +194,12 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 
 1. Is `middleware/branch.ts` still the only file that reads a branch binding?
 2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
-3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint?
-4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log` or `audit_log` other than the void update?
+3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise` and the answer of `EP-PAY-09` (D-073)?
+4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items` or `audit_log` other than the void update?
 5. Does any code write `students.paid_paise` or `students.completed_classes`?
 6. Can a business action fail because WhatsApp is unavailable?
 7. Can one message be sent twice, or after its cause was withdrawn?
 8. Do the caps, sending hours and pause switch hold when two pulls arrive at once?
 9. Is any secret present in a client bundle or in the repository?
 10. Do month totals equal the sum of their rows, and do both-branch totals equal the sum of the branches?
+11. Can an instructor record a fee for another instructor's student, above the balance, on another date or by a method other than cash or UPI; add extra classes at a fee they type; or see the cash list or the hand-overs (D-073)?

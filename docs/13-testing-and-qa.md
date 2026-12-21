@@ -83,15 +83,16 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-ROLE-01 | `05` roles, S2 | Sessions for all three roles | Every endpoint in `05` that needs a user session is called by each role | A role listed on the endpoint is not refused for its role; every other role gets `403 FORBIDDEN` |
 | T-ROLE-02 | `05` §18 | The route list and `permissions.ts` | Compare | Every route has exactly one row and every row has a route; a missing row fails the suite |
 | T-ROLE-03 | BR-STU-13, S6 | `instructor.a@test` | `EP-STU-03` and `EP-CLS-01` for A07 | `403 FORBIDDEN` |
-| T-ROLE-04 | BR-STU-13, `12` §3 | `instructor.a@test` | `EP-STU-01` | Only Arun's active Learning students; each item has exactly the `StudentLite` keys; no `money`, `notes`, `group`, `safety` |
+| T-ROLE-04 | BR-STU-13, `12` §3 | `instructor.a@test` | `EP-STU-01` | Only Arun's active Learning students; each item has exactly the `StudentLite` keys, whose only money fields are `balance_paise` (A02: 500000) and `extra_class_fee_paise` (D-073); no `money`, `notes`, `group`, `safety` |
 | T-ROLE-05 | BR-CLS-02 | `instructor.a@test` | `EP-CLS-02` `complete` for A07 | `403 FORBIDDEN`, no row |
 | T-ROLE-06 | BR-CLS-05 | `instructor.a@test` | `EP-CLS-02` with `action: "correct"` for A01 | `403 FORBIDDEN` |
 | T-ROLE-07 | `03` §3.1 | `staff.a@test` | `EP-SET-02` for `fee_reminder`, then for `profile` | `403 FORBIDDEN`, then 200 |
 | T-ROLE-08 | BR-WA-26 | `staff.a@test` | `EP-WA-03`, then `EP-WA-02` | `403 FORBIDDEN`, then 200 |
 | T-ROLE-09 | `05` §5 | `staff.a@test` and `instructor.a@test` | Any `/api/admin/*` endpoint | `403 FORBIDDEN` |
-| T-ROLE-10 | `05` EP-SET-01 | `instructor.a@test` | `EP-SET-01` | Only `profile` and `class_defaults` |
+| T-ROLE-10 | `05` EP-SET-01 | `instructor.a@test` | `EP-SET-01` | Only `profile`, `class_defaults` and `payment_qr` |
 | T-ROLE-11 | `05` EP-DASH-04 | `instructor.a@test` | Search for a name that matches A07 and A02 | Only A02 |
 | T-ROLE-12 | S9 | The gateway secret; a user session | Secret on `EP-STU-01`; user session on `EP-GW-01` | `401 UNAUTHENTICATED` both times |
+| T-ROLE-13 | D-073, BR-FEE-15, BR-CLS-11, S2, S17 | `instructor.a@test` | `EP-PAY-09` and `EP-CLS-03` for A07; `EP-CLS-03` for A02 with `fee_per_class_paise`; `EP-PAY-01`, `EP-PAY-10`, `EP-PAY-11`, `EP-PAY-12` | `403 FORBIDDEN` every time; no row written |
 
 ## 4. Sign-in, security and validation
 
@@ -166,6 +167,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-CLS-11 | BR-GEN-03 | Any `class_log` row | Direct SQL `UPDATE` and `DELETE` | Both rejected with `CLASS_LOG_IMMUTABLE` |
 | T-CLS-12 | `03` §6 | Five Learning students | 200 random valid complete, reduce and correct calls | For each student `completed_classes` equals `SUM(delta)`; the nightly query returns no row |
 | T-CLS-13 | `EP-CLS-01` | A02 | Read | Entries newest first, each with `count_after` |
+| T-CLS-14 | BR-CLS-11, BR-WA-62 (D-073) | A04 (LMV, extra class fee ₹500, 25/25, fee 9,500, paid 4,000) | Staff adds 2 with no fee given; Arun adds 1; staff adds 1 with `fee_per_class_paise` 0; staff adds 21; after raising the total to 95 with BR-CLS-06, staff adds 6; staff adds 1 for A05 | Total 27, fee 10,500, balance 6,500, one `student.extra_classes` audit row and one `extra_classes` outbox row with key `extra:{uid}`; then 28 and 11,000; then 29 and 11,000; `400 VALIDATION`; `422 CLASS_COUNT_OUT_OF_RANGE`; `422 NOT_A_LEARNING_STUDENT` |
 
 ### 5.3 Fees
 
@@ -192,6 +194,11 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-FEE-19 | `EP-PAY-01` | Seed plus one opening row | List with and without `opening=yes`; filter by method and dates | Opening rows hidden by default; `totals` match the filtered rows |
 | T-FEE-20 | `EP-PAY-04` | A cancelled payment | Read the receipt data | Branch name, address, phone; student code and name; `voided_at` set |
 | T-FEE-21 | `03` §3.4 trigger | A02 (balance 5,000) | Two payments of 3,000 at the same moment | Exactly one succeeds; the other gets `422 AMOUNT_EXCEEDS_BALANCE` |
+| T-FEE-22 | BR-FEE-15, BR-WA-41 (D-073) | A02 (balance 5,000) | Arun collects 2,000 in cash; then 500 by UPI with reference `UPI123` | Two payments with receipt numbers, `paid_on` today, `collected_by_staff_id` = Arun, `created_by_name` Arun; A02's balance 2,500; two `payment_received` outbox rows (`pay:{uid}`); audit rows `payment.collect`; each answer carries `receipt_no` and `balance_paise` and no other money field |
+| T-FEE-23 | BR-FEE-15 | A02; A03 (paid in full); A07 | Arun collects 6,000 from A02; 100 from A03; from A02 with `method: "bank"`; from A02 with a `paid_on` field; from A07 | `422 AMOUNT_EXCEEDS_BALANCE` twice; `400 VALIDATION` twice; `403 FORBIDDEN`; nothing written |
+| T-FEE-24 | BR-FEE-17 | The two collections of T-FEE-22 and 1,000 in cash from A04 | `EP-PAY-10`; `EP-PAY-11` with the two cash payments; `EP-PAY-10` again; `EP-PAY-11` again with one of them and a new key; a new cash collection, cancelled, then `EP-PAY-10` | Arun ₹3,000, 2 receipts (the UPI one is not listed); a hand-over of ₹3,000 with a `cash.handover` audit row; an empty list, and both payments show `handed_over_on`; `409 WRONG_STATUS`; the cancelled one is not listed |
+| T-FEE-25 | BR-FEE-16, `12` §8 | No QR in either branch | `EP-SET-03` as Arun; staff uploads a PNG with `purpose: payment_qr` and saves `payment_qr`; `EP-SET-03` as Arun; `EP-SET-03` as `staff.b@test`; a PDF with `purpose: payment_qr`; `payment_qr` saved as `{ file_key: null }`, then `EP-SET-03` | `404 NOT_FOUND`; saved; the picture; `404 NOT_FOUND` (branch2 has none); `422 FILE_TYPE`; `404 NOT_FOUND` |
+| T-FEE-26 | `03` §3.4, BR-GEN-03 | A hand-over and its payments | By direct SQL: change a payment's `collected_by_staff_id`; update or delete a `cash_handovers` or `cash_handover_items` row; add an item for a UPI payment, a cancelled payment or another instructor's cash payment; insert a payment with `collected_by_staff_id` and method `bank` | Each is refused by its trigger or `CHECK` |
 
 ### 5.4 Groups
 
@@ -315,6 +322,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-WA-27 | BR-WA-52 | The gateway source | Static scan | No call that adds participants to an existing group |
 | T-WA-28 | BR-WA-60 | Stale leases, expired rows, due reminders | Run the scheduler twice with the same clock | The first run does all four steps in order; the second changes nothing |
 | T-WA-29 | `EP-WA-01`, `EP-WA-06` | Mixed rows | Read status; list with `status=failed` and with a student filter | Sender figures and queue counts are right; the list matches the filter, newest first |
+| T-WA-30 | BR-WA-62, BR-WA-22 (D-073) | A04; A10 (`wa_blocked`) | Staff adds 1 extra class to A04 at the default fee; then 1 at ₹0; then 1 to A10 | The first body has the count, ₹500 and the new totals; the second has no fee line; A10 gets no outbox row and the answer's `message` is `blocked` |
 
 ### 6.2 Safety limits
 
@@ -357,7 +365,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-FILE-01 | `EP-FILE-01`, S11 | — | Upload a 1 MB JPEG as `document`; a file of 5 MB plus 1 byte; a program renamed `.jpg`; a PDF | Key `document/2026/12/{uuid}.jpg` in the branch bucket; `422 FILE_TOO_LARGE`; `422 FILE_TYPE`; accepted |
 | T-FILE-02 | `EP-FILE-02` | An uploaded file | Staff downloads; an instructor downloads; an unknown key | Bytes with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and `Content-Disposition`; `403 FORBIDDEN`; `404 NOT_FOUND` |
 | T-FILE-03 | `12` §8 | A 4,000 px photo | Choose it in the bill field | The uploaded image is at most 1600 px on its long side |
-| T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 7 settings keys, 11 categories, 9 templates |
+| T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 8 settings keys, 11 categories, 10 templates |
 | T-OPS-02 | `02` §11 | The backup workflow on staging | Run it | Three SQL files in `pulikkal-backups`; files older than 12 weeks removed |
 | T-OPS-03 | `02` §11 | The latest export | Restore it into a scratch database | Row count of every table equals the source at export time |
 | T-OPS-04 | `02` §11 | Staging | Time Travel restore to one hour earlier | The database returns to that state |
@@ -478,8 +486,8 @@ Two phones: one small (about 5 inches, 360 dp wide) and one large (about 6.7 inc
 | 6 | `MOB-PAYMENT-FORM` | Record a payment; double-tap Save | One payment; the button is disabled while saving |
 | 7 | `MOB-RECEIPT` | Share the receipt | A PDF or image is offered to share |
 | 8 | `MOB-DUES` | Remind one student, then all | "Already today" the second time; count and time shown before a bulk send |
-| 9 | `MOB-MY-STUDENTS` | As instructor: open the list | Only own students; no amount anywhere |
-| 10 | `MOB-CLASS-TAP` | Tap +1; tap −1 with a reason | Vibration and ring movement on +1; the count is right on the web app; under 10 seconds from opening the app to a saved class |
+| 9 | `MOB-MY-STUDENTS` | As instructor: open the list | Only own students; the only amount shown is each student's balance (D-073) |
+| 10 | `MOB-CLASS-TAP` | Tap +1; tap −1 with a reason; collect ₹500 in cash; add one extra class | Vibration and ring movement on +1; the count is right on the web app; under 10 seconds from opening the app to a saved class; the collection is listed on the web app under "Cash with instructors"; the extra class raises the total and the fee on the web app |
 | 11 | `MOB-MONEY`, `MOB-TXN-FORM` | Add a petrol expense with a camera photo | Saved; the photo opens on the web app; the uploaded picture is at most 1600 px on its long side |
 | 12 | `MOB-STAFF` | Pay an advance | Pending is right |
 | 13 | `MOB-GROUPS` | Open a group; send invites | Status shown; the count and the time are shown first; members already invited are left out |
@@ -499,7 +507,7 @@ Each runs at 360, 768 and 1280 px.
 | T-E2E-02 | Add a Learning student with an initial payment | Profile shows the code, 0/25 and the amount paid; the Messages tab shows the welcome |
 | T-E2E-03 | Record a payment, open the receipt, open the print view | Balance updated; receipt number shown; print view has no navigation |
 | T-E2E-04 | Cancel that payment with a reason | Amount struck through, with a "Cancelled" badge; balance restored |
-| T-E2E-05 | As instructor: open my students, tap +1, then −1 with a reason | Count changes each time; no amount appears anywhere on the page |
+| T-E2E-05 | As instructor: open my students, tap +1, then −1 with a reason | Count changes each time; the only amounts on the page are the students' balance lines (D-073) |
 | T-E2E-06 | Bulk import a file of 10 rows with 1 invalid and 1 duplicate | Preview shows 8, 1, 1; after the import 8 new students |
 | T-E2E-07 | Mark two students as passed from the list | The result dialog names their groups; the group page lists both with invites queued |
 | T-E2E-08 | Create a Road Safety Class with a group, mark attendance on its date, create the next class | The absent student is invited to the new class |
@@ -509,6 +517,7 @@ Each runs at 360, 768 and 1280 px.
 | T-E2E-12 | As staff of `pulikkal`, open `/b/branch2/students`; then call `EP-STU-01` from the page with `X-Branch: branch2` | The browser lands on `/b/pulikkal` and shows no `PM2-…` code; the call returns `403 BRANCH_FORBIDDEN` |
 | T-E2E-13 | Run the collections report for the month; export; print | The CSV starts with a byte-order mark and holds the same rows; the print view fits |
 | T-E2E-14 | As owner: edit a template, preview, save; as staff: change class defaults | The preview shows the new wording; a student created afterwards has the new class count |
+| T-E2E-15 | D-073. As instructor: add one extra class to A04 (25/25); collect ₹500 in cash from A02. As staff: open Payments, mark Arun's cash received; open A04's profile | A04 shows 25/26 and the toast names the fee; A02's balance falls by ₹500 and the toast shows the receipt number; Payments shows "Cash with instructors · Arun · ₹500 · 1 receipt", and nothing after "Mark received"; A04's fee is ₹10,000 |
 
 ## 11. Owner acceptance script
 
@@ -589,8 +598,8 @@ Every rule has at least one case.
 |---|---|
 | BR-GEN-01 to 07 | T-DSH-08 · T-FEE-05, T-STU-06 · T-FEE-11, T-CLS-11 · T-STU-04, T-CLS-07 · T-VAL-02 · T-STU-10 · T-FEE-18, T-CLS-08 |
 | BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03 · T-STU-03 · T-STU-04 · T-STU-01 · T-STU-05, 06, T-WA-22 · T-STU-07 · T-STU-08 · T-STU-09 · T-STU-10 · T-STU-11, 12 · T-STU-13, 14 · T-STU-15, T-ROLE-03, 04 · T-STU-16, T-WA-15 |
-| BR-CLS-01 to 10 | T-CLS-01 to T-CLS-10, in order |
-| BR-FEE-01 to 14 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 |
+| BR-CLS-01 to 11 | T-CLS-01 to T-CLS-10, in order · T-CLS-14 |
+| BR-FEE-01 to 17 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 · T-FEE-22, 23 · T-FEE-25 · T-FEE-24, 26 |
 | BR-GRP-01 to 10 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05 · T-GRP-06 · T-GRP-07 · T-GRP-08 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 |
 | BR-SAF-01 to 09 | T-SAF-01 · T-SAF-02 · T-SAF-03 · T-SAF-06 · T-SAF-07 · T-SAF-08 · T-SAF-09 · T-SAF-10 · T-SAF-11 |
 | BR-TXN-01 to 07 | T-TXN-01 to T-TXN-07, in order |
@@ -603,7 +612,7 @@ Every rule has at least one case.
 | BR-WA-30 to 39 | T-WA-LIM-01 · T-WA-LIM-02, 03 · T-WA-LIM-04 · T-WA-LIM-10 · T-WA-LIM-05 · T-WA-LIM-06 · T-WA-LIM-07 · T-WA-LIM-08 · T-WA-LIM-09 · T-WA-LIM-12 |
 | BR-WA-40 to 49 | T-WA-22 · T-WA-23 · T-FEE-09 · T-FEE-09 · T-FEE-17 · T-FEE-15, 16 · T-GRP-06, T-WA-24 · T-SAF-03, 04, 05 · T-SAF-08, 09 · T-WA-25 |
 | BR-WA-50 to 53 | T-GRP-03, T-GW-09 · T-GRP-13 · T-WA-27 · T-GRP-04 |
-| BR-WA-60, 61 | T-WA-28 · T-DSH-06 |
+| BR-WA-60, 61, 62 | T-WA-28 · T-DSH-06 · T-WA-30 |
 
 ## 15. Mock API cases
 

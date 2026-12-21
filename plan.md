@@ -7,7 +7,7 @@ One page. The full specification is in [`docs/`](docs/00-index.md); if this page
 Web software, a Windows `.exe` and a native Android app on one backend, for a driving school with two branches.
 
 - **Two branches, separate databases.** Staff of one branch can never see the other. The Super Admin (owner) sees both.
-- **Three roles.** Super Admin; Branch Staff (everything in their branch, including money); Instructor (their own students and class counting only).
+- **Three roles.** Super Admin; Branch Staff (everything in their branch, including money); Instructor (their own students: class counting, extra classes at the set fee, and recording the fees they take in cash or by UPI; D-073).
 - **Students** of two types, Licence Only and Learning. Single and bulk add. Learning students get 25 classes of 4 hours, counted with +1 and −1 and a full history.
 - **Fees** with part payments, receipts, cancellation with a reason, refunds, and a balance that must be cleared before the driving test.
 - **WhatsApp automation** from a linked number: welcome with the MVD LEADS app link, payment confirmation, cancellation and refund notices, balance reminders before the test date (automatic, manual, bulk), group invites after the learner's test, personal Road Safety Class reminders, announcements. Messages are in Malayalam. Safety limits protect the number.

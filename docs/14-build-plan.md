@@ -120,8 +120,14 @@ Goal: instructors count classes; staff take payments, cancel, refund and print r
 | [m] | P3-T13 | Receipt page: SCR-RECEIPT, printable | `web-builder` | `09` SCR-RECEIPT · `07` (print rules) | `apps/web/src/features/payments/` | The receipt part of T-E2E-03; the print view of a cancelled receipt shows CANCELLED | P3-T04 | 2026-12-21 |
 | [m] | P3-T14 | Dues list: SCR-DUES without the remind actions (added in `P5-T13`) | `web-builder` | `09` SCR-DUES | `apps/web/src/features/payments/` | The order and flags of T-FEE-14 appear on the screen | P3-T04 | 2026-12-21 |
 | [m] | P3-T15 | Dashboard screen, first version: SCR-DASH with fee and student cards, tests soon, recent activity | `web-builder` | `09` SCR-DASH | `apps/web/src/features/dashboard/` | Figures equal `EP-DASH-01`; numbers count up once per load and not on refetch | P3-T07 | 2026-12-21 |
-| [ ] | P3-T16 | Phase 3 suites | `qa-tester` | `13` §5.2, §5.3, §10 | `apps/api/test/classes/`, `test/payments/`, `e2e/fees.spec.ts`, `e2e/classes.spec.ts` | All Phase 3 cases pass; T-E2E-03 to 05 at three widths | P3-T02 to P3-T15 |
-| [ ] | P3-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-3-*.md` | No open `must fix` | P3-T01 to P3-T16 |
+| [ ] | P3-T16 | Phase 3 suites | `qa-tester` | `13` §5.2, §5.3, §10 | `apps/api/test/classes/`, `test/payments/`, `e2e/fees.spec.ts`, `e2e/classes.spec.ts` | All Phase 3 cases pass; T-E2E-03 to 05 and T-E2E-15 at three widths | P3-T02 to P3-T15, P3-T17 to P3-T22 |
+| [ ] | P3-T17 | D-073 contracts and mock: schemas and client functions for EP-PAY-09 to 12, EP-CLS-03 and EP-SET-03; the `StudentLite` and `Payment` additions; `licence_classes[].extra_class_fee_paise` and `payment_qr`; the `extra_classes` template kind and text; the permission rows; mock routes and demo rows | `contracts-builder` | `05` §3, §7, §9, §10, §17 · `03` §3.1 · `06` §5, §6 · `17` §2 | `packages/shared/src/`, `packages/mock-api/src/` | T-MOCK-01 and T-MOCK-02 for the six new routes; schemas strict | P3-T01 |
+| [ ] | P3-T18 | Migration for D-073: `payments.collected_by_staff_id` with its check and guard, `cash_handovers` and `cash_handover_items` with their triggers, the `extra_classes` template kind, the new setting defaults | `database-builder` | `03` §3.1, §3.4, §3.9, §4 | `apps/api/migrations/`, `apps/api/src/db/` | T-FEE-26 · T-OPS-01 | P3-T05 |
+| [ ] | P3-T19 | Fees taken by instructors and cash hand-overs: EP-PAY-09 to EP-PAY-12, and the `collected_by_staff_id` filter of EP-PAY-01 | `api-builder` | `04` BR-FEE-15, 17 · `05` §10 · `12` §2, S17 | `apps/api/src/modules/payments/` | T-FEE-22 to 24 · T-ROLE-13 | P3-T18 |
+| [ ] | P3-T20 | Extra classes and the branch QR: EP-CLS-03, EP-SET-03, `StudentLite` with `balance_paise` and `extra_class_fee_paise`, `payment_qr` in EP-SET-01 and EP-FILE-01 | `api-builder`, `auth-security-builder` (permission rows) | `04` BR-CLS-11, BR-FEE-16, BR-STU-13 · `05` §7, §9, §17 | `apps/api/src/modules/classes/`, `settings/`, `students/`, `files/` | T-CLS-14 · T-FEE-25 · T-ROLE-04, 10, 13 | P3-T18 |
+| [ ] | P3-T21 | Instructor screens for D-073: "Collect" and "Add extra class" on SCR-MY-STUDENTS and SCR-DASH-INSTRUCTOR | `web-builder` | `09` SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR · `04` BR-FEE-15, BR-CLS-11 | `apps/web/src/features/classes/`, `features/dashboard/` | The instructor half of T-E2E-15 · T-E2E-05 | P3-T17, P3-T19, P3-T20 |
+| [ ] | P3-T22 | Office screens for D-073: "Add extra classes" on the profile; "Cash with instructors" and "Collected by" on SCR-PAYMENTS; "Cash handed in" on SCR-STAFF-DETAIL; the QR on SCR-PAYMENT-FORM; the extra class fee and the UPI QR card on SCR-SETTINGS | `web-builder` | `09` those screens · `04` BR-CLS-11, BR-FEE-16, 17 | `apps/web/src/features/` (classes, payments, staff, settings) | The office half of T-E2E-15 | P3-T17, P3-T19, P3-T20 |
+| [ ] | P3-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-3-*.md` | No open `must fix` | P3-T01 to P3-T22 |
 
 ## 7. Phase 4 · WhatsApp core
 
@@ -149,7 +155,8 @@ Goal: a number is linked, a welcome and every payment message reach a real phone
 | [ ] | P4-T18 | Malayalam templates, review pass 1: wording, variables, the empty-line rule | `content-writer` | `06` §5, §6 | `packages/shared/src/template-defaults.ts`; `06` §6 with `architect` | The test of `P0-T11` passes after any change; the seed and "Reset to default" give the same text | P4-T13 |
 | [ ] | P4-T19 | Phase 4 suites | `qa-tester` | `13` §6 | `apps/api/test/wa/`, `e2e/whatsapp.spec.ts` | All Phase 4 cases pass; T-E2E-11 at three widths | P4-T02 to P4-T18 except P4-T10 |
 | [ ] | P4-T20 | Real-phone tests on staging: T-WA-DEV-01 to 05 and 09 to 14, 16 | `qa-tester` with the owner | `13` §7 | `docs/reports/phase-4-qa-tester.md` | Each listed case passes, with the time recorded | P4-T11, P4-T12, P4-T15 to P4-T17 |
-| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T20 |
+| [ ] | P4-T21 | The `extra_classes` message (BR-WA-62, D-073): seeded body, queued by EP-CLS-03, the owner's reading of the Malayalam text | `whatsapp-automation`, `content-writer` (wording) | `06` §5, §6, BR-WA-62 | `apps/api/src/wa/`, `packages/shared/src/template-defaults.ts` | T-WA-30 | P4-T05, P3-T20 |
+| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T21 |
 
 ## 8. Phase 5 · Groups, Road Safety Class, reminders
 
@@ -210,10 +217,10 @@ All tasks are owned by `mobile-builder` unless a row says otherwise. "Device scr
 | [ ] | P7-T02 | Sign-in, session in secure storage, the no-internet banner: MOB-LOGIN | `mobile-builder` | `10` §4, §8, §9 · `02` §6.5 | `apps/mobile/app/` (sign-in) | Device script step 1; the token is found only in secure storage | P7-T01 |
 | [ ] | P7-T03 | Component kit from the shared tokens: buttons, fields, cards, sheets, ring, toast | `mobile-builder` | `10` §3, §10, §11 · `07` §2 · `08` §8 | `apps/mobile/` (components) | Each component at font size 100% and 130% on both phone sizes; touch targets at least 44 × 44 dp (`10` §11) | P7-T01 |
 | [ ] | P7-T04 | Navigation by role, MOB-HOME, MOB-MORE | `mobile-builder` | `10` §5, §6 (MOB-HOME, MOB-MORE) | `apps/mobile/app/` | Device script steps 2 and 17 | P7-T02, P7-T03 |
-| [ ] | P7-T05 | MOB-MY-STUDENTS and MOB-CLASS-TAP with vibration and the ring | `mobile-builder` | `10` §6, §10 · `04` §2 | `apps/mobile/app/` | Device script steps 9 and 10 | P7-T04 |
+| [ ] | P7-T05 | MOB-MY-STUDENTS and MOB-CLASS-TAP with vibration and the ring, and the instructor's "Collect" and "Add extra class" (D-073) | `mobile-builder` | `10` §6, §10 · `04` §2, BR-FEE-15 | `apps/mobile/app/` | Device script steps 9 and 10 | P7-T04, P3-T17 |
 | [ ] | P7-T06 | MOB-STUDENTS and MOB-STUDENT-PROFILE | `mobile-builder` | `10` §6 | `apps/mobile/app/` | Device script steps 3 and 5 | P7-T04 |
 | [ ] | P7-T07 | MOB-STUDENT-FORM | `mobile-builder` | `10` §6 · `04` BR-STU-02 to 06 | `apps/mobile/app/` | Device script step 4 | P7-T06 |
-| [ ] | P7-T08 | MOB-PAYMENT-FORM and MOB-RECEIPT | `mobile-builder` | `10` §6 · `04` §3 | `apps/mobile/app/` | Device script steps 6 and 7 | P7-T06 |
+| [ ] | P7-T08 | MOB-PAYMENT-FORM (with the branch UPI QR, BR-FEE-16) and MOB-RECEIPT | `mobile-builder` | `10` §6 · `04` §3 | `apps/mobile/app/` | Device script steps 6 and 7 | P7-T06, P3-T17 |
 | [ ] | P7-T09 | MOB-DUES with single and bulk reminders | `mobile-builder` | `10` §6 · `04` BR-FEE-11 to 14 | `apps/mobile/app/` | Device script step 8 | P7-T06 |
 | [ ] | P7-T10 | MOB-MONEY and MOB-TXN-FORM with the camera and image compression | `mobile-builder` | `10` §6, §7 · `04` §6 | `apps/mobile/app/` | Device script step 11 | P7-T04 |
 | [ ] | P7-T11 | MOB-STAFF | `mobile-builder` | `10` §6 · `04` §7 | `apps/mobile/app/` | Device script step 12 | P7-T04 |
@@ -310,13 +317,13 @@ The full list with reasons is in `15` section 1. By phase:
 | 0 Repository and tooling | 13 |
 | 1 Foundations | 20 |
 | 2 Students | 14 |
-| 3 Classes and fees | 16 |
-| 4 WhatsApp core | 20 |
+| 3 Classes and fees | 22 |
+| 4 WhatsApp core | 21 |
 | 5 Groups, Road Safety Class, reminders | 16 |
 | 6 Money, staff, dashboards, reports | 15 |
 | 7 Android app | 15 |
 | 8 Windows app, polish, go-live | 14 |
-| **Total** | **143 tasks and 9 gates** |
+| **Total** | **150 tasks and 9 gates** (143 before D-073 added P3-T17 to P3-T22 and P4-T21) |
 
 ## 16. Frontend-first track
 
@@ -348,6 +355,7 @@ Rules of the track:
 | F12 | Money, staff, dashboard, reports | P6-T01, P6-T09, P6-T10, P6-T11, P6-T13 | `contracts-builder`, `web-builder` | `responsive-checker`, `isolation-and-money-reviewer`, `code-reviewer` | P6-T01 `[x]`; the rest `[m]` |
 | F13 | Owner area: overview, branches, users, the two activity logs | P1-T17, P6-T12 | `web-builder` | `responsive-checker`, `isolation-and-money-reviewer`, `code-reviewer` | `[m]` |
 | F14 | Whole web app: wording, all 34 screens at every width, end-to-end flows on the mock, reviews, fixes, first-load size | P8-T02, P1-T18, P8-T03, P8-T04 (web half) | `content-writer`, then `web-builder`, `design-system-builder`, `motion-builder` for fixes | `responsive-checker`, `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer` | P1-T18 `[x]`; the rest `[m]` |
+| F14B | Instructor fees, extra classes and the branch UPI QR (D-073): contracts, mock and web screens | P3-T17, P3-T21, P3-T22 | `contracts-builder`, `web-builder` | `responsive-checker`, `isolation-and-money-reviewer`, `code-reviewer` | P3-T17 `[x]`; P3-T21, P3-T22 `[m]` |
 | F15 | Android: set-up, mock mode, sign-in, component kit, navigation | P7-T01, P7-T03, P7-T02, P7-T04 | `mobile-builder` | `responsive-checker`, `code-reviewer` | `[m]` |
 | F16 | Android: instructor screens, students, payments, dues | P7-T05, P7-T06, P7-T07, P7-T08, P7-T09 | `mobile-builder` | `responsive-checker`, `isolation-and-money-reviewer`, `code-reviewer` | `[m]` |
 | F17 | Android: money, staff, groups, Road Safety Class, WhatsApp status, owner overview | P7-T10, P7-T11, P7-T12, P7-T13 | `mobile-builder` | `responsive-checker`, `code-reviewer` | `[m]` |
@@ -361,6 +369,7 @@ Notes on single stages:
 - **F07** Until SCR-DASH and SCR-ADMIN-OVERVIEW exist, `/b/:slug` and `/admin` show a one-card placeholder with the user's name, role and branch. F09 and F13 replace them.
 - **F13** `P1-T17` is done here, not after the shell, because SCR-ADMIN-BRANCHES lists the WhatsApp numbers (`EP-ADM-10`, stage F10) and SCR-ADMIN-USERS lists staff records (`EP-STF-01`, stage F08). The central admin mock routes exist since `P0-T12`.
 - **F14** `qa-tester` writes the end-to-end specs of `13` section 10 and runs them with `pnpm e2e:mock`. They belong to the phase suites (`P2-T14`, `P3-T16`, `P4-T19`, `P5-T15`, `P6-T15`), which stay open until their API cases exist. `P8-T02` and `P8-T03` are repeated on the real API before go-live.
+- **F14B** (D-073) runs after F14. While F14 waits only for the architect's answers (F14-Q-01 to F14-Q-03 in `docs/reports/frontend-F14.md`), F14B may run: it adds controls and touches no open F14 finding. Its steps are the F14B cards in Part B of `frontend-prompt.md`. Its Android half is in F16 (`P7-T05`, `P7-T08`). `P3-T18` to `P3-T20` and `P4-T21` are backend tasks (rule 7).
 - **F15 to F18** The Android app runs in Expo Go or an emulator in mock mode (`17` section 4). In `P7-T01` the first screen reads `/api/health` from the mock.
 - **From F07, in OpenCode (D-069)** The stages F07 to F19 are run as small steps, one step in one session, from Part B of `frontend-prompt.md`. `docs/reports/frontend-steps.md` lists the steps and holds a tick for each finished one. The last step of a stage does the stage's checks, writes `docs/reports/frontend-F##.md` and marks the stage's tasks here. F07 is finished this way first: its code was written before the tool changed and was neither checked nor committed.
 - **F07 and F14 (D-070)** The Playwright set-up that F14 names is done in F07, with the scripted screen check (`17` section 3). From F07 on, a screen task also adds its screens to `e2e/screens.ts`. F14 adds the end-to-end flows of `13` section 10 to the same set-up.

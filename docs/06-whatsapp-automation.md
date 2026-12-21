@@ -49,6 +49,7 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Payment received | `pay:{payment_uid}` |
 | Payment cancelled | `void:{payment_uid}` |
 | Refund issued | `refund:{payment_uid}` |
+| Extra classes added | `extra:{change_uid}` (a UUID made for the change and stored in its `student.extra_classes` audit row) |
 | Balance reminder (automatic, manual, bulk) | `fee:{student_id}:{YYYY-MM-DD}` |
 | Group invite | `invite:{group_id}:{student_id}:{YYYY-MM-DD}` |
 | Road Safety Class reminder | `safety:{class_id}:{change_stamp}:{reminder_index}:{student_id}` |
@@ -138,7 +139,7 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 
 | ID | Rule |
 |---|---|
-| BR-WA-20 | There are nine stored templates per branch (5.1). An announcement is free text and has no stored template |
+| BR-WA-20 | There are ten stored templates per branch (5.1). An announcement is free text and has no stored template |
 | BR-WA-21 | Each template may use only the variables listed for its kind (5.2), written `{name}` |
 | BR-WA-22 | **Rendering.** Replace each variable with its value. Then remove every line that contained at least one variable and whose variables are all empty. Collapse runs of blank lines to one. Trim. The stored body is limited to 1,000 characters. WhatsApp's own marks (`*bold*`, `_italic_`) pass through unchanged |
 | BR-WA-23 | **Values.** Money: `₹5,000`, or `₹5,000.50` when there are paise. Dates: `DD-MM-YYYY`. Times: `9:00 AM`. Payment method: `cash` → പണം, `upi` → UPI, `bank` → ബാങ്ക്, `other` → മറ്റുള്ളവ. Names and places exactly as stored |
@@ -159,6 +160,7 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
 | `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
 | `safety_class_cancelled` | The class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
+| `extra_classes` | Extra classes are added (BR-WA-62) | 2 | 48 hours |
 | `announcement` (not stored) | Staff send one (BR-WA-49) | 5 | 48 hours |
 | `create_group` (a job, not a message) | A batch period is created (BR-WA-50) | 2 | 24 hours |
 
@@ -170,7 +172,8 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `{student_code}` | For example `PLK-00042` | all |
 | `{branch_name}` | `settings.profile.name` | all |
 | `{branch_phone}` | `settings.profile.phone` | all |
-| `{total_fee}` `{total_paid}` `{balance}` | Money now, after the change | `welcome`, `payment_received`, `payment_cancelled`, `refund_issued`, `fee_reminder` |
+| `{total_fee}` `{total_paid}` `{balance}` | Money now, after the change | `welcome`, `payment_received`, `payment_cancelled`, `refund_issued`, `fee_reminder`, `extra_classes` |
+| `{extra_classes}` `{extra_fee}` `{total_classes}` | Classes added now, the fee added for them, and the new total of classes. `{extra_fee}` is empty when it is ₹0, so its line is left out (BR-WA-22) | `extra_classes` |
 | `{amount}` `{receipt_no}` `{paid_on}` `{method}` | This payment or refund | `payment_received`, `payment_cancelled`, `refund_issued` |
 | `{mock_test_link}` | `settings.welcome.mock_test_link` | `welcome` |
 | `{test_date}` | Driving test date, empty when none | `fee_reminder` |
@@ -308,6 +311,22 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 {branch_name}
 ```
 
+`extra_classes` (D-073)
+```
+നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ കോഴ്സിൽ {extra_classes} അധിക ക്ലാസുകൾ ചേർത്തിരിക്കുന്നു.
+
+ആകെ ക്ലാസുകൾ: {total_classes}
+അധിക ക്ലാസുകളുടെ ഫീസ്: {extra_fee}
+
+ആകെ ഫീസ്: {total_fee}
+ഇതുവരെ അടച്ചത്: {total_paid}
+ബാക്കി തുക: {balance}
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+```
+
 Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappears from a reminder sent to a student with no test date, and the "സ്ഥലം" line disappears when a class has no place.
 
 ## 7. Safety limits
@@ -353,6 +372,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-47 | **Road Safety Class reminder.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it for every invitee still `invited` who is active and not blocked or invalid. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
 | BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
 | BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group whose `wa_status` is `ready`, one message is posted in the group chat instead of personal messages (a `manual` group has no chat ID, so `GROUP_NOT_READY`). A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
+| BR-WA-62 | **Extra classes added** (D-073). Queued when extra classes are added (BR-CLS-11), by staff, the Super Admin or the student's instructor, with the count, the fee added and the new totals. The usual checks apply (BR-WA-10): nothing is queued for a student marked "Do not message" or with a number not on WhatsApp |
 
 ## 9. Creating WhatsApp groups
 

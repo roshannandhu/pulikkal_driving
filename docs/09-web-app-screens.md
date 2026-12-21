@@ -96,7 +96,10 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | Test date (EP-STU-08) | `students`, `dues`, `dashboard` |
 | Documents (EP-STU-12, 13) | `students`,id,`documents` and `history` |
 | Class +1, −1, correction (EP-CLS-02) | `students`, `dashboard` |
-| Payment, refund, cancel (EP-PAY-02, 03, 05) | `payments`, `dues`, `students`, `dashboard`, `wa` |
+| Payment, refund, cancel (EP-PAY-02, 03, 05) | `payments`, `dues`, `students`, `dashboard`, `cash`, `wa` |
+| Instructor collection (EP-PAY-09) | `students`, `dashboard`, `payments`, `dues`, `cash`, `wa` |
+| Extra classes (EP-CLS-03) | `students`, `dashboard`, `dues`, `wa` |
+| Cash hand-over (EP-PAY-11) | `cash`, `payments` |
 | Remind one, remind many (EP-PAY-07, 08) | `dues`, `wa` |
 | Any group change (EP-GRP-02, 04, 05, 06, 07, 08) | `groups`, `students`, `alerts`, `wa` |
 | Any Road Safety change (EP-SAF-02, 04, 05, 06, 07, 08, 09) | `safety`, `students`, `wa` |
@@ -477,7 +480,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Desktop layout** "Hello, {name}". Four CMP-StatCard: My students, Marked today, Marked this month, Almost done. CMP-SegmentedControl "Class date: Today / Yesterday" (default Today, returns to Today on reload). Then the student cards of SCR-MY-STUDENTS in a 2-column grid, students who are not completed first, then by name.
 - **Phone layout** Stat cards 2 × 2, the date control full width, cards in one column.
 - **Components** CMP-StatCard, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Button, CMP-Dialog, CMP-ConfirmDialog, CMP-Textarea.
-- **Actions** The same "+1 class" and "−1" controls as SCR-MY-STUDENTS (EP-CLS-02).
+- **Actions** The same "+1 class", "−1", "Collect" and "Add extra class" controls as SCR-MY-STUDENTS (EP-CLS-02, EP-PAY-09, EP-CLS-03).
 - **States** Loading: skeletons. Empty: CMP-EmptyState "No students are assigned to you yet. Ask the office to assign students."
 - **Validation messages** As SCR-MY-STUDENTS.
 - **Motion** M-count-up, M-class-tick, M-course-complete, M-press.
@@ -486,17 +489,19 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Purpose** The instructor's students with large class buttons and each student's class history.
 - **Roles** IN.
-- **Data** EP-STU-01 with `q` (returns `StudentLite[]`, own students). Drawer: EP-STU-03 and EP-CLS-01.
-- **Desktop layout** Search field, the "Class date" control, then cards in a 2-column grid. Each card: CMP-ProgressRing 72 px with "12 / 25" inside, name, code, licence class, stage CMP-Badge, "48 h done · 13 classes left", test date when set, and two buttons side by side: "−1" (secondary, lg, 96 px wide, disabled at 0) and "+1 class" (primary, lg, fills the rest, disabled when completed). A completed student's card shows a green "Completed" badge instead of the buttons' active state.
+- **Data** EP-STU-01 with `q` (returns `StudentLite[]`, own students). Drawer: EP-STU-03 and EP-CLS-01. The UPI QR for "Collect": EP-SET-01 (`payment_qr`) and EP-SET-03.
+- **Desktop layout** Search field, the "Class date" control, then cards in a 2-column grid. Each card: CMP-ProgressRing 72 px with "12 / 25" inside, name, code, licence class, stage CMP-Badge, "48 h done · 13 classes left", test date when set, the line "Balance ₹5,000" when the balance is above 0 (D-073), and two buttons side by side: "−1" (secondary, lg, 96 px wide, disabled at 0) and "+1 class" (primary, lg, fills the rest, disabled when completed). A completed student's card shows a green "Completed" badge, and in place of the disabled "+1 class" the button "Add extra class" (primary, lg).
 - **Phone layout** One column. Buttons are 48 px high. The card body (not the buttons) opens the drawer.
-- **Drawer (CMP-Drawer)** Name, code, phone with "Call" (`tel:`) and "WhatsApp" (`https://wa.me/91…`) links, alternative phone, gender, licence class, stage, test date; then CMP-Timeline of `ClassEntry` rows: "Class 12 completed" or "Reduced by 1" or "Correction +2", the class date, who taught, the note, who recorded it and when, and the count after.
-- **Components** CMP-Input, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Badge, CMP-Button, CMP-Drawer, CMP-Timeline, CMP-Dialog, CMP-Textarea, CMP-ConfirmDialog.
+- **Drawer (CMP-Drawer)** Name, code, phone with "Call" (`tel:`) and "WhatsApp" (`https://wa.me/91…`) links, alternative phone, gender, licence class, stage, test date; then CMP-Timeline of `ClassEntry` rows: "Class 12 completed" or "Reduced by 1" or "Correction +2", the class date, who taught, the note, who recorded it and when, and the count after. Between the details and the timeline, the balance and two buttons: "Collect" (primary; hidden when the balance is 0) and "Add extra class" (secondary) (D-073).
+- **Components** CMP-Input, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Badge, CMP-Button, CMP-Drawer, CMP-Timeline, CMP-Dialog, CMP-Textarea, CMP-ConfirmDialog, CMP-MoneyField.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | +1 class | primary, lg | Sends `{ action: "complete", class_date }` with a key made at the tap; the button shows its loading state | EP-CLS-02 | M-class-tick on the ring; toast "Class 13 of 25 saved for Rahul."; when `completed_course` is true, M-course-complete and toast "Rahul has completed all 25 classes." | `SAME_DAY_CLASS` → CMP-ConfirmDialog "A class is already marked on this date for Rahul. Add another?"; other texts below; no answer → toast "Not saved. Check the internet and tap again." and the same key is kept for the next tap on this student for 2 minutes |
 | −1 | secondary, lg | Opens a dialog: "Reduce one class for Rahul. Now 13 of 25, after 12 of 25." with a required "Reason" CMP-Textarea; "Reduce" sends `{ action: "reduce", note }` | EP-CLS-02 | Ring updates; toast "Reduced to 12 of 25." | Texts below |
+| Collect → Save | primary | Dialog "Collect from Rahul" (D-073): "Balance ₹5,000"; Amount\* (CMP-MoneyField, chip "Full balance"); Method\* (CMP-SegmentedControl Cash / UPI, starts on Cash); with UPI, the branch QR picture 220 px wide with the caption "Scan to pay" when one is set (nothing when none is set), and Reference ("UPI reference", optional); the line "Balance after: ₹…". One key per opening of the dialog. "Save" sends `{ amount_paise, method, reference }` | EP-PAY-09 | Toast "₹2,000 received from Rahul. Receipt {receipt_no}." plus the message line of SCR-PAYMENT-FORM; the balance updates | Texts below |
+| Add extra class → Add | primary | Dialog "Extra classes for Rahul" (D-073): Number of classes (number field, 1 to 20, default 1) and the line "₹500 per class · ₹500 will be added to the fee · new total 26 classes"; the fee per class is the student's `extra_class_fee_paise` and cannot be changed here. One key per opening. "Add" sends `{ count }` | EP-CLS-03 | The ring's total updates; toast "1 extra class added for Rahul. Fee +₹500." plus the message line of SCR-PAYMENT-FORM | Texts below |
 
 - **States** Loading: card skeletons. Empty with no search: as SCR-DASH-INSTRUCTOR. Empty with a search: "No student matches "{q}"."
 - **Validation messages**
@@ -506,10 +511,14 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Reason | Give a reason of at least 5 characters. |
 | `CLASS_COUNT_OUT_OF_RANGE` (on +1) | All classes are already completed for this student. |
 | `CLASS_COUNT_OUT_OF_RANGE` (on −1) | The count is already 0. |
+| `CLASS_COUNT_OUT_OF_RANGE` (on Add extra class) | The total cannot go above 100 classes. |
+| Amount | Enter an amount of ₹1 or more. |
+| `AMOUNT_EXCEEDS_BALANCE` | The amount is more than the balance of {balance}. Enter {balance} or less. |
+| Number of classes | Enter a number from 1 to 20. |
 | `STUDENT_ARCHIVED` | This student is archived. Ask the office. |
 | `FORBIDDEN` | This student is not assigned to you. |
 
-- **Motion** M-class-tick, M-course-complete, M-press, M-ring-draw when cards first appear, M-drawer.
+- **Motion** M-class-tick, M-course-complete, M-press, M-ring-draw when cards first appear, M-drawer, M-dialog.
 
 ### SCR-STUDENTS · `/b/:slug/students`
 
@@ -608,11 +617,11 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Purpose** Everything about one student, and every action on them.
 - **Roles** SA ST.
-- **Data** EP-STU-03 always. Per tab: Payments EP-PAY-01 with `student_id` and `opening=yes`; Classes EP-CLS-01; Messages EP-STU-15; Documents EP-STU-11; History EP-STU-14. Pickers: EP-GRP-01, EP-STF-01.
+- **Data** EP-STU-03 always. Per tab: Payments EP-PAY-01 with `student_id` and `opening=yes`; Classes EP-CLS-01, and EP-SET-01 (`licence_classes`) for the extra class fee; Messages EP-STU-15; Documents EP-STU-11; History EP-STU-14. Pickers: EP-GRP-01, EP-STF-01.
 - **Desktop layout** "Back to students" link. Header CMP-Card: CMP-Avatar 52 px, name, code, CMP-LPlate (its `licence` variant for Licence Only), payment status badge, stage badge, "Archived" badge when archived; under it WhatsApp number (opens `https://wa.me/91…`), enrolment date, instructor. Banners: red when `wa_invalid` ("This number is not on WhatsApp, so messages are not sent. Correct the number."); grey when archived ("Archived on {date}: {reason}"). Header actions at the right: "Record payment" (primary), "Edit" (secondary), and a "More" menu: "Refund", "Mark learner's test passed" (only when no pass date), "Set test date", "Do not message" (CMP-Switch), "Archive" or "Restore". CMP-Tabs: Overview, Payments, Classes (Learning only), Messages, Documents, History; the tab is kept in `?tab=`.
   - **Overview.** Left: details list (every field of `Student`, "—" when empty). Right, cards in this order: Fee (total, paid, balance, status, "Remind" when the balance is above 0); Classes (Learning: CMP-ProgressRing `md`, hours done and left, status label, "Open classes"); Licence progress (the seven stages as CMP-Stepper `status` with the current one marked, "Learner's test passed on {date}", "Test date {date} ({n} days left)", and a CMP-Select "Change stage"); Group (the group's name as a link, or "Not in a group" with "Add to group"); Road Safety Class (the text of BR-SAF-08).
-  - **Payments.** A line "Total ₹… · Paid ₹… · Balance ₹…", buttons "Record payment" and "Refund". CMP-DataTable: Receipt no., Date, Type (Payment, Refund, with "Opening" badge when `opening`), Amount, Method, Reference, Recorded by, Status; a cancelled row shows its amount struck through, and the reason; actions "Receipt" and "Cancel".
-  - **Classes.** CMP-ProgressRing 160 px with the count, "−1" (secondary, lg) and "+1 class" (primary, lg), a CMP-DateField "Class date" (from the enrolment date to today) and a CMP-Select "Instructor" (default the assigned one). Secondary buttons "Correction" and "Change total classes". Below, CMP-Timeline of `ClassEntry` rows as in the SCR-MY-STUDENTS drawer.
+  - **Payments.** A line "Total ₹… · Paid ₹… · Balance ₹…", buttons "Record payment" and "Refund". CMP-DataTable: Receipt no., Date, Type (Payment, Refund, with "Opening" badge when `opening`), Amount, Method, Reference, Recorded by (a fee taken by an instructor reads "Collected by {name}"; for cash, a CMP-Badge "With instructor" until it is handed in, then "Handed in {date}"; D-073), Status; a cancelled row shows its amount struck through, and the reason; actions "Receipt" and "Cancel".
+  - **Classes.** CMP-ProgressRing 160 px with the count, "−1" (secondary, lg) and "+1 class" (primary, lg), a CMP-DateField "Class date" (from the enrolment date to today) and a CMP-Select "Instructor" (default the assigned one). Secondary buttons "Add extra classes" (D-073), "Correction" and "Change total classes". Below, CMP-Timeline of `ClassEntry` rows as in the SCR-MY-STUDENTS drawer.
   - **Messages.** "Resend welcome" (secondary). CMP-DataTable: When, Type, Status badge (with attempts and the last error on hover), Text (first 60 characters; opens the whole text in CMP-WaPreview), actions by status as in SCR-WA-LOG.
   - **Documents.** "Add document" (primary). A grid of CMP-Card: type, file name, size, date, who added it; "View" and "Delete".
   - **History.** CMP-Timeline of `AuditEntry`: summary, who, when; a row opens to show the changed fields.
@@ -638,6 +647,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | −1 | secondary, lg | Reason dialog; sends `{ action: "reduce", note }` | EP-CLS-02 | As SCR-MY-STUDENTS | As SCR-MY-STUDENTS |
 | Correction → Save | primary | Dialog: "Change by" (a whole number, negative to lower) and Reason; shows "Now {n}, after {m}"; sends `{ action: "correct", delta, note }` | EP-CLS-02 | Toast "Class count corrected to {m} of {total}." | Text below |
 | Change total classes → Save | primary | Dialog: new total and Reason; sends `{ total_classes, classes_change_reason }` | EP-STU-04 | Toast "Total classes is now {n}." | Text below |
+| Add extra classes → Add | primary | Dialog (D-073): Number of classes (1 to 20, default 1); Fee per class (CMP-MoneyField, starts at the licence class's extra class fee and may be changed for this student); the line "Adds ₹1,000 to the fee. New total {n} classes. New balance ₹…". One key per opening. Sends `{ count, fee_per_class_paise }` | EP-CLS-03 | Toast "{count} extra classes added. The fee is now ₹…." plus the message line of SCR-PAYMENT-FORM | Texts below |
 | Resend welcome | secondary | Sends `{ kind: "welcome", student_ids: [id], dry_run: false }` | EP-WA-11 | Toast "Welcome message queued." or, when the student is in `skipped`, the reason text of SCR-DUES | Toast |
 | Message row: Retry, Cancel, Mark as sent | sm | As SCR-WA-LOG | EP-WA-07, EP-WA-08, EP-WA-09 | As SCR-WA-LOG | As SCR-WA-LOG |
 | Add document → Upload | primary | Dialog: Type (Photo, ID proof, Address proof, Learner's licence, Medical certificate, Other) and a file; images are reduced to at most 1600 px on the long side, JPEG quality 80; upload with `purpose: "document"`, then attach with `{ kind, key, file_name }` | EP-FILE-01, then EP-STU-12 | Card appears; toast "Document added." | File texts below |
@@ -655,6 +665,9 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Change by | Enter a whole number other than 0. |
 | `CLASS_COUNT_OUT_OF_RANGE` | The count must stay between 0 and the total classes. |
 | New total | Enter a number from the classes already completed up to 100. |
+| Number of classes (extra classes) | Enter a number from 1 to 20. |
+| Fee per class | Enter 0 or more. |
+| `CLASS_COUNT_OUT_OF_RANGE` (extra classes) | The total cannot go above 100 classes. |
 | Date passed | Choose a date from the enrolment date to today. |
 | Test date | The test date cannot be before the enrolment date. |
 | `FILE_TOO_LARGE` | The file is larger than 5 MB. |
@@ -664,18 +677,19 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 ### SCR-PAYMENTS · `/b/:slug/payments`
 
-- **Purpose** Every payment and refund, with totals, receipts and cancelling (BR-FEE-02 to 09).
+- **Purpose** Every payment and refund, with totals, receipts and cancelling (BR-FEE-02 to 09), and the cash instructors still hold (BR-FEE-17).
 - **Roles** SA ST.
-- **Data** EP-PAY-01 with the filters in the URL (default `from` and `to` = this month).
-- **Desktop layout** Header: "Payments", "Record payment" (primary). A strip of four figures from `totals`: Received, Refunded, Cancelled, Number of entries. CMP-FilterBar: search (`q`), from and to, Method (`method`), Type (Payment, Refund → `kind`), Cancelled (Show all, Only cancelled, Hide cancelled → `voided` = `all`, `yes`, `no`), CMP-Checkbox "Include opening figures" (`opening=yes`). CMP-DataTable: Receipt no.; Date; Student (name and code, link to the profile); Type badge; Amount (a refund shows a minus sign); Method and reference; Recorded by and time; Status ("Cancelled" badge with the reason; the amount struck through and the row's other text muted); actions "Receipt" (to `/b/:slug/payments/<id>/receipt`) and "Cancel".
-- **Phone layout** The figures in a 2 × 2 grid. Filters behind "Filters" except the search. Each payment is a card: amount large, student, receipt no., date, method, status; "Receipt" and "Cancel" at the bottom.
-- **Components** CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-DateField, CMP-Select, CMP-Checkbox, CMP-Dialog, CMP-Textarea, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Data** EP-PAY-01 with the filters in the URL (default `from` and `to` = this month). Cash with instructors: EP-PAY-10. Instructors for the filter: EP-STF-01 with `instructors=1`.
+- **Desktop layout** Header: "Payments", "Record payment" (primary). Under it, only while EP-PAY-10 has items, a CMP-Card "Cash with instructors" (D-073): one row per instructor with the name, the amount, "{n} receipts" and "Mark received" (secondary). A strip of four figures from `totals`: Received, Refunded, Cancelled, Number of entries. CMP-FilterBar: search (`q`), from and to, Method (`method`), Type (Payment, Refund → `kind`), Cancelled (Show all, Only cancelled, Hide cancelled → `voided` = `all`, `yes`, `no`), Collected by (Anyone, or an instructor → `collected_by_staff_id`), CMP-Checkbox "Include opening figures" (`opening=yes`). CMP-DataTable: Receipt no.; Date; Student (name and code, link to the profile); Type badge; Amount (a refund shows a minus sign); Method and reference; Recorded by and time (a fee taken by an instructor reads "Collected by {name}"; for cash, a CMP-Badge "With instructor" until it is handed in, then "Handed in {date}"); Status ("Cancelled" badge with the reason; the amount struck through and the row's other text muted); actions "Receipt" (to `/b/:slug/payments/<id>/receipt`) and "Cancel".
+- **Phone layout** The cash card's rows stack, each with "Mark received" full width. The figures in a 2 × 2 grid. Filters behind "Filters" except the search. Each payment is a card: amount large, student, receipt no., date, method, status; "Receipt" and "Cancel" at the bottom.
+- **Components** CMP-Card, CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-DateField, CMP-Select, CMP-Checkbox, CMP-Dialog, CMP-Textarea, CMP-Button, CMP-LoadMore, CMP-EmptyState.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Filters | — | Reload the list and totals | EP-PAY-01 | List updates | "Could not load payments." with "Try again" |
 | Record payment | primary | Opens SCR-PAYMENT-FORM with no student chosen | EP-PAY-02 | — | — |
+| Mark received → Save | primary | Dialog "Cash from {name}" (D-073): the receipts still with them, each with a CMP-Checkbox (all ticked): receipt no., student, date, amount; Received on (CMP-DateField, default today, not after today); Note (optional); the line "Total ₹…"; button "Mark ₹… received". One key per opening. Sends `{ instructor_staff_id, payment_ids, received_on, note }` | EP-PAY-11 | Toast "₹3,000 from Arun marked received."; the card updates; the rows show "Handed in {date}" | `WRONG_STATUS` → "Some of these receipts were already handed in or cancelled. The list has been refreshed." and the list is fetched again |
 | Cancel → Cancel payment | danger-outline | Dialog "Cancel receipt {receipt_no} ({amount})? The student will be told on WhatsApp." with Reason; sends `{ reason }` | EP-PAY-05 | Toast by `message`: `queued` "Cancelled. The student has been told." · `original_cancelled` "Cancelled. Its message had not gone out yet, so nothing was sent." · `none` "Cancelled." · `off`, `no_sender`, `blocked`, `invalid_number` "Cancelled. No WhatsApp message was sent." | Texts below |
 
 - **States** Loading: skeleton rows. Empty: "No payments in this period." with "Record payment". With filters: "No payments match these filters." with "Clear filters".
@@ -684,6 +698,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Field or code | Text |
 |---|---|
 | Reason | Give a reason of at least 5 characters. |
+| Receipts (Mark received) | Tick at least one receipt. |
+| Received on | The date cannot be after today. |
 | `ALREADY_VOIDED` | This entry is already cancelled. |
 | `VOID_WOULD_GO_NEGATIVE` | This payment cannot be cancelled because a refund was made after it. Cancel the refund first. |
 | `VOID_WOULD_EXCEED_FEE` | This refund cannot be cancelled because the amount paid would become more than the fee. |
@@ -694,8 +710,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Purpose** Record one payment and show its receipt (BR-FEE-02 to 05).
 - **Roles** SA ST.
-- **Data** Student picker: EP-DASH-04. The chosen student's money: EP-STU-03.
-- **Desktop layout** CMP-Dialog 640 px. Student\* (a search box that lists code, name and balance; fixed when opened for one student). A box with Total fee, Paid and Balance. Amount\* with two chips, "Full balance" and "Half of balance". Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other; starts on the value in `pm.lastMethod`, else Cash). Reference ("UPI reference or cheque number"). Date\* (default today; not after today; not before the enrolment date). Note (required when the date is more than 3 days back). The line "Balance after this payment: ₹…". Footer: "Cancel" (ghost), "Save payment" (primary).
+- **Data** Student picker: EP-DASH-04. The chosen student's money: EP-STU-03. The UPI QR: EP-SET-01 (`payment_qr`) and EP-SET-03.
+- **Desktop layout** CMP-Dialog 640 px. Student\* (a search box that lists code, name and balance; fixed when opened for one student). A box with Total fee, Paid and Balance. Amount\* with two chips, "Full balance" and "Half of balance". Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other; starts on the value in `pm.lastMethod`, else Cash). With UPI chosen and a QR set (BR-FEE-16, D-073): the QR picture, 220 px wide, captioned "Scan to pay"; nothing when none is set. Reference ("UPI reference or cheque number"). Date\* (default today; not after today; not before the enrolment date). Note (required when the date is more than 3 days back). The line "Balance after this payment: ₹…". Footer: "Cancel" (ghost), "Save payment" (primary).
 - **After saving** The dialog content is replaced by the saved view: receipt no., amount, Paid and Balance at their new values, the fee CMP-ProgressBar, the message line, and the buttons "Print receipt" (opens SCR-RECEIPT in a new tab), "Record another" and "Done".
 - **Phone layout** Bottom sheet; Amount uses the numeric keyboard; the footer is fixed.
 - **Components** CMP-Dialog, CMP-Select (`search` variant, the student picker), CMP-MoneyField, CMP-SegmentedControl, CMP-Input, CMP-DateField, CMP-Textarea, CMP-ProgressBar, CMP-Button.
@@ -991,8 +1007,8 @@ Chip tones are those of `07`, section 8.
 
 - **Purpose** One staff member: details, login, and salary month by month.
 - **Roles** SA ST.
-- **Data** EP-STF-03; EP-STF-05 with `year` (default this year).
-- **Desktop layout** "Back". Header CMP-Card: name, designation, phone, "Instructor" badge, joining date, address, notes; the login line ("Signs in as {email} · {role} · active", or "No login. The owner can add one under Users."); buttons "Pay" (primary) and "Edit" (secondary). For an instructor, a small CMP-Card "Students assigned: {n}" linking to `/b/:slug/students?instructor_id=<id>`. Then a year field and a CMP-DataTable, one row per month of `months`: Month; Payable (with a pencil button); Paid; Pending (red when above 0); Bonus; Note. A row opens to list its payments: Date, Kind, Amount, Method, Note, Entered by, with "Edit" and "Cancel".
+- **Data** EP-STF-03; EP-STF-05 with `year` (default this year). For an instructor: EP-PAY-10, and EP-PAY-12 with `instructor_staff_id`.
+- **Desktop layout** "Back". Header CMP-Card: name, designation, phone, "Instructor" badge, joining date, address, notes; the login line ("Signs in as {email} · {role} · active", or "No login. The owner can add one under Users."); buttons "Pay" (primary) and "Edit" (secondary). For an instructor, a small CMP-Card "Students assigned: {n}" linking to `/b/:slug/students?instructor_id=<id>`, and a CMP-Card "Cash handed in" (D-073): the line "With {name} now: ₹…" (from EP-PAY-10) and the hand-overs of EP-PAY-12: Received on, Amount, Receipts, Note, Recorded by; empty: "No cash handed in yet." Then a year field and a CMP-DataTable, one row per month of `months`: Month; Payable (with a pencil button); Paid; Pending (red when above 0); Bonus; Note. A row opens to list its payments: Date, Kind, Amount, Method, Note, Entered by, with "Edit" and "Cancel".
 - **Phone layout** Header stacked; each month is a card that opens to its payments.
 - **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-IconButton, CMP-Dialog, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-EmptyState.
 - **Actions**
@@ -1015,7 +1031,7 @@ Chip tones are those of `07`, section 8.
 - **Purpose** WhatsApp status, every message with its state, manual sending, announcements (BR-WA-12 to 18, BR-WA-49).
 - **Roles** SA ST.
 - **Data** EP-WA-01 refetched every 30 s; EP-WA-06 with the filters in the URL; in the composer EP-GRP-01 and EP-STU-01.
-- **Desktop layout** Status CMP-Card: sender label and phone; status CMP-Badge (as SCR-ADMIN-WA); paused badge with reason; "WhatsApp server online" or "offline" chip from `gateway_online`; CMP-Gauge `usage` ("Today {sent_today} of {per_day}") and a CMP-ProgressBar ("This hour {sent_this_hour} of {per_hour}"); "Sends between {send_from_min} and {send_to_min}" shown as clock times; three counts: Waiting, Failed in 24 h, Expired in 24 h. Buttons: "New announcement" (whatsapp), "Templates" (secondary), and for SA "Automation settings" (ghost). CMP-FilterBar: status chips (All, Waiting = `pending`, Sending = `leased`, Sent = `sent`, Sent by hand = `sent_manual`, Failed, Expired, Cancelled, Skipped); Type (the nine template kinds and Announcement); from and to; search. CMP-DataTable: When; To (student name and code, or the group name); Type; Status badge (attempts and `last_error` on hover); Text (first 60 characters, opening the whole text in CMP-WaPreview); Sent at, with a double tick when `delivered_at` is set; actions by status.
+- **Desktop layout** Status CMP-Card: sender label and phone; status CMP-Badge (as SCR-ADMIN-WA); paused badge with reason; "WhatsApp server online" or "offline" chip from `gateway_online`; CMP-Gauge `usage` ("Today {sent_today} of {per_day}") and a CMP-ProgressBar ("This hour {sent_this_hour} of {per_hour}"); "Sends between {send_from_min} and {send_to_min}" shown as clock times; three counts: Waiting, Failed in 24 h, Expired in 24 h. Buttons: "New announcement" (whatsapp), "Templates" (secondary), and for SA "Automation settings" (ghost). CMP-FilterBar: status chips (All, Waiting = `pending`, Sending = `leased`, Sent = `sent`, Sent by hand = `sent_manual`, Failed, Expired, Cancelled, Skipped); Type (the ten template kinds and Announcement); from and to; search. CMP-DataTable: When; To (student name and code, or the group name); Type; Status badge (attempts and `last_error` on hover); Text (first 60 characters, opening the whole text in CMP-WaPreview); Sent at, with a double tick when `delivered_at` is set; actions by status.
 
 | Status | Actions on the row |
 |---|---|
@@ -1055,10 +1071,10 @@ Chip tones are those of `07`, section 8.
 
 ### SCR-WA-TEMPLATES · `/b/:slug/whatsapp/templates`
 
-- **Purpose** Read, edit and preview the nine Malayalam messages (BR-WA-20 to 26).
+- **Purpose** Read, edit and preview the ten Malayalam messages (BR-WA-20 to 26).
 - **Roles** SA edits. ST reads and previews.
 - **Data** EP-WA-02; EP-WA-04 for the preview, 500 ms after the last key.
-- **Desktop layout** Three columns on wide screens, two on desktop (the preview moves under the editor). Left, 260 px: the nine kinds with their English label and a dot with the word "On" or "Off". Middle: the label, the line "Sent when: …" (from 06, section 5.1), CMP-Switch "Send this message", a CMP-Textarea `ml` at least 8 lines tall (`07`), with "{n} of 1,000", a row of chips (one per name in the template's `variables`; a click inserts `{name}` at the cursor), "Last changed by {updated_by_name} on {date}", and the buttons "Save" (primary), "Reset to default" (ghost), "Copy from other branch" (secondary, shown when the user has more than one branch). Right: CMP-WaPreview with a control "Preview with: sample data / a student" (the second opens a student search).
+- **Desktop layout** Three columns on wide screens, two on desktop (the preview moves under the editor). Left, 260 px: the ten kinds with their English label and a dot with the word "On" or "Off". Middle: the label, the line "Sent when: …" (from 06, section 5.1), CMP-Switch "Send this message", a CMP-Textarea `ml` at least 8 lines tall (`07`), with "{n} of 1,000", a row of chips (one per name in the template's `variables`; a click inserts `{name}` at the cursor), "Last changed by {updated_by_name} on {date}", and the buttons "Save" (primary), "Reset to default" (ghost), "Copy from other branch" (secondary, shown when the user has more than one branch). Right: CMP-WaPreview with a control "Preview with: sample data / a student" (the second opens a student search).
 
 | `kind` | Label |
 |---|---|
@@ -1071,6 +1087,7 @@ Chip tones are those of `07`, section 8.
 | `safety_class_reminder` | Road Safety Class reminder |
 | `safety_class_changed` | Road Safety Class changed |
 | `safety_class_cancelled` | Road Safety Class cancelled |
+| `extra_classes` | Extra classes added (D-073) |
 
 - **Staff view** The text is read-only, there are no buttons, and a line says "Only the owner can change these messages."
 - **Phone layout** The list of kinds first; choosing one opens the editor as its own view with a back arrow; the preview sits under the editor.
@@ -1163,13 +1180,14 @@ Chip tones are those of `07`, section 8.
 
 ### SCR-SETTINGS · `/b/:slug/settings`
 
-- **Purpose** Branch details, class defaults, licence classes and their default fees.
+- **Purpose** Branch details, class defaults, licence classes with their default fees and extra class fee, and the branch's UPI QR picture.
 - **Roles** SA ST.
-- **Data** EP-SET-01. Each card saves its own key with EP-SET-02.
-- **Desktop layout** Three CMP-Card, each with its own "Save".
+- **Data** EP-SET-01. Each card saves its own key with EP-SET-02. The QR picture: EP-SET-03.
+- **Desktop layout** Four CMP-Card, each with its own "Save" (the QR card saves as soon as a picture is uploaded or removed).
   1. **Branch details** (`profile`): Name, Short name (used in WhatsApp group names), Address, Phone (shown in messages as `{branch_phone}`).
   2. **Classes for new Learning students** (`class_defaults`): Number of classes, Hours per class, and the note "Applies to students enrolled from now on. Existing students keep their own total."
-  3. **Licence classes and default fees** (`licence_classes`): a table with Code (fixed once saved), Label, Licence Only fee, Learning fee ("0 means Learning is not offered for this class"), CMP-Switch Active; "Add class" adds a row. Rows are never deleted, only switched off.
+  3. **Licence classes and default fees** (`licence_classes`): a table with Code (fixed once saved), Label, Licence Only fee, Learning fee ("0 means Learning is not offered for this class"), Extra class fee ("for one extra class of a Learning student", D-073), CMP-Switch Active; "Add class" adds a row. Rows are never deleted, only switched off.
+  4. **UPI QR code** (`payment_qr`, D-073): the picture, 240 px wide, or the text "No QR code yet. Upload your UPI QR picture to show it when a fee is paid by UPI."; buttons "Upload" ("Replace" when one is set) and "Remove" (danger-outline, only when one is set).
   For SA a line at the bottom links to "WhatsApp automation settings".
 - **Phone layout** One column; the licence class table becomes one card per class.
 - **Components** CMP-Card, CMP-Input, CMP-Textarea, CMP-MoneyField, CMP-Switch, CMP-DataTable, CMP-Button.
@@ -1178,6 +1196,8 @@ Chip tones are those of `07`, section 8.
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Save (each card) | primary | Sends the whole value of that key | EP-SET-02 | Toast "Saved." | Field texts below |
+| Upload / Replace (UPI QR) | secondary | Chooses a picture, reduced to at most 1600 px on the long side as for documents; uploads it with `purpose: "payment_qr"`, then saves `{ file_key }` | EP-FILE-01, then EP-SET-02 (`payment_qr`) | The picture appears; toast "UPI QR saved." | `FILE_TYPE` "Use a picture (JPG, PNG, WebP)." · `FILE_TOO_LARGE` "The file is larger than 5 MB." |
+| Remove (UPI QR) | danger-outline | After the confirm "Remove the UPI QR? It will no longer be shown when UPI is chosen.", saves `{ file_key: null }` | EP-SET-02 (`payment_qr`) | The empty text appears; toast "UPI QR removed." | Toast |
 
 - **States** Loading: card skeletons. Leaving with an unsaved card asks "Discard changes?".
 - **Validation messages**
@@ -1272,8 +1292,9 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway
 | EP-ADM-15 | SCR-ADMIN-WA |
 | EP-ADM-16 | SCR-ADMIN-WA, SCR-ADMIN-OVERVIEW |
 | EP-ADM-17 | SCR-ADMIN-WA |
-| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS |
+| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS, SCR-STUDENT-PROFILE, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
 | EP-SET-02 | SCR-SETTINGS, SCR-WA-SETTINGS |
+| EP-SET-03 | SCR-SETTINGS, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
 | EP-DASH-01 | SCR-DASH |
 | EP-DASH-02 | SCR-DASH-INSTRUCTOR |
 | EP-DASH-03 | SCR-SHELL |
@@ -1295,6 +1316,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway
 | EP-STU-15 | SCR-STUDENT-PROFILE |
 | EP-CLS-01 | SCR-STUDENT-PROFILE, SCR-MY-STUDENTS |
 | EP-CLS-02 | SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-STUDENT-PROFILE |
+| EP-CLS-03 | SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-STUDENT-PROFILE |
 | EP-PAY-01 | SCR-PAYMENTS, SCR-STUDENT-PROFILE |
 | EP-PAY-02 | SCR-PAYMENT-FORM |
 | EP-PAY-03 | SCR-STUDENT-PROFILE |
@@ -1303,6 +1325,10 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway
 | EP-PAY-06 | SCR-DUES |
 | EP-PAY-07 | SCR-DUES, SCR-DASH, SCR-STUDENT-PROFILE |
 | EP-PAY-08 | SCR-DUES, SCR-STUDENTS |
+| EP-PAY-09 | SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
+| EP-PAY-10 | SCR-PAYMENTS, SCR-STAFF-DETAIL |
+| EP-PAY-11 | SCR-PAYMENTS |
+| EP-PAY-12 | SCR-STAFF-DETAIL |
 | EP-GRP-01 | SCR-GROUPS, SCR-GROUP-DETAIL, SCR-STUDENTS, SCR-STUDENT-PROFILE, SCR-DUES, SCR-SAFETY, SCR-WA-LOG, SCR-REPORTS |
 | EP-GRP-02 | SCR-GROUPS |
 | EP-GRP-03 | SCR-GROUP-DETAIL |
@@ -1329,7 +1355,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway
 | EP-TXN-06 | SCR-MONEY |
 | EP-TXN-07 | SCR-MONEY |
 | EP-TXN-08 | SCR-MONEY, SCR-TXN-FORM, SCR-REPORTS |
-| EP-STF-01 | SCR-STAFF, SCR-STUDENTS, SCR-STUDENT-FORM, SCR-STUDENT-PROFILE, SCR-ADMIN-USERS, SCR-REPORTS |
+| EP-STF-01 | SCR-STAFF, SCR-STUDENTS, SCR-STUDENT-FORM, SCR-STUDENT-PROFILE, SCR-ADMIN-USERS, SCR-REPORTS, SCR-PAYMENTS |
 | EP-STF-02 | SCR-STAFF |
 | EP-STF-03 | SCR-STAFF-DETAIL |
 | EP-STF-04 | SCR-STAFF-DETAIL |
@@ -1349,7 +1375,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (102 endpoints; the two gateway
 | EP-WA-10 | SCR-WA-LOG |
 | EP-WA-11 | SCR-STUDENT-PROFILE |
 | EP-WA-12 | SCR-BULK-IMPORT |
-| EP-FILE-01 | SCR-TXN-FORM, SCR-STUDENT-PROFILE |
+| EP-FILE-01 | SCR-TXN-FORM, SCR-STUDENT-PROFILE, SCR-SETTINGS |
 | EP-FILE-02 | SCR-MONEY, SCR-STUDENT-PROFILE |
 | EP-AUD-01 | SCR-AUDIT |
 

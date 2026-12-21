@@ -78,7 +78,7 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Branch database | Holds everything about one branch: students, payments, classes, groups, staff, money, messages |
 | Super Admin | The owner. Sees both branches, manages users, WhatsApp numbers, templates and limits |
 | Branch Staff (`staff`) | Office staff of one branch. Everything inside that branch, including money |
-| Instructor | Sees only students assigned to them and marks classes. No money screens |
+| Instructor | Sees only students assigned to them, marks classes, adds extra classes and records fees they take in cash or by UPI (D-073). No other money screens |
 | Licence Only | Student who uses the school only for the licence process |
 | Learning | Student who also takes driving classes: 25 classes of 4 hours by default |
 | Learner's test | The MVD learner's licence test. Students prepare with the MVD LEADS app |

@@ -124,14 +124,27 @@ A step marked ★ is hard for a small model.
 ## F14 · The whole web app: checks and fixes
 
 - [x] F14-S01 · End-to-end flows T-E2E-01 to T-E2E-05 — 2026-12-21
-- [ ] F14-S02 · End-to-end flows T-E2E-06 to T-E2E-10
-- [ ] F14-S03 · End-to-end flows T-E2E-11 to T-E2E-14
-- [ ] F14-S04 · Every screen, every role, every width
-- [ ] F14-S05 · Wording review
-- [ ] F14-S06 · Roles, branches, money, and code against the documents
-- [ ] F14-S07 · Fix the findings (run this step again until none is left)
-- [ ] F14-S08 · First-load size
-- [ ] F14-S09 · Check stage F14, write its report, mark its tasks
+- [x] F14-S02 · End-to-end flows T-E2E-06 to T-E2E-10 — 2026-12-21 (specs written and run: 07 and 09 pass; 06 and 08 fail on product defects, recorded as F14-FIX-02, F14-FIX-03 and F14-Q-01 in docs/reports/frontend-F14-fixes.md; 10 has its second-user step skipped as fixme. Not committed)
+- [x] F14-S03 · End-to-end flows T-E2E-11 to T-E2E-14 — 2026-12-21 (all 12 cases pass at 360, 768 and 1280 px. Not committed)
+- [x] F14-S04 · Every screen, every role, every width — 2026-12-21 (450 of 450 scripted cases pass; every screen and role of docs/09 has an entry. Report: docs/reports/frontend-F14-responsive-checker.md. Not committed)
+- [x] F14-S05 · Wording review — 2026-12-21 (six must-fix texts and three questions for the architect in docs/reports/frontend-F14-content-writer.md. Not committed)
+- [x] F14-S06 · Roles, branches, money, and code against the documents — 2026-12-21 (reports: docs/reports/frontend-F14-isolation-and-money-reviewer.md and frontend-F14-code-reviewer.md; findings F14-FIX-11 to F14-FIX-16 and a question for the architect in frontend-F14-fixes.md. Not committed)
+- [!] F14-S07 · Fix the findings (run this step again until none is left) — blocked 2026-12-21: every fix line is closed, but `pnpm e2e:mock` fails only on T-E2E-06, which waits for the architect's answer to F14-Q-01 (docs/reports/frontend-F14.md). Not committed
+- [!] F14-S08 · First-load size — blocked 2026-12-21: measured 238.2 kB gzipped (under 250 kB); its done condition also needs `pnpm e2e:mock` to pass (F14-Q-01). Question F14-Q-03 on the dashboard and the budget is open
+- [!] F14-S09 · Check stage F14, write its report, mark its tasks — blocked: follows F14-S07. Interim report: docs/reports/frontend-F14.md
+
+## F14B · Instructor fees, extra classes and the UPI QR (D-073)
+
+These steps may run while F14 is blocked only on the architect's answers (`docs/14-build-plan.md` section 16, the note on F14B). Run them by ID: `/step F14B-S01`, and so on.
+
+- [!] F14B-S01 · Schemas, client functions, money helper and permission rows — blocked 2026-12-21: the card lists permissions.ts, template-defaults.ts and two web files, which the role table keeps out of contracts-builder's folders (rule 11). Shared schemas, client and money helper are done; the rest needs a decision. Report: this session's step report
+- [ ] F14B-S02 · Mock: fees taken by instructors, cash hand-overs, extra classes, the UPI QR
+- [ ] F14B-S03 · Instructor screens: "Collect" and "Add extra class"
+- [ ] F14B-S04 · Settings: the extra class fee and the UPI QR card; the QR on the payment form
+- [ ] F14B-S05 · Profile: "Add extra classes" and "Collected by"
+- [ ] F14B-S06 · Payments: "Cash with instructors" and "Mark received"; staff detail: "Cash handed in"
+- [ ] F14B-S07 · End-to-end flow T-E2E-15 and the screen check
+- [ ] F14B-S08 · Check stage F14B, write its report, mark its tasks
 
 ## F15 · Android: set-up, component kit, sign-in and navigation
 

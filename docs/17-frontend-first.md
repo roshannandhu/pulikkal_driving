@@ -67,7 +67,7 @@ Gateway endpoints (`EP-GW-01`, `EP-GW-02`) have no entry: no app calls them.
 4. **Role.** The user's role must be listed for `ep` in `packages/shared/src/permissions.ts`. If not → `403 FORBIDDEN`.
 5. **Branch.** On branch routes (`05` sections 7 to 17): Branch Staff and Instructors use their own branch, and an `X-Branch` naming another gives `403 BRANCH_FORBIDDEN`; a Super Admin without a valid `X-Branch` gets `400 BRANCH_REQUIRED`.
 6. **Request.** Parse with `request`. A failure → `400 VALIDATION` with `fields`.
-7. **Run** the entry and return its answer in the shape of `05`. An Instructor gets the instructor's shape (`12` section 3): no money field, no notes, no documents, own students only.
+7. **Run** the entry and return its answer in the shape of `05`. An Instructor gets the instructor's shape (`12` section 3): own students only, no notes, no documents, and no money field except `balance_paise` and `extra_class_fee_paise` (D-073).
 
 ### 2.3 Boundaries: the mock is not a second backend
 
@@ -110,6 +110,8 @@ Rows added by `demo`, in each branch:
 | Expenses, this month | One entry in each seeded expense category except Salary and Petrol; two Petrol entries for vehicle `KL10AB1234` with litres and rising odometer readings |
 | Other income, this month | One entry |
 | Salary | An advance to Arun in the current month; a full salary to Suresh for the previous month |
+| Fees taken by instructors (D-073) | Arun took ₹2,000 in cash from A02 three days ago, handed in yesterday (one hand-over); ₹1,000 in cash from A02 yesterday, still with him; ₹500 by UPI from A04 today. Each is a payment with a receipt number and `collected_by_staff_id` = Arun, and a `payment_received` message. `branch2` gets the same with its own instructor |
+| UPI QR (D-073) | `pulikkal` only: a sample picture (a plain square with the words "Sample UPI QR"), so the shown case and the not-shown case can both be seen |
 | Messages | For students of the seed, one message in each status of `03` section 3.9, across at least four template kinds, with Malayalam bodies rendered from `template-defaults.ts` |
 | Dashboard trend | A fixed series for the five months before the current one. The current month is always added up from the store |
 | Senders (central) | A second sender, "Spare number", `unlinked`. A link request for it returns to `unlinked` after 10 seconds, so the "timed out" state can be seen |

@@ -29,8 +29,9 @@ Any other file. You review; you do not fix.
 - Does anything other than the three places in `docs/02` section 4.3 touch more than one branch? Does any of them write across?
 
 **2. Roles**
-- Calling the API directly as an instructor: payments, dues, transactions, salary, reports, settings, documents, messages, another instructor's student. Any success is a finding.
-- Is the instructor's student shape built by its own mapper, with no money field present in the JSON at all?
+- Calling the API directly as an instructor: payments, dues, transactions, salary, reports, settings, documents, messages, another instructor's student, the cash list and the hand-overs; and, through `EP-PAY-09` and `EP-CLS-03` (D-073), a fee for another instructor's student, above the balance, with a date or by bank, or extra classes at a typed fee. Any success is a finding.
+- Is the instructor's student shape built by its own mapper, with no money field in the JSON other than `balance_paise` and `extra_class_fee_paise` (D-073)?
+- Can a cash hand-over be edited or deleted, include a UPI or cancelled payment, or include one payment twice?
 - Calling as Branch Staff: users, branches, senders, limits, templates save, the other branch.
 - Does switching a user off stop the very next request?
 
