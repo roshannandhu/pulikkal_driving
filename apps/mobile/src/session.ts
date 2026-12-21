@@ -1,0 +1,147 @@
+import type { BranchRef, User } from '@pulikkal/shared';
+import * as SecureStore from 'expo-secure-store';
+import { useSyncExternalStore } from 'react';
+
+const TOKEN_KEY = 'pm.session.token';
+const LAST_BRANCH_KEY = 'pm.lastBranch';
+
+export interface SessionSnapshot {
+  status: 'loading' | 'signed_out' | 'signed_in';
+  token: string | null;
+  user: User | null;
+  branches: BranchRef[];
+  selectedBranchSlug: string | null;
+  expiredNotice: boolean;
+}
+
+let session: SessionSnapshot = {
+  status: 'loading',
+  token: null,
+  user: null,
+  branches: [],
+  selectedBranchSlug: null,
+  expiredNotice: false,
+};
+
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getCurrentToken(): string | null {
+  return session.token;
+}
+
+export function getCurrentBranchSlug(): string | null {
+  if (!session.user) return null;
+  if (session.user.role === 'super_admin') {
+    return session.selectedBranchSlug;
+  }
+  return session.user.branch_slug;
+}
+
+export function getCurrentBranchName(): string {
+  const slug = getCurrentBranchSlug();
+  if (!slug) return 'All branches';
+  return session.branches.find((b) => b.slug === slug)?.name ?? slug;
+}
+
+export function useSession(): SessionSnapshot {
+  return useSyncExternalStore(subscribe, () => session);
+}
+
+export async function loadStoredSessionToken(): Promise<{ token: string | null; lastBranch: string | null }> {
+  try {
+    const [token, lastBranch] = await Promise.all([
+      SecureStore.getItemAsync(TOKEN_KEY),
+      SecureStore.getItemAsync(LAST_BRANCH_KEY),
+    ]);
+    return { token, lastBranch };
+  } catch {
+    return { token: null, lastBranch: null };
+  }
+}
+
+export function setBootstrappedSignedOut(expiredNotice = false): void {
+  session = {
+    status: 'signed_out',
+    token: null,
+    user: null,
+    branches: [],
+    selectedBranchSlug: null,
+    expiredNotice,
+  };
+  emit();
+}
+
+export async function setPendingToken(token: string): Promise<void> {
+  session = { ...session, token };
+  await SecureStore.setItemAsync(TOKEN_KEY, token).catch(() => {});
+  emit();
+}
+
+export function setSignedInSession(params: {
+  token: string;
+  user: User;
+  branches: BranchRef[];
+  preferredBranchSlug?: string | null;
+}): void {
+  const validPreferred =
+    params.user.role === 'super_admin' &&
+    params.preferredBranchSlug &&
+    params.branches.some((b) => b.slug === params.preferredBranchSlug)
+      ? params.preferredBranchSlug
+      : null;
+
+  session = {
+    status: 'signed_in',
+    token: params.token,
+    user: params.user,
+    branches: params.branches,
+    selectedBranchSlug:
+      params.user.role === 'super_admin' ? validPreferred : params.user.branch_slug,
+    expiredNotice: false,
+  };
+  emit();
+}
+
+export async function setSelectedBranch(slug: string | null): Promise<void> {
+  session = { ...session, selectedBranchSlug: slug };
+  if (slug) {
+    await SecureStore.setItemAsync(LAST_BRANCH_KEY, slug).catch(() => {});
+  } else {
+    await SecureStore.deleteItemAsync(LAST_BRANCH_KEY).catch(() => {});
+  }
+  emit();
+}
+
+export async function clearSession(expired = false): Promise<void> {
+  session = {
+    status: 'signed_out',
+    token: null,
+    user: null,
+    branches: [],
+    selectedBranchSlug: null,
+    expiredNotice: expired,
+  };
+  await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+  emit();
+}
+
+/**
+ * Stub for real Google sign-in during the frontend-first track (docs/17 §4).
+ * The native OAuth package is added only in the backend track with a development build.
+ */
+export async function signInWithGoogleStub(): Promise<never> {
+  throw new Error('Google sign-in requires a development build. Use a sample user below in mock mode.');
+}

@@ -1,6 +1,19 @@
-import { createApiClient } from '@pulikkal/shared';
+import { ApiError, createApiClient, type ConfirmItem } from '@pulikkal/shared';
+import { onlineState } from './lib/online';
+import {
+  clearSession,
+  getCurrentBranchSlug,
+  getCurrentToken,
+  loadStoredSessionToken,
+  setBootstrappedSignedOut,
+  setPendingToken,
+  setSignedInSession,
+} from './session';
+import { toast } from './ui/Toast';
 
 export const IS_MOCK_MODE = process.env.EXPO_PUBLIC_API_MODE === 'mock';
+
+const SKIP_UNAUTH_PREFIXES = ['/api/auth/google', '/api/auth/logout', '/api/health', '/api/me'];
 
 let mockInstalled = false;
 
@@ -19,18 +32,160 @@ export async function ensureMockInstalled(): Promise<void> {
   installMockApi();
 }
 
-async function mockAwareFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function getRequestPath(input: RequestInfo | URL): string {
+  try {
+    if (typeof input === 'string') return new URL(input, 'http://localhost').pathname;
+    if (input instanceof URL) return input.pathname;
+    return new URL(input.url, 'http://localhost').pathname;
+  } catch {
+    return '';
+  }
+}
+
+async function readErrorCode(res: Response): Promise<string | null> {
+  try {
+    const body = (await res.clone().json()) as { error?: { code?: unknown } };
+    return typeof body?.error?.code === 'string' ? body.error.code : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function observedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (IS_MOCK_MODE) {
     await ensureMockInstalled();
   }
-  return globalThis.fetch(input, init);
+
+  let res: Response;
+  try {
+    res = await globalThis.fetch(input, init);
+  } catch (err) {
+    onlineState.markOffline();
+    throw err;
+  }
+
+  onlineState.markOnline();
+
+  if (res.status === 503) {
+    const code = await readErrorCode(res);
+    if (code === 'SERVICE_LIMIT') {
+      onlineState.markServiceLimit();
+    }
+  } else if (res.status === 401) {
+    const path = getRequestPath(input);
+    const skip = SKIP_UNAUTH_PREFIXES.some((prefix) => path.startsWith(prefix));
+    if (!skip) {
+      const code = await readErrorCode(res);
+      if (code === 'UNAUTHENTICATED') {
+        void clearSession(true);
+      }
+    }
+  }
+
+  return res;
 }
 
 export const api = createApiClient({
   client: 'android',
   baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-  getToken: () => null,
-  getBranch: () => null,
+  getToken: () => getCurrentToken(),
+  getBranch: () => getCurrentBranchSlug(),
   validateResponses: __DEV__ || IS_MOCK_MODE,
-  fetch: mockAwareFetch,
+  fetch: observedFetch,
 });
+
+export async function bootstrapSession(): Promise<void> {
+  if (IS_MOCK_MODE) {
+    await ensureMockInstalled();
+  }
+  const { token, lastBranch } = await loadStoredSessionToken();
+  if (!token) {
+    setBootstrappedSignedOut(false);
+    return;
+  }
+
+  await setPendingToken(token);
+  try {
+    const me = await api.epAuth04();
+    setSignedInSession({
+      token,
+      user: me.user,
+      branches: me.branches,
+      preferredBranchSlug: lastBranch,
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'UNAUTHENTICATED') {
+      await clearSession(true);
+      return;
+    }
+    setBootstrappedSignedOut(false);
+  }
+}
+
+export async function completeTokenSignIn(token: string) {
+  await setPendingToken(token);
+  const me = await api.epAuth04();
+  setSignedInSession({
+    token,
+    user: me.user,
+    branches: me.branches,
+    preferredBranchSlug: null,
+  });
+  return me;
+}
+
+export interface HandleMobileErrorOptions {
+  ruleMessages?: Record<string, string>;
+  onFieldErrors?: (fields: Record<string, string>) => void;
+  onConfirmRequired?: (items: ConfirmItem[]) => void;
+  onRuleError?: (message: string, code: string) => void;
+  onForbidden?: () => void;
+}
+
+/**
+ * Centralised error handler following docs/10 §9.
+ */
+export function handleMobileApiError(err: unknown, options: HandleMobileErrorOptions = {}): void {
+  if (!(err instanceof ApiError)) {
+    toast.error('No internet connection');
+    return;
+  }
+
+  if (err.code === 'VALIDATION' && err.fields) {
+    if (options.onFieldErrors) {
+      options.onFieldErrors(err.fields);
+    } else {
+      const first = Object.values(err.fields)[0];
+      toast.error(first ?? err.message);
+    }
+    return;
+  }
+
+  if (err.code === 'CONFIRM_REQUIRED' && err.confirm && options.onConfirmRequired) {
+    options.onConfirmRequired(err.confirm);
+    return;
+  }
+
+  if (err.code === 'FORBIDDEN' || err.code === 'BRANCH_FORBIDDEN') {
+    toast.error(options.ruleMessages?.[err.code] ?? err.message);
+    options.onForbidden?.();
+    return;
+  }
+
+  if (err.code === 'SERVICE_LIMIT') {
+    onlineState.markServiceLimit();
+    return;
+  }
+
+  if (err.code === 'INTERNAL') {
+    toast.error(err.requestId ? `Something went wrong (${err.requestId})` : 'Something went wrong');
+    return;
+  }
+
+  const ruleMsg = options.ruleMessages?.[err.code] ?? err.message;
+  if (options.onRuleError) {
+    options.onRuleError(ruleMsg, err.code);
+  } else {
+    toast.error(ruleMsg);
+  }
+}

@@ -151,7 +151,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F15-S01 ★ · The Expo project, in mock mode — 2026-12-21
 - [x] F15-S02 · Component kit, part 1: the plain components — 2026-12-21
 - [x] F15-S03 · Component kit, part 2: ring, gauge, sheet, toast and the motion patterns — 2026-12-21
-- [ ] F15-S04 · MOB-LOGIN, the session and the no-internet banner
+- [x] F15-S04 · MOB-LOGIN, the session and the no-internet banner — 2026-12-21
 - [ ] F15-S05 · Navigation by role
 - [ ] F15-S06 · MOB-HOME and MOB-MORE
 - [ ] F15-S07 · Check stage F15 with the owner

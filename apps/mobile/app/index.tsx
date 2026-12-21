@@ -1,59 +1,44 @@
-import { useQuery } from '@tanstack/react-query';
-import { StyleSheet, Text, View } from 'react-native';
-import { api, IS_MOCK_MODE } from '../src/api';
+import { colors, space, typeScale } from '@pulikkal/shared/tokens';
+import { Redirect } from 'expo-router';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useSession } from '../src/session';
 
-export default function HealthCheckScreen() {
-  const healthQuery = useQuery({
-    queryKey: ['health'],
-    queryFn: () => api.epAuth06(),
-  });
+export default function IndexGate() {
+  const session = useSession();
 
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-        Pulikkal Motor Driving School
-      </Text>
-      <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-        Mode: {IS_MOCK_MODE ? 'mock' : 'live'}
-      </Text>
-      {healthQuery.isLoading ? (
-        <Text style={styles.body} maxFontSizeMultiplier={1.3}>
-          Checking health…
-        </Text>
-      ) : healthQuery.isError ? (
-        <Text style={styles.error} maxFontSizeMultiplier={1.3}>
-          Health check failed: {healthQuery.error.message}
-        </Text>
-      ) : (
-        <Text style={styles.body} maxFontSizeMultiplier={1.3}>
-          Health OK: {JSON.stringify(healthQuery.data)}
-        </Text>
-      )}
-    </View>
-  );
+  if (session.status === 'loading') {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color={colors.red} />
+      </View>
+    );
+  }
+
+  if (session.status === 'signed_out' || !session.user) {
+    return <Redirect href="/login" />;
+  }
+
+  if (session.user.role === 'super_admin') {
+    return <Redirect href="/(admin)/overview" />;
+  }
+
+  if (session.user.role === 'instructor') {
+    return <Redirect href="/(instructor)/(tabs)" />;
+  }
+
+  return <Redirect href="/(staff)/(tabs)" />;
 }
 
 const styles = StyleSheet.create({
-  container: {
+  loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    gap: 8,
+    backgroundColor: colors.black,
+    padding: space[4],
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  subtitle: {
-    fontSize: 14,
-  },
-  body: {
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  error: {
-    fontSize: 14,
-    textAlign: 'center',
+  text: {
+    fontSize: typeScale.body.sizePhone,
+    color: colors.white,
   },
 });
