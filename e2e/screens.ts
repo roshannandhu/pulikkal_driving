@@ -199,6 +199,7 @@ export const SCREENS: ScreenCase[] = [
     name: 'staff',
     path: '/b/pulikkal/settings',
     as: 'staff',
+    data: 'demo',
     ready: '#main-content h1',
     frame: true,
   },
