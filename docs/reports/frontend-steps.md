@@ -148,7 +148,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 ## F15 · Android: set-up, component kit, sign-in and navigation
 
-- [ ] F15-S01 ★ · The Expo project, in mock mode
+- [x] F15-S01 ★ · The Expo project, in mock mode — 2026-12-21
 - [ ] F15-S02 · Component kit, part 1: the plain components
 - [ ] F15-S03 · Component kit, part 2: ring, gauge, sheet, toast and the motion patterns
 - [ ] F15-S04 · MOB-LOGIN, the session and the no-internet banner
