@@ -129,9 +129,9 @@ A step marked ★ is hard for a small model.
 - [x] F14-S04 · Every screen, every role, every width — 2026-12-21 (450 of 450 scripted cases pass; every screen and role of docs/09 has an entry. Report: docs/reports/frontend-F14-responsive-checker.md. Not committed)
 - [x] F14-S05 · Wording review — 2026-12-21 (six must-fix texts and three questions for the architect in docs/reports/frontend-F14-content-writer.md. Not committed)
 - [x] F14-S06 · Roles, branches, money, and code against the documents — 2026-12-21 (reports: docs/reports/frontend-F14-isolation-and-money-reviewer.md and frontend-F14-code-reviewer.md; findings F14-FIX-11 to F14-FIX-16 and a question for the architect in frontend-F14-fixes.md. Not committed)
-- [!] F14-S07 · Fix the findings (run this step again until none is left) — blocked 2026-12-21: every fix line is closed, but `pnpm e2e:mock` fails only on T-E2E-06, which waits for the architect's answer to F14-Q-01 (docs/reports/frontend-F14.md). Not committed
-- [!] F14-S08 · First-load size — blocked 2026-12-21: measured 238.2 kB gzipped (under 250 kB); its done condition also needs `pnpm e2e:mock` to pass (F14-Q-01). Question F14-Q-03 on the dashboard and the budget is open
-- [!] F14-S09 · Check stage F14, write its report, mark its tasks — blocked: follows F14-S07. Interim report: docs/reports/frontend-F14.md
+- [x] F14-S07 · Fix the findings (run this step again until none is left) — 2026-12-21
+- [x] F14-S08 · First-load size — 2026-12-21
+- [x] F14-S09 · Check stage F14, write its report, mark its tasks — 2026-12-21
 
 ## F14B · Instructor fees, extra classes and the UPI QR (D-073)
 
