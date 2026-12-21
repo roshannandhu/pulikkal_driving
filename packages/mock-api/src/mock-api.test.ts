@@ -11,10 +11,7 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
-const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F12-S05: reports
-  'EP-REP-01',
-]);
+const NOT_YET_IMPLEMENTED = new Set<string>();
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).
 const PERMANENTLY_EXCLUDED = new Set(['EP-GW-01', 'EP-GW-02', 'EP-AUTH-02']);

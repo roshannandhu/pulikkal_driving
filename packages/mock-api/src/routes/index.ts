@@ -7,6 +7,7 @@ import { fileRoutes } from './files';
 import { groupRoutes } from './groups';
 import { moneyRoutes } from './money';
 import { paymentRoutes } from './payments';
+import { reportRoutes } from './reports';
 import { safetyRoutes } from './safety';
 import { settingsRoutes } from './settings';
 import { staffRoutes } from './staff';
@@ -28,6 +29,7 @@ export const ROUTES: RouteEntry[] = [
   ...classRoutes,
   ...paymentRoutes,
   ...moneyRoutes,
+  ...reportRoutes,
   ...waRoutes,
   ...auditRoutes,
   ...fileRoutes,

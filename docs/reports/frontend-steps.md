@@ -101,7 +101,7 @@ A step marked ★ is hard for a small model.
 - [x] F12-S02 · Schemas and client functions: salary, reports, alerts, owner overview, activity log — 2026-12-21
 - [x] F12-S03 · Mock: expenses, petrol, other income, categories, vehicles — 2026-12-21
 - [x] F12-S04 · Mock: salary, alerts, the owner overview and the activity log — 2026-12-21
-- [ ] F12-S05 ★ · Mock: the eleven reports
+- [x] F12-S05 ★ · Mock: the eleven reports — 2026-12-21
 - [ ] F12-S06 · SCR-MONEY
 - [ ] F12-S07 · SCR-TXN-FORM
 - [ ] F12-S08 · The category manager
