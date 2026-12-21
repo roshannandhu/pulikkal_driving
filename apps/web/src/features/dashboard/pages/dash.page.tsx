@@ -1,11 +1,22 @@
 import { ApiError, formatDate, formatINR, monthOf, percentChange, todayIST } from '@pulikkal/shared';
-import { CalendarCheck, IndianRupee, MessageSquare, Plus, Users } from 'lucide-react';
+import {
+  Banknote,
+  CalendarCheck,
+  IndianRupee,
+  MessageSquare,
+  Plus,
+  TrendingUp,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { Gauge } from '../../../components/ui/Gauge';
 import { LPlate } from '../../../components/ui/LPlate';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
@@ -18,12 +29,34 @@ import { useRemindStudent } from '../../payments/api';
 import { formatReminderToast } from '../../whatsapp/labels';
 import { useDashboard } from '../api';
 
+const LazyDashboardCharts = lazy(() =>
+  import('../components/DashboardCharts').then((m) => ({ default: m.DashboardCharts })),
+);
+
+function formatDelta(current: number, previous: number) {
+  const delta = percentChange(current, previous);
+  if (!delta) return { text: undefined, tone: 'neutral' as const, dir: undefined };
+  return {
+    text:
+      delta.direction === 'flat'
+        ? 'Same as last month'
+        : delta.direction === 'up'
+          ? `${delta.percent}% more than last month`
+          : `${delta.percent}% less than last month`,
+    tone:
+      delta.direction === 'up'
+        ? ('positive' as const)
+        : delta.direction === 'down'
+          ? ('negative' as const)
+          : ('neutral' as const),
+    dir: delta.direction === 'up' || delta.direction === 'down' ? delta.direction : undefined,
+  };
+}
+
 /**
- * SCR-DASH v1 (docs/09 §5, P3-T15):
- * Fee income with delta vs last month, tests in next 7 days with fees due,
- * recent activity, active students, and classes this month.
- * Other income, Expenses, Net, Gauge, 6-month chart, Expenses by category, Salary pending,
- * Add expense, and Alerts bell arrive in Stage F12. Remind buttons arrive in Stage F11.
+ * SCR-DASH in full (docs/09 §5, P6-T11):
+ * Four month figures, Collection gauge, lazy Recharts trend + expense breakdown,
+ * tests soon with fees due, recent activity, active students, classes this month, salary pending.
  */
 export function DashPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -56,23 +89,17 @@ export function DashPage() {
   const selectedMonth = searchParams.get('month') ?? currentMonth;
   const dashQuery = useDashboard(slug, selectedMonth);
 
-  const { shouldAnimate } = useDashboardAnimationKey(selectedMonth, Boolean(dashQuery.data));
+  const { runKey, shouldAnimate } = useDashboardAnimationKey(selectedMonth, Boolean(dashQuery.data));
 
-  const branchName =
-    meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
-
+  const branchName = meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
   const data = dashQuery.data;
-  const delta = data
-    ? percentChange(data.month.fee_income_paise, data.month.previous.fee_income_paise)
+
+  const feeDelta = data ? formatDelta(data.month.fee_income_paise, data.month.previous.fee_income_paise) : null;
+  const otherDelta = data
+    ? formatDelta(data.month.other_income_paise, data.month.previous.other_income_paise)
     : null;
-  const deltaText =
-    delta === null
-      ? undefined
-      : delta.direction === 'flat'
-        ? 'Same as last month'
-        : delta.direction === 'up'
-          ? `${delta.percent}% more than last month`
-          : `${delta.percent}% less than last month`;
+  const expDelta = data ? formatDelta(data.month.expenses_paise, data.month.previous.expenses_paise) : null;
+  const netDelta = data ? formatDelta(data.month.net_paise, data.month.previous.net_paise) : null;
 
   const activityItems: TimelineItem[] = (data?.activity ?? []).map((entry) => ({
     id: String(entry.id),
@@ -109,7 +136,7 @@ export function DashPage() {
             variant="month"
             value={selectedMonth}
             onChange={handleMonthChange}
-            wrapperClassName="w-[240px]"
+            wrapperClassName="w-[220px]"
           />
           <Button
             variant="primary"
@@ -131,6 +158,13 @@ export function DashPage() {
           >
             Record payment
           </Button>
+          <Button
+            variant="secondary"
+            icon={<Wallet className="h-4 w-4" />}
+            onClick={() => navigate(`/b/${slug}/money?tab=expenses&new=1`)}
+          >
+            Add expense
+          </Button>
         </div>
       </div>
 
@@ -147,61 +181,132 @@ export function DashPage() {
         />
       ) : data ? (
         <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Row B: four monthly financial StatCards */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatCard
               label="Fee income"
               value={data.month.fee_income_paise}
               from={shouldAnimate ? 0 : data.month.fee_income_paise}
               roundTo={100}
               formatter={(v) => formatINR(v)}
-              deltaText={deltaText}
-              deltaTone={
-                delta?.direction === 'up'
-                  ? 'positive'
-                  : delta?.direction === 'down'
-                    ? 'negative'
-                    : 'neutral'
-              }
-              deltaDirection={
-                delta?.direction === 'up' || delta?.direction === 'down'
-                  ? delta.direction
-                  : undefined
-              }
+              deltaText={feeDelta?.text}
+              deltaTone={feeDelta?.tone}
+              deltaDirection={feeDelta?.dir}
               icon={<IndianRupee className="h-4 w-4" />}
             />
-
-            <Card variant="interactive" to={`/b/${slug}/students`} className="p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[12px] font-semibold text-text-muted">Active students</p>
-                  <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
-                    {data.now.students_active}
-                  </p>
-                  <p className="tabular mt-2 text-[12px] text-text-secondary">
-                    {data.now.students_licence_only} Licence Only · {data.now.students_learning}{' '}
-                    Learning
-                  </p>
-                </div>
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
-                  <Users className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-            </Card>
-
-            <Card variant="interactive" to={`/b/${slug}/reports/classes`} className="p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[12px] font-semibold text-text-muted">Classes this month</p>
-                  <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
-                    {data.now.classes_this_month}
-                  </p>
-                </div>
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
-                  <CalendarCheck className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-            </Card>
+            <StatCard
+              label="Other income"
+              value={data.month.other_income_paise}
+              from={shouldAnimate ? 0 : data.month.other_income_paise}
+              roundTo={100}
+              formatter={(v) => formatINR(v)}
+              deltaText={otherDelta?.text}
+              deltaTone={otherDelta?.tone}
+              deltaDirection={otherDelta?.dir}
+              icon={<TrendingUp className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Expenses"
+              value={data.month.expenses_paise}
+              from={shouldAnimate ? 0 : data.month.expenses_paise}
+              roundTo={100}
+              formatter={(v) => formatINR(v)}
+              deltaText={expDelta?.text}
+              deltaTone={expDelta?.tone}
+              deltaDirection={expDelta?.dir}
+              icon={<Wallet className="h-4 w-4" />}
+            />
+            <div className={data.month.net_paise < 0 ? 'rounded-md ring-1 ring-red-border [&_p.font-display]:text-danger-text' : ''}>
+              <StatCard
+                label="Net"
+                value={data.month.net_paise}
+                from={shouldAnimate ? 0 : data.month.net_paise}
+                roundTo={100}
+                formatter={(v) => formatINR(v)}
+                deltaText={netDelta?.text}
+                deltaTone={netDelta?.tone}
+                deltaDirection={netDelta?.dir}
+                icon={<Banknote className="h-4 w-4" />}
+              />
+            </div>
           </div>
+
+          {/* Row C: Collection dark card + operational KPIs */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <Card variant="dark" className="flex flex-col items-center justify-center p-5 text-center lg:col-span-4">
+              <Gauge
+                key={runKey}
+                value={Math.round(data.now.collection_ratio * 100)}
+                label="Collection"
+                size="sm"
+              />
+              <p className="tabular mt-2 text-[14px] font-semibold text-white">
+                {`Outstanding ${formatINR(data.now.outstanding_paise)}`}
+              </p>
+              <Link
+                to={`/b/${slug}/dues`}
+                className="focus-ring-on-dark mt-2 inline-flex min-h-[44px] items-center justify-center text-[13px] font-semibold text-white/90 underline hover:text-white md:min-h-0"
+              >
+                View dues
+              </Link>
+            </Card>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-8">
+              <Card variant="interactive" to={`/b/${slug}/students`} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[12px] font-semibold text-text-muted">Active students</p>
+                    <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
+                      {data.now.students_active}
+                    </p>
+                    <p className="tabular mt-2 text-[12px] text-text-secondary">
+                      {data.now.students_licence_only} Licence Only · {data.now.students_learning}{' '}
+                      Learning
+                    </p>
+                  </div>
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
+                    <Users className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </div>
+              </Card>
+
+              <Card variant="interactive" to={`/b/${slug}/reports/classes`} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[12px] font-semibold text-text-muted">Classes this month</p>
+                    <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
+                      {data.now.classes_this_month}
+                    </p>
+                  </div>
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
+                    <CalendarCheck className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </div>
+              </Card>
+
+              <Card variant="interactive" to={`/b/${slug}/staff`} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[12px] font-semibold text-text-muted">Salary pending</p>
+                    <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
+                      {formatINR(data.now.salary_pending_paise)}
+                    </p>
+                  </div>
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
+                    <Banknote className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </div>
+              </Card>
+            </div>
+          </div>
+
+          {/* Lazy Recharts row */}
+          <Suspense fallback={<Skeleton shape="stat" />}>
+            <LazyDashboardCharts
+              trend={data.trend}
+              expenseBreakdown={data.expense_breakdown}
+            />
+          </Suspense>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <Card className="lg:col-span-7">
@@ -209,7 +314,7 @@ export function DashPage() {
                 action={
                   <Link
                     to={`/b/${slug}/dues?test_within_days=7`}
-                    className="text-[13px] font-semibold text-red hover:underline"
+                    className="inline-flex min-h-[44px] items-center text-[13px] font-semibold text-red hover:underline md:min-h-0"
                   >
                     View all
                   </Link>
