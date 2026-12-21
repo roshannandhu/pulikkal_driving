@@ -1,7 +1,7 @@
 import { formatINR, type StudentLite, type StudentRow } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactElement } from 'react';
 import {
   FlatList,
@@ -135,12 +135,18 @@ function StudentRowItem({
 
 export default function StaffStudentsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ group_id?: string }>();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [chipKey, setChipKey] = useState<ChipKey>('all');
+  const [groupFilter, setGroupFilter] = useState<string | undefined>(params.group_id);
   // Rows fade in on the first load only (M-list-stagger, first page only).
   const [fadeInRows, setFadeInRows] = useState(true);
+
+  useEffect(() => {
+    setGroupFilter(params.group_id);
+  }, [params.group_id]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
@@ -150,9 +156,15 @@ export default function StaffStudentsScreen() {
   const filter: StudentFilter = CHIPS.find((chip) => chip.key === chipKey)?.filter ?? {};
 
   const listQuery = useInfiniteQuery({
-    queryKey: ['b', branchSlug, 'students', chipKey, query],
+    queryKey: ['b', branchSlug, 'students', chipKey, query, groupFilter ?? null],
     queryFn: ({ pageParam }) =>
-      api.epStu01({ ...filter, q: query || undefined, limit: PAGE_LIMIT, cursor: pageParam }),
+      api.epStu01({
+        ...filter,
+        group_id: groupFilter,
+        q: query || undefined,
+        limit: PAGE_LIMIT,
+        cursor: pageParam,
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     enabled: Boolean(branchSlug),
@@ -175,7 +187,7 @@ export default function StaffStudentsScreen() {
     if (listQuery.isError && listQuery.data) handleMobileApiError(listQuery.error);
   }, [listQuery.isError, listQuery.error, listQuery.data]);
 
-  const filtered = query !== '' || chipKey !== 'all';
+  const filtered = query !== '' || chipKey !== 'all' || Boolean(groupFilter);
   let emptyContent: ReactElement;
   if (listQuery.isLoading) {
     emptyContent = (
@@ -216,6 +228,23 @@ export default function StaffStudentsScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chips}
       >
+        {groupFilter === 'none' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear Passed, no group filter"
+            onPress={() => {
+              setGroupFilter(undefined);
+              router.setParams({ group_id: undefined });
+            }}
+            style={styles.chipHit}
+          >
+            <View style={[styles.chip, styles.chipOn]}>
+              <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
+                Passed, no group ×
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
         {CHIPS.map((chip) => {
           const selected = chip.key === chipKey;
           return (
