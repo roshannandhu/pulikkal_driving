@@ -260,4 +260,55 @@ describe('typed API client (P0-T08)', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(5);
   });
+
+  it('sends WhatsApp admin, branch template, log, estimate, and student messages requests (P4-T01)', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/admin/wa/senders' && init?.method === 'GET') {
+        return jsonResponse({
+          items: [],
+          gateway: { last_pull_at: null, version: null, online: true },
+        });
+      }
+      if (url === '/api/admin/wa/senders/1' && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/wa/status') {
+        return jsonResponse({
+          sender: null,
+          gateway_online: true,
+          queue: { pending: 0, failed_24h: 0, expired_24h: 0 },
+        });
+      }
+      if (url === '/api/wa/templates') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/wa/templates/welcome/preview') {
+        return jsonResponse({ text: 'preview' });
+      }
+      if (url.startsWith('/api/wa/estimate')) {
+        return jsonResponse({
+          count: 30,
+          minutes: 10,
+          finishes_at: '2026-12-21T10:10:00.000Z',
+          spills_to_next_day: false,
+        });
+      }
+      return jsonResponse({ items: [], next_cursor: null });
+    });
+
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    await client.epAdm10();
+    await client.epAdm17(1);
+    await client.epWa01();
+    await client.epWa02({ branch: 'branch2' });
+    await client.epWa04('welcome', { body: 'Hi {student_name}' });
+    await client.epWa06({ status: 'pending' });
+    await client.epWa12({ count: '30' });
+    await client.epStu15(2);
+
+    const otherBranchCall = mockFetch.mock.calls.find(([u]) => String(u) === '/api/wa/templates');
+    expect((otherBranchCall?.[1]?.headers as Record<string, string>)['X-Branch']).toBe('branch2');
+    expect(mockFetch).toHaveBeenCalledTimes(8);
+  });
 });

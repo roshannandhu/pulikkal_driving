@@ -140,3 +140,12 @@ export const paymentSchema = z
     void_reason: z.string().nullable(),
   })
   .strict();
+
+export const estimateSchema = z
+  .object({
+    count: z.number().int().min(0),
+    minutes: z.number().int(),
+    finishes_at: z.string(),
+    spills_to_next_day: z.boolean(),
+  })
+  .strict();

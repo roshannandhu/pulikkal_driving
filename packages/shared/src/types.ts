@@ -164,6 +164,7 @@ import type {
   studentDocumentsListResponseSchema,
   studentGenderSchema,
   studentHistoryListResponseSchema,
+  studentMessagesListResponseSchema,
   studentLiteSchema,
   studentMoneySchema,
   studentRowSchema,
@@ -259,6 +260,7 @@ export type StudentDocument = z.infer<typeof studentDocumentSchema>;
 export type StudentDocumentsListResponse = z.infer<typeof studentDocumentsListResponseSchema>;
 export type CreateStudentDocumentRequest = z.infer<typeof createStudentDocumentRequestSchema>;
 export type StudentHistoryListResponse = z.infer<typeof studentHistoryListResponseSchema>;
+export type StudentMessagesListResponse = z.infer<typeof studentMessagesListResponseSchema>;
 
 export type SettingKey = z.infer<typeof settingKeySchema>;
 export type ProfileSetting = z.infer<typeof profileSettingSchema>;
@@ -292,3 +294,69 @@ export type StaffDetailResponse = z.infer<typeof staffDetailResponseSchema>;
 
 export type FilePurpose = z.infer<typeof filePurposeSchema>;
 export type FileUploadResponse = z.infer<typeof fileUploadResponseSchema>;
+
+import type {
+  epAdm10ResponseSchema,
+  epAdm11RequestSchema,
+  epAdm13RequestSchema,
+  epAdm14RequestSchema,
+  epAdm16RequestSchema,
+  epAdm16ResponseSchema,
+  epWa01ResponseSchema,
+  epWa02ResponseSchema,
+  epWa03RequestSchema,
+  epWa04RequestSchema,
+  epWa04ResponseSchema,
+  epWa06QuerySchema,
+  epWa06ResponseSchema,
+  epWa12QuerySchema,
+  gatewayHealthSchema,
+  outboxItemSchema,
+  outboxStatusSchema,
+  outboxTargetTypeSchema,
+  senderDesiredSchema,
+  senderLinkMethodSchema,
+  senderSchema,
+  senderStatusSchema,
+  templateKindSchema,
+  waStatusSenderSchema,
+  waTemplateSchema,
+} from './schemas/wa';
+import type {
+  epGw01RequestSchema,
+  epGw01ResponseSchema,
+  epGw02RequestSchema,
+  epGw02ResponseSchema,
+} from './schemas/gateway';
+
+export type SenderStatus = z.infer<typeof senderStatusSchema>;
+export type SenderDesired = z.infer<typeof senderDesiredSchema>;
+export type SenderLinkMethod = z.infer<typeof senderLinkMethodSchema>;
+export type Sender = z.infer<typeof senderSchema>;
+export type GatewayHealth = z.infer<typeof gatewayHealthSchema>;
+export type EpAdm10Response = z.infer<typeof epAdm10ResponseSchema>;
+export type EpAdm11Request = z.infer<typeof epAdm11RequestSchema>;
+export type EpAdm13Request = z.infer<typeof epAdm13RequestSchema>;
+export type EpAdm14Request = z.infer<typeof epAdm14RequestSchema>;
+export type EpAdm16Request = z.infer<typeof epAdm16RequestSchema>;
+export type EpAdm16Response = z.infer<typeof epAdm16ResponseSchema>;
+
+export type WaTemplateKind = z.infer<typeof templateKindSchema>;
+export type OutboxStatus = z.infer<typeof outboxStatusSchema>;
+export type OutboxTargetType = z.infer<typeof outboxTargetTypeSchema>;
+export type OutboxItem = z.infer<typeof outboxItemSchema>;
+export type WaStatusSender = z.infer<typeof waStatusSenderSchema>;
+export type EpWa01Response = z.infer<typeof epWa01ResponseSchema>;
+export type WaTemplate = z.infer<typeof waTemplateSchema>;
+export type EpWa02Response = z.infer<typeof epWa02ResponseSchema>;
+export type EpWa03Request = z.infer<typeof epWa03RequestSchema>;
+export type EpWa04Request = z.infer<typeof epWa04RequestSchema>;
+export type EpWa04Response = z.infer<typeof epWa04ResponseSchema>;
+export type EpWa06Query = z.infer<typeof epWa06QuerySchema>;
+export type EpWa06Response = z.infer<typeof epWa06ResponseSchema>;
+export type EpWa12Query = z.infer<typeof epWa12QuerySchema>;
+
+export type EpGw01Request = z.infer<typeof epGw01RequestSchema>;
+export type EpGw01Response = z.infer<typeof epGw01ResponseSchema>;
+export type EpGw02Request = z.infer<typeof epGw02RequestSchema>;
+export type EpGw02Response = z.infer<typeof epGw02ResponseSchema>;

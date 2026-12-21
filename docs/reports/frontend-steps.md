@@ -64,9 +64,9 @@ A step marked ★ is hard for a small model.
 
 ## F10 · WhatsApp screens
 
-- [ ] F10-S01 · Schemas and client functions: WhatsApp numbers and their limits
-- [ ] F10-S02 · Schemas and client functions: templates, status, message log, estimate
-- [ ] F10-S03 · The template renderer
+- [x] F10-S01 · Schemas and client functions: WhatsApp numbers and their limits — 2026-12-21
+- [x] F10-S02 · Schemas and client functions: templates, status, message log, estimate — 2026-12-21
+- [x] F10-S03 · The template renderer — 2026-12-21
 - [ ] F10-S04 · Mock: WhatsApp numbers, linking and limits
 - [ ] F10-S05 · Mock: templates, status, the message log and the estimate
 - [ ] F10-S06 · SCR-ADMIN-WA, part 1: the numbers page

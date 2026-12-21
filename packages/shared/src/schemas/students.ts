@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   auditEntrySchema,
   createListResponseSchema,
+  estimateSchema,
   isoDateSchema,
   methodSchema,
   paymentSchema,
@@ -9,6 +10,7 @@ import {
   refSchema,
   studentRefSchema,
 } from './common';
+import { outboxItemSchema } from './wa';
 
 export const studentCategorySchema = z.enum(['licence_only', 'learning']);
 export const studentGenderSchema = z.enum(['male', 'female']);
@@ -274,14 +276,7 @@ export const searchResponseSchema = z
   })
   .strict();
 
-export const estimateSchema = z
-  .object({
-    count: z.number().int().min(0),
-    minutes: z.number().int(),
-    finishes_at: z.string(),
-    spills_to_next_day: z.boolean(),
-  })
-  .strict();
+export { estimateSchema };
 
 export const queuedSchema = z
   .object({
@@ -474,3 +469,6 @@ export const createStudentDocumentRequestSchema = z
 
 // EP-STU-14: History
 export const studentHistoryListResponseSchema = createListResponseSchema(auditEntrySchema);
+
+// EP-STU-15: Messages
+export const studentMessagesListResponseSchema = createListResponseSchema(outboxItemSchema);

@@ -39,10 +39,23 @@ import {
   studentDocumentSchema,
   studentDocumentsListResponseSchema,
   studentHistoryListResponseSchema,
+  studentMessagesListResponseSchema,
   studentStaffResponseSchema,
   studentsListResponseSchema,
   testDateResponseSchema,
 } from './schemas/students';
+import {
+  epAdm10ResponseSchema,
+  epAdm16ResponseSchema,
+  epWa01ResponseSchema,
+  epWa02ResponseSchema,
+  epWa04ResponseSchema,
+  epWa06ResponseSchema,
+  estimateSchema,
+  outboxItemSchema,
+  senderSchema,
+  waTemplateSchema,
+} from './schemas/wa';
 import type {
   AdminAuditListResponse,
   AdminAuditQuery,
@@ -69,18 +82,34 @@ import type {
   CreateStudentResponse,
   DuesListResponse,
   DuesQuery,
+  EpAdm10Response,
+  EpAdm11Request,
+  EpAdm13Request,
+  EpAdm14Request,
+  EpAdm16Request,
+  EpAdm16Response,
   EpCls01Response,
   EpCls02Request,
   EpCls02Response,
   EpDash01Query,
   EpDash01Response,
   EpDash02Response,
+  EpWa01Response,
+  EpWa02Response,
+  EpWa03Request,
+  EpWa04Request,
+  EpWa04Response,
+  EpWa06Query,
+  EpWa06Response,
+  EpWa12Query,
+  Estimate,
   FilePurpose,
   FileUploadResponse,
   HealthResponse,
   LearnersPassedRequest,
   LearnersPassedResponse,
   MeResponse,
+  OutboxItem,
   PaymentsListResponse,
   PaymentsQuery,
   PublicBranchResponse,
@@ -90,6 +119,7 @@ import type {
   RecordRefundRequest,
   SearchQuery,
   SearchResponse,
+  Sender,
   SettingKey,
   SettingsResponse,
   SettingValueMap,
@@ -101,6 +131,7 @@ import type {
   StudentDocument,
   StudentDocumentsListResponse,
   StudentHistoryListResponse,
+  StudentMessagesListResponse,
   StudentsListResponse,
   StudentsQuery,
   StudentStaffResponse,
@@ -111,6 +142,8 @@ import type {
   User,
   VoidPaymentRequest,
   VoidPaymentResponse,
+  WaTemplate,
+  WaTemplateKind,
 } from './types';
 
 export class ApiError extends Error {
@@ -411,6 +444,74 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    epAdm10(requestOptions?: RequestOptions): Promise<EpAdm10Response> {
+      return request({
+        method: 'GET',
+        path: '/api/admin/wa/senders',
+        schema: epAdm10ResponseSchema,
+        requestOptions,
+      });
+    },
+    epAdm11(body: EpAdm11Request, requestOptions?: RequestOptions): Promise<Sender> {
+      return request({
+        method: 'POST',
+        path: '/api/admin/wa/senders',
+        body,
+        schema: senderSchema,
+        requestOptions,
+      });
+    },
+    epAdm12(id: number, requestOptions?: RequestOptions): Promise<Sender> {
+      return request({
+        method: 'GET',
+        path: `/api/admin/wa/senders/${id}`,
+        schema: senderSchema,
+        requestOptions,
+      });
+    },
+    epAdm13(id: number, body: EpAdm13Request, requestOptions?: RequestOptions): Promise<Sender> {
+      return request({
+        method: 'PATCH',
+        path: `/api/admin/wa/senders/${id}`,
+        body,
+        schema: senderSchema,
+        requestOptions,
+      });
+    },
+    epAdm14(id: number, body: EpAdm14Request, requestOptions?: RequestOptions): Promise<Sender> {
+      return request({
+        method: 'POST',
+        path: `/api/admin/wa/senders/${id}/link`,
+        body,
+        schema: senderSchema,
+        requestOptions,
+      });
+    },
+    epAdm15(id: number, requestOptions?: RequestOptions): Promise<Sender> {
+      return request({
+        method: 'POST',
+        path: `/api/admin/wa/senders/${id}/logout`,
+        schema: senderSchema,
+        requestOptions,
+      });
+    },
+    epAdm16(body: EpAdm16Request, requestOptions?: RequestOptions): Promise<EpAdm16Response> {
+      return request({
+        method: 'POST',
+        path: '/api/admin/wa/pause-all',
+        body,
+        schema: epAdm16ResponseSchema,
+        requestOptions,
+      });
+    },
+    epAdm17(id: number, requestOptions?: RequestOptions): Promise<void> {
+      return request({
+        method: 'DELETE',
+        path: `/api/admin/wa/senders/${id}`,
+        allowNoContent: true,
+        requestOptions,
+      });
+    },
 
     // Settings and search (docs/05 §7)
     epSet01(requestOptions?: RequestOptions): Promise<SettingsResponse> {
@@ -619,6 +720,19 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    epStu15(
+      id: number,
+      query?: { cursor?: string },
+      requestOptions?: RequestOptions,
+    ): Promise<StudentMessagesListResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/students/${id}/messages`,
+        query,
+        schema: studentMessagesListResponseSchema,
+        requestOptions,
+      });
+    },
 
     // Classes (docs/05 §9)
     epCls01(id: number, requestOptions?: RequestOptions): Promise<EpCls01Response> {
@@ -747,6 +861,92 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/staff/${id}`,
         body,
         schema: staffSchema,
+        requestOptions,
+      });
+    },
+
+    // WhatsApp (docs/05 §16; announce and send-template arrive in Stage F11)
+    epWa01(requestOptions?: RequestOptions): Promise<EpWa01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/wa/status',
+        schema: epWa01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa02(requestOptions?: RequestOptions): Promise<EpWa02Response> {
+      return request({
+        method: 'GET',
+        path: '/api/wa/templates',
+        schema: epWa02ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa03(
+      kind: WaTemplateKind,
+      body: EpWa03Request,
+      requestOptions?: RequestOptions,
+    ): Promise<WaTemplate> {
+      return request({
+        method: 'PUT',
+        path: `/api/wa/templates/${kind}`,
+        body,
+        schema: waTemplateSchema,
+        requestOptions,
+      });
+    },
+    epWa04(
+      kind: WaTemplateKind,
+      body: EpWa04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpWa04Response> {
+      return request({
+        method: 'POST',
+        path: `/api/wa/templates/${kind}/preview`,
+        body,
+        schema: epWa04ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa06(query?: EpWa06Query, requestOptions?: RequestOptions): Promise<EpWa06Response> {
+      return request({
+        method: 'GET',
+        path: '/api/wa/outbox',
+        query,
+        schema: epWa06ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa07(id: number, requestOptions?: RequestOptions): Promise<OutboxItem> {
+      return request({
+        method: 'POST',
+        path: `/api/wa/outbox/${id}/retry`,
+        schema: outboxItemSchema,
+        requestOptions,
+      });
+    },
+    epWa08(id: number, requestOptions?: RequestOptions): Promise<OutboxItem> {
+      return request({
+        method: 'POST',
+        path: `/api/wa/outbox/${id}/cancel`,
+        schema: outboxItemSchema,
+        requestOptions,
+      });
+    },
+    epWa09(id: number, requestOptions?: RequestOptions): Promise<OutboxItem> {
+      return request({
+        method: 'POST',
+        path: `/api/wa/outbox/${id}/mark-sent`,
+        schema: outboxItemSchema,
+        requestOptions,
+      });
+    },
+    epWa12(query: EpWa12Query, requestOptions?: RequestOptions): Promise<Estimate> {
+      return request({
+        method: 'GET',
+        path: '/api/wa/estimate',
+        query,
+        schema: estimateSchema,
         requestOptions,
       });
     },
