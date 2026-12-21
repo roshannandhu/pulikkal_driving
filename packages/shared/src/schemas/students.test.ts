@@ -70,6 +70,8 @@ const sampleStudentLite = {
     completed_classes: 12,
     class_status: 'in_progress' as const,
   },
+  balance_paise: 500000,
+  extra_class_fee_paise: 50000,
 };
 
 describe('student schemas (P2-T01)', () => {
@@ -168,6 +170,19 @@ describe('student schemas (P2-T01)', () => {
         key: 'document/2026/12/abc.jpg',
         file_name: 'photo.jpg',
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe('instructor shape money (BR-STU-13, D-073)', () => {
+  it('a StudentLite carries its balance and its extra class fee, which are never negative or above the limit', () => {
+    expect(studentLiteSchema.safeParse(sampleStudentLite).success).toBe(true);
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, balance_paise: -1 }).success).toBe(false);
+    expect(
+      studentLiteSchema.safeParse({ ...sampleStudentLite, extra_class_fee_paise: 100_000_001 }).success,
+    ).toBe(false);
+    expect(
+      studentLiteSchema.safeParse({ ...sampleStudentLite, balance_paise: undefined }).success,
     ).toBe(false);
   });
 });

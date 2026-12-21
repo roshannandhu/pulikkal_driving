@@ -292,6 +292,9 @@ export function toStudentLite(s: Student): StudentLite {
       completed_classes: 0,
       class_status: 'not_started',
     },
+    // Neutral until F14B-S02 computes them (D-073).
+    balance_paise: 0,
+    extra_class_fee_paise: 0,
   };
 }
 

@@ -88,6 +88,57 @@ export function balanceAfter(balancePaise: number, amountPaise: number): number 
   return balancePaise - amountPaise;
 }
 
+/**
+ * Whole rupees of an amount in paise, rounded, for chart bars and axes only. Money text is always
+ * shown with formatINR, never with this.
+ */
+export function paiseToWholeRupees(paise: number): number {
+  if (!Number.isSafeInteger(paise)) {
+    throw new RangeError(`Expected integer paise, received: ${String(paise)}`);
+  }
+  return Math.round(paise / 100);
+}
+
+/**
+ * Extra classes with their fee (BR-CLS-11, D-073): the fee added, the new balance and the new total
+ * of classes. Screens show these numbers; they never work them out.
+ */
+export function extraClassesSummary(input: {
+  count: number;
+  feePerClassPaise: number;
+  balancePaise: number;
+  totalClasses: number;
+}): { addedFeePaise: number; newBalancePaise: number; newTotalClasses: number } {
+  for (const value of [input.count, input.feePerClassPaise, input.balancePaise, input.totalClasses]) {
+    if (!Number.isSafeInteger(value)) {
+      throw new RangeError(`Expected an integer, received: ${String(value)}`);
+    }
+  }
+  const addedFeePaise = input.count * input.feePerClassPaise;
+  return {
+    addedFeePaise,
+    newBalancePaise: input.balancePaise + addedFeePaise,
+    newTotalClasses: input.totalClasses + input.count,
+  };
+}
+
+/**
+ * Price of one litre in whole paise, for the petrol list (docs/09 SCR-MONEY). The API keeps litres
+ * in thousandths (`litres_milli`). Returns null when there are no litres.
+ */
+export function pricePerLitrePaise(amountPaise: number, litresMilli: number): number | null {
+  if (!Number.isSafeInteger(amountPaise)) {
+    throw new RangeError(`Expected integer paise for amount, received: ${String(amountPaise)}`);
+  }
+  if (!Number.isSafeInteger(litresMilli)) {
+    throw new RangeError(
+      `Expected integer thousandths for litres, received: ${String(litresMilli)}`,
+    );
+  }
+  if (litresMilli <= 0) return null;
+  return Math.round((amountPaise * 1000) / litresMilli);
+}
+
 export interface PercentChangeResult {
   percent: number;
   direction: 'up' | 'down' | 'flat';

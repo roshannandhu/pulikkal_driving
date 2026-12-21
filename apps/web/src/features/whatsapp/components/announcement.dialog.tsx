@@ -19,7 +19,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { WaPreview } from '../../../components/ui/WaPreview';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { useSettings } from '../../settings/api';
 import { useStudents } from '../../students/api';
@@ -53,7 +53,7 @@ export function AnnouncementDialog({
   const groupsQuery = useGroups(slug, false);
   const settingsQuery = useSettings(slug);
   const announceMutation = useAnnounce(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [step, setStep] = useState<'compose' | 'result'>('compose');
@@ -74,7 +74,7 @@ export function AnnouncementDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
     setStep('compose');
     setBody('');
     setScope(initialGroupId ? 'group' : 'all_active');
@@ -180,10 +180,12 @@ export function AnnouncementDialog({
       return;
     }
     try {
-      const res = await announceMutation.mutateAsync({
-        body: buildPayload(true),
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'check', (key) =>
+        announceMutation.mutateAsync({
+          body: buildPayload(true),
+          idempotencyKey: key,
+        }),
+      );
       setDryRunResult(res);
       setStep('result');
     } catch (err) {
@@ -195,10 +197,12 @@ export function AnnouncementDialog({
     if (!dryRunResult) return;
     setErrorText(null);
     try {
-      const res = await announceMutation.mutateAsync({
-        body: buildPayload(false),
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+        announceMutation.mutateAsync({
+          body: buildPayload(false),
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`${res.queued} messages queued.`);
       onOpenChange(false);
     } catch (err) {
@@ -217,7 +221,11 @@ export function AnnouncementDialog({
       footer={
         step === 'compose' ? (
           <>
-            <Button variant="ghost" disabled={announceMutation.isPending} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              disabled={announceMutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -231,7 +239,11 @@ export function AnnouncementDialog({
           </>
         ) : (
           <>
-            <Button variant="ghost" disabled={announceMutation.isPending} onClick={() => setStep('compose')}>
+            <Button
+              variant="ghost"
+              disabled={announceMutation.isPending}
+              onClick={() => setStep('compose')}
+            >
               Back
             </Button>
             <Button
@@ -263,12 +275,7 @@ export function AnnouncementDialog({
               <p className="text-[12px] font-semibold text-text-secondary">Available details</p>
               <div className="flex flex-wrap gap-x-1.5 gap-y-3 py-1 md:gap-y-1.5 md:py-0">
                 {ANNOUNCE_CHIPS.map((chip) => (
-                  <Badge
-                    key={chip}
-                    variant="chip"
-                    tone="neutral"
-                    onClick={() => insertChip(chip)}
-                  >
+                  <Badge key={chip} variant="chip" tone="neutral" onClick={() => insertChip(chip)}>
                     {`{${chip}}`}
                   </Badge>
                 ))}
@@ -408,7 +415,10 @@ export function AnnouncementDialog({
                   {showSkipped && (
                     <ul className="mt-2 space-y-1.5 border-t border-border pt-2 text-[13px]">
                       {dryRunResult.skipped.map((item) => (
-                        <li key={item.student.id} className="flex items-center justify-between gap-2">
+                        <li
+                          key={item.student.id}
+                          className="flex items-center justify-between gap-2"
+                        >
                           <span className="min-w-0 truncate text-text">
                             {item.student.name} ({item.student.code})
                           </span>

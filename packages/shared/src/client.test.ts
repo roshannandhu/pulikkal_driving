@@ -8,6 +8,103 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+describe('typed API client for fees by instructors, extra classes and the UPI QR (D-073)', () => {
+  const key = '11111111-1111-4111-8111-111111111111';
+
+  it('EP-CLS-03 posts the extra classes with its key and parses the answer', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({
+        progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, class_status: 'in_progress' },
+        added_fee_paise: 100000,
+        balance_paise: 650000,
+        message: 'queued',
+      }),
+    );
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    const answer = await client.epCls03(4, { count: 2 }, { idempotencyKey: key });
+
+    expect(answer.added_fee_paise).toBe(100000);
+    const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/students/4/extra-classes');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ count: 2 });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('EP-PAY-09 posts a fee taken by an instructor and parses the receipt', async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({
+        receipt_no: 'PLK-R-000124',
+        amount_paise: 200000,
+        method: 'cash',
+        paid_on: '2026-12-21',
+        balance_paise: 300000,
+        message: 'queued',
+      }),
+    );
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    const answer = await client.epPay09(2, { amount_paise: 200000, method: 'cash' }, { idempotencyKey: key });
+
+    expect(answer.receipt_no).toBe('PLK-R-000124');
+    const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/students/2/collect');
+    expect(JSON.parse(String(init.body))).toEqual({ amount_paise: 200000, method: 'cash' });
+  });
+
+  it('EP-PAY-10 reads the cash that instructors still hold', async () => {
+    const mockFetch = vi.fn(async () => jsonResponse({ items: [], total_paise: 0 }));
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    await client.epPay10();
+
+    const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/cash-with-instructors');
+    expect(init.method).toBe('GET');
+  });
+
+  it('EP-PAY-11 posts a hand-over, and EP-PAY-12 reads the hand-overs filtered by instructor', async () => {
+    const handover = {
+      id: 1,
+      instructor: { id: 1, name: 'Arun' },
+      amount_paise: 200000,
+      count: 1,
+      received_on: '2026-12-21',
+      note: null,
+      created_at: '2026-12-21T05:00:00Z',
+      created_by_name: 'Priya',
+    };
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ handover }))
+      .mockResolvedValueOnce(jsonResponse({ items: [handover], next_cursor: null }));
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    await client.epPay11({ instructor_staff_id: 1, payment_ids: [7] }, { idempotencyKey: key });
+    await client.epPay12({ instructor_staff_id: '1' });
+
+    const [postUrl, postInit] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    const [listUrl] = mockFetch.mock.calls[1] as unknown as [string];
+    expect(postUrl).toBe('/api/cash-handovers');
+    expect(postInit.method).toBe('POST');
+    expect(listUrl).toBe('/api/cash-handovers?instructor_staff_id=1');
+  });
+
+  it('EP-SET-03 answers the branch QR picture as a file', async () => {
+    const mockFetch = vi.fn(
+      async () => new Response(new Blob(['qr']), { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    const picture = await client.epSet03();
+
+    expect(picture).toBeInstanceOf(Blob);
+    const [url] = mockFetch.mock.calls[0] as unknown as [string];
+    expect(url).toBe('/api/settings/payment-qr');
+  });
+});
+
 describe('typed API client (P0-T08)', () => {
   it('sends X-Branch, X-Client, X-Requested-With and Idempotency-Key when given', async () => {
     const mockFetch = vi.fn(async () =>

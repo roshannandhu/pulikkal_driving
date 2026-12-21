@@ -1,6 +1,6 @@
 import { ApiError, todayIST, type Student } from '@pulikkal/shared';
 import { CalendarCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ClassTick } from '../../../components/motion/ClassTick';
 import { Badge } from '../../../components/ui/Badge';
 import { CLASS_STATUS_BADGE } from '../../../components/ui/badge-tones';
@@ -15,7 +15,7 @@ import { Timeline } from '../../../components/ui/Timeline';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useStaff, useUpdateStudent } from '../../students/api';
 import { useClassLog, useMarkClass } from '../api';
 import { ChangeTotalClassesDialog } from './change-total.dialog';
@@ -52,6 +52,7 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   const instructorsQuery = useStaff(slug, { instructors: '1' });
   const markMutation = useMarkClass(slug);
   const updateStudentMutation = useUpdateStudent(slug, student.id);
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const progress = classLogQuery.data?.progress ?? student.classes;
   if (!progress) return null;
@@ -73,16 +74,18 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   async function handlePlusOne(confirm?: string[]) {
     if (isOffline || isArchived || markMutation.isPending) return;
     try {
-      const res = await markMutation.mutateAsync({
-        studentId: student.id,
-        body: {
-          action: 'complete',
-          class_date: classDate,
-          ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-          ...(confirm ? { confirm } : {}),
-        },
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'plusOne', (key) =>
+        markMutation.mutateAsync({
+          studentId: student.id,
+          body: {
+            action: 'complete',
+            class_date: classDate,
+            ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+            ...(confirm ? { confirm } : {}),
+          },
+          idempotencyKey: key,
+        }),
+      );
       setLastDirection('up');
       if (res.completed_course) {
         setCompletedCourse(true);
@@ -110,33 +113,37 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   }
 
   async function handleReduce(note: string) {
-    const res = await markMutation.mutateAsync({
-      studentId: student.id,
-      body: {
-        action: 'reduce',
-        note,
-        class_date: classDate,
-        ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-      },
-      idempotencyKey: createIdempotencyKey(),
-    });
+    const res = await sendWithKey(idemKeys.current, 'reduce', (key) =>
+      markMutation.mutateAsync({
+        studentId: student.id,
+        body: {
+          action: 'reduce',
+          note,
+          class_date: classDate,
+          ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+        },
+        idempotencyKey: key,
+      }),
+    );
     setLastDirection('down');
     setCompletedCourse(false);
     toast.success(`Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`);
   }
 
   async function handleCorrect(delta: number, note: string) {
-    const res = await markMutation.mutateAsync({
-      studentId: student.id,
-      body: {
-        action: 'correct',
-        delta,
-        note,
-        class_date: classDate,
-        ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
-      },
-      idempotencyKey: createIdempotencyKey(),
-    });
+    const res = await sendWithKey(idemKeys.current, 'correct', (key) =>
+      markMutation.mutateAsync({
+        studentId: student.id,
+        body: {
+          action: 'correct',
+          delta,
+          note,
+          class_date: classDate,
+          ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
+        },
+        idempotencyKey: key,
+      }),
+    );
     setLastDirection(delta > 0 ? 'up' : 'down');
     setCompletedCourse(res.completed_course);
     toast.success(
@@ -156,9 +163,7 @@ export function ClassesTab({ slug, student }: ClassesTabProps) {
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       <Card className="lg:col-span-5">
-        <CardHeader
-          action={<Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>}
-        >
+        <CardHeader action={<Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>}>
           <CardTitle as="h2">Classes</CardTitle>
         </CardHeader>
         <CardBody className="flex flex-col items-center gap-5">

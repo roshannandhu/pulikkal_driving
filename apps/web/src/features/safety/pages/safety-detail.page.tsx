@@ -1,6 +1,6 @@
 import { ApiError, formatDate, type Attendance } from '@pulikkal/shared';
 import { ArrowLeft, CalendarDays, MapPin, MessageSquare, Pencil, Phone, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { SAFETY_STATUS_BADGE } from '../../../components/ui/badge-tones';
@@ -15,7 +15,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Tabs } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGroups } from '../../groups/api';
 import { useMarkWaMessageSent, useWaMessages } from '../../whatsapp/api';
@@ -36,6 +36,7 @@ import { describeReminderSchedule, formatTime12h, formatWeekdayDate } from '../l
  * Attendance marking, Reminders card and "Reminder did not reach" are added in step F11-S11.
  */
 export function SafetyDetailPage() {
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const { slug = '', id = '' } = useParams<{ slug: string; id: string }>();
   const navigate = useNavigate();
   const classId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
@@ -149,17 +150,18 @@ export function SafetyDetailPage() {
   async function handleAddInvitees() {
     if (!cls || (selectedGroups.size === 0 && selectedStudents.size === 0)) return;
     try {
-      const res = await addInviteesMutation.mutateAsync({
-        id: cls.id,
-        body: {
-          ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
-          ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
-          include_attended: includeAttended,
-        },
-        idempotencyKey: createIdempotencyKey(),
-      });
-      const leftOutText =
-        res.left_out.length > 0 ? ` ${res.left_out.length} left out.` : '';
+      const res = await sendWithKey(idemKeys.current, 'addInvitees', (key) =>
+        addInviteesMutation.mutateAsync({
+          id: cls.id,
+          body: {
+            ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
+            ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
+            include_attended: includeAttended,
+          },
+          idempotencyKey: key,
+        }),
+      );
+      const leftOutText = res.left_out.length > 0 ? ` ${res.left_out.length} left out.` : '';
       toast.success(`${res.invited} students added.${leftOutText}`);
       setAddOpen(false);
       setSelectedGroups(new Set());
@@ -210,7 +212,7 @@ export function SafetyDetailPage() {
         </div>
       )}
 
-      <div className="sticky top-[var(--topbar-h)] z-10 bg-bg pb-2">
+      <div className="pb-2">
         <Card>
           <CardBody className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0 space-y-2">
@@ -303,7 +305,8 @@ export function SafetyDetailPage() {
                     const sched = describeReminderSchedule(cls.class_date, cls.start_time, rem);
                     const stats = remindersSent.find((s) => s.index === idx);
                     const hasStats =
-                      stats && (stats.queued > 0 || stats.sent > 0 || stats.failed > 0 || stats.expired > 0);
+                      stats &&
+                      (stats.queued > 0 || stats.sent > 0 || stats.failed > 0 || stats.expired > 0);
                     return (
                       <li key={idx} className="rounded-sm border border-border bg-subtle p-3">
                         <p className="text-[13px] font-semibold text-text">
@@ -311,6 +314,7 @@ export function SafetyDetailPage() {
                             ? 'Same day'
                             : `${rem.days_before} ${rem.days_before === 1 ? 'day' : 'days'} before`}{' '}
                           at {formatTime12h(rem.time)}
+                          {sched.dateLabel ? ` (${sched.dateLabel})` : ''}
                         </p>
                         {sched.ignored ? (
                           <p className="mt-1 text-[12px] font-medium text-danger-text">
@@ -321,6 +325,8 @@ export function SafetyDetailPage() {
                             Queued {stats.queued} · Sent {stats.sent} · Failed {stats.failed} ·
                             Expired {stats.expired}
                           </p>
+                        ) : sched.dueIn ? (
+                          <p className="mt-1 text-[12px] text-text-muted">{sched.dueIn}</p>
                         ) : (
                           <p className="mt-1 text-[12px] text-text-muted">{sched.text}</p>
                         )}
@@ -344,9 +350,7 @@ export function SafetyDetailPage() {
                   {expiredRows.map((msg) => (
                     <li key={msg.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
                       <div>
-                        <p className="font-semibold text-text">
-                          {msg.student?.name ?? msg.target}
-                        </p>
+                        <p className="font-semibold text-text">{msg.student?.name ?? msg.target}</p>
                         <p className="tabular text-[12px] text-text-muted">{msg.target}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -413,7 +417,11 @@ export function SafetyDetailPage() {
         title="Cancel this class?"
         footer={
           <>
-            <Button variant="ghost" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={cancelMutation.isPending}
+              onClick={() => setCancelOpen(false)}
+            >
               Go back
             </Button>
             <Button
@@ -446,7 +454,11 @@ export function SafetyDetailPage() {
         title="Add students"
         footer={
           <>
-            <Button variant="ghost" disabled={addInviteesMutation.isPending} onClick={() => setAddOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={addInviteesMutation.isPending}
+              onClick={() => setAddOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -474,7 +486,10 @@ export function SafetyDetailPage() {
                       <p className="p-2 text-[13px] text-text-muted">No groups available.</p>
                     ) : (
                       groups.map((g) => (
-                        <div key={g.id} className="flex min-h-[44px] items-center justify-between px-2">
+                        <div
+                          key={g.id}
+                          className="flex min-h-[44px] items-center justify-between px-2"
+                        >
                           <Checkbox
                             label={g.name}
                             checked={selectedGroups.has(g.id)}
@@ -487,7 +502,9 @@ export function SafetyDetailPage() {
                               });
                             }}
                           />
-                          <span className="tabular text-[12px] text-text-muted">{g.member_count}</span>
+                          <span className="tabular text-[12px] text-text-muted">
+                            {g.member_count}
+                          </span>
                         </div>
                       ))
                     )}
@@ -510,7 +527,10 @@ export function SafetyDetailPage() {
                         <Skeleton shape="text" />
                       ) : (
                         candidates.map((c) => (
-                          <div key={c.id} className="flex min-h-[44px] items-center justify-between px-2">
+                          <div
+                            key={c.id}
+                            className="flex min-h-[44px] items-center justify-between px-2"
+                          >
                             <Checkbox
                               label={`${c.name} (${c.code})`}
                               checked={selectedStudents.has(c.id)}

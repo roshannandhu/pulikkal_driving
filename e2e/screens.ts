@@ -41,6 +41,12 @@ export interface ScreenCase {
   /** Mock data set (docs/17 §2.5). Leave out for the default, `demo`. */
   data?: 'demo' | 'seed' | 'empty';
   /**
+   * A state of the app that is not a page: `limit` answers the first request with SERVICE_LIMIT
+   * (the daily-limit view of SCR-ERROR); `offline` goes offline after the app has loaded, then
+   * opens the path, so the request fails and the offline strip shows.
+   */
+  state?: 'limit' | 'offline';
+  /**
    * `false` skips the touch-target check. Only for the motion gallery, whose replay buttons and
    * test switch are developer controls. Never set it on a product screen.
    */
@@ -632,6 +638,153 @@ export const SCREENS: ScreenCase[] = [
     path: '/admin',
     as: 'owner',
     data: 'demo',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  // Stage F14-S04: every screen and role of docs/09 section 5 has an entry, and the states of
+  // SCR-ERROR (the daily limit and the offline strip) are checked too.
+  {
+    id: 'SCR-ERROR',
+    name: 'limit',
+    path: '/b/pulikkal',
+    as: 'staff',
+    state: 'limit',
+    ready: 'text=/free usage limit/i',
+  },
+  {
+    id: 'SCR-ERROR',
+    name: 'limit-owner',
+    path: '/admin',
+    as: 'owner',
+    state: 'limit',
+    ready: 'text=/free usage limit/i',
+  },
+  {
+    id: 'SCR-ERROR',
+    name: 'limit-instructor',
+    path: '/b/pulikkal',
+    as: 'instructor',
+    state: 'limit',
+    ready: 'text=/free usage limit/i',
+  },
+  {
+    id: 'SCR-ERROR',
+    name: 'offline',
+    path: '/b/pulikkal/students',
+    as: 'staff',
+    state: 'offline',
+    ready: '[data-testid="offline-banner"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-NOT-FOUND',
+    name: 'owner',
+    path: '/b/pulikkal/no-such-page',
+    as: 'owner',
+    ready: 'text=/Page not found/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-NOT-FOUND',
+    name: 'instructor',
+    path: '/b/pulikkal/no-such-page',
+    as: 'instructor',
+    ready: 'text=/Page not found/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-STUDENT-FORM',
+    name: 'owner',
+    path: '/b/pulikkal/students?new=1',
+    as: 'owner',
+    ready: '[role="dialog"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-BULK-IMPORT',
+    name: 'owner',
+    path: '/b/pulikkal/students/import',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-PAYMENT-FORM',
+    name: 'owner',
+    path: '/b/pulikkal/students?pay=2',
+    as: 'owner',
+    ready: '[role="dialog"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-RECEIPT',
+    name: 'owner',
+    path: '/b/pulikkal/payments/1/receipt',
+    as: 'owner',
+    ready: '.print-receipt',
+    frame: true,
+  },
+  {
+    id: 'SCR-GROUP-DETAIL',
+    name: 'owner',
+    path: '/b/pulikkal/groups/1',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-SAFETY-DETAIL',
+    name: 'owner',
+    path: '/b/pulikkal/safety-classes/1',
+    as: 'owner',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-TXN-FORM',
+    name: 'owner',
+    path: '/b/pulikkal/money?tab=expenses&new=1',
+    as: 'owner',
+    ready: '[role="dialog"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-STAFF-DETAIL',
+    name: 'staff',
+    path: '/b/pulikkal/staff/1',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-STUDENT-PROFILE',
+    name: 'documents',
+    path: '/b/pulikkal/students/2?tab=documents',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-STUDENT-PROFILE',
+    name: 'history',
+    path: '/b/pulikkal/students/2?tab=history',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'petrol',
+    path: '/b/pulikkal/money?tab=petrol',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'income',
+    path: '/b/pulikkal/money?tab=income',
+    as: 'staff',
     ready: '#main-content h1',
     frame: true,
   },

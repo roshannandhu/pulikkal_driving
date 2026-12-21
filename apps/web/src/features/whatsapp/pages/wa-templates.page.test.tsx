@@ -44,7 +44,9 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
 
   it('shows read-only view with no Save button for staff', async () => {
     renderAt('/b/pulikkal/whatsapp/templates', 'staff.a@test');
-    expect(await screen.findByText('Only the owner can change these messages.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Only the owner can change these messages.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Message text')).toHaveAttribute('readonly');
   });
@@ -55,9 +57,7 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
 
     const textarea = await screen.findByLabelText('Message text');
     await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([u]) => String(u).includes('/preview')),
-      ).toBe(true);
+      expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/preview'))).toBe(true);
     });
     fetchSpy.mockClear();
 
@@ -65,9 +65,12 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
     fireEvent.change(textarea, { target: { value: 'Second' } });
     fireEvent.change(textarea, { target: { value: 'Third' } });
 
-    await new Promise((r) => setTimeout(r, 650));
-    const previewCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/preview'));
-    expect(previewCalls).toHaveLength(1);
+    // The debounced request arrives 500 ms after the last change; under a full parallel run that can
+    // be later than a fixed wait, so wait for it, then check that no second one follows.
+    const previewCalls = () => fetchSpy.mock.calls.filter(([u]) => String(u).includes('/preview'));
+    await waitFor(() => expect(previewCalls()).toHaveLength(1), { timeout: 4000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(previewCalls()).toHaveLength(1);
 
     fetchSpy.mockRestore();
   });

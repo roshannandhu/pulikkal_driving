@@ -1,6 +1,7 @@
 import {
   colors,
   formatINR,
+  paiseToWholeRupees,
   type DashboardExpenseBreakdownItem,
   type DashboardTrendItem,
 } from '@pulikkal/shared';
@@ -47,15 +48,15 @@ export function DashboardCharts({ trend, expenseBreakdown }: DashboardChartsProp
 
   const trendData = trend.map((item) => ({
     label: shortMonth(item.month),
-    feeIncome: Math.round(item.fee_income_paise / 100),
-    expenses: Math.round(item.expenses_paise / 100),
+    feeIncome: paiseToWholeRupees(item.fee_income_paise),
+    expenses: paiseToWholeRupees(item.expenses_paise),
     fee_income_paise: item.fee_income_paise,
     expenses_paise: item.expenses_paise,
   }));
 
   const breakdownData = expenseBreakdown.map((item) => ({
     category: item.category,
-    rupees: Math.round(item.amount_paise / 100),
+    rupees: paiseToWholeRupees(item.amount_paise),
     amount_paise: item.amount_paise,
   }));
 

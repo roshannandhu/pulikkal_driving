@@ -138,6 +138,8 @@ export const paymentSchema = z
     voided_at: z.string().nullable(),
     voided_by_name: z.string().nullable(),
     void_reason: z.string().nullable(),
+    collected_by: refSchema.nullable(),
+    handed_over_on: isoDateSchema.nullable(),
   })
   .strict();
 

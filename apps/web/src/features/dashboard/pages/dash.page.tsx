@@ -1,4 +1,11 @@
-import { ApiError, formatDate, formatINR, monthOf, percentChange, todayIST } from '@pulikkal/shared';
+import {
+  ApiError,
+  formatDate,
+  formatINR,
+  monthOf,
+  percentChange,
+  todayIST,
+} from '@pulikkal/shared';
 import {
   Banknote,
   CalendarCheck,
@@ -9,7 +16,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
 import { Button } from '../../../components/ui/Button';
@@ -23,7 +30,7 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useMe } from '../../auth/api';
 import { useRemindStudent } from '../../payments/api';
 import { formatReminderToast } from '../../whatsapp/labels';
@@ -65,13 +72,16 @@ export function DashPage() {
   const meQuery = useMe();
   const isOffline = useIsOffline();
   const remindMutation = useRemindStudent(slug);
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   async function handleRemind(studentId: number, studentName: string) {
     try {
-      const res = await remindMutation.mutateAsync({
-        studentId,
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'remind:' + studentId, (key) =>
+        remindMutation.mutateAsync({
+          studentId,
+          idempotencyKey: key,
+        }),
+      );
       const msg = formatReminderToast(studentName, res.message);
       if (msg.tone === 'success') toast.success(msg.text);
       else if (msg.tone === 'error') toast.error(msg.text);
@@ -89,16 +99,23 @@ export function DashPage() {
   const selectedMonth = searchParams.get('month') ?? currentMonth;
   const dashQuery = useDashboard(slug, selectedMonth);
 
-  const { runKey, shouldAnimate } = useDashboardAnimationKey(selectedMonth, Boolean(dashQuery.data));
+  const { runKey, shouldAnimate } = useDashboardAnimationKey(
+    selectedMonth,
+    Boolean(dashQuery.data),
+  );
 
   const branchName = meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
   const data = dashQuery.data;
 
-  const feeDelta = data ? formatDelta(data.month.fee_income_paise, data.month.previous.fee_income_paise) : null;
+  const feeDelta = data
+    ? formatDelta(data.month.fee_income_paise, data.month.previous.fee_income_paise)
+    : null;
   const otherDelta = data
     ? formatDelta(data.month.other_income_paise, data.month.previous.other_income_paise)
     : null;
-  const expDelta = data ? formatDelta(data.month.expenses_paise, data.month.previous.expenses_paise) : null;
+  const expDelta = data
+    ? formatDelta(data.month.expenses_paise, data.month.previous.expenses_paise)
+    : null;
   const netDelta = data ? formatDelta(data.month.net_paise, data.month.previous.net_paise) : null;
 
   const activityItems: TimelineItem[] = (data?.activity ?? []).map((entry) => ({
@@ -216,7 +233,13 @@ export function DashPage() {
               deltaDirection={expDelta?.dir}
               icon={<Wallet className="h-4 w-4" />}
             />
-            <div className={data.month.net_paise < 0 ? 'rounded-md ring-1 ring-red-border [&_p.font-display]:text-danger-text' : ''}>
+            <div
+              className={
+                data.month.net_paise < 0
+                  ? 'rounded-md ring-1 ring-red-border [&_p.font-display]:text-danger-text'
+                  : ''
+              }
+            >
               <StatCard
                 label="Net"
                 value={data.month.net_paise}
@@ -233,7 +256,10 @@ export function DashPage() {
 
           {/* Row C: Collection dark card + operational KPIs */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <Card variant="dark" className="flex flex-col items-center justify-center p-5 text-center lg:col-span-4">
+            <Card
+              variant="dark"
+              className="flex flex-col items-center justify-center p-5 text-center lg:col-span-4"
+            >
               <Gauge
                 key={runKey}
                 value={Math.round(data.now.collection_ratio * 100)}
@@ -302,10 +328,7 @@ export function DashPage() {
 
           {/* Lazy Recharts row */}
           <Suspense fallback={<Skeleton shape="stat" />}>
-            <LazyDashboardCharts
-              trend={data.trend}
-              expenseBreakdown={data.expense_breakdown}
-            />
+            <LazyDashboardCharts trend={data.trend} expenseBreakdown={data.expense_breakdown} />
           </Suspense>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

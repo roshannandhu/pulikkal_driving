@@ -160,7 +160,7 @@ describe('F08-S05 & F08-S06 student routes', () => {
     }
   });
 
-  it('supports instructor isolation (own students only, no _paise keys, FORBIDDEN on others)', async () => {
+  it('supports instructor isolation (own students only, money only as balance_paise and extra_class_fee_paise, FORBIDDEN on others)', async () => {
     const instList = await handle({
       method: 'GET',
       path: '/api/students',
@@ -168,7 +168,10 @@ describe('F08-S05 & F08-S06 student routes', () => {
       headers: INST_HEADERS,
     });
     expect(instList.status).toBe(200);
-    const json = JSON.stringify(instList.body);
+    // D-073: the only money fields an instructor's student carries are balance_paise and extra_class_fee_paise.
+    const json = JSON.stringify(instList.body)
+      .replaceAll('balance_paise', '')
+      .replaceAll('extra_class_fee_paise', '');
     expect(json).not.toContain('_paise');
 
     // A07 belongs to Suresh (id 2) -> FORBIDDEN for Arun (staff_id 1)
@@ -188,7 +191,11 @@ describe('F08-S05 & F08-S06 student routes', () => {
       headers: INST_HEADERS,
     });
     expect(own.status).toBe(200);
-    expect(JSON.stringify(own.body)).not.toContain('_paise');
+    expect(
+      JSON.stringify(own.body)
+        .replaceAll('balance_paise', '')
+        .replaceAll('extra_class_fee_paise', ''),
+    ).not.toContain('_paise');
   });
 
   it('validates and commits bulk import rows (duplicate detection against A01)', async () => {

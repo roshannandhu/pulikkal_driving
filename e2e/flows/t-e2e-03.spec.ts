@@ -20,7 +20,9 @@ test('T-E2E-03: record payment, open receipt, and check print view hides navigat
   expect(receiptNo).toMatch(/PLK-R-\d+/);
 
   // "Print receipt" uses target="_blank"; navigate in-app so the in-memory mock session stays intact.
-  const receiptHref = await dialog.getByRole('link', { name: 'Print receipt' }).getAttribute('href');
+  const receiptHref = await dialog
+    .getByRole('link', { name: 'Print receipt' })
+    .getAttribute('href');
   expect(receiptHref).toMatch(/\/b\/pulikkal\/payments\/\d+\/receipt/);
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toBeHidden();

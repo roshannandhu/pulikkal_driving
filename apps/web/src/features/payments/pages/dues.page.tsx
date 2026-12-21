@@ -1,6 +1,14 @@
-import { ApiError, formatDate, formatINR, todayIST, type DuesItem, type DuesQuery, type StudentCategory } from '@pulikkal/shared';
+import {
+  ApiError,
+  formatDate,
+  formatINR,
+  todayIST,
+  type DuesItem,
+  type DuesQuery,
+  type StudentCategory,
+} from '@pulikkal/shared';
 import { CheckCircle2, IndianRupee, MessageSquare } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
@@ -16,7 +24,7 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { formatReminderToast } from '../../whatsapp/labels';
 import { useDues, useRemindStudent } from '../api';
@@ -58,6 +66,7 @@ export function DuesPage() {
   const duesQuery = useDues(slug, filters);
   const groupsQuery = useGroups(slug, false);
   const remindMutation = useRemindStudent(slug);
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const tickedIds = useMemo(
     () => [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0),
     [selectedIds],
@@ -65,10 +74,12 @@ export function DuesPage() {
 
   async function handleRemindRow(row: DuesItem) {
     try {
-      const res = await remindMutation.mutateAsync({
-        studentId: row.id,
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'remind:' + row.id, (key) =>
+        remindMutation.mutateAsync({
+          studentId: row.id,
+          idempotencyKey: key,
+        }),
+      );
       const msg = formatReminderToast(row.name, res.message);
       if (msg.tone === 'success') toast.success(msg.text);
       else if (msg.tone === 'error') toast.error(msg.text);

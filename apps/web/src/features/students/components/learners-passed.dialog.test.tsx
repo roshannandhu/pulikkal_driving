@@ -39,7 +39,7 @@ describe('LearnersPassedDialog (F11-S07)', () => {
 
     expect(await screen.findByText('Placed in a group')).toBeInTheDocument();
     expect(screen.getByText(/Pulikkal Boys Dec 2026/)).toBeInTheDocument();
-    expect(screen.getByText('Gender is missing')).toBeInTheDocument();
+    expect(screen.getByText('Gender is missing, so no group was chosen.')).toBeInTheDocument();
 
     const postCall = fetchSpy.mock.calls.find(([u]) => String(u).includes('/learners-passed'));
     expect(postCall).toBeTruthy();

@@ -2,6 +2,7 @@ import {
   formatDate,
   formatINR,
   monthOf,
+  pricePerLitrePaise,
   todayIST,
   type EpTxn01Query,
   type Transaction,
@@ -295,9 +296,10 @@ export function MoneyPage() {
               align: 'right',
               cell: (t) => (
                 <span className="tabular">
-                  {t.litres_milli && t.litres_milli > 0
-                    ? formatINR(Math.round((t.amount_paise * 1000) / t.litres_milli))
-                    : '—'}
+                  {(() => {
+                    const price = pricePerLitrePaise(t.amount_paise, t.litres_milli ?? 0);
+                    return price === null ? '—' : formatINR(price);
+                  })()}
                 </span>
               ),
             },

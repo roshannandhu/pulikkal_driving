@@ -5,7 +5,7 @@ import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useCopySafetyClass } from '../api';
 
 export interface NextClassDialogProps {
@@ -27,7 +27,7 @@ export function NextClassDialog({
 }: NextClassDialogProps) {
   const isOffline = useIsOffline();
   const copyMutation = useCopySafetyClass(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [classDate, setClassDate] = useState(() => todayIST());
   const [startTime, setStartTime] = useState(sourceClass.start_time);
@@ -35,7 +35,7 @@ export function NextClassDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = createIdempotencyKey();
+      idemKeys.current.clear();
       setClassDate(todayIST());
       setStartTime(sourceClass.start_time);
       setError(null);
@@ -53,11 +53,13 @@ export function NextClassDialog({
       return;
     }
     try {
-      const res = await copyMutation.mutateAsync({
-        id: sourceClass.id,
-        body: { class_date: classDate, start_time: startTime },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        copyMutation.mutateAsync({
+          id: sourceClass.id,
+          body: { class_date: classDate, start_time: startTime },
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`Next class created with ${res.invited} students.`);
       onOpenChange(false);
       onCreated(res.safety_class);
@@ -74,7 +76,11 @@ export function NextClassDialog({
       title="Create next class"
       footer={
         <>
-          <Button variant="ghost" disabled={copyMutation.isPending} onClick={() => onOpenChange(false)}>
+          <Button
+            variant="ghost"
+            disabled={copyMutation.isPending}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button

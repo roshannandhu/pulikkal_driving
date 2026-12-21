@@ -73,7 +73,13 @@ export const moneyRoutes: RouteEntry[] = [
           if (voidedFilter === 'no' && t.voided_at !== null) return false;
           if (voidedFilter === 'yes' && t.voided_at === null) return false;
           if (needle) {
-            const hay = [t.note ?? '', t.category.name, t.vehicle_no ?? '', t.station ?? '', t.staff?.name ?? '']
+            const hay = [
+              t.note ?? '',
+              t.category.name,
+              t.vehicle_no ?? '',
+              t.station ?? '',
+              t.staff?.name ?? '',
+            ]
               .join(' ')
               .toLowerCase();
             if (!hay.includes(needle)) return false;
@@ -176,14 +182,6 @@ export const moneyRoutes: RouteEntry[] = [
           message: 'Entry not found.',
         });
       }
-      if (tx.voided_at !== null) {
-        throw new MockHttpError({
-          status: errorStatus('ALREADY_VOIDED'),
-          code: 'ALREADY_VOIDED',
-          message: errorMessage('ALREADY_VOIDED'),
-        });
-      }
-
       const b = body as EpTxn03Request;
       if (b.category_id !== undefined) {
         const cat = branch!.categories.find((c) => c.id === b.category_id);
@@ -236,15 +234,11 @@ export const moneyRoutes: RouteEntry[] = [
           message: 'Entry not found.',
         });
       }
-      if (tx.voided_at !== null) {
-        throw new MockHttpError({
-          status: errorStatus('ALREADY_VOIDED'),
-          code: 'ALREADY_VOIDED',
-          message: errorMessage('ALREADY_VOIDED'),
-        });
-      }
-
       const b = body as EpTxn04Request;
+      if (tx.voided_at !== null) {
+        // A second void changes nothing: the first void keeps its reason and time.
+        return { transaction: structuredClone(tx) };
+      }
       tx.voided_at = now.toISOString();
       tx.voided_by_name = user?.name ?? 'Staff';
       tx.void_reason = b.reason.trim();
@@ -343,7 +337,10 @@ export const moneyRoutes: RouteEntry[] = [
       if (b.name !== undefined) {
         const nextName = b.name.trim();
         const dup = branch!.categories.some(
-          (c) => c.id !== cat.id && c.type === cat.type && c.name.toLowerCase() === nextName.toLowerCase(),
+          (c) =>
+            c.id !== cat.id &&
+            c.type === cat.type &&
+            c.name.toLowerCase() === nextName.toLowerCase(),
         );
         if (dup) {
           throw new MockHttpError({
@@ -366,7 +363,10 @@ export const moneyRoutes: RouteEntry[] = [
     branchScoped: true,
     response: epTxn08ResponseSchema,
     run({ branch }) {
-      const map = new Map<string, { vehicle_no: string; last_odometer_km: number | null; last_date: string }>();
+      const map = new Map<
+        string,
+        { vehicle_no: string; last_odometer_km: number | null; last_date: string }
+      >();
       for (const t of branch!.transactions) {
         if (t.voided_at !== null) continue;
         const vno = normalizeVehicle(t.vehicle_no);

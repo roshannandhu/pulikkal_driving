@@ -4,7 +4,7 @@ import {
   positiveIntIdSchema,
   refSchema,
 } from './common';
-import { classProgressSchema } from './students';
+import { classProgressSchema, messageResultSchema } from './students';
 
 export const classEntryKindSchema = z.enum(['class', 'reduce', 'correction', 'opening']);
 export const classActionSchema = z.enum(['complete', 'reduce', 'correct']);
@@ -46,5 +46,23 @@ export const epCls02ResponseSchema = z
     entry: classEntrySchema,
     progress: classProgressSchema,
     completed_course: z.boolean(),
+  })
+  .strict();
+
+// EP-CLS-03: POST /api/students/:id/extra-classes (BR-CLS-11, D-073). The fee per class is
+// optional: when it is missing the server uses the licence class's extra class fee.
+export const epCls03RequestSchema = z
+  .object({
+    count: z.number().int().min(1).max(20),
+    fee_per_class_paise: z.number().int().min(0).max(100_000_000).optional(),
+  })
+  .strict();
+
+export const epCls03ResponseSchema = z
+  .object({
+    progress: classProgressSchema,
+    added_fee_paise: z.number().int().min(0),
+    balance_paise: z.number().int().min(0),
+    message: messageResultSchema,
   })
   .strict();

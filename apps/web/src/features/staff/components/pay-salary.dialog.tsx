@@ -17,7 +17,7 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { usePaySalary } from '../api';
 import { SALARY_KIND_LABELS, SALARY_KIND_OPTIONS } from '../labels';
 
@@ -54,7 +54,7 @@ export function PaySalaryDialog({
 }: PaySalaryDialogProps) {
   const isOffline = useIsOffline();
   const payMutation = usePaySalary(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [kind, setKind] = useState<SalaryKind>('salary');
   const [salaryMonth, setSalaryMonth] = useState(initialMonth);
@@ -64,11 +64,13 @@ export function PaySalaryDialog({
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [confirmCode, setConfirmCode] = useState<'SALARY_EXCEEDS_PAYABLE' | 'STAFF_INACTIVE' | null>(null);
+  const [confirmCode, setConfirmCode] = useState<
+    'SALARY_EXCEEDS_PAYABLE' | 'STAFF_INACTIVE' | null
+  >(null);
 
   useEffect(() => {
     if (!open || !staff) return;
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
     setKind('salary');
     setSalaryMonth(initialMonth || monthOf(todayIST()));
     setAmountPaise(pendingPaise > 0 ? pendingPaise : null);
@@ -109,19 +111,21 @@ export function PaySalaryDialog({
     if (!staff || !validate() || amountPaise === null) return;
     setFormError(null);
     try {
-      await payMutation.mutateAsync({
-        staffId: staff.id,
-        body: {
-          salary_kind: kind,
-          salary_month: salaryMonth,
-          amount_paise: amountPaise,
-          method,
-          txn_date: txnDate,
-          ...(note.trim() ? { note: note.trim() } : {}),
-          ...(confirm ? { confirm } : {}),
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      await sendWithKey(idemKeys.current, 'submit', (key) =>
+        payMutation.mutateAsync({
+          staffId: staff.id,
+          body: {
+            salary_kind: kind,
+            salary_month: salaryMonth,
+            amount_paise: amountPaise,
+            method,
+            txn_date: txnDate,
+            ...(note.trim() ? { note: note.trim() } : {}),
+            ...(confirm ? { confirm } : {}),
+          },
+          idempotencyKey: key,
+        }),
+      );
       toast.success(
         `${SALARY_KIND_LABELS[kind]} of ${formatINR(amountPaise)} saved for ${staff.name}.`,
       );

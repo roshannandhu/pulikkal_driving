@@ -252,22 +252,9 @@ export const adminRoutes: RouteEntry[] = [
         });
       }
 
+      // The rule that the last owner cannot be switched off or demoted is the server's (docs/04);
+      // the mock only answers LAST_SUPER_ADMIN through "fail next" (docs/17 section 2.3, rule 1).
       const req = body as AdminUpdateUserRequest;
-      const activeSuperAdmins = store.central.users.filter(
-        (u) => u.role === 'super_admin' && u.active,
-      );
-      const demotingLastOwner =
-        target.role === 'super_admin' &&
-        target.active &&
-        activeSuperAdmins.length === 1 &&
-        ((req.active === false) || (req.role !== undefined && req.role !== 'super_admin'));
-      if (demotingLastOwner) {
-        throw new MockHttpError({
-          status: errorStatus('LAST_SUPER_ADMIN'),
-          code: 'LAST_SUPER_ADMIN',
-          message: errorMessage('LAST_SUPER_ADMIN'),
-        });
-      }
 
       if (req.branch_id !== undefined && req.branch_id !== null) {
         const exists = store.central.branches.find((b) => b.id === req.branch_id);

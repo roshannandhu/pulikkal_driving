@@ -684,7 +684,7 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
                       {sendWelcome && rowsToImport.length > 0 && estimateQuery.data && (
                         <p className="pl-7 text-[13px] text-text-secondary">
                           {estimateQuery.data.minutes === -1
-                            ? 'Sending is paused. Messages will queue and wait until sending resumes.'
+                            ? 'Sending is paused. The messages will wait.'
                             : `${estimateQuery.data.count} ${estimateQuery.data.count === 1 ? 'message' : 'messages'}. They will take about ${formatEstimateDuration(estimateQuery.data.minutes)} and finish around ${formatEstimateFinishTime(estimateQuery.data.finishes_at)}.`}
                         </p>
                       )}

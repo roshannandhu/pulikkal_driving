@@ -101,7 +101,8 @@ export const studentSchema = z
   })
   .strict();
 
-// Instructor shape (BR-STU-13): strictly no money, notes, group, or safety.
+// Instructor shape (BR-STU-13): no notes, group or safety. Money only as the balance and the fee of
+// one extra class of the student's licence class (D-073).
 export const studentLiteSchema = z
   .object({
     id: positiveIntIdSchema,
@@ -114,6 +115,8 @@ export const studentLiteSchema = z
     stage: studentStageSchema,
     test_date: isoDateSchema.nullable(),
     classes: classProgressSchema,
+    balance_paise: z.number().int().min(0),
+    extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
   })
   .strict();
 

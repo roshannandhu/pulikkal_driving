@@ -38,7 +38,9 @@ export function ProfileMenu({
   const logout = useLogout();
 
   return (
-    <DropdownMenu.Root>
+    // Not modal: a modal menu locks the page's scroll, and after the page has been scrolled
+    // (for example after a save) the top bar moves and the menu opens above the screen (F14-FIX-04).
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content

@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { balanceAfter, formatINR, percentChange, toPaise } from './money';
+import {
+  balanceAfter,
+  extraClassesSummary,
+  formatINR,
+  paiseToWholeRupees,
+  percentChange,
+  pricePerLitrePaise,
+  toPaise,
+} from './money';
+
+describe('extra classes (BR-CLS-11, D-073)', () => {
+  it('works out the fee added, the new balance and the new total of classes', () => {
+    expect(
+      extraClassesSummary({ count: 2, feePerClassPaise: 50000, balancePaise: 550000, totalClasses: 25 }),
+    ).toEqual({ addedFeePaise: 100000, newBalancePaise: 650000, newTotalClasses: 27 });
+    expect(
+      extraClassesSummary({ count: 1, feePerClassPaise: 0, balancePaise: 0, totalClasses: 25 }),
+    ).toEqual({ addedFeePaise: 0, newBalancePaise: 0, newTotalClasses: 26 });
+  });
+
+  it('refuses amounts that are not whole paise', () => {
+    expect(() =>
+      extraClassesSummary({ count: 2, feePerClassPaise: 500.5, balancePaise: 0, totalClasses: 25 }),
+    ).toThrow(RangeError);
+  });
+});
 
 describe('money helpers', () => {
   it('converts rupee strings to exact integer paise without floating-point errors', () => {
@@ -56,5 +81,20 @@ describe('money helpers', () => {
     expect(percentChange(92000, 100000)).toEqual({ percent: 8, direction: 'down' });
     expect(percentChange(100000, 100000)).toEqual({ percent: 0, direction: 'flat' });
     expect(percentChange(50000, 0)).toBeNull();
+  });
+
+  it('gives the price of one litre in whole paise, and nothing without litres', () => {
+    // ₹1,000.00 for 20.000 litres (stored as 20000 thousandths) is ₹50.00 a litre.
+    expect(pricePerLitrePaise(100000, 20000)).toBe(5000);
+    // ₹100.00 for 3.333 litres rounds to whole paise.
+    expect(pricePerLitrePaise(10000, 3333)).toBe(3000);
+    expect(pricePerLitrePaise(10000, 0)).toBeNull();
+    expect(() => pricePerLitrePaise(10.5, 1000)).toThrow(RangeError);
+  });
+
+  it('gives whole rupees for a chart bar, rounded', () => {
+    expect(paiseToWholeRupees(500000)).toBe(5000);
+    expect(paiseToWholeRupees(500050)).toBe(5001);
+    expect(() => paiseToWholeRupees(1.5)).toThrow(RangeError);
   });
 });

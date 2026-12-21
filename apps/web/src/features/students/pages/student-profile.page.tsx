@@ -27,7 +27,7 @@ import {
   UploadCloud,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
@@ -55,7 +55,7 @@ import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { compressImage } from '../../../lib/image-compress';
 import { ClassesTab } from '../../classes/components/ClassesTab';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
@@ -126,6 +126,7 @@ function HistoryDetails({ entry }: { entry: AuditEntry }) {
  * SCR-STUDENT-PROFILE (docs/09 §5): Header, actions, Overview, Documents, and History tabs.
  */
 export function StudentProfilePage() {
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const { slug = '', id: rawId = '' } = useParams<{ slug: string; id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -238,9 +239,7 @@ export function StudentProfilePage() {
     try {
       await updateMutation.mutateAsync({ wa_blocked: next });
       toast.success(
-        next
-          ? 'No WhatsApp messages will be sent to this student.'
-          : 'Messages are on again.',
+        next ? 'No WhatsApp messages will be sent to this student.' : 'Messages are on again.',
       );
     } catch (err) {
       handleApiError(err);
@@ -280,10 +279,12 @@ export function StudentProfilePage() {
   async function handleRemind() {
     if (!student) return;
     try {
-      const res = await remindMutation.mutateAsync({
-        studentId: student.id,
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'remind:' + student.id, (key) =>
+        remindMutation.mutateAsync({
+          studentId: student.id,
+          idempotencyKey: key,
+        }),
+      );
       const msg = formatReminderToast(student.name, res.message);
       if (msg.tone === 'success') toast.success(msg.text);
       else if (msg.tone === 'error') toast.error(msg.text);
@@ -300,10 +301,12 @@ export function StudentProfilePage() {
   async function handleResendWelcome() {
     if (!student) return;
     try {
-      const res = await sendTemplateMutation.mutateAsync({
-        body: { kind: 'welcome', student_ids: [student.id], dry_run: false },
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'welcome', (key) =>
+        sendTemplateMutation.mutateAsync({
+          body: { kind: 'welcome', student_ids: [student.id], dry_run: false },
+          idempotencyKey: key,
+        }),
+      );
       if (res.queued > 0) {
         toast.success('Welcome message queued.');
       } else if (res.skipped[0]) {
@@ -377,8 +380,7 @@ export function StudentProfilePage() {
       id: String(entry.id),
       title: entry.summary,
       meta: `${entry.actor_name} · ${formatDate(entry.at)}`,
-      details:
-        entry.before || entry.after ? <HistoryDetails entry={entry} /> : undefined,
+      details: entry.before || entry.after ? <HistoryDetails entry={entry} /> : undefined,
     }));
 
   const tabItems: TabItem[] = [
@@ -411,7 +413,10 @@ export function StudentProfilePage() {
                   ['Address', student.address ?? '—'],
                   ['Notes', student.notes ?? '—'],
                 ].map(([label, val]) => (
-                  <div key={label} className="grid grid-cols-1 gap-0.5 py-2.5 sm:grid-cols-3 sm:gap-3">
+                  <div
+                    key={label}
+                    className="grid grid-cols-1 gap-0.5 py-2.5 sm:grid-cols-3 sm:gap-3"
+                  >
                     <dt className="text-[13px] font-medium text-text-muted">{label}</dt>
                     <dd className="break-words text-text sm:col-span-2">{val}</dd>
                   </div>
@@ -495,7 +500,10 @@ export function StudentProfilePage() {
                     </Badge>
                     <p className="tabular text-[14px] text-text-secondary">
                       {student.classes.completed_classes * student.classes.hours_per_class} h done ·{' '}
-                      {Math.max(0, student.classes.total_classes - student.classes.completed_classes)}{' '}
+                      {Math.max(
+                        0,
+                        student.classes.total_classes - student.classes.completed_classes,
+                      )}{' '}
                       classes left
                     </p>
                   </div>
@@ -582,9 +590,18 @@ export function StudentProfilePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="tabular text-[14px] text-text-secondary">
-              Total <span className="font-semibold text-text">{formatINR(student.money.total_fee_paise)}</span> · Paid{' '}
-              <span className="font-semibold text-success-text">{formatINR(student.money.paid_paise)}</span> · Balance{' '}
-              <span className="font-semibold text-danger-text">{formatINR(student.money.balance_paise)}</span>
+              Total{' '}
+              <span className="font-semibold text-text">
+                {formatINR(student.money.total_fee_paise)}
+              </span>{' '}
+              · Paid{' '}
+              <span className="font-semibold text-success-text">
+                {formatINR(student.money.paid_paise)}
+              </span>{' '}
+              · Balance{' '}
+              <span className="font-semibold text-danger-text">
+                {formatINR(student.money.balance_paise)}
+              </span>
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -621,39 +638,41 @@ export function StudentProfilePage() {
               message="Could not load payments."
               primaryAction={{ label: 'Try again', onClick: () => void paymentsQuery.refetch() }}
             />
-          ) : (() => {
-            const payRows = (paymentsQuery.data?.pages ?? []).flatMap((p) => p.items);
-            if (payRows.length === 0) {
+          ) : (
+            (() => {
+              const payRows = (paymentsQuery.data?.pages ?? []).flatMap((p) => p.items);
+              if (payRows.length === 0) {
+                return (
+                  <EmptyState
+                    icon={<IndianRupee className="h-6 w-6" />}
+                    message="No payments yet."
+                    primaryAction={
+                      isArchived
+                        ? undefined
+                        : {
+                            label: 'Record payment',
+                            onClick: () =>
+                              setSearchParams((prev) => {
+                                const next = new URLSearchParams(prev);
+                                next.set('pay', String(student.id));
+                                return next;
+                              }),
+                          }
+                    }
+                  />
+                );
+              }
               return (
-                <EmptyState
-                  icon={<IndianRupee className="h-6 w-6" />}
-                  message="No payments yet."
-                  primaryAction={
-                    isArchived
-                      ? undefined
-                      : {
-                          label: 'Record payment',
-                          onClick: () =>
-                            setSearchParams((prev) => {
-                              const next = new URLSearchParams(prev);
-                              next.set('pay', String(student.id));
-                              return next;
-                            }),
-                        }
-                  }
+                <PaymentsTable
+                  slug={slug}
+                  rows={payRows}
+                  hideStudentColumn
+                  onCancel={(p) => setCancelTarget(p)}
+                  onOpenReceipt={(p) => navigate(`/b/${slug}/payments/${p.id}/receipt`)}
                 />
               );
-            }
-            return (
-              <PaymentsTable
-                slug={slug}
-                rows={payRows}
-                hideStudentColumn
-                onCancel={(p) => setCancelTarget(p)}
-                onOpenReceipt={(p) => navigate(`/b/${slug}/payments/${p.id}/receipt`)}
-              />
-            );
-          })()}
+            })()
+          )}
         </div>
       ),
     },
@@ -690,34 +709,36 @@ export function StudentProfilePage() {
               message="Could not load messages."
               primaryAction={{ label: 'Try again', onClick: () => void messagesQuery.refetch() }}
             />
-          ) : (() => {
-            const msgRows = (messagesQuery.data?.pages ?? []).flatMap((p) => p.items);
-            if (msgRows.length === 0) {
+          ) : (
+            (() => {
+              const msgRows = (messagesQuery.data?.pages ?? []).flatMap((p) => p.items);
+              if (msgRows.length === 0) {
+                return (
+                  <EmptyState
+                    icon={<MessageSquare className="h-6 w-6" />}
+                    message="No messages for this student."
+                  />
+                );
+              }
               return (
-                <EmptyState
-                  icon={<MessageSquare className="h-6 w-6" />}
-                  message="No messages yet for this student."
-                />
+                <>
+                  <MessagesTable
+                    slug={slug}
+                    branchName={settingsQuery.data?.profile.name ?? slug}
+                    rows={msgRows}
+                    hideStudentColumn
+                    onChanged={() => void messagesQuery.refetch()}
+                  />
+                  <LoadMore
+                    count={msgRows.length}
+                    hasMore={Boolean(messagesQuery.hasNextPage)}
+                    loading={messagesQuery.isFetchingNextPage}
+                    onLoadMore={() => void messagesQuery.fetchNextPage()}
+                  />
+                </>
               );
-            }
-            return (
-              <>
-                <MessagesTable
-                  slug={slug}
-                  branchName={settingsQuery.data?.profile.name ?? slug}
-                  rows={msgRows}
-                  hideStudentColumn
-                  onChanged={() => void messagesQuery.refetch()}
-                />
-                <LoadMore
-                  count={msgRows.length}
-                  hasMore={Boolean(messagesQuery.hasNextPage)}
-                  loading={messagesQuery.isFetchingNextPage}
-                  onLoadMore={() => void messagesQuery.fetchNextPage()}
-                />
-              </>
-            );
-          })()}
+            })()
+          )}
         </div>
       ),
     },
@@ -842,9 +863,7 @@ export function StudentProfilePage() {
           className="flex items-center gap-2.5 rounded-sm border border-red-border bg-red-soft px-4 py-3 text-[13px] font-medium text-danger-text"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            This number is not on WhatsApp, so messages are not sent. Correct the number.
-          </span>
+          <span>This number is not on WhatsApp, so messages are not sent. Correct the number.</span>
         </div>
       )}
 
@@ -975,9 +994,7 @@ export function StudentProfilePage() {
                     className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
                   >
                     <BellOff className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      {student.wa_blocked ? 'Allow WhatsApp messages' : 'Do not message'}
-                    </span>
+                    <span>{student.wa_blocked ? 'Allow WhatsApp messages' : 'Do not message'}</span>
                   </DropdownMenu.Item>
                   {isArchived ? (
                     <DropdownMenu.Item
@@ -1146,7 +1163,11 @@ export function StudentProfilePage() {
         onOpenChange={setAddToGroupOpen}
       />
 
-      <span className="sr-only" data-branch={slug} onClick={() => navigate(`/b/${slug}/students`)} />
+      <span
+        className="sr-only"
+        data-branch={slug}
+        onClick={() => navigate(`/b/${slug}/students`)}
+      />
     </div>
   );
 }

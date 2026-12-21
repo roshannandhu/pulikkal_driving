@@ -1,6 +1,6 @@
 import { ApiError, formatDate, type GroupMember } from '@pulikkal/shared';
 import { ArrowLeft, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
@@ -16,7 +16,7 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import {
   useAddGroupMembers,
@@ -35,6 +35,7 @@ import { formatPeriodRange } from '../labels';
  * "Post in group" is added in step F11-S14.
  */
 export function GroupDetailPage() {
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const { slug = '', id = '' } = useParams<{ slug: string; id: string }>();
   const navigate = useNavigate();
   const groupId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
@@ -122,11 +123,13 @@ export function GroupDetailPage() {
   async function handleResend(member: GroupMember) {
     if (!group) return;
     try {
-      const res = await sendInvitesMutation.mutateAsync({
-        id: group.id,
-        body: { student_ids: [member.student.id], resend: true, dry_run: false },
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'resend:' + member.student.id, (key) =>
+        sendInvitesMutation.mutateAsync({
+          id: group.id,
+          body: { student_ids: [member.student.id], resend: true, dry_run: false },
+          idempotencyKey: key,
+        }),
+      );
       if (res.queued > 0) {
         toast.success(`Invite queued for ${member.student.name}.`);
       } else {
@@ -146,11 +149,13 @@ export function GroupDetailPage() {
     const targetId = Number(moveGroupId);
     const targetName = otherGroups.find((g) => g.id === targetId)?.name ?? 'group';
     try {
-      await addMembersMutation.mutateAsync({
-        id: targetId,
-        body: { student_ids: [moveTarget.student.id], send_invites: true },
-        idempotencyKey: createIdempotencyKey(),
-      });
+      await sendWithKey(idemKeys.current, 'move:' + targetId + ':' + moveTarget.student.id, (key) =>
+        addMembersMutation.mutateAsync({
+          id: targetId,
+          body: { student_ids: [moveTarget.student.id], send_invites: true },
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`Moved to ${targetName}.`);
       setMoveTarget(null);
       setMoveGroupId('');
@@ -233,7 +238,9 @@ export function GroupDetailPage() {
       id: 'whatsapp',
       header: 'WhatsApp',
       cardRole: 'subtitle',
-      cell: (row) => <span className="tabular text-[13px] text-text-secondary">{row.student.whatsapp}</span>,
+      cell: (row) => (
+        <span className="tabular text-[13px] text-text-secondary">{row.student.whatsapp}</span>
+      ),
     },
     {
       id: 'added',
@@ -408,12 +415,7 @@ export function GroupDetailPage() {
         onOpenChange={setSendOpen}
       />
 
-      <AddStudentsDialog
-        slug={slug}
-        group={group}
-        open={addOpen}
-        onOpenChange={setAddOpen}
-      />
+      <AddStudentsDialog slug={slug} group={group} open={addOpen} onOpenChange={setAddOpen} />
 
       <Dialog
         open={editOpen}
@@ -422,7 +424,11 @@ export function GroupDetailPage() {
         title="Edit group"
         footer={
           <>
-            <Button variant="ghost" disabled={updateGroupMutation.isPending} onClick={() => setEditOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={updateGroupMutation.isPending}
+              onClick={() => setEditOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -470,7 +476,11 @@ export function GroupDetailPage() {
         title={moveTarget ? `Move ${moveTarget.student.name}` : 'Move student'}
         footer={
           <>
-            <Button variant="ghost" disabled={addMembersMutation.isPending} onClick={() => setMoveTarget(null)}>
+            <Button
+              variant="ghost"
+              disabled={addMembersMutation.isPending}
+              onClick={() => setMoveTarget(null)}
+            >
               Cancel
             </Button>
             <Button

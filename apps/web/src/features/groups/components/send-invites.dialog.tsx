@@ -6,7 +6,7 @@ import { Dialog } from '../../../components/ui/Dialog';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { formatEstimateLine, formatSkipReason } from '../../whatsapp/labels';
 import { useSendGroupInvites } from '../api';
 
@@ -31,7 +31,7 @@ export function SendInvitesDialog({
 }: SendInvitesDialogProps) {
   const isOffline = useIsOffline();
   const sendMutation = useSendGroupInvites(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const dryRunStartedRef = useRef(false);
 
   const [dryRunResult, setDryRunResult] = useState<Queued | null>(null);
@@ -49,20 +49,21 @@ export function SendInvitesDialog({
     }
     if (dryRunStartedRef.current) return;
     dryRunStartedRef.current = true;
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
 
     setLoadingDryRun(true);
     setDryRunError(null);
-    sendMutation
-      .mutateAsync({
+    sendWithKey(idemKeys.current, 'dryRun', (key) =>
+      sendMutation.mutateAsync({
         id: group.id,
         body: {
           ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
           resend: false,
           dry_run: true,
         },
-        idempotencyKey: createIdempotencyKey(),
-      })
+        idempotencyKey: key,
+      }),
+    )
       .then((res) => {
         setDryRunResult(res);
       })
@@ -84,15 +85,17 @@ export function SendInvitesDialog({
   async function handleConfirmSend() {
     if (!dryRunResult) return;
     try {
-      const res = await sendMutation.mutateAsync({
-        id: group.id,
-        body: {
-          ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
-          resend: false,
-          dry_run: false,
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+        sendMutation.mutateAsync({
+          id: group.id,
+          body: {
+            ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
+            resend: false,
+            dry_run: false,
+          },
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`${res.queued} invite links queued.`);
       onOpenChange(false);
     } catch (err) {
@@ -116,7 +119,11 @@ export function SendInvitesDialog({
       title={`Send invites · ${group.name}`}
       footer={
         <>
-          <Button variant="ghost" disabled={sendMutation.isPending} onClick={() => onOpenChange(false)}>
+          <Button
+            variant="ghost"
+            disabled={sendMutation.isPending}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button

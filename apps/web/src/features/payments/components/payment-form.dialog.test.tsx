@@ -7,9 +7,8 @@ import { renderAt, setupMockApp } from '../../../test-utils';
 describe('SCR-PAYMENT-FORM (F09-S10, F09-S11)', () => {
   setupMockApp('seed');
 
-  it('fills Full balance, checks backdate note, handles AMOUNT_EXCEEDS_BALANCE, sends one request on double click, shows saved view and rotates key on Record another', async () => {
+  it('fills Full balance, checks backdate note, and handles AMOUNT_EXCEEDS_BALANCE', async () => {
     renderAt('/b/pulikkal/students?pay=2', 'staff.a@test');
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(await screen.findByText('Rahul Menon')).toBeInTheDocument();
@@ -32,13 +31,21 @@ describe('SCR-PAYMENT-FORM (F09-S10, F09-S11)', () => {
     controls.set({ failNext: { on: 'save', code: 'AMOUNT_EXCEEDS_BALANCE' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save payment' }));
     expect(await screen.findByText(/more than the balance of ₹5,000/i)).toBeInTheDocument();
+  });
+
+  it('sends one request on double click, shows the saved view, and rotates the key on Record another', async () => {
+    renderAt('/b/pulikkal/students?pay=2', 'staff.a@test');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText('Rahul Menon')).toBeInTheDocument();
 
     // Enter ₹1,000 and double-click Save payment -> only 1 POST sent
     const amountInput = screen.getByLabelText(/Amount/i);
     fireEvent.change(amountInput, { target: { value: '1000' } });
     fireEvent.blur(amountInput);
 
-    fetchSpy.mockClear();
+    // The slow speed keeps the first request pending while the second click happens.
     controls.set({ speed: 'slow' });
     const saveBtn = screen.getByRole('button', { name: 'Save payment' });
     fireEvent.click(saveBtn);

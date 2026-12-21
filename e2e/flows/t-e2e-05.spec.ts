@@ -21,12 +21,12 @@ test('T-E2E-05: instructor taps +1 then -1 with reason, with zero currency shown
     .getAttribute('aria-valuenow');
   const beforeNum = Number(countBefore);
 
-  await page.getByRole('button', { name: /\+1 class/i }).first().click();
+  await page
+    .getByRole('button', { name: /\+1 class/i })
+    .first()
+    .click();
   await expect(async () => {
-    const after = await page
-      .locator('[role="progressbar"]')
-      .first()
-      .getAttribute('aria-valuenow');
+    const after = await page.locator('[role="progressbar"]').first().getAttribute('aria-valuenow');
     expect(Number(after)).toBe(beforeNum + 1);
   }).toPass();
 

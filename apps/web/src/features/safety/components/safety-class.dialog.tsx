@@ -1,10 +1,4 @@
-import {
-  ApiError,
-  formatDate,
-  todayIST,
-  type Reminder,
-  type SafetyClass,
-} from '@pulikkal/shared';
+import { ApiError, formatDate, todayIST, type Reminder, type SafetyClass } from '@pulikkal/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
@@ -18,15 +12,11 @@ import { Tabs } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { useSettings } from '../../settings/api';
 import { formatEstimateLine } from '../../whatsapp/labels';
-import {
-  useCreateSafetyClass,
-  useSafetyCandidates,
-  useUpdateSafetyClass,
-} from '../api';
+import { useCreateSafetyClass, useSafetyCandidates, useUpdateSafetyClass } from '../api';
 import { describeReminderSchedule } from '../labels';
 
 export interface SafetyClassDialogProps {
@@ -52,7 +42,7 @@ export function SafetyClassDialog({
   const groupsQuery = useGroups(slug, false);
   const createMutation = useCreateSafetyClass(slug);
   const updateMutation = useUpdateSafetyClass(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [name, setName] = useState('');
   const [classDate, setClassDate] = useState(() => todayIST());
@@ -79,7 +69,7 @@ export function SafetyClassDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
     setError(null);
     setInviteTab('groups');
     setSelectedGroups(new Set());
@@ -194,20 +184,22 @@ export function SafetyClassDialog({
         return;
       }
 
-      const res = await createMutation.mutateAsync({
-        body: {
-          name: trimmedName,
-          class_date: classDate,
-          start_time: startTime,
-          ...(place.trim() ? { place: place.trim() } : {}),
-          ...(note.trim() ? { note: note.trim() } : {}),
-          reminders,
-          ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
-          ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
-          include_attended: includeAttended,
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        createMutation.mutateAsync({
+          body: {
+            name: trimmedName,
+            class_date: classDate,
+            start_time: startTime,
+            ...(place.trim() ? { place: place.trim() } : {}),
+            ...(note.trim() ? { note: note.trim() } : {}),
+            reminders,
+            ...(selectedGroups.size > 0 ? { group_ids: [...selectedGroups] } : {}),
+            ...(selectedStudents.size > 0 ? { student_ids: [...selectedStudents] } : {}),
+            include_attended: includeAttended,
+          },
+          idempotencyKey: key,
+        }),
+      );
 
       const leftOutText =
         res.left_out.length > 0
@@ -217,12 +209,16 @@ export function SafetyClassDialog({
         `Class created. ${res.invited} students invited.${leftOutText} Each reminder: ${formatEstimateLine(res.estimate)}`,
       );
       onOpenChange(false);
-      onCreated?.(res.safety_class);
+      // On a phone the dialog gives back its history entry as it closes. The navigation to the new
+      // class must come after that, or the give-back undoes it.
+      window.setTimeout(() => onCreated?.(res.safety_class), 300);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'CLASS_NOT_EDITABLE') {
         setError('A cancelled or finished class cannot be changed.');
       } else {
-        toast.error(isEdit ? 'Could not save class. Try again.' : 'Could not create class. Try again.');
+        toast.error(
+          isEdit ? 'Could not save class. Try again.' : 'Could not create class. Try again.',
+        );
       }
     }
   }

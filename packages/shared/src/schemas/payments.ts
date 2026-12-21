@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
+  createListResponseSchema,
   isoDateSchema,
   methodSchema,
   paymentKindSchema,
   paymentSchema,
   positiveIntIdSchema,
   queuedSchema,
+  refSchema,
 } from './common';
 import {
   messageResultSchema,
@@ -35,6 +37,7 @@ export const paymentsQuerySchema = z
     opening: z.enum(['yes', 'no']).optional(),
     q: z.string().max(120).optional(),
     student_id: z.string().regex(/^[1-9]\d*$/).optional(),
+    collected_by_staff_id: z.string().regex(/^[1-9]\d*$/).optional(),
     limit: z
       .string()
       .regex(/^\d+$/)
@@ -190,3 +193,89 @@ export const epPay08RequestSchema = z
   .strict();
 
 export const epPay08ResponseSchema = queuedSchema;
+
+// Fees taken by instructors and cash hand-overs (BR-FEE-15, BR-FEE-17, D-073).
+export const collectFeeMethodSchema = z.enum(['cash', 'upi']);
+
+// EP-PAY-09: POST /api/students/:id/collect (Idem; instructors, own students). No paid_on and no
+// note: a fee taken by an instructor is dated today and has no note.
+export const epPay09RequestSchema = z
+  .object({
+    amount_paise: z.number().int().positive().max(100_000_000),
+    method: collectFeeMethodSchema,
+    reference: z.string().max(60).optional(),
+  })
+  .strict();
+
+export const epPay09ResponseSchema = z
+  .object({
+    receipt_no: z.string().min(1),
+    amount_paise: z.number().int().positive(),
+    method: collectFeeMethodSchema,
+    paid_on: isoDateSchema,
+    balance_paise: z.number().int().min(0),
+    message: messageResultSchema,
+  })
+  .strict();
+
+export const cashHandoverSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    instructor: refSchema,
+    amount_paise: z.number().int().positive(),
+    count: z.number().int().positive(),
+    received_on: isoDateSchema,
+    note: z.string().nullable(),
+    created_at: z.string().min(1),
+    created_by_name: z.string().min(1),
+  })
+  .strict();
+
+export const cashWithInstructorSchema = z
+  .object({
+    instructor: refSchema,
+    amount_paise: z.number().int().positive(),
+    count: z.number().int().positive(),
+    payments: z.array(paymentSchema),
+  })
+  .strict();
+
+// EP-PAY-10: GET /api/cash-with-instructors (BR-FEE-17)
+export const epPay10ResponseSchema = z
+  .object({
+    items: z.array(cashWithInstructorSchema),
+    total_paise: z.number().int().min(0),
+  })
+  .strict();
+
+// EP-PAY-11: POST /api/cash-handovers (Idem; BR-FEE-17)
+export const epPay11RequestSchema = z
+  .object({
+    instructor_staff_id: positiveIntIdSchema,
+    payment_ids: z.array(positiveIntIdSchema).min(1).max(200),
+    received_on: isoDateSchema.optional(),
+    note: z.string().max(500).optional(),
+  })
+  .strict();
+
+export const epPay11ResponseSchema = z.object({ handover: cashHandoverSchema }).strict();
+
+// EP-PAY-12: GET /api/cash-handovers (BR-FEE-17)
+export const epPay12QuerySchema = z
+  .object({
+    instructor_staff_id: z.string().regex(/^[1-9]\d*$/).optional(),
+    from: isoDateSchema.optional(),
+    to: isoDateSchema.optional(),
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .refine((v) => {
+        const n = Number(v);
+        return n >= 1 && n <= 200;
+      }, 'Limit must be between 1 and 200')
+      .optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const epPay12ResponseSchema = createListResponseSchema(cashHandoverSchema);

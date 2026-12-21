@@ -83,9 +83,13 @@ export function isBlobLike(v: unknown): v is Blob {
   );
 }
 
+/** The only money fields an instructor may receive: a student's balance and extra class fee (D-073). */
+const INSTRUCTOR_MONEY_FIELDS: ReadonlySet<string> = new Set(['balance_paise', 'extra_class_fee_paise']);
+
 /**
  * Contract helper for Stage F08/F09 branch routes:
- * guarantees instructor answers never contain money fields (any key ending `_paise`).
+ * guarantees instructor answers contain no money field (any key ending `_paise`) except the two
+ * of INSTRUCTOR_MONEY_FIELDS.
  */
 export function assertNoMoneyFieldsForInstructor(role: Role | undefined, payload: unknown): void {
   if (role !== 'instructor' || payload == null) return;
@@ -99,7 +103,7 @@ export function assertNoMoneyFieldsForInstructor(role: Role | undefined, payload
       return;
     }
     for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (key.endsWith('_paise')) {
+      if (key.endsWith('_paise') && !INSTRUCTOR_MONEY_FIELDS.has(key)) {
         throw new Error(`Instructor response leaked money field at ${path}.${key}`);
       }
       walk(val, `${path}.${key}`);

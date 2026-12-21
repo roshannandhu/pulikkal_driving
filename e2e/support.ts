@@ -63,19 +63,36 @@ export async function goInApp(page: Page, to: string): Promise<void> {
   }, to);
 }
 
+async function setMock(page: Page, values: Record<string, unknown>): Promise<void> {
+  await page.evaluate((v) => {
+    (window as unknown as MockWindow).__mock?.set(v);
+  }, values);
+}
+
 /** Opens a screen as its user, with its data set, and waits until it has rendered. */
 export async function openScreen(page: Page, screen: ScreenCase): Promise<void> {
   if (screen.as) {
     await signInBeforeLoad(page, USERS[screen.as]);
   }
 
-  if (screen.data && screen.data !== 'demo') {
-    // The data set lives in memory, so choose it on a neutral page and then move without a reload.
+  if ((screen.data && screen.data !== 'demo') || screen.state) {
+    // The data set and the controls live in memory, so set them on a neutral page and then move
+    // inside the app without a reload.
     await page.goto('/dev/mock');
     await page.waitForFunction(() => '__mock' in window);
-    await page.evaluate((data) => {
-      (window as unknown as MockWindow).__mock?.set({ data });
-    }, screen.data);
+    if (screen.data && screen.data !== 'demo') {
+      await setMock(page, { data: screen.data });
+    }
+    if (screen.state === 'limit') {
+      // The first request (the session check) answers with the daily limit.
+      await setMock(page, { failNext: { on: 'load', code: 'SERVICE_LIMIT' } });
+    }
+    if (screen.state === 'offline') {
+      // Load the app while online, so the session is known; then go offline and open the path.
+      await goInApp(page, screen.as === 'owner' ? '/admin' : '/b/pulikkal');
+      await expect(page.locator('#main-content h1').first()).toBeVisible();
+      await setMock(page, { offline: true });
+    }
     await goInApp(page, screen.path);
   } else {
     await page.goto(screen.path);

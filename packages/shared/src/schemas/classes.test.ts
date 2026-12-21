@@ -4,6 +4,8 @@ import {
   epCls01ResponseSchema,
   epCls02RequestSchema,
   epCls02ResponseSchema,
+  epCls03RequestSchema,
+  epCls03ResponseSchema,
 } from './classes';
 
 const sampleEntry = {
@@ -45,5 +47,32 @@ describe('class schemas (P3-T01)', () => {
     expect(epCls02RequestSchema.safeParse({ action: 'skip' }).success).toBe(false);
     expect(epCls02RequestSchema.safeParse({ action: 'complete', extra: 1 }).success).toBe(false);
     expect(epCls02RequestSchema.safeParse({ action: 'correct', delta: 0 }).success).toBe(false);
+  });
+});
+
+describe('EP-CLS-03 extra classes (BR-CLS-11, D-073)', () => {
+  it('needs one to 20 extra classes and takes an optional fee per class', () => {
+    expect(epCls03RequestSchema.safeParse({ count: 1 }).success).toBe(true);
+    expect(epCls03RequestSchema.safeParse({ count: 20, fee_per_class_paise: 0 }).success).toBe(true);
+    expect(epCls03RequestSchema.safeParse({ count: 0 }).success).toBe(false);
+    expect(epCls03RequestSchema.safeParse({ count: 21 }).success).toBe(false);
+    expect(epCls03RequestSchema.safeParse({ count: 2, fee_per_class_paise: -1 }).success).toBe(false);
+    expect(epCls03RequestSchema.safeParse({ count: 2, note: 'Asked for more' }).success).toBe(false);
+  });
+
+  it('answers with the progress, the fee added, the new balance and the message', () => {
+    expect(
+      epCls03ResponseSchema.safeParse({
+        progress: {
+          total_classes: 27,
+          hours_per_class: 4,
+          completed_classes: 25,
+          class_status: 'in_progress',
+        },
+        added_fee_paise: 100000,
+        balance_paise: 650000,
+        message: 'queued',
+      }).success,
+    ).toBe(true);
   });
 });

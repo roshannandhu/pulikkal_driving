@@ -189,6 +189,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'LMV (Car)',
         fee_licence_only_paise: 350000,
         fee_learning_paise: 950000,
+        extra_class_fee_paise: 0,
         active: true,
       },
       {
@@ -196,6 +197,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'MCWG (Two-wheeler)',
         fee_licence_only_paise: 280000,
         fee_learning_paise: 600000,
+        extra_class_fee_paise: 0,
         active: true,
       },
       {
@@ -203,6 +205,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'LMV + MCWG',
         fee_licence_only_paise: 450000,
         fee_learning_paise: 1050000,
+        extra_class_fee_paise: 0,
         active: true,
       },
       {
@@ -210,6 +213,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'Heavy / Transport',
         fee_licence_only_paise: 650000,
         fee_learning_paise: 1400000,
+        extra_class_fee_paise: 0,
         active: true,
       },
       {
@@ -217,6 +221,7 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
         label: 'Renewal',
         fee_licence_only_paise: 220000,
         fee_learning_paise: 0,
+        extra_class_fee_paise: 0,
         active: true,
       },
     ],
@@ -241,6 +246,8 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
       name_pattern: '{branch} {gender} {month} {year}',
       first_member_phone: '',
     },
+    // No QR picture until F14B-S02 sets the demo one (D-073).
+    payment_qr: { file_key: null },
   };
 }
 
@@ -1059,6 +1066,8 @@ export function buildSeedData(
         voided_at: null,
         voided_by_name: null,
         void_reason: null,
+        collected_by: null,
+        handed_over_on: null,
       });
     };
 

@@ -9,7 +9,10 @@ test('T-E2E-04: record then cancel payment with reason, struck through and balan
   await startFlow(page, 'staff.a@test', '/b/pulikkal/students/2');
 
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  const initialBalanceText = await page.getByText(/₹[\d,]+/).first().textContent();
+  const initialBalanceText = await page
+    .getByText(/₹[\d,]+/)
+    .first()
+    .textContent();
 
   await page.getByRole('button', { name: 'Record payment' }).click();
   const dialog = page.getByRole('dialog');

@@ -7,7 +7,7 @@ import { Dialog } from '../../../components/ui/Dialog';
 import { Select } from '../../../components/ui/Select';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useAddGroupMembers, useGroups } from '../api';
 
 export interface AddToGroupDialogProps {
@@ -28,7 +28,7 @@ export function AddToGroupDialog({
   const isOffline = useIsOffline();
   const groupsQuery = useGroups(slug, false);
   const addMutation = useAddGroupMembers(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [groupId, setGroupId] = useState('');
   const [sendInvites, setSendInvites] = useState(true);
@@ -37,7 +37,7 @@ export function AddToGroupDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = createIdempotencyKey();
+      idemKeys.current.clear();
       setGroupId('');
       setSendInvites(true);
       setError(undefined);
@@ -56,15 +56,17 @@ export function AddToGroupDialog({
     setError(undefined);
     const id = Number(groupId);
     try {
-      const res = await addMutation.mutateAsync({
-        id,
-        body: {
-          student_ids: studentIds,
-          send_invites: sendInvites,
-          ...(confirmed ? { confirm: confirmed } : {}),
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        addMutation.mutateAsync({
+          id,
+          body: {
+            student_ids: studentIds,
+            send_invites: sendInvites,
+            ...(confirmed ? { confirm: confirmed } : {}),
+          },
+          idempotencyKey: key,
+        }),
+      );
       if (studentIds.length === 1) {
         toast.success(`Added to ${chosenGroup?.name ?? 'group'}.`);
       } else {
@@ -97,7 +99,11 @@ export function AddToGroupDialog({
         title="Add to group"
         footer={
           <>
-            <Button variant="ghost" disabled={addMutation.isPending} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              disabled={addMutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button

@@ -8,7 +8,7 @@ import { Input } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useStudents } from '../../students/api';
 import { useAddGroupMembers } from '../api';
 
@@ -26,7 +26,7 @@ function isStudentRow(val: unknown): val is StudentRow {
 export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStudentsDialogProps) {
   const isOffline = useIsOffline();
   const addMutation = useAddGroupMembers(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
@@ -35,7 +35,7 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = createIdempotencyKey();
+      idemKeys.current.clear();
       setSearch('');
       setSelected(new Set());
       setSendInvites(true);
@@ -75,15 +75,17 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
   async function submit(confirmed?: string[]) {
     if (selected.size === 0) return;
     try {
-      const res = await addMutation.mutateAsync({
-        id: group.id,
-        body: {
-          student_ids: [...selected],
-          send_invites: sendInvites,
-          ...(confirmed ? { confirm: confirmed } : {}),
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        addMutation.mutateAsync({
+          id: group.id,
+          body: {
+            student_ids: [...selected],
+            send_invites: sendInvites,
+            ...(confirmed ? { confirm: confirmed } : {}),
+          },
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`${res.added} added, ${res.moved} moved from another group.`);
       setConfirmMismatchOpen(false);
       onOpenChange(false);
@@ -109,7 +111,11 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
         title={`Add students to ${group.name}`}
         footer={
           <>
-            <Button variant="ghost" disabled={addMutation.isPending} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              disabled={addMutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button

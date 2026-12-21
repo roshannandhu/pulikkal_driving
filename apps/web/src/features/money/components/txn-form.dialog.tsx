@@ -20,14 +20,9 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { compressImage } from '../../../lib/image-compress';
-import {
-  useCategories,
-  useCreateTransaction,
-  useUpdateTransaction,
-  useVehicles,
-} from '../api';
+import { useCategories, useCreateTransaction, useUpdateTransaction, useVehicles } from '../api';
 import type { MoneyTab } from '../labels';
 
 const METHOD_OPTIONS = [
@@ -70,7 +65,7 @@ export function TxnFormDialog({
   const vehiclesQuery = useVehicles(slug, open);
   const createMutation = useCreateTransaction(slug);
   const updateMutation = useUpdateTransaction(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [categoryId, setCategoryId] = useState('');
@@ -107,7 +102,7 @@ export function TxnFormDialog({
 
   useEffect(() => {
     if (!open) return;
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
     setErrors({});
     setFormError(null);
     setUploadError(null);
@@ -120,7 +115,7 @@ export function TxnFormDialog({
       setMethod(editing.method);
       setNote(editing.note ?? '');
       setBillKey(editing.bill_key);
-      setBillName(editing.bill_key ? editing.bill_key.split('/').pop() ?? 'Attached bill' : null);
+      setBillName(editing.bill_key ? (editing.bill_key.split('/').pop() ?? 'Attached bill') : null);
       setVehicleNo(editing.vehicle_no ?? '');
       setLitresText(editing.litres_milli !== null ? String(editing.litres_milli / 1000) : '');
       setOdometerText(editing.odometer_km !== null ? String(editing.odometer_km) : '');
@@ -242,27 +237,32 @@ export function TxnFormDialog({
         });
         toast.success('Saved.');
       } else {
-        await createMutation.mutateAsync({
-          body: {
-            type,
-            category_id: Number(categoryId),
-            amount_paise: amountPaise,
-            txn_date: txnDate,
-            method,
-            ...(note.trim() ? { note: note.trim() } : {}),
-            ...(billKey ? { bill_key: billKey } : {}),
-            ...petrolFields,
-            ...(confirm ? { confirm } : {}),
-          },
-          idempotencyKey: idemKeyRef.current,
-        });
+        await sendWithKey(idemKeys.current, 'submit', (key) =>
+          createMutation.mutateAsync({
+            body: {
+              type,
+              category_id: Number(categoryId),
+              amount_paise: amountPaise,
+              txn_date: txnDate,
+              method,
+              ...(note.trim() ? { note: note.trim() } : {}),
+              ...(billKey ? { bill_key: billKey } : {}),
+              ...petrolFields,
+              ...(confirm ? { confirm } : {}),
+            },
+            idempotencyKey: key,
+          }),
+        );
         toast.success('Entry saved.');
       }
       setConfirmOdometerOpen(false);
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'CONFIRM_REQUIRED' && err.confirm?.some((c) => c.code === 'ODOMETER_LOWER')) {
+        if (
+          err.code === 'CONFIRM_REQUIRED' &&
+          err.confirm?.some((c) => c.code === 'ODOMETER_LOWER')
+        ) {
           setConfirmOdometerOpen(true);
           return;
         }
@@ -376,9 +376,7 @@ export function TxnFormDialog({
                 onChange={(v) => setMethod(v as Method)}
                 fullWidth
               />
-              {errors.method && (
-                <p className="text-[12px] text-danger-text">{errors.method}</p>
-              )}
+              {errors.method && <p className="text-[12px] text-danger-text">{errors.method}</p>}
             </div>
 
             {isPetrol && (

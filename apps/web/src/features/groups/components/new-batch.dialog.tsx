@@ -1,5 +1,6 @@
 import { addDays, ApiError, todayIST, type Group } from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { Button } from '../../../components/ui/Button';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
@@ -33,7 +34,7 @@ export function NewBatchDialog({
 }: NewBatchDialogProps) {
   const isOffline = useIsOffline();
   const createMutation = useCreateBatchPeriod(slug);
-  const idemKeyRef = useRef<string>(crypto.randomUUID());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [startDate, setStartDate] = useState(() => todayIST());
   const [endDate, setEndDate] = useState(() => addDays(todayIST(), 29));
@@ -45,7 +46,7 @@ export function NewBatchDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = crypto.randomUUID();
+      idemKeys.current.clear();
       setStartDate(todayIST());
       setEndDate(addDays(todayIST(), 29));
       setError(null);
@@ -67,10 +68,12 @@ export function NewBatchDialog({
       return;
     }
     try {
-      const res = await createMutation.mutateAsync({
-        body: { start_date: startDate, end_date: endDate },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        createMutation.mutateAsync({
+          body: { start_date: startDate, end_date: endDate },
+          idempotencyKey: key,
+        }),
+      );
       toast.success('Two groups created.');
       if (res.placed > 0) {
         setCreatedResult({ groups: res.groups, placed: res.placed });
@@ -139,7 +142,11 @@ export function NewBatchDialog({
       title="New batch period"
       footer={
         <>
-          <Button variant="ghost" disabled={createMutation.isPending} onClick={() => onOpenChange(false)}>
+          <Button
+            variant="ghost"
+            disabled={createMutation.isPending}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button

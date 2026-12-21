@@ -14,7 +14,11 @@ import {
   publicBranchResponseSchema,
 } from './schemas/auth';
 import { epAud01ResponseSchema } from './schemas/audit';
-import { epCls01ResponseSchema, epCls02ResponseSchema } from './schemas/classes';
+import {
+  epCls01ResponseSchema,
+  epCls02ResponseSchema,
+  epCls03ResponseSchema,
+} from './schemas/classes';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
 import {
   epDash01ResponseSchema,
@@ -44,6 +48,10 @@ import {
   duesListResponseSchema,
   epPay07ResponseSchema,
   epPay08ResponseSchema,
+  epPay09ResponseSchema,
+  epPay10ResponseSchema,
+  epPay11ResponseSchema,
+  epPay12ResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
   recordPaymentResponseSchema,
@@ -142,6 +150,15 @@ import type {
   EpCls01Response,
   EpCls02Request,
   EpCls02Response,
+  EpCls03Request,
+  EpCls03Response,
+  EpPay09Request,
+  EpPay09Response,
+  EpPay10Response,
+  EpPay11Request,
+  EpPay11Response,
+  EpPay12Query,
+  EpPay12Response,
   EpDash01Query,
   EpDash01Response,
   EpDash02Response,
@@ -643,6 +660,15 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    // EP-SET-03: the branch's UPI QR picture (docs/05 §7, BR-FEE-16, D-073). Answers the picture.
+    epSet03(requestOptions?: RequestOptions): Promise<Blob> {
+      return request({
+        method: 'GET',
+        path: '/api/settings/payment-qr',
+        asBlob: true,
+        requestOptions,
+      });
+    },
     epSet02<K extends SettingKey>(
       key: K,
       value: SettingValueMap[K],
@@ -878,6 +904,21 @@ export function createApiClient(options: ApiClientOptions) {
       });
     },
 
+    // EP-CLS-03: add extra classes with their fee (docs/05 §9, BR-CLS-11, D-073). Idem.
+    epCls03(
+      id: number,
+      body: EpCls03Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpCls03Response> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/extra-classes`,
+        body,
+        schema: epCls03ResponseSchema,
+        requestOptions,
+      });
+    },
+
     // Payments and dues (docs/05 §10)
     epPay01(query?: PaymentsQuery, requestOptions?: RequestOptions): Promise<PaymentsListResponse> {
       return request({
@@ -898,6 +939,49 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/students/${id}/payments`,
         body,
         schema: recordPaymentResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-09: an instructor records a fee taken from an own student (docs/05 §10, BR-FEE-15). Idem.
+    epPay09(
+      id: number,
+      body: EpPay09Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpPay09Response> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/collect`,
+        body,
+        schema: epPay09ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-10: cash taken by instructors and not yet handed in (BR-FEE-17).
+    epPay10(requestOptions?: RequestOptions): Promise<EpPay10Response> {
+      return request({
+        method: 'GET',
+        path: '/api/cash-with-instructors',
+        schema: epPay10ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-11: the office marks cash received from an instructor (BR-FEE-17). Idem.
+    epPay11(body: EpPay11Request, requestOptions?: RequestOptions): Promise<EpPay11Response> {
+      return request({
+        method: 'POST',
+        path: '/api/cash-handovers',
+        body,
+        schema: epPay11ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-12: the cash hand-overs, newest first (BR-FEE-17).
+    epPay12(query?: EpPay12Query, requestOptions?: RequestOptions): Promise<EpPay12Response> {
+      return request({
+        method: 'GET',
+        path: '/api/cash-handovers',
+        query,
+        schema: epPay12ResponseSchema,
         requestOptions,
       });
     },

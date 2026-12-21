@@ -52,7 +52,7 @@ describe('mock dashboard routes (F09-S05)', () => {
     expect(body2.month.fee_income_paise).toBe(body1.month.fee_income_paise + 100000);
   });
 
-  it('returns 6-month trend in demo and zero _paise fields in EP-DASH-02 for instructor', async () => {
+  it('returns 6-month trend in demo, and EP-DASH-02 for an instructor carries no money but balance_paise and extra_class_fee_paise (D-073)', async () => {
     controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
     const dash = await handle({
       method: 'GET',
@@ -69,7 +69,11 @@ describe('mock dashboard routes (F09-S05)', () => {
       headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
     });
     expect(inst.status).toBe(200);
-    expect(JSON.stringify(inst.body)).not.toContain('_paise');
+    // D-073: the only money fields an instructor's student carries are these two.
+    const withoutAllowed = JSON.stringify(inst.body)
+      .replaceAll('balance_paise', '')
+      .replaceAll('extra_class_fee_paise', '');
+    expect(withoutAllowed).not.toContain('_paise');
     expect((inst.body as { students: number }).students).toBe(6); // A01, A02, A03, A04, A10, A12
   });
 });

@@ -9,7 +9,14 @@ import {
   recordPaymentRequestSchema,
   recordRefundRequestSchema,
   voidPaymentRequestSchema,
+  cashHandoverSchema,
+  epPay09RequestSchema,
+  epPay09ResponseSchema,
+  epPay10ResponseSchema,
+  epPay11RequestSchema,
+  epPay12ResponseSchema,
 } from './payments';
+import { paymentSchema } from './common';
 
 const samplePayment = {
   id: 1,
@@ -27,6 +34,8 @@ const samplePayment = {
   voided_at: null,
   voided_by_name: null,
   void_reason: null,
+  collected_by: null,
+  handed_over_on: null,
 };
 
 const sampleMoney = {
@@ -153,5 +162,95 @@ describe('payment schemas (P3-T01)', () => {
     expect(
       epPay08ResponseSchema.safeParse({ queued: 2, skipped: [], estimate, extra: true }).success,
     ).toBe(false);
+  });
+});
+
+describe('fees taken by instructors and cash hand-overs (D-073)', () => {
+  it('EP-PAY-09 takes only cash or UPI, a whole amount and an optional reference, never a date or a note', () => {
+    expect(epPay09RequestSchema.safeParse({ amount_paise: 200000, method: 'cash' }).success).toBe(true);
+    expect(
+      epPay09RequestSchema.safeParse({ amount_paise: 200000, method: 'upi', reference: 'UPI123' }).success,
+    ).toBe(true);
+    expect(epPay09RequestSchema.safeParse({ amount_paise: 200000, method: 'bank' }).success).toBe(false);
+    expect(
+      epPay09RequestSchema.safeParse({ amount_paise: 200000, method: 'cash', paid_on: '2026-12-10' })
+        .success,
+    ).toBe(false);
+    expect(
+      epPay09RequestSchema.safeParse({ amount_paise: 200000, method: 'cash', note: 'Gift' }).success,
+    ).toBe(false);
+    expect(epPay09RequestSchema.safeParse({ amount_paise: 0, method: 'cash' }).success).toBe(false);
+  });
+
+  it('EP-PAY-09 answer carries the receipt, the new balance and the message', () => {
+    expect(
+      epPay09ResponseSchema.safeParse({
+        receipt_no: 'PLK-R-000124',
+        amount_paise: 200000,
+        method: 'cash',
+        paid_on: '2026-12-21',
+        balance_paise: 300000,
+        message: 'queued',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('EP-PAY-11 needs one to 200 payment IDs', () => {
+    expect(epPay11RequestSchema.safeParse({ instructor_staff_id: 1, payment_ids: [] }).success).toBe(false);
+    expect(epPay11RequestSchema.safeParse({ instructor_staff_id: 1, payment_ids: [7] }).success).toBe(true);
+    expect(
+      epPay11RequestSchema.safeParse({
+        instructor_staff_id: 1,
+        payment_ids: Array.from({ length: 201 }, (_, i) => i + 1),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a hand-over has a positive amount, and the list keeps its items and next_cursor', () => {
+    const handover = {
+      id: 1,
+      instructor: { id: 1, name: 'Arun' },
+      amount_paise: 300000,
+      count: 2,
+      received_on: '2026-12-21',
+      note: null,
+      created_at: '2026-12-21T05:00:00Z',
+      created_by_name: 'Priya',
+    };
+    expect(cashHandoverSchema.safeParse(handover).success).toBe(true);
+    expect(cashHandoverSchema.safeParse({ ...handover, amount_paise: 0 }).success).toBe(false);
+    expect(epPay12ResponseSchema.safeParse({ items: [handover], next_cursor: null }).success).toBe(true);
+    expect(epPay12ResponseSchema.safeParse({ items: [handover] }).success).toBe(false);
+  });
+
+  it('EP-PAY-10 lists the cash each instructor still holds, with its payments and the total', () => {
+    expect(epPay10ResponseSchema.safeParse({ items: [], total_paise: 0 }).success).toBe(true);
+    expect(
+      epPay10ResponseSchema.safeParse({
+        items: [
+          {
+            instructor: { id: 1, name: 'Arun' },
+            amount_paise: 200000,
+            count: 1,
+            payments: [{ ...samplePayment, method: 'cash', collected_by: { id: 1, name: 'Arun' } }],
+          },
+        ],
+        total_paise: 200000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('a payment row always carries collected_by and handed_over_on, null when they do not apply', () => {
+    expect(
+      paymentSchema.safeParse({ ...samplePayment, collected_by: null, handed_over_on: null }).success,
+    ).toBe(true);
+    expect(
+      paymentSchema.safeParse({
+        ...samplePayment,
+        collected_by: { id: 1, name: 'Arun' },
+        handed_over_on: '2026-12-22',
+      }).success,
+    ).toBe(true);
+    expect(paymentSchema.safeParse({ ...samplePayment, collected_by: undefined }).success).toBe(false);
   });
 });

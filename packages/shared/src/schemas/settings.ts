@@ -11,6 +11,7 @@ export const settingKeySchema = z.enum([
   'safety_class',
   'welcome',
   'groups',
+  'payment_qr',
 ]);
 
 export const profileSettingSchema = z
@@ -44,6 +45,7 @@ export const licenceClassItemSchema = z
     label: z.string().trim().min(2).max(40),
     fee_licence_only_paise: z.number().int().min(0).max(100_000_000),
     fee_learning_paise: z.number().int().min(0).max(100_000_000),
+    extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
     active: z.boolean(),
   })
   .strict();
@@ -131,6 +133,17 @@ export const groupsSettingSchema = z
   })
   .strict();
 
+// The branch's UPI QR picture (BR-FEE-16, D-073): a file key under payment_qr/, or null.
+export const paymentQrSettingSchema = z
+  .object({
+    file_key: z
+      .string()
+      .min(1)
+      .regex(/^payment_qr\//, 'Expected a key under payment_qr/')
+      .nullable(),
+  })
+  .strict();
+
 export const settingValueSchemas = {
   profile: profileSettingSchema,
   class_defaults: classDefaultsSettingSchema,
@@ -139,6 +152,7 @@ export const settingValueSchemas = {
   safety_class: safetyClassSettingSchema,
   welcome: welcomeSettingSchema,
   groups: groupsSettingSchema,
+  payment_qr: paymentQrSettingSchema,
 } as const;
 
 export const settingsResponseSchema = z
@@ -150,5 +164,6 @@ export const settingsResponseSchema = z
     safety_class: safetyClassSettingSchema.optional(),
     welcome: welcomeSettingSchema.optional(),
     groups: groupsSettingSchema.optional(),
+    payment_qr: paymentQrSettingSchema.optional(),
   })
   .strict();

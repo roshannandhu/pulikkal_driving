@@ -7,7 +7,7 @@ import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSetTestDate } from '../api';
 
 export interface TestDateDialogProps {
@@ -27,7 +27,7 @@ export function TestDateDialog({
 }: TestDateDialogProps) {
   const isOffline = useIsOffline();
   const mutation = useSetTestDate(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [testDate, setTestDate] = useState('');
   const [clearDate, setClearDate] = useState(false);
@@ -36,7 +36,7 @@ export function TestDateDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = createIdempotencyKey();
+      idemKeys.current.clear();
       setTestDate('');
       setClearDate(false);
       setError(undefined);
@@ -51,14 +51,16 @@ export function TestDateDialog({
     }
     setError(undefined);
     try {
-      const res = await mutation.mutateAsync({
-        body: {
-          student_ids: studentIds,
-          test_date: clearDate ? null : testDate,
-          ...(confirmed ? { confirm: confirmed } : {}),
-        },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        mutation.mutateAsync({
+          body: {
+            student_ids: studentIds,
+            test_date: clearDate ? null : testDate,
+            ...(confirmed ? { confirm: confirmed } : {}),
+          },
+          idempotencyKey: key,
+        }),
+      );
       if (studentIds.length === 1) {
         toast.success('Test date saved.');
       } else {
@@ -95,7 +97,11 @@ export function TestDateDialog({
         title="Set test date"
         footer={
           <>
-            <Button variant="ghost" disabled={mutation.isPending} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              disabled={mutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button

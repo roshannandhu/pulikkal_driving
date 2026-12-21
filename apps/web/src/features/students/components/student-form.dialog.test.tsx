@@ -40,7 +40,9 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13)', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toMatch(/^\/b\/pulikkal\/students\/\d+$/);
     });
-  });
+    // The first render loads the route's modules; under a full parallel run the default 15 s is
+    // not enough.
+  }, 30_000);
 
   it('fills fields in edit mode, requires fee reason, and shows FEE_BELOW_PAID error inside dialog', async () => {
     renderAt('/b/pulikkal/students?edit=2', 'staff.a@test');
@@ -55,9 +57,7 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13)', () => {
 
     expect(await screen.findByLabelText(/Reason for changing the fee/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(
-      await screen.findByText('Give a reason of at least 5 characters.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Give a reason of at least 5 characters.')).toBeInTheDocument();
 
     // Provide reason, trigger FEE_BELOW_PAID
     fireEvent.change(screen.getByLabelText(/Reason for changing the fee/i), {

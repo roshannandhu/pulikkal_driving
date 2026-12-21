@@ -131,6 +131,9 @@ function toStudentLite(s: Student): StudentLite {
       completed_classes: 0,
       class_status: 'not_started',
     },
+    // Neutral until F14B-S02 computes them (D-073).
+    balance_paise: 0,
+    extra_class_fee_paise: 0,
   };
 }
 
@@ -388,6 +391,8 @@ export const studentRoutes: RouteEntry[] = [
           voided_at: null,
           voided_by_name: null,
           void_reason: null,
+          collected_by: null,
+          handed_over_on: null,
         };
         branch!.payments.unshift(payment);
       }
@@ -974,6 +979,8 @@ export const studentRoutes: RouteEntry[] = [
             voided_at: null,
             voided_by_name: null,
             void_reason: null,
+            collected_by: null,
+            handed_over_on: null,
           });
         }
         if (totalClasses !== null && classesDone > 0) {

@@ -10,19 +10,12 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useMarkClass, useMyStudents } from '../api';
 import { MyStudentCard } from '../components/MyStudentCard';
 import { MyStudentDrawer } from '../components/MyStudentDrawer';
 import { ReduceClassDialog } from '../components/reduce-class.dialog';
-
-const KEY_TTL_MS = 120_000;
-
-interface PendingKeyEntry {
-  key: string;
-  createdAt: number;
-}
 
 /**
  * Shared state hook for +1, -1, SAME_DAY_CLASS confirm, and per-student idempotency keys
@@ -41,22 +34,8 @@ export function useInstructorClassActions(slug: string) {
     classDate: string;
   } | null>(null);
 
-  const pendingKeysRef = useRef<Map<number, PendingKeyEntry>>(new Map());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const inFlightRef = useRef<Set<number>>(new Set());
-
-  function getOrCreateKey(studentId: number): string {
-    const existing = pendingKeysRef.current.get(studentId);
-    if (existing && Date.now() - existing.createdAt < KEY_TTL_MS) {
-      return existing.key;
-    }
-    const next = createIdempotencyKey();
-    pendingKeysRef.current.set(studentId, { key: next, createdAt: Date.now() });
-    return next;
-  }
-
-  function clearKey(studentId: number) {
-    pendingKeysRef.current.delete(studentId);
-  }
 
   function resolveClassDate(): string {
     const today = todayIST();
@@ -68,19 +47,24 @@ export function useInstructorClassActions(slug: string) {
     inFlightRef.current.add(student.id);
     setBusyStudentId(student.id);
     const classDate = explicitDate ?? resolveClassDate();
-    const idempotencyKey = getOrCreateKey(student.id);
-
     try {
-      const res = await markMutation.mutateAsync({
-        studentId: student.id,
-        body: {
-          action: 'complete',
-          class_date: classDate,
-          ...(confirm ? { confirm } : {}),
-        },
-        idempotencyKey,
-      });
-      clearKey(student.id);
+      // docs/09 SCR-MY-STUDENTS: after no answer, the next tap on this student reuses the key
+      // for 2 minutes.
+      const res = await sendWithKey(
+        idemKeys.current,
+        'plusOne:' + student.id,
+        (key) =>
+          markMutation.mutateAsync({
+            studentId: student.id,
+            body: {
+              action: 'complete',
+              class_date: classDate,
+              ...(confirm ? { confirm } : {}),
+            },
+            idempotencyKey: key,
+          }),
+        { maxAgeMs: 120_000 },
+      );
       setDirectionMap((prev) => ({ ...prev, [student.id]: 'up' }));
       if (res.completed_course) {
         setCompletedCourseIds((prev) => {
@@ -96,7 +80,6 @@ export function useInstructorClassActions(slug: string) {
       setConfirmSameDay(null);
     } catch (err) {
       if (err instanceof ApiError) {
-        clearKey(student.id);
         handleApiError(err, {
           ruleMessages: {
             CLASS_COUNT_OUT_OF_RANGE: 'All classes are already completed for this student.',
@@ -120,16 +103,15 @@ export function useInstructorClassActions(slug: string) {
 
   async function runReduce(student: StudentLite, note: string) {
     const classDate = resolveClassDate();
-    const idempotencyKey = createIdempotencyKey();
-    const res = await markMutation.mutateAsync({
-      studentId: student.id,
-      body: { action: 'reduce', note, class_date: classDate },
-      idempotencyKey,
-    });
-    setDirectionMap((prev) => ({ ...prev, [student.id]: 'down' }));
-    toast.success(
-      `Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`,
+    const res = await sendWithKey(idemKeys.current, 'reduce:' + student.id, (key) =>
+      markMutation.mutateAsync({
+        studentId: student.id,
+        body: { action: 'reduce', note, class_date: classDate },
+        idempotencyKey: key,
+      }),
     );
+    setDirectionMap((prev) => ({ ...prev, [student.id]: 'down' }));
+    toast.success(`Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`);
   }
 
   return {
@@ -147,9 +129,7 @@ export function useInstructorClassActions(slug: string) {
     runReduce,
     isReducing: markMutation.isPending,
     handleCourseCompleteToast: (student: StudentLite) => {
-      toast.success(
-        `${student.name} has completed all ${student.classes.total_classes} classes.`,
-      );
+      toast.success(`${student.name} has completed all ${student.classes.total_classes} classes.`);
     },
   };
 }

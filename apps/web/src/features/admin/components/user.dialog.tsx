@@ -9,6 +9,7 @@ import { Select } from '../../../components/ui/Select';
 import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
+import { queryKeys } from '../../../lib/query-keys';
 import { useCreateUser, useUpdateUser } from '../api';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
@@ -78,7 +79,7 @@ export function UserDialog({
 
   // Only call EP-STF-01 when adding/editing an Instructor and a branch is selected.
   const instructorsQuery = useQuery({
-    queryKey: ['admin', 'branch-instructors', selectedBranchSlug],
+    queryKey: queryKeys.branch(selectedBranchSlug).staffList({ instructors: '1' }),
     queryFn: () => api.epStf01({ instructors: '1' }, { branch: selectedBranchSlug }),
     enabled: open && role === 'instructor' && Boolean(selectedBranchSlug),
   });

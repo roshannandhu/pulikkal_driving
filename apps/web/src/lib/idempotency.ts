@@ -58,6 +58,42 @@ export async function withIdempotencyRetry<T>(
   }
 }
 
+/** Keys that still wait for an answer, by action (for example "submit" or "remind:12"). */
+export type IdempotencyKeys = Map<string, { key: string; madeAt: number }>;
+
+/**
+ * Sends one request with the key of its action (docs/05 section 1). The key is made at the first send.
+ * It is sent again only when the request got no answer (a network failure or a time-out). After any
+ * answer from the server, success or error, the key is dropped and the next send gets a new one.
+ * `maxAgeMs` limits how long a key waits for a retry (the "+1 class" tap keeps it 2 minutes, docs/09
+ * SCR-MY-STUDENTS). Clear the store when a form opens.
+ */
+export async function sendWithKey<T>(
+  keys: IdempotencyKeys,
+  action: string,
+  send: (key: string) => Promise<T>,
+  options: { maxAgeMs?: number } = {},
+): Promise<T> {
+  let entry = keys.get(action);
+  const expired =
+    entry !== undefined &&
+    options.maxAgeMs !== undefined &&
+    Date.now() - entry.madeAt >= options.maxAgeMs;
+  if (entry === undefined || expired) {
+    entry = { key: createIdempotencyKey(), madeAt: Date.now() };
+    keys.set(action, entry);
+  }
+  const { key } = entry;
+  try {
+    const result = await send(key);
+    keys.delete(action);
+    return result;
+  } catch (err) {
+    if (err instanceof ApiError) keys.delete(action);
+    throw err;
+  }
+}
+
 /**
  * Manages one idempotency key per form open or tap.
  * Keeps the same key when a request gets no server answer; rotates after any server answer.

@@ -6,7 +6,7 @@ import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { formatEstimateLine } from '../../whatsapp/labels';
 import { useMarkLearnersPassed } from '../api';
 
@@ -27,7 +27,7 @@ export function LearnersPassedDialog({
 }: LearnersPassedDialogProps) {
   const isOffline = useIsOffline();
   const mutation = useMarkLearnersPassed(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const today = todayIST();
 
   const [passedOn, setPassedOn] = useState(today);
@@ -36,7 +36,7 @@ export function LearnersPassedDialog({
 
   useEffect(() => {
     if (open) {
-      idemKeyRef.current = createIdempotencyKey();
+      idemKeys.current.clear();
       setPassedOn(todayIST());
       setError(undefined);
       setResult(null);
@@ -50,11 +50,14 @@ export function LearnersPassedDialog({
     }
     setError(undefined);
     try {
-      const res = await mutation.mutateAsync({
-        body: { student_ids: studentIds, passed_on: passedOn },
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'submit', (key) =>
+        mutation.mutateAsync({
+          body: { student_ids: studentIds, passed_on: passedOn },
+          idempotencyKey: key,
+        }),
+      );
       setResult(res);
+      toast.success('Marked as passed.');
       onDone?.();
     } catch {
       toast.error("Could not mark learner's test passed. Try again.");
@@ -80,7 +83,10 @@ export function LearnersPassedDialog({
               <h3 className="text-[13px] font-bold text-text">Placed in a group</h3>
               <ul className="space-y-1 rounded-md border border-border bg-subtle p-3 text-[13px]">
                 {result.placed.map((p) => (
-                  <li key={p.student.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <li
+                    key={p.student.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
                     <span className="font-medium text-text">
                       {p.student.name} ({p.student.code})
                     </span>
@@ -96,14 +102,17 @@ export function LearnersPassedDialog({
               <h3 className="text-[13px] font-bold text-text">Not placed</h3>
               <ul className="space-y-1 rounded-md border border-warning-border bg-warning-soft p-3 text-[13px] text-warning-text">
                 {result.unplaced.map((u) => (
-                  <li key={u.student.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <li
+                    key={u.student.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
                     <span className="font-medium">
                       {u.student.name} ({u.student.code})
                     </span>
                     <span>
                       {u.reason === 'no_group'
-                        ? 'No batch period covers this date'
-                        : 'Gender is missing'}
+                        ? 'No batch period covers this date. Create one under Groups.'
+                        : 'Gender is missing, so no group was chosen.'}
                     </span>
                   </li>
                 ))}
@@ -125,7 +134,10 @@ export function LearnersPassedDialog({
               <h3 className="text-[13px] font-bold text-text">Skipped</h3>
               <ul className="space-y-1 rounded-md border border-border bg-subtle p-3 text-[13px] text-text-secondary">
                 {result.skipped.map((s) => (
-                  <li key={s.student.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <li
+                    key={s.student.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
                     <span>
                       {s.student.name} ({s.student.code})
                     </span>
@@ -139,9 +151,7 @@ export function LearnersPassedDialog({
           )}
 
           <div className="rounded-md border border-border bg-surface p-3">
-            <p className="font-semibold text-text">
-              {result.invites.queued} invite links queued
-            </p>
+            <p className="font-semibold text-text">{result.invites.queued} invite links queued</p>
             {result.invites.queued > 0 && (
               <p className="mt-0.5 text-[13px] text-text-secondary">
                 {formatEstimateLine(result.invites.estimate)}

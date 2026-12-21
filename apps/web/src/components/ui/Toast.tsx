@@ -46,7 +46,7 @@ function ToastBody({
         aria-label="Dismiss"
         title="Dismiss"
         onClick={() => sonnerToast.dismiss(id)}
-        className="focus-ring-on-dark relative -mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-text-on-black hover:bg-charcoal hover:text-white before:absolute before:-inset-[10px] before:content-[''] md:before:hidden"
+        className="focus-ring-on-dark relative -my-2.5 -mr-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-text-on-black hover:bg-charcoal hover:text-white md:my-0 md:-mr-1 md:h-6 md:w-6"
       >
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

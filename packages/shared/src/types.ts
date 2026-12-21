@@ -82,6 +82,8 @@ import type {
   epCls01ResponseSchema,
   epCls02RequestSchema,
   epCls02ResponseSchema,
+  epCls03RequestSchema,
+  epCls03ResponseSchema,
 } from './schemas/classes';
 import type {
   alertLevelSchema,
@@ -106,6 +108,16 @@ import type {
   epPay07ResponseSchema,
   epPay08RequestSchema,
   epPay08ResponseSchema,
+  epPay09RequestSchema,
+  epPay09ResponseSchema,
+  epPay10ResponseSchema,
+  epPay11RequestSchema,
+  epPay11ResponseSchema,
+  epPay12QuerySchema,
+  epPay12ResponseSchema,
+  cashHandoverSchema,
+  cashWithInstructorSchema,
+  collectFeeMethodSchema,
   paymentKindSchema,
   paymentSchema,
   paymentsListResponseSchema,
@@ -127,6 +139,7 @@ import type {
   groupsSettingSchema,
   licenceClassItemSchema,
   licenceClassesSettingSchema,
+  paymentQrSettingSchema,
   profileSettingSchema,
   reminderItemSchema,
   safetyClassSettingSchema,
@@ -215,6 +228,16 @@ export type EpPay07Response = z.infer<typeof epPay07ResponseSchema>;
 export type DuesRemindScope = z.infer<typeof duesRemindScopeSchema>;
 export type EpPay08Request = z.infer<typeof epPay08RequestSchema>;
 export type EpPay08Response = z.infer<typeof epPay08ResponseSchema>;
+export type CollectFeeMethod = z.infer<typeof collectFeeMethodSchema>;
+export type EpPay09Request = z.infer<typeof epPay09RequestSchema>;
+export type EpPay09Response = z.infer<typeof epPay09ResponseSchema>;
+export type CashHandover = z.infer<typeof cashHandoverSchema>;
+export type CashWithInstructor = z.infer<typeof cashWithInstructorSchema>;
+export type EpPay10Response = z.infer<typeof epPay10ResponseSchema>;
+export type EpPay11Request = z.infer<typeof epPay11RequestSchema>;
+export type EpPay11Response = z.infer<typeof epPay11ResponseSchema>;
+export type EpPay12Query = z.infer<typeof epPay12QuerySchema>;
+export type EpPay12Response = z.infer<typeof epPay12ResponseSchema>;
 
 export type ClassEntryKind = z.infer<typeof classEntryKindSchema>;
 export type ClassAction = z.infer<typeof classActionSchema>;
@@ -222,6 +245,8 @@ export type ClassEntry = z.infer<typeof classEntrySchema>;
 export type EpCls01Response = z.infer<typeof epCls01ResponseSchema>;
 export type EpCls02Request = z.infer<typeof epCls02RequestSchema>;
 export type EpCls02Response = z.infer<typeof epCls02ResponseSchema>;
+export type EpCls03Request = z.infer<typeof epCls03RequestSchema>;
+export type EpCls03Response = z.infer<typeof epCls03ResponseSchema>;
 
 export type PreviousMonthFigures = z.infer<typeof previousMonthFiguresSchema>;
 export type MonthFigures = z.infer<typeof monthFiguresSchema>;
@@ -288,6 +313,7 @@ export type SafetyClassSetting = z.infer<typeof safetyClassSettingSchema>;
 export type WelcomeSetting = z.infer<typeof welcomeSettingSchema>;
 export type GroupsSetting = z.infer<typeof groupsSettingSchema>;
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
+export type PaymentQrSetting = z.infer<typeof paymentQrSettingSchema>;
 export type SettingValueMap = {
   profile: ProfileSetting;
   class_defaults: ClassDefaultsSetting;
@@ -296,6 +322,7 @@ export type SettingValueMap = {
   safety_class: SafetyClassSetting;
   welcome: WelcomeSetting;
   groups: GroupsSetting;
+  payment_qr: PaymentQrSetting;
 };
 
 export type Staff = z.infer<typeof staffSchema>;

@@ -271,7 +271,7 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(unknownBranch.status).toBe(400);
     expect((unknownBranch.body as { error: { code: string } }).error.code).toBe('BRANCH_REQUIRED');
 
-    // Instructor gets only Arun's students with no *_paise fields
+    // Instructor gets only Arun's students; their only money is balance_paise and extra_class_fee_paise (D-073)
     const instStudents = await handle({
       method: 'GET',
       path: '/api/students',
@@ -279,7 +279,11 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
       headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
     });
     expect(instStudents.status).toBe(200);
-    expect(JSON.stringify(instStudents.body)).not.toContain('_paise');
+    expect(
+      JSON.stringify(instStudents.body)
+        .replaceAll('balance_paise', '')
+        .replaceAll('extra_class_fee_paise', ''),
+    ).not.toContain('_paise');
 
     // T-MOCK-04 in full: instructor calling EP-PAY-01 -> 403 FORBIDDEN
     const instPayments = await handle({

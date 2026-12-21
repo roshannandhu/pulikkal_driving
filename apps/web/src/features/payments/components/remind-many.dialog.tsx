@@ -8,7 +8,7 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { createIdempotencyKey } from '../../../lib/idempotency';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { formatEstimateLine, formatSkipReason } from '../../whatsapp/labels';
 import { useRemindMany } from '../api';
@@ -38,7 +38,7 @@ export function RemindManyDialog({
   const isOffline = useIsOffline();
   const groupsQuery = useGroups(slug, false);
   const remindMutation = useRemindMany(slug);
-  const idemKeyRef = useRef<string>(createIdempotencyKey());
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
   const autoCheckedRef = useRef(false);
 
   const [step, setStep] = useState<'who' | 'result'>('who');
@@ -70,10 +70,12 @@ export function RemindManyDialog({
     }
     setValidationError(null);
     try {
-      const res = await remindMutation.mutateAsync({
-        body: buildBody(true),
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const res = await sendWithKey(idemKeys.current, 'check', (key) =>
+        remindMutation.mutateAsync({
+          body: buildBody(true),
+          idempotencyKey: key,
+        }),
+      );
       setDryRunResult(res);
       setStep('result');
     } catch {
@@ -92,7 +94,7 @@ export function RemindManyDialog({
       setShowSkipped(false);
       return;
     }
-    idemKeyRef.current = createIdempotencyKey();
+    idemKeys.current.clear();
     if (fixedScopeToStudents && studentIds.length > 0 && !autoCheckedRef.current) {
       autoCheckedRef.current = true;
       setStep('result');
@@ -106,10 +108,12 @@ export function RemindManyDialog({
   async function handleSend() {
     if (!dryRunResult) return;
     try {
-      const res = await remindMutation.mutateAsync({
-        body: buildBody(false),
-        idempotencyKey: idemKeyRef.current,
-      });
+      const res = await sendWithKey(idemKeys.current, 'send', (key) =>
+        remindMutation.mutateAsync({
+          body: buildBody(false),
+          idempotencyKey: key,
+        }),
+      );
       toast.success(`${res.queued} reminders queued.`);
       onDone?.();
       onOpenChange(false);
@@ -125,7 +129,12 @@ export function RemindManyDialog({
     { value: 'all', label: 'Everyone with a balance' },
     { value: 'group', label: 'One group' },
     ...(studentIds.length > 0
-      ? [{ value: 'students' as DuesRemindScope, label: `The ${studentIds.length} ticked students` }]
+      ? [
+          {
+            value: 'students' as DuesRemindScope,
+            label: `The ${studentIds.length} ticked students`,
+          },
+        ]
       : []),
   ];
 
@@ -138,7 +147,11 @@ export function RemindManyDialog({
       footer={
         step === 'who' ? (
           <>
-            <Button variant="ghost" disabled={remindMutation.isPending} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              disabled={remindMutation.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -153,11 +166,19 @@ export function RemindManyDialog({
         ) : (
           <>
             {fixedScopeToStudents ? (
-              <Button variant="ghost" disabled={remindMutation.isPending} onClick={() => onOpenChange(false)}>
+              <Button
+                variant="ghost"
+                disabled={remindMutation.isPending}
+                onClick={() => onOpenChange(false)}
+              >
                 Cancel
               </Button>
             ) : (
-              <Button variant="ghost" disabled={remindMutation.isPending} onClick={() => setStep('who')}>
+              <Button
+                variant="ghost"
+                disabled={remindMutation.isPending}
+                onClick={() => setStep('who')}
+              >
                 Back
               </Button>
             )}

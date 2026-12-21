@@ -157,6 +157,8 @@ export const paymentRoutes: RouteEntry[] = [
         voided_at: null,
         voided_by_name: null,
         void_reason: null,
+        collected_by: null,
+        handed_over_on: null,
       };
       branch!.payments.unshift(payment);
 
@@ -229,6 +231,8 @@ export const paymentRoutes: RouteEntry[] = [
         voided_at: null,
         voided_by_name: null,
         void_reason: null,
+        collected_by: null,
+        handed_over_on: null,
       };
       branch!.payments.unshift(payment);
 

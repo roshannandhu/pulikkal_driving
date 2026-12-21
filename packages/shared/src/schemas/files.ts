@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const filePurposeSchema = z.enum(['document', 'bill']);
+export const filePurposeSchema = z.enum(['document', 'bill', 'payment_qr']);
 
 export const fileUploadResponseSchema = z
   .object({
