@@ -246,4 +246,31 @@ describe('F08-S05 & F08-S06 student routes', () => {
     expect(cb.skipped).toHaveLength(2);
     expect(cb.queued).toBe(1);
   });
+
+  it('keeps rows with missing licence_class valid with default class, and warns on missing gender (D-074)', async () => {
+    const res = await handle({
+      method: 'POST',
+      path: '/api/students/bulk/validate',
+      query: {},
+      headers: STAFF_HEADERS,
+      body: {
+        category: 'learning',
+        opening: false,
+        rows: [
+          { row_no: 1, name: 'Default Class', whatsapp: '9847088881', gender: 'male' },
+          { row_no: 2, name: 'No Gender', whatsapp: '9847088882', licence_class: 'LMV' },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      rows: { status: string; messages: string[]; normalised: { licence_class?: string } }[];
+      summary: { valid: number; warning: number; duplicate: number; invalid: number };
+    };
+    expect(body.summary).toEqual({ valid: 1, warning: 1, duplicate: 0, invalid: 0 });
+    expect(body.rows[0].status).toBe('valid');
+    expect(body.rows[0].normalised.licence_class).toBe('LMV');
+    expect(body.rows[1].status).toBe('warning');
+    expect(body.rows[1].messages).toContain('Gender is missing.');
+  });
 });

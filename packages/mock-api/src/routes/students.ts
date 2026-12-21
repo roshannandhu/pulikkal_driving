@@ -829,6 +829,8 @@ export const studentRoutes: RouteEntry[] = [
       const existingPhones = new Set(branch!.students.map((s) => s.whatsapp));
       const seenPhones = new Set<string>();
 
+      const defaultLicenceClass =
+        branch!.settings.licence_classes.find((c) => c.active)?.code ?? 'LMV';
       const summary = { valid: 0, warning: 0, duplicate: 0, invalid: 0 };
       const rows = req.rows.map((row) => {
         const messages: string[] = [];
@@ -837,6 +839,7 @@ export const studentRoutes: RouteEntry[] = [
           ...row,
           name: row.name.trim(),
           whatsapp: cleanedPhone,
+          licence_class: row.licence_class?.trim() || defaultLicenceClass,
         };
 
         let status: ImportRowStatus = 'valid';
@@ -855,10 +858,10 @@ export const studentRoutes: RouteEntry[] = [
             messages.push('A student with this WhatsApp number already exists.');
           } else {
             seenPhones.add(cleanedPhone);
-            if (!row.gender || !row.licence_class) {
+            // Applying the default licence class keeps the row valid (BR-IMP-03, D-074).
+            if (!row.gender) {
               status = 'warning';
-              if (!row.gender) messages.push('Gender is missing.');
-              if (!row.licence_class) messages.push('Licence class will default to LMV.');
+              messages.push('Gender is missing.');
             }
           }
         }

@@ -72,6 +72,7 @@ export function Dialog({
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
   const pushedHistoryRef = useRef(false);
+  const pushedHrefRef = useRef<string | null>(null);
   const closingViaPopRef = useRef(false);
   const pendingBackRef = useRef(false);
 
@@ -110,6 +111,7 @@ export function Dialog({
           : {};
       window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
       pushedHistoryRef.current = true;
+      pushedHrefRef.current = window.location.href;
       closingViaPopRef.current = false;
     }
 
@@ -124,8 +126,10 @@ export function Dialog({
             : {};
         window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
         pushedHistoryRef.current = true;
+        pushedHrefRef.current = window.location.href;
         setDiscardOpen(true);
       } else {
+        pushedHrefRef.current = null;
         closingViaPopRef.current = true;
         onOpenChangeRef.current(false);
       }
@@ -139,13 +143,20 @@ export function Dialog({
         queueMicrotask(() => {
           if (!pendingBackRef.current) return;
           pendingBackRef.current = false;
+          const stillOnPushedHref =
+            pushedHrefRef.current !== null && window.location.href === pushedHrefRef.current;
           if (
             pushedHistoryRef.current &&
+            stillOnPushedHref &&
             window.history.state &&
             window.history.state.pmDialogId === dialogKey
           ) {
             pushedHistoryRef.current = false;
+            pushedHrefRef.current = null;
             window.history.back();
+          } else {
+            pushedHistoryRef.current = false;
+            pushedHrefRef.current = null;
           }
         });
       }
