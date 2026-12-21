@@ -164,7 +164,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F16-S04 · MOB-STUDENT-PROFILE — 2026-12-21 (typecheck, Android export, lint and the vitest tests for lib pass; not committed. Add document and the picture call are in, with the packages approved under D-085. Left out, as the card says: Record payment and the receipt (F16-S06), Edit details (F16-S05). Open: whether the document upload may be retried (D-086, asked of the architect); the picture limit's exact value; the Expo Go check that both packages load in mock mode (owner). Profile wording is in the batch for the content writer, at the end of F16)
 - [x] F16-S05 · MOB-STUDENT-FORM — 2026-12-21 (typecheck, Android export, lint and student-form tests pass; owner checks device step 4 in Expo Go)
 - [x] F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT — 2026-12-21 (typecheck, Android export, lint and receipt tests pass; owner checks device steps 6 and 7 in Expo Go)
-- [ ] F16-S07 · MOB-DUES
+- [x] F16-S07 · MOB-DUES — 2026-12-21 (typecheck, Android export and lint pass; owner checks device step 8 in Expo Go)
 - [ ] F16-S08 · Check stage F16 with the owner
 
 ## F17 · Android: money, staff, groups, Road Safety Class, WhatsApp, owner overview
