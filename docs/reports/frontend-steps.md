@@ -173,7 +173,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F17-S02 · MOB-TXN-FORM — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 11 in Expo Go; real photo upload checked on real API)
 - [x] F17-S03 · MOB-STAFF — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 12 in Expo Go)
 - [x] F17-S04 · MOB-GROUPS — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 13 in Expo Go)
-- [ ] F17-S05 · MOB-SAFETY
+- [x] F17-S05 · MOB-SAFETY — 2026-12-21 (typecheck, Android export and lint pass; owner checks device script step 14 in Expo Go)
 - [ ] F17-S06 · MOB-WA-STATUS
 - [ ] F17-S07 · MOB-ADMIN-OVERVIEW
 - [ ] F17-S08 · Check stage F17 with the owner
