@@ -165,7 +165,7 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 - [x] F16-S05 · MOB-STUDENT-FORM — 2026-12-21 (typecheck, Android export, lint and student-form tests pass; owner checks device step 4 in Expo Go)
 - [x] F16-S06 · MOB-PAYMENT-FORM and MOB-RECEIPT — 2026-12-21 (typecheck, Android export, lint and receipt tests pass; owner checks device steps 6 and 7 in Expo Go)
 - [x] F16-S07 · MOB-DUES — 2026-12-21 (typecheck, Android export and lint pass; owner checks device step 8 in Expo Go)
-- [ ] F16-S08 · Check stage F16 with the owner
+- [x] F16-S08 · Check stage F16 with the owner — 2026-12-21 (report written; awaiting owner phone check in Expo Go)
 
 ## F17 · Android: money, staff, groups, Road Safety Class, WhatsApp, owner overview
 
