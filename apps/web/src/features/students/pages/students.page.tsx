@@ -29,9 +29,13 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { useGroups } from '../../groups/api';
 import { useSettings } from '../../settings/api';
 import { useStaff, useStudents } from '../api';
+import { LearnersPassedDialog } from '../components/learners-passed.dialog';
 import { StudentFormDialog } from '../components/student-form.dialog';
+import { TestDateDialog } from '../components/test-date.dialog';
 import { licenceClassLabel, STAGE_LABELS, STAGE_ORDER } from '../labels';
 
 const MAX_SELECTION = 200;
@@ -42,6 +46,7 @@ const FILTER_KEYS = [
   'payment',
   'stage',
   'instructor_id',
+  'group_id',
   'learners',
   'safety',
   'test_from',
@@ -63,6 +68,9 @@ export function StudentsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [learnersOpen, setLearnersOpen] = useState(false);
+  const [testDateOpen, setTestDateOpen] = useState(false);
+  const isOffline = useIsOffline();
 
   const filters = useMemo<Omit<StudentsQuery, 'cursor'>>(() => {
     const q: Omit<StudentsQuery, 'cursor'> = {};
@@ -78,6 +86,8 @@ export function StudentsPage() {
     if (stage && STAGE_ORDER.includes(stage as StudentStage)) q.stage = stage as StudentStage;
     const inst = searchParams.get('instructor_id');
     if (inst) q.instructor_id = inst;
+    const grp = searchParams.get('group_id');
+    if (grp) q.group_id = grp;
     const learners = searchParams.get('learners');
     if (learners === 'passed' || learners === 'pending') q.learners = learners;
     const safety = searchParams.get('safety');
@@ -105,6 +115,7 @@ export function StudentsPage() {
 
   const studentsQuery = useStudents(slug, filters);
   const instructorsQuery = useStaff(slug, { instructors: '1' });
+  const groupsQuery = useGroups(slug, false);
   const settingsQuery = useSettings(slug);
 
   const rows = useMemo<StudentRow[]>(() => {
@@ -329,6 +340,20 @@ export function StudentsPage() {
     })),
   ];
 
+  const groupOptions = [
+    { value: '', label: 'All groups' },
+    { value: 'none', label: 'Passed with no group' },
+    ...(groupsQuery.data?.items ?? []).map((g) => ({
+      value: String(g.id),
+      label: g.name,
+    })),
+  ];
+
+  const tickedStudentIds = useMemo(
+    () => [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0),
+    [selectedIds],
+  );
+
   const filterControls = (
     <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
       <Select
@@ -360,6 +385,13 @@ export function StudentsPage() {
         onChange={(v) => updateFilter('instructor_id', v)}
         options={instructorOptions}
         wrapperClassName="md:w-[160px]"
+      />
+      <Select
+        label="Group"
+        value={filters.group_id ?? ''}
+        onChange={(v) => updateFilter('group_id', v)}
+        options={groupOptions}
+        wrapperClassName="md:w-[180px]"
       />
       <Select
         label="Learner's test"
@@ -533,6 +565,26 @@ export function StudentsPage() {
             selectedIds={selectedIds}
             onSelectionChange={handleSelectionChange}
             maxSelection={MAX_SELECTION}
+            bulkActions={
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isOffline}
+                  onClick={() => setLearnersOpen(true)}
+                >
+                  Mark learner&apos;s test passed
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isOffline}
+                  onClick={() => setTestDateOpen(true)}
+                >
+                  Set test date
+                </Button>
+              </>
+            }
             onRowClick={(r) => navigate(`/b/${slug}/students/${r.id}`)}
             rowActions={(r) => [
               {
@@ -579,6 +631,22 @@ export function StudentsPage() {
           studentId={editId}
         />
       )}
+
+      <LearnersPassedDialog
+        slug={slug}
+        studentIds={tickedStudentIds}
+        open={learnersOpen}
+        onOpenChange={setLearnersOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
+
+      <TestDateDialog
+        slug={slug}
+        studentIds={tickedStudentIds}
+        open={testDateOpen}
+        onOpenChange={setTestDateOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
     </div>
   );
 }

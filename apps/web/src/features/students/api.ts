@@ -3,8 +3,10 @@ import type {
   BulkValidateRequest,
   CreateStudentDocumentRequest,
   CreateStudentRequest,
+  LearnersPassedRequest,
   StaffQuery,
   StudentsQuery,
+  TestDateRequest,
   UpdateStudentRequest,
 } from '@pulikkal/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -180,6 +182,39 @@ export function useCommitImport(slug: string) {
       void queryClient.invalidateQueries({ queryKey: bk.payments });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
       void queryClient.invalidateQueries({ queryKey: bk.wa });
+    },
+  });
+}
+
+export function useMarkLearnersPassed(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: LearnersPassedRequest; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu07(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      void queryClient.invalidateQueries({ queryKey: bk.students });
+      void queryClient.invalidateQueries({ queryKey: bk.groups });
+      void queryClient.invalidateQueries({ queryKey: bk.wa });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+    },
+  });
+}
+
+export function useSetTestDate(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: TestDateRequest; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu08(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      void queryClient.invalidateQueries({ queryKey: bk.students });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
     },
   });
 }

@@ -85,7 +85,7 @@ A step marked ★ is hard for a small model.
 - [x] F11-S04 · Mock: Road Safety Class, reminders, announcements, resending — 2026-12-21
 - [x] F11-S05 · SCR-GROUPS — 2026-12-21
 - [x] F11-S06 · SCR-GROUP-DETAIL — 2026-12-21
-- [ ] F11-S07 · Students list: "Mark learner's test passed", "Set test date", the Group filter
+- [x] F11-S07 · Students list: "Mark learner's test passed", "Set test date", the Group filter — 2026-12-21
 - [ ] F11-S08 · "Add to group" and "Remind" on the list, and the same actions on the profile
 - [ ] F11-S09 · SCR-SAFETY
 - [ ] F11-S10 · SCR-SAFETY-DETAIL, part 1: the header and its actions
