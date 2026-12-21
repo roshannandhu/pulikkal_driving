@@ -393,11 +393,29 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'reports',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { ReportsPage } = await import('../features/reports/pages/reports.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <ReportsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'reports/:kind',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { ReportKindPage } = await import('../features/reports/pages/report-kind.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <ReportKindPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'settings',
