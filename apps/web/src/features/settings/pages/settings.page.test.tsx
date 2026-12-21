@@ -1,3 +1,4 @@
+import { controls } from '@pulikkal/mock-api';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
@@ -44,5 +45,48 @@ describe('SCR-SETTINGS (F08-S18)', () => {
     const studentsLinks = screen.getAllByRole('link', { name: 'Students' });
     fireEvent.click(studentsLinks[0]);
     expect(await screen.findByText('Discard changes?')).toBeInTheDocument();
+  });
+
+  it('shows empty UPI QR text in seed and rejects non-image PDF upload (F14B-S04, D-073)', async () => {
+    renderAt('/b/pulikkal/settings', 'staff.a@test');
+    expect(await screen.findByRole('heading', { name: 'UPI QR code' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No QR code yet. Upload your UPI QR picture to show it when a fee is paid by UPI.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Extra class fee row 1')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText('Choose UPI QR image');
+    const pdf = new File(['%PDF-1.4'], 'qr.pdf', { type: 'application/pdf' });
+    fireEvent.change(fileInput, { target: { files: [pdf] } });
+    expect(await screen.findByText('Use a picture (JPG, PNG, WebP).')).toBeInTheDocument();
+  });
+
+  it('shows the UPI QR picture in demo and removes it after confirmation (F14B-S04, D-073)', async () => {
+    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
+    renderAt('/b/pulikkal/settings', 'staff.a@test');
+    expect(await screen.findByRole('heading', { name: 'UPI QR code' })).toBeInTheDocument();
+    expect(await screen.findByText('Scan to pay')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Remove the UPI QR?')).toBeInTheDocument();
+    expect(
+      screen.getByText('It will no longer be shown when UPI is chosen.'),
+    ).toBeInTheDocument();
+
+    const dialog = screen.getByRole('alertdialog');
+    const confirmBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Remove',
+    );
+    expect(confirmBtn).toBeTruthy();
+    fireEvent.click(confirmBtn!);
+
+    expect(await screen.findByText('UPI QR removed.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'No QR code yet. Upload your UPI QR picture to show it when a fee is paid by UPI.',
+      ),
+    ).toBeInTheDocument();
   });
 });

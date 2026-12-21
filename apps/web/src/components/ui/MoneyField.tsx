@@ -21,6 +21,7 @@ export interface MoneyFieldProps {
   disabled?: boolean;
   readOnly?: boolean;
   placeholder?: string;
+  'aria-label'?: string;
   /** Integer paise value, or null when empty/invalid. */
   value: number | null;
   onChange: (paise: number | null) => void;
@@ -56,6 +57,7 @@ export const MoneyField = forwardRef<HTMLInputElement, MoneyFieldProps>(function
     disabled,
     readOnly,
     placeholder = '0',
+    'aria-label': ariaLabel,
     value,
     onChange,
     balancePaise,
@@ -135,6 +137,7 @@ export const MoneyField = forwardRef<HTMLInputElement, MoneyFieldProps>(function
         inputMode="decimal"
         prefix="₹"
         placeholder={placeholder}
+        aria-label={ariaLabel}
         value={text}
         onChange={(e) => handleTextChange(e.target.value)}
         onFocus={handleFocus}

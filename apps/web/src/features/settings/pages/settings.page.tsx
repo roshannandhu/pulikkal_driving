@@ -1,4 +1,5 @@
 import {
+  ApiError,
   canWriteSettingKey,
   classDefaultsSettingSchema,
   licenceClassesSettingSchema,
@@ -8,7 +9,7 @@ import {
   type ProfileSetting,
 } from '@pulikkal/shared';
 import { Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -21,10 +22,16 @@ import { Switch } from '../../../components/ui/Switch';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
+import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
+import { compressImage } from '../../../lib/image-compress';
 import { useMe } from '../../auth/api';
 import { useSaveSetting, useSettings } from '../api';
+import { PaymentQr } from '../components/PaymentQr';
+
+const ALLOWED_QR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_QR_BYTES = 5 * 1024 * 1024;
 
 /**
  * SCR-SETTINGS (docs/09 §5): Branch details, class defaults, licence classes and fees.
@@ -41,6 +48,12 @@ export function SettingsPage() {
   const canEditProfile = canWriteSettingKey('profile', role);
   const canEditDefaults = canWriteSettingKey('class_defaults', role);
   const canEditClasses = canWriteSettingKey('licence_classes', role);
+  const canEditQr = canWriteSettingKey('payment_qr', role);
+
+  const qrInputRef = useRef<HTMLInputElement>(null);
+  const [qrUploading, setQrUploading] = useState(false);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [removeQrOpen, setRemoveQrOpen] = useState(false);
 
   const [profile, setProfile] = useState<ProfileSetting>({
     name: '',
@@ -162,6 +175,64 @@ export function SettingsPage() {
     ]);
     setClassesDirty(true);
   }
+
+  async function handleQrFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setQrError(null);
+
+    if (!ALLOWED_QR_TYPES.has(file.type)) {
+      setQrError('Use a picture (JPG, PNG, WebP).');
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      return;
+    }
+    if (file.size > MAX_QR_BYTES) {
+      setQrError('The file is larger than 5 MB.');
+      if (qrInputRef.current) qrInputRef.current.value = '';
+      return;
+    }
+
+    setQrUploading(true);
+    try {
+      const processed = await compressImage(file);
+      const uploaded = await api.epFile01(processed, 'payment_qr', file.name);
+      await saveMutation.mutateAsync({
+        key: 'payment_qr',
+        value: { file_key: uploaded.key },
+      });
+      toast.success('UPI QR saved.');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        handleApiError(err, {
+          ruleMessages: {
+            FILE_TYPE: 'Use a picture (JPG, PNG, WebP).',
+            FILE_TOO_LARGE: 'The file is larger than 5 MB.',
+          },
+          onRuleError: setQrError,
+        });
+      } else {
+        setQrError('Could not upload the UPI QR. Try again.');
+      }
+    } finally {
+      setQrUploading(false);
+      if (qrInputRef.current) qrInputRef.current.value = '';
+    }
+  }
+
+  async function handleRemoveQr() {
+    setQrError(null);
+    try {
+      await saveMutation.mutateAsync({
+        key: 'payment_qr',
+        value: { file_key: null },
+      });
+      toast.success('UPI QR removed.');
+    } catch (err) {
+      handleApiError(err);
+    }
+  }
+
+  const hasQr = Boolean(settingsQuery.data?.payment_qr?.file_key);
 
   if (settingsQuery.isLoading) {
     return (
@@ -329,8 +400,8 @@ export function SettingsPage() {
         </CardHeader>
         <CardBody className="space-y-4">
           <p className="text-[13px] text-text-muted">
-            0 means Learning is not offered for this class. Rows are never deleted, only switched
-            off.
+            0 means Learning is not offered for this class. Extra class fee is for one extra class
+            of a Learning student. Rows are never deleted, only switched off.
           </p>
 
           {classesError && (
@@ -375,6 +446,13 @@ export function SettingsPage() {
                       disabled={!canEditClasses}
                       onChange={(p) => updateClassRow(idx, { fee_learning_paise: p ?? 0 })}
                     />
+                    <MoneyField
+                      label="Extra class fee"
+                      help="For one extra class of a Learning student"
+                      value={row.extra_class_fee_paise}
+                      disabled={!canEditClasses}
+                      onChange={(p) => updateClassRow(idx, { extra_class_fee_paise: p ?? 0 })}
+                    />
                     <Switch
                       label="Active"
                       checked={row.active}
@@ -389,11 +467,12 @@ export function SettingsPage() {
             <div className="min-w-0 max-w-full">
               <table className="w-full table-fixed border-collapse">
                 <colgroup>
-                  <col className="w-[18%]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[22%]" />
-                  <col className="w-[22%]" />
-                  <col className="w-[12%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[21%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[9%]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left text-[12px] font-bold uppercase tracking-[0.04em] text-text-secondary">
@@ -401,6 +480,7 @@ export function SettingsPage() {
                     <th className="py-2 pr-2">Label</th>
                     <th className="py-2 pr-2">Licence Only</th>
                     <th className="py-2 pr-2">Learning</th>
+                    <th className="py-2 pr-2">Extra class fee</th>
                     <th className="py-2 text-center">Active</th>
                   </tr>
                 </thead>
@@ -449,6 +529,17 @@ export function SettingsPage() {
                             onChange={(p) => updateClassRow(idx, { fee_learning_paise: p ?? 0 })}
                           />
                         </td>
+                        <td className="py-3 pr-2 align-top">
+                          <MoneyField
+                            aria-label={`Extra class fee row ${idx + 1}`}
+                            wrapperClassName="w-full min-w-0"
+                            value={row.extra_class_fee_paise}
+                            disabled={!canEditClasses}
+                            onChange={(p) =>
+                              updateClassRow(idx, { extra_class_fee_paise: p ?? 0 })
+                            }
+                          />
+                        </td>
                         <td className="py-4 align-top text-center">
                           <div className="flex justify-center">
                             <Switch
@@ -482,6 +573,63 @@ export function SettingsPage() {
         </CardBody>
       </Card>
 
+      {/* 4. UPI QR code (D-073) */}
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">UPI QR code</CardTitle>
+        </CardHeader>
+        <CardBody className="space-y-4">
+          {qrError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+            >
+              {qrError}
+            </div>
+          )}
+
+          {hasQr ? (
+            <div className="flex justify-start">
+              <PaymentQr slug={slug} width={240} />
+            </div>
+          ) : (
+            <p className="text-[14px] text-text-secondary">
+              No QR code yet. Upload your UPI QR picture to show it when a fee is paid by UPI.
+            </p>
+          )}
+
+          {canEditQr && (
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={qrInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Choose UPI QR image"
+                className="hidden"
+                onChange={(e) => void handleQrFileChange(e)}
+              />
+              <Button
+                variant="secondary"
+                loading={qrUploading}
+                disabled={isOffline || saveMutation.isPending}
+                onClick={() => qrInputRef.current?.click()}
+              >
+                {hasQr ? 'Replace' : 'Upload'}
+              </Button>
+              {hasQr && (
+                <Button
+                  variant="danger-outline"
+                  disabled={isOffline || qrUploading || saveMutation.isPending}
+                  onClick={() => setRemoveQrOpen(true)}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
       {role === 'super_admin' && (
         <p className="text-[14px] text-text-secondary">
           Looking for reminder times or group naming rules?{' '}
@@ -490,6 +638,16 @@ export function SettingsPage() {
           </Link>
         </p>
       )}
+
+      <ConfirmDialog
+        open={removeQrOpen}
+        onOpenChange={setRemoveQrOpen}
+        title="Remove the UPI QR?"
+        consequence="It will no longer be shown when UPI is chosen."
+        confirmLabel="Remove"
+        confirmVariant="danger-outline"
+        onConfirm={() => void handleRemoveQr()}
+      />
 
       <ConfirmDialog
         open={blocker.state === 'blocked'}

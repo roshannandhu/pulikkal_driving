@@ -25,6 +25,7 @@ import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { useIdempotencyKey } from '../../../lib/idempotency';
 import { getLastPaymentMethod, setLastPaymentMethod } from '../../../lib/storage';
+import { PaymentQr } from '../../settings/components/PaymentQr';
 import { useStudent, useStudentSearch } from '../../students/api';
 import { useRecordPayment } from '../api';
 import {
@@ -335,6 +336,8 @@ export function PaymentFormDialog({
                   <p className="text-[12px] font-medium text-danger-text">{fieldErrors.method}</p>
                 )}
               </div>
+
+              {method === 'upi' && <PaymentQr slug={slug} width={220} />}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input

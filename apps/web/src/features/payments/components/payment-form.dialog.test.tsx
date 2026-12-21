@@ -88,4 +88,26 @@ describe('SCR-PAYMENT-FORM (F09-S10, F09-S11)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/Amount/i)).not.toBeInTheDocument();
   });
+
+  it('hides UPI QR when UPI is chosen in seed where no QR is set (F14B-S04, D-073)', async () => {
+    renderAt('/b/pulikkal/students?pay=2', 'staff.a@test');
+    await screen.findByText('Rahul Menon');
+    fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Scan to pay')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows UPI QR only on UPI when a QR is set in demo (F14B-S04, D-073)', async () => {
+    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
+    renderAt('/b/pulikkal/students?pay=2', 'staff.a@test');
+    await screen.findByText('Rahul Menon');
+    expect(screen.queryByText('Scan to pay')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
+    expect(await screen.findByText('Scan to pay')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cash' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Scan to pay')).not.toBeInTheDocument();
+    });
+  });
 });
