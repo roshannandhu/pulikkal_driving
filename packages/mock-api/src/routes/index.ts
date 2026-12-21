@@ -1,4 +1,5 @@
 import { adminRoutes } from './admin';
+import { auditRoutes } from './audit';
 import { authRoutes } from './auth';
 import { classRoutes } from './classes';
 import { dashboardRoutes } from './dashboard';
@@ -28,5 +29,6 @@ export const ROUTES: RouteEntry[] = [
   ...paymentRoutes,
   ...moneyRoutes,
   ...waRoutes,
+  ...auditRoutes,
   ...fileRoutes,
 ];

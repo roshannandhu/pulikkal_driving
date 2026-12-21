@@ -9,8 +9,11 @@ import {
   adminUpdateUserRequestSchema,
   adminUsersListResponseSchema,
   adminUsersQuerySchema,
+  epAdm07QuerySchema,
+  epAdm07ResponseSchema,
   errorMessage,
   errorStatus,
+  monthOf,
   todayIST,
   userSchema,
 } from '@pulikkal/shared';
@@ -18,12 +21,15 @@ import type {
   AdminAuditQuery,
   AdminCreateBranchRequest,
   AdminCreateUserRequest,
+  AdminOverviewBranch,
   AdminUpdateBranchRequest,
   AdminUpdateUserRequest,
   AdminUsersQuery,
+  EpAdm07Query,
 } from '@pulikkal/shared';
 import { createEmptyBranchStore } from '../seed';
-import { appendAdminAudit, setRememberedUserEmail, toPublicUser } from '../store';
+import { appendAdminAudit, setRememberedUserEmail, toBranchRef, toPublicUser } from '../store';
+import { computeBranchAlerts, computeBranchMonthAndNow } from './dashboard';
 import { MockHttpError, type RouteEntry } from './types';
 
 function parsePositiveId(raw: string): number {
@@ -344,6 +350,111 @@ export const adminRoutes: RouteEntry[] = [
       });
 
       return toPublicUser(target);
+    },
+  },
+  {
+    ep: 'EP-ADM-07',
+    method: 'GET',
+    path: '/api/admin/overview',
+    query: epAdm07QuerySchema,
+    response: epAdm07ResponseSchema,
+    run({ query, store, now }) {
+      const q = query as EpAdm07Query;
+      const today = todayIST(now);
+      const month = q.month ?? monthOf(today);
+
+      const branches: AdminOverviewBranch[] = [];
+      let totalActiveFees = 0;
+      let totalActivePaid = 0;
+      let voidCount = 0;
+      let voidAmount = 0;
+
+      const combinedMonth = {
+        fee_income_paise: 0,
+        other_income_paise: 0,
+        expenses_paise: 0,
+        net_paise: 0,
+        previous: {
+          fee_income_paise: 0,
+          other_income_paise: 0,
+          expenses_paise: 0,
+          net_paise: 0,
+        },
+      };
+      const combinedNow = {
+        students_active: 0,
+        students_licence_only: 0,
+        students_learning: 0,
+        outstanding_paise: 0,
+        collection_ratio: 0,
+        classes_this_month: 0,
+        salary_pending_paise: 0,
+      };
+
+      for (const b of store.central.branches) {
+        if (!b.active) continue;
+        const bStore = store.branches.get(b.slug);
+        if (!bStore) continue;
+
+        const computed = computeBranchMonthAndNow(bStore, month, today);
+        const alerts = computeBranchAlerts(bStore, store, today);
+
+        branches.push({
+          branch: toBranchRef(b),
+          month: computed.monthFigures,
+          now: computed.nowFigures,
+          alerts,
+        });
+
+        combinedMonth.fee_income_paise += computed.monthFigures.fee_income_paise;
+        combinedMonth.other_income_paise += computed.monthFigures.other_income_paise;
+        combinedMonth.expenses_paise += computed.monthFigures.expenses_paise;
+        combinedMonth.net_paise += computed.monthFigures.net_paise;
+        combinedMonth.previous.fee_income_paise += computed.monthFigures.previous.fee_income_paise;
+        combinedMonth.previous.other_income_paise +=
+          computed.monthFigures.previous.other_income_paise;
+        combinedMonth.previous.expenses_paise += computed.monthFigures.previous.expenses_paise;
+        combinedMonth.previous.net_paise += computed.monthFigures.previous.net_paise;
+
+        combinedNow.students_active += computed.nowFigures.students_active;
+        combinedNow.students_licence_only += computed.nowFigures.students_licence_only;
+        combinedNow.students_learning += computed.nowFigures.students_learning;
+        combinedNow.outstanding_paise += computed.nowFigures.outstanding_paise;
+        combinedNow.classes_this_month += computed.nowFigures.classes_this_month;
+        combinedNow.salary_pending_paise += computed.nowFigures.salary_pending_paise;
+        totalActiveFees += computed.totalActiveFees;
+        totalActivePaid += computed.totalActivePaid;
+
+        for (const p of bStore.payments) {
+          if (p.voided_at !== null && monthOf(p.paid_on) === month) {
+            voidCount += 1;
+            voidAmount += p.amount_paise;
+          }
+        }
+      }
+
+      combinedNow.collection_ratio =
+        totalActiveFees > 0 ? Math.min(1, Math.max(0, totalActivePaid / totalActiveFees)) : 0;
+
+      const senders = store.central.senders.map((s) => {
+        const { link_started_at: _unused, ...pub } = s;
+        void _unused;
+        return { ...pub, branches: [...pub.branches] };
+      });
+
+      return {
+        month,
+        branches,
+        combined: {
+          month: combinedMonth,
+          now: combinedNow,
+        },
+        senders,
+        voids: {
+          count: voidCount,
+          amount_paise: voidAmount,
+        },
+      };
     },
   },
   {

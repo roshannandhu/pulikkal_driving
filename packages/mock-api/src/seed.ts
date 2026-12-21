@@ -117,6 +117,7 @@ export interface BranchSeed {
   payments: Payment[];
   categories: Category[];
   transactions: Transaction[];
+  salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
@@ -637,14 +638,29 @@ function makeDefaultCategories(): Category[] {
   ];
 }
 
-function makeDemoTransactions(categories: Category[], today: string): Transaction[] {
+function prevMonthOf(month: string): string {
+  const [yStr, mStr] = month.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (m === 1) return `${y - 1}-12`;
+  return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+function makeDemoTransactions(
+  categories: Category[],
+  today: string,
+  staff: Staff[],
+): Transaction[] {
   const monthPrefix = today.slice(0, 7);
+  const prevMonthPrefix = prevMonthOf(monthPrefix);
+  const arun = staff.find((s) => s.id === 1) ?? null;
+  const suresh = staff.find((s) => s.id === 2) ?? null;
   const byId = new Map(categories.map((c) => [c.id, c]));
   const base = (
     id: number,
     catId: number,
     amount_paise: number,
-    day: string,
+    dateStr: string,
     method: 'cash' | 'upi' | 'bank' | 'other',
     note: string,
     extra?: Partial<Transaction>,
@@ -655,7 +671,7 @@ function makeDemoTransactions(categories: Category[], today: string): Transactio
       type: cat.type,
       category: { ...cat },
       amount_paise,
-      txn_date: `${monthPrefix}-${day}`,
+      txn_date: dateStr,
       method,
       note,
       bill_key: null,
@@ -666,7 +682,7 @@ function makeDemoTransactions(categories: Category[], today: string): Transactio
       litres_milli: null,
       odometer_km: null,
       station: null,
-      created_at: `${monthPrefix}-${day}T06:00:00Z`,
+      created_at: `${dateStr}T06:00:00Z`,
       created_by_name: 'Priya',
       updated_at: null,
       voided_at: null,
@@ -676,29 +692,50 @@ function makeDemoTransactions(categories: Category[], today: string): Transactio
     };
   };
 
-  return [
-    base(1, 3, 240000, '03', 'cash', 'Brake pad service'),
-    base(2, 4, 1500000, '01', 'bank', 'Office rent'),
-    base(3, 5, 185000, '05', 'upi', 'Electricity bill'),
-    base(4, 6, 95000, '06', 'cash', 'Printer paper and pens'),
-    base(5, 7, 450000, '07', 'bank', 'Insurance renewal'),
-    base(6, 8, 120000, '08', 'upi', 'RTO form fees'),
-    base(7, 9, 300000, '09', 'upi', 'Local newspaper ad'),
-    base(8, 10, 60000, '10', 'cash', 'Tea and water'),
-    base(9, 2, 150000, '04', 'upi', 'Morning refill', {
+  const list: Transaction[] = [
+    base(1, 3, 240000, `${monthPrefix}-03`, 'cash', 'Brake pad service'),
+    base(2, 4, 1500000, `${monthPrefix}-01`, 'bank', 'Office rent'),
+    base(3, 5, 185000, `${monthPrefix}-05`, 'upi', 'Electricity bill'),
+    base(4, 6, 95000, `${monthPrefix}-06`, 'cash', 'Printer paper and pens'),
+    base(5, 7, 450000, `${monthPrefix}-07`, 'bank', 'Insurance renewal'),
+    base(6, 8, 120000, `${monthPrefix}-08`, 'upi', 'RTO form fees'),
+    base(7, 9, 300000, `${monthPrefix}-09`, 'upi', 'Local newspaper ad'),
+    base(8, 10, 60000, `${monthPrefix}-10`, 'cash', 'Tea and water'),
+    base(9, 2, 150000, `${monthPrefix}-04`, 'upi', 'Morning refill', {
       vehicle_no: 'KL10AB1234',
       litres_milli: 14500,
       odometer_km: 12200,
       station: 'HP Pump',
     }),
-    base(10, 2, 180000, '12', 'upi', 'Full tank', {
+    base(10, 2, 180000, `${monthPrefix}-12`, 'upi', 'Full tank', {
       vehicle_no: 'KL10AB1234',
       litres_milli: 17400,
       odometer_km: 12450,
       station: 'IndianOil Pump',
     }),
-    base(11, 11, 250000, '11', 'cash', 'Photocopy and form charges'),
+    base(11, 11, 250000, `${monthPrefix}-11`, 'cash', 'Photocopy and form charges'),
   ];
+
+  if (arun) {
+    list.push(
+      base(12, 1, 500000, `${monthPrefix}-05`, 'cash', 'Advance', {
+        staff: { id: arun.id, name: arun.name },
+        salary_kind: 'advance',
+        salary_month: monthPrefix,
+      }),
+    );
+  }
+  if (suresh) {
+    list.push(
+      base(13, 1, suresh.monthly_salary_paise, `${prevMonthPrefix}-28`, 'bank', 'Full salary', {
+        staff: { id: suresh.id, name: suresh.name },
+        salary_kind: 'salary',
+        salary_month: prevMonthPrefix,
+      }),
+    );
+  }
+
+  return list;
 }
 
 export function buildSeedData(
@@ -1468,9 +1505,9 @@ export function buildSeedData(
   const pulikkalCategories = makeDefaultCategories();
   const branch2Categories = makeDefaultCategories();
   const pulikkalTransactions =
-    dataset === 'demo' ? makeDemoTransactions(pulikkalCategories, today) : [];
+    dataset === 'demo' ? makeDemoTransactions(pulikkalCategories, today, pulikkalStaff) : [];
   const branch2Transactions =
-    dataset === 'demo' ? makeDemoTransactions(branch2Categories, today) : [];
+    dataset === 'demo' ? makeDemoTransactions(branch2Categories, today, branch2Staff) : [];
 
   return {
     branches,
@@ -1493,6 +1530,7 @@ export function buildSeedData(
         payments: pulikkalLedger.payments,
         categories: pulikkalCategories,
         transactions: pulikkalTransactions,
+        salaryOverrides: new Map(),
         classLog: pulikkalLedger.classLog,
         documents: [],
         activity: pulikkalLedger.activity,
@@ -1531,6 +1569,7 @@ export function buildSeedData(
         payments: branch2Ledger.payments,
         categories: branch2Categories,
         transactions: branch2Transactions,
+        salaryOverrides: new Map(),
         classLog: branch2Ledger.classLog,
         documents: [],
         activity: branch2Ledger.activity,
@@ -1580,6 +1619,7 @@ export function createEmptyBranchStore(branch: {
     payments: [],
     categories,
     transactions: [],
+    salaryOverrides: new Map(),
     classLog: [],
     documents: [],
     activity: [],

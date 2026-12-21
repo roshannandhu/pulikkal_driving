@@ -53,6 +53,7 @@ export interface BranchStore {
   payments: Payment[];
   categories: Category[];
   transactions: Transaction[];
+  salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
   documents: StoredDocument[];
   activity: AuditEntry[];
@@ -100,6 +101,9 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     payments: structuredClone(b.payments),
     categories: structuredClone(b.categories),
     transactions: structuredClone(b.transactions),
+    salaryOverrides: new Map(
+      [...b.salaryOverrides.entries()].map(([k, v]) => [k, { ...v }]),
+    ),
     classLog: structuredClone(b.classLog),
     documents: structuredClone(b.documents),
     activity: structuredClone(b.activity),

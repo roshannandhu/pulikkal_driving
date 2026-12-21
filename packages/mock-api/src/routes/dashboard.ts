@@ -3,13 +3,18 @@ import {
   epDash01QuerySchema,
   epDash01ResponseSchema,
   epDash02ResponseSchema,
+  epDash03ResponseSchema,
   monthOf,
   todayIST,
+  type Alert,
   type EpDash01Query,
+  type MonthFigures,
+  type NowFigures,
 } from '@pulikkal/shared';
 import { controls } from '../controls';
 import { hydrateStudent, toStudentLite, toStudentRow } from '../derive';
-import type { BranchStore } from '../store';
+import type { BranchStore, MockStore } from '../store';
+import { computeSalaryMonth } from './staff';
 import type { RouteEntry } from './types';
 
 function previousMonth(month: string): string {
@@ -64,6 +69,145 @@ function buildExpenseBreakdown(branch: BranchStore, month: string): { category: 
   return other > 0 ? [...top5, { category: 'Other', amount_paise: other }] : top5;
 }
 
+export function computeBranchMonthAndNow(
+  branch: BranchStore,
+  month: string,
+  today: string,
+): {
+  monthFigures: MonthFigures;
+  nowFigures: NowFigures;
+  totalActiveFees: number;
+  totalActivePaid: number;
+  testsSoonRaw: ReturnType<typeof hydrateStudent>[];
+} {
+  const prevMonth = previousMonth(month);
+  const weekEnd = addDays(today, 7);
+
+  const feeIncome = sumFeeIncomeForMonth(branch, month);
+  const prevFeeIncome = sumFeeIncomeForMonth(branch, prevMonth);
+  const otherIncome = sumTransactionsForMonth(branch, month, 'income');
+  const prevOtherIncome = sumTransactionsForMonth(branch, prevMonth, 'income');
+  const expenses = sumTransactionsForMonth(branch, month, 'expense');
+  const prevExpenses = sumTransactionsForMonth(branch, prevMonth, 'expense');
+  const net = feeIncome + otherIncome - expenses;
+  const prevNet = prevFeeIncome + prevOtherIncome - prevExpenses;
+
+  const hydratedActive = branch.students
+    .filter((s) => s.status === 'active')
+    .map((s) => hydrateStudent(branch, s));
+
+  const students_licence_only = hydratedActive.filter((s) => s.category === 'licence_only').length;
+  const students_learning = hydratedActive.filter((s) => s.category === 'learning').length;
+  const totalActiveFees = hydratedActive.reduce((sum, s) => sum + s.money.total_fee_paise, 0);
+  const totalActivePaid = hydratedActive.reduce((sum, s) => sum + s.money.paid_paise, 0);
+  const outstanding_paise = hydratedActive.reduce((sum, s) => sum + s.money.balance_paise, 0);
+  const collection_ratio =
+    totalActiveFees > 0 ? Math.min(1, Math.max(0, totalActivePaid / totalActiveFees)) : 0;
+
+  let salary_pending_paise = 0;
+  for (const s of branch.staff) {
+    if (!s.active) continue;
+    const sm = computeSalaryMonth(branch, s, month);
+    if (sm.pending_paise > 0) salary_pending_paise += sm.pending_paise;
+  }
+
+  const testsSoonRaw = hydratedActive
+    .filter(
+      (s) =>
+        s.money.balance_paise > 0 &&
+        s.test_date !== null &&
+        s.test_date >= today &&
+        s.test_date <= weekEnd,
+    )
+    .sort((a, b) => (a.test_date ?? '').localeCompare(b.test_date ?? ''));
+
+  return {
+    monthFigures: {
+      fee_income_paise: feeIncome,
+      other_income_paise: otherIncome,
+      expenses_paise: expenses,
+      net_paise: net,
+      previous: {
+        fee_income_paise: prevFeeIncome,
+        other_income_paise: prevOtherIncome,
+        expenses_paise: prevExpenses,
+        net_paise: prevNet,
+      },
+    },
+    nowFigures: {
+      students_active: hydratedActive.length,
+      students_licence_only,
+      students_learning,
+      outstanding_paise,
+      collection_ratio,
+      classes_this_month: sumClassesForMonth(branch, month),
+      salary_pending_paise,
+    },
+    totalActiveFees,
+    totalActivePaid,
+    testsSoonRaw,
+  };
+}
+
+export function computeBranchAlerts(
+  branch: BranchStore,
+  store: MockStore,
+  today: string,
+): Alert[] {
+  const alerts: Alert[] = [];
+  const weekEnd = addDays(today, 7);
+
+  const duesSoonCount = branch.students
+    .filter((s) => s.status === 'active')
+    .map((s) => hydrateStudent(branch, s))
+    .filter(
+      (s) =>
+        s.money.balance_paise > 0 &&
+        s.test_date !== null &&
+        s.test_date >= today &&
+        s.test_date <= weekEnd,
+    ).length;
+
+  if (duesSoonCount > 0) {
+    alerts.push({
+      code: 'TESTS_SOON_WITH_DUES',
+      level: 'warning',
+      count: duesSoonCount,
+      message: `${duesSoonCount} ${duesSoonCount === 1 ? 'student has' : 'students have'} a test within 7 days with fees due.`,
+      link: `/b/${branch.slug}/dues?test_within_days=7`,
+    });
+  }
+
+  const failedMsgs = branch.outbox.filter((o) => o.status === 'failed').length;
+  if (failedMsgs > 0) {
+    alerts.push({
+      code: 'WA_FAILED_MESSAGES',
+      level: 'danger',
+      count: failedMsgs,
+      message: `${failedMsgs} WhatsApp ${failedMsgs === 1 ? 'message' : 'messages'} failed to send.`,
+      link: `/b/${branch.slug}/whatsapp?status=failed`,
+    });
+  }
+
+  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
+  const sender = centralBranch?.wa_sender_id
+    ? store.central.senders.find((s) => s.id === centralBranch.wa_sender_id)
+    : undefined;
+  if (!sender || sender.status !== 'connected') {
+    alerts.push({
+      code: 'WA_SENDER_DISCONNECTED',
+      level: 'warning',
+      count: null,
+      message: sender
+        ? `WhatsApp number "${sender.label}" is not connected.`
+        : 'No WhatsApp number is linked to this branch.',
+      link: `/b/${branch.slug}/whatsapp`,
+    });
+  }
+
+  return alerts;
+}
+
 export const dashboardRoutes: RouteEntry[] = [
   {
     ep: 'EP-DASH-01',
@@ -77,39 +221,9 @@ export const dashboardRoutes: RouteEntry[] = [
       const today = todayIST(now);
       const month = q.month ?? monthOf(today);
       const prevMonth = previousMonth(month);
-      const weekEnd = addDays(today, 7);
 
-      const feeIncome = sumFeeIncomeForMonth(branch!, month);
-      const prevFeeIncome = sumFeeIncomeForMonth(branch!, prevMonth);
-      const otherIncome = sumTransactionsForMonth(branch!, month, 'income');
-      const prevOtherIncome = sumTransactionsForMonth(branch!, prevMonth, 'income');
-      const expenses = sumTransactionsForMonth(branch!, month, 'expense');
-      const prevExpenses = sumTransactionsForMonth(branch!, prevMonth, 'expense');
-      const net = feeIncome + otherIncome - expenses;
-      const prevNet = prevFeeIncome + prevOtherIncome - prevExpenses;
-
-      const hydratedActive = branch!.students
-        .filter((s) => s.status === 'active')
-        .map((s) => hydrateStudent(branch!, s));
-
-      const students_licence_only = hydratedActive.filter((s) => s.category === 'licence_only').length;
-      const students_learning = hydratedActive.filter((s) => s.category === 'learning').length;
-      const totalFees = hydratedActive.reduce((sum, s) => sum + s.money.total_fee_paise, 0);
-      const totalPaid = hydratedActive.reduce((sum, s) => sum + s.money.paid_paise, 0);
-      const outstanding_paise = hydratedActive.reduce((sum, s) => sum + s.money.balance_paise, 0);
-      const collection_ratio = totalFees > 0 ? Math.min(1, Math.max(0, totalPaid / totalFees)) : 0;
-
-      const tests_soon = hydratedActive
-        .filter(
-          (s) =>
-            s.money.balance_paise > 0 &&
-            s.test_date !== null &&
-            s.test_date >= today &&
-            s.test_date <= weekEnd,
-        )
-        .sort((a, b) => (a.test_date ?? '').localeCompare(b.test_date ?? ''))
-        .slice(0, 10)
-        .map(toStudentRow);
+      const computed = computeBranchMonthAndNow(branch!, month, today);
+      const tests_soon = computed.testsSoonRaw.slice(0, 10).map(toStudentRow);
 
       // Fixed 5 prior months in demo data set (docs/17 §2.5), current month always summed from store.
       const isDemo = controls.get().data === 'demo';
@@ -136,30 +250,15 @@ export const dashboardRoutes: RouteEntry[] = [
           });
         });
       }
-      trend.push({ month, fee_income_paise: feeIncome, expenses_paise: expenses });
+      trend.push({
+        month,
+        fee_income_paise: computed.monthFigures.fee_income_paise,
+        expenses_paise: computed.monthFigures.expenses_paise,
+      });
 
       return {
-        month: {
-          fee_income_paise: feeIncome,
-          other_income_paise: otherIncome,
-          expenses_paise: expenses,
-          net_paise: net,
-          previous: {
-            fee_income_paise: prevFeeIncome,
-            other_income_paise: prevOtherIncome,
-            expenses_paise: prevExpenses,
-            net_paise: prevNet,
-          },
-        },
-        now: {
-          students_active: hydratedActive.length,
-          students_licence_only,
-          students_learning,
-          outstanding_paise,
-          collection_ratio,
-          classes_this_month: sumClassesForMonth(branch!, month),
-          salary_pending_paise: 0,
-        },
+        month: computed.monthFigures,
+        now: computed.nowFigures,
         tests_soon,
         activity: branch!.activity.slice(0, 15).map((a) => structuredClone(a)),
         trend,
@@ -206,6 +305,18 @@ export const dashboardRoutes: RouteEntry[] = [
         marked_this_month: Math.max(0, marked_this_month),
         almost_done,
         items,
+      };
+    },
+  },
+  {
+    ep: 'EP-DASH-03',
+    method: 'GET',
+    path: '/api/alerts',
+    branchScoped: true,
+    response: epDash03ResponseSchema,
+    run({ branch, store, now }) {
+      return {
+        items: computeBranchAlerts(branch!, store, todayIST(now)),
       };
     },
   },

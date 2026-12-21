@@ -12,15 +12,8 @@ const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 // Endpoints whose modules arrive in later frontend-first stages (F08 to F12).
 // This list becomes empty at the end of Stage F12.
 const NOT_YET_IMPLEMENTED = new Set<string>([
-  // F12: salary, reports, alerts, owner overview, branch audit
-  'EP-STF-05',
-  'EP-STF-06',
-  'EP-STF-07',
-  'EP-STF-08',
+  // F12-S05: reports
   'EP-REP-01',
-  'EP-DASH-03',
-  'EP-ADM-07',
-  'EP-AUD-01',
 ]);
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).

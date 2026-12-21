@@ -1,21 +1,84 @@
 import {
   cleanIndianPhone,
   createStaffRequestSchema,
+  epStf05QuerySchema,
+  epStf05ResponseSchema,
+  epStf06RequestSchema,
+  epStf07RequestSchema,
+  epStf07ResponseSchema,
+  epStf08QuerySchema,
+  epStf08ResponseSchema,
   errorMessage,
   errorStatus,
   isValidIndianPhone,
+  monthOf,
+  monthSchema,
+  salaryMonthSchema,
   staffDetailResponseSchema,
   staffListResponseSchema,
   staffQuerySchema,
   staffSchema,
+  todayIST,
   updateStaffRequestSchema,
   type CreateStaffRequest,
+  type EpStf05Query,
+  type EpStf06Request,
+  type EpStf07Request,
+  type EpStf08Query,
+  type SalaryMonth,
   type Staff,
   type StaffQuery,
+  type Transaction,
   type UpdateStaffRequest,
 } from '@pulikkal/shared';
-import { appendBranchActivity } from '../store';
+import { appendBranchActivity, type BranchStore } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
+
+function nextMonthOf(month: string): string {
+  const [yStr, mStr] = month.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (m === 12) return `${y + 1}-01`;
+  return `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
+export function computeSalaryMonth(
+  branch: BranchStore,
+  staff: Staff,
+  month: string,
+): SalaryMonth {
+  const override = branch.salaryOverrides.get(`${staff.id}:${month}`);
+  const payable_paise = override ? override.payable_paise : staff.monthly_salary_paise;
+  const note = override ? override.note : null;
+
+  const payments = branch.transactions
+    .filter(
+      (t) =>
+        t.category.system_key === 'salary' &&
+        t.staff?.id === staff.id &&
+        t.salary_month === month,
+    )
+    .sort((a, b) => b.txn_date.localeCompare(a.txn_date) || b.id - a.id)
+    .map((t) => structuredClone(t));
+
+  let paid_paise = 0;
+  let bonus_paise = 0;
+  for (const p of payments) {
+    if (p.voided_at !== null) continue;
+    if (p.salary_kind === 'bonus') bonus_paise += p.amount_paise;
+    else paid_paise += p.amount_paise;
+  }
+
+  return {
+    month,
+    payable_paise,
+    paid_paise,
+    pending_paise: payable_paise - paid_paise,
+    bonus_paise,
+    note,
+    payments,
+  };
+}
 
 function parsePositiveId(raw: string): number {
   if (!/^[1-9]\d*$/.test(raw)) {
@@ -185,6 +248,203 @@ export const staffRoutes: RouteEntry[] = [
       });
 
       return structuredClone(staff);
+    },
+  },
+  {
+    ep: 'EP-STF-05',
+    method: 'GET',
+    path: '/api/staff/:id/salary',
+    branchScoped: true,
+    query: epStf05QuerySchema,
+    response: epStf05ResponseSchema,
+    run({ params, query, branch, now }) {
+      const id = parsePositiveId(params.id);
+      const staff = branch!.staff.find((s) => s.id === id);
+      if (!staff) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const q = query as EpStf05Query;
+      const currentMonth = monthOf(todayIST(now));
+      const year = q.year ?? currentMonth.slice(0, 4);
+      const joinMonth = staff.join_date ? monthOf(staff.join_date) : `${year}-01`;
+      const joinYear = joinMonth.slice(0, 4);
+      if (year < joinYear) {
+        return { staff: structuredClone(staff), months: [] };
+      }
+
+      const startMonth = joinYear === year ? Number(joinMonth.slice(5, 7)) : 1;
+      const maxAllowed = nextMonthOf(currentMonth);
+      const endLimitMonth = `${year}-12` < maxAllowed ? `${year}-12` : maxAllowed;
+      const endMonth = endLimitMonth.startsWith(`${year}-`) ? Number(endLimitMonth.slice(5, 7)) : 0;
+
+      const months: SalaryMonth[] = [];
+      for (let m = startMonth; m <= endMonth; m += 1) {
+        const key = `${year}-${String(m).padStart(2, '0')}`;
+        months.push(computeSalaryMonth(branch!, staff, key));
+      }
+
+      return { staff: structuredClone(staff), months };
+    },
+  },
+  {
+    ep: 'EP-STF-06',
+    method: 'PUT',
+    path: '/api/staff/:id/salary/:month',
+    branchScoped: true,
+    request: epStf06RequestSchema,
+    response: salaryMonthSchema,
+    run({ params, body, branch, user, client }) {
+      const id = parsePositiveId(params.id);
+      const monthParsed = monthSchema.safeParse(params.month);
+      if (!monthParsed.success) {
+        throw new MockHttpError({
+          status: errorStatus('VALIDATION'),
+          code: 'VALIDATION',
+          message: errorMessage('VALIDATION'),
+          fields: { month: 'Expected month in YYYY-MM format.' },
+        });
+      }
+      const month = monthParsed.data;
+      const staff = branch!.staff.find((s) => s.id === id);
+      if (!staff) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const req = body as EpStf06Request;
+      branch!.salaryOverrides.set(`${staff.id}:${month}`, {
+        payable_paise: req.payable_paise,
+        note: req.note?.trim() || null,
+      });
+
+      appendBranchActivity(branch!, {
+        actor: user,
+        action: 'salary.payable',
+        entity: 'staff',
+        entity_id: staff.id,
+        summary: `Updated payable salary for ${staff.name} (${month})`,
+        after: { month, payable_paise: req.payable_paise },
+        client,
+      });
+
+      return computeSalaryMonth(branch!, staff, month);
+    },
+  },
+  {
+    ep: 'EP-STF-07',
+    method: 'POST',
+    path: '/api/staff/:id/salary-payments',
+    branchScoped: true,
+    request: epStf07RequestSchema,
+    response: epStf07ResponseSchema,
+    run({ params, body, branch, user, now, client }) {
+      const id = parsePositiveId(params.id);
+      const staff = branch!.staff.find((s) => s.id === id);
+      if (!staff) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: errorMessage('NOT_FOUND'),
+        });
+      }
+      const salaryCat = branch!.categories.find((c) => c.system_key === 'salary');
+      if (!salaryCat) {
+        throw new MockHttpError({
+          status: errorStatus('NOT_FOUND'),
+          code: 'NOT_FOUND',
+          message: 'Salary category not found.',
+        });
+      }
+      const req = body as EpStf07Request;
+      const tx: Transaction = {
+        id: branch!.nextTransactionId++,
+        type: 'expense',
+        category: structuredClone(salaryCat),
+        amount_paise: req.amount_paise,
+        txn_date: req.txn_date,
+        method: req.method,
+        note: req.note?.trim() || null,
+        bill_key: null,
+        staff: { id: staff.id, name: staff.name },
+        salary_kind: req.salary_kind,
+        salary_month: req.salary_month,
+        vehicle_no: null,
+        litres_milli: null,
+        odometer_km: null,
+        station: null,
+        created_at: now.toISOString(),
+        created_by_name: user?.name ?? 'Staff',
+        updated_at: null,
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+      };
+      branch!.transactions.unshift(tx);
+
+      appendBranchActivity(branch!, {
+        actor: user,
+        action: `salary.${req.salary_kind}`,
+        entity: 'transactions',
+        entity_id: tx.id,
+        summary: `Paid ${req.salary_kind} to ${staff.name} for ${req.salary_month}`,
+        after: { amount_paise: req.amount_paise, salary_month: req.salary_month },
+        client,
+      });
+
+      return {
+        transaction: structuredClone(tx),
+        month: computeSalaryMonth(branch!, staff, req.salary_month),
+      };
+    },
+  },
+  {
+    ep: 'EP-STF-08',
+    method: 'GET',
+    path: '/api/salary',
+    branchScoped: true,
+    query: epStf08QuerySchema,
+    response: epStf08ResponseSchema,
+    run({ query, branch, now }) {
+      const q = query as EpStf08Query;
+      const month = q.month ?? monthOf(todayIST(now));
+
+      const items = branch!.staff
+        .filter((s) => {
+          if (s.active) return true;
+          return branch!.transactions.some(
+            (t) =>
+              t.voided_at === null &&
+              t.category.system_key === 'salary' &&
+              t.staff?.id === s.id &&
+              t.salary_month === month,
+          );
+        })
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((s) => {
+          const sm = computeSalaryMonth(branch!, s, month);
+          return {
+            staff: structuredClone(s),
+            payable_paise: sm.payable_paise,
+            paid_paise: sm.paid_paise,
+            pending_paise: sm.pending_paise,
+            bonus_paise: sm.bonus_paise,
+          };
+        });
+
+      const totals = {
+        payable_paise: items.reduce((sum, i) => sum + i.payable_paise, 0),
+        paid_paise: items.reduce((sum, i) => sum + i.paid_paise, 0),
+        pending_paise: items.reduce((sum, i) => sum + i.pending_paise, 0),
+        bonus_paise: items.reduce((sum, i) => sum + i.bonus_paise, 0),
+      };
+
+      return { month, items, totals };
     },
   },
 ];
