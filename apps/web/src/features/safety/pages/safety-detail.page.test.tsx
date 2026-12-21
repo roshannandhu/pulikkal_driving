@@ -44,4 +44,30 @@ describe('SCR-SAFETY-DETAIL (F11-S10)', () => {
       await screen.findByText('A cancelled or finished class cannot be changed.'),
     ).toBeInTheDocument();
   });
+
+  it('disables attendance before the class day and sends only changed rows when saving', async () => {
+    // Class 2 is tomorrow (2026-12-21 > 2026-12-20 test clock or today+1) -> disabled
+    const tomorrowView = renderAt('/b/pulikkal/safety-classes/2', 'staff.a@test');
+    expect(await screen.findByText('Attendance opens on the class day.')).toBeInTheDocument();
+    const markAll = screen.getByRole('button', { name: 'Mark all present' });
+    expect(markAll).toBeDisabled();
+    tomorrowView.unmount();
+
+    // Class 1 is 2026-12-13 (past) -> enabled; change 1 of 2 invitees -> sends exactly 1 mark
+    renderAt('/b/pulikkal/safety-classes/1', 'staff.a@test');
+    expect(await screen.findByText('Attendance')).toBeInTheDocument();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const presentButtons = screen.getAllByRole('button', { name: 'Present' });
+    fireEvent.click(presentButtons[0]);
+    const saveBtns = screen.getAllByRole('button', { name: 'Save attendance' });
+    fireEvent.click(saveBtns[0]);
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find(
+        ([u, init]) => String(u).includes('/attendance') && init?.method === 'PUT',
+      );
+      expect(call).toBeTruthy();
+      expect(JSON.parse(String(call![1]?.body)).marks).toHaveLength(1);
+    });
+    fetchSpy.mockRestore();
+  });
 });

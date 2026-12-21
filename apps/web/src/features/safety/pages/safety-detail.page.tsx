@@ -1,9 +1,9 @@
 import { ApiError, formatDate, type Attendance } from '@pulikkal/shared';
-import { ArrowLeft, CalendarDays, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, MapPin, MessageSquare, Pencil, Phone, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
-import { ATTENDANCE_STATUS_BADGE, SAFETY_STATUS_BADGE } from '../../../components/ui/badge-tones';
+import { SAFETY_STATUS_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Checkbox } from '../../../components/ui/Checkbox';
@@ -18,6 +18,7 @@ import { useIsOffline } from '../../../lib/app-status';
 import { createIdempotencyKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGroups } from '../../groups/api';
+import { useMarkWaMessageSent, useWaMessages } from '../../whatsapp/api';
 import {
   useAddSafetyInvitees,
   useCancelSafetyClass,
@@ -25,9 +26,10 @@ import {
   useSafetyCandidates,
   useSafetyClassDetail,
 } from '../api';
+import { AttendanceList } from '../components/AttendanceList';
 import { NextClassDialog } from '../components/next-class.dialog';
 import { SafetyClassDialog } from '../components/safety-class.dialog';
-import { formatTime12h, formatWeekdayDate } from '../labels';
+import { describeReminderSchedule, formatTime12h, formatWeekdayDate } from '../labels';
 
 /**
  * SCR-SAFETY-DETAIL part 1 (docs/09 §5, P5-T12): Header, actions, invitees list.
@@ -44,6 +46,12 @@ export function SafetyDetailPage() {
   const cancelMutation = useCancelSafetyClass(slug);
   const addInviteesMutation = useAddSafetyInvitees(slug);
   const removeInviteeMutation = useRemoveSafetyInvitee(slug);
+  const markSentMutation = useMarkWaMessageSent(slug);
+  const expiredQuery = useWaMessages(slug, {
+    status: 'expired',
+    related_type: 'safety_class',
+    related_id: classId ? String(classId) : undefined,
+  });
 
   const [editOpen, setEditOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -103,6 +111,18 @@ export function SafetyDetailPage() {
   const statusDesc = SAFETY_STATUS_BADGE[cls.status];
   const groups = groupsQuery.data?.items ?? [];
   const candidates = candidatesQuery.data?.items ?? [];
+  const expiredRows = (expiredQuery.data?.pages ?? []).flatMap((p) => p.items);
+
+  async function handleMarkReminderSent(outboxId: number) {
+    try {
+      await markSentMutation.mutateAsync(outboxId);
+      toast.success('Marked as sent.');
+      void expiredQuery.refetch();
+      void detailQuery.refetch();
+    } catch {
+      toast.error('Could not update reminder. Try again.');
+    }
+  }
 
   async function handleCancel() {
     if (!cls) return;
@@ -258,57 +278,116 @@ export function SafetyDetailPage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2">Invitees</CardTitle>
-        </CardHeader>
-        <CardBody>
-          {attendance.length === 0 ? (
-            <EmptyState
-              icon={<CalendarDays className="h-6 w-6" />}
-              message="Nobody is invited yet."
-              primaryAction={
-                isCancelled
-                  ? undefined
-                  : { label: 'Add students', onClick: () => setAddOpen(true) }
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-border">
-              {attendance.map((row) => {
-                const badge = ATTENDANCE_STATUS_BADGE[row.status];
-                return (
-                  <li
-                    key={row.student.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-text">{row.student.name}</p>
-                      <p className="tabular text-[12px] text-text-muted">
-                        {row.student.code} · {row.student.whatsapp}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={badge.tone}>{badge.label}</Badge>
-                      {row.status === 'invited' && (
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <AttendanceList
+            slug={slug}
+            safetyClass={cls}
+            attendance={attendance}
+            onRemoveInvitee={setRemoveTarget}
+            onAddStudents={() => setAddOpen(true)}
+          />
+        </div>
+
+        <div className="space-y-5 lg:col-span-5">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Reminders</CardTitle>
+            </CardHeader>
+            <CardBody>
+              {cls.reminders.length === 0 ? (
+                <p className="text-[13px] text-text-muted">No reminders set for this class.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {cls.reminders.map((rem, idx) => {
+                    const sched = describeReminderSchedule(cls.class_date, cls.start_time, rem);
+                    const stats = remindersSent.find((s) => s.index === idx);
+                    const hasStats =
+                      stats && (stats.queued > 0 || stats.sent > 0 || stats.failed > 0 || stats.expired > 0);
+                    return (
+                      <li key={idx} className="rounded-sm border border-border bg-subtle p-3">
+                        <p className="text-[13px] font-semibold text-text">
+                          {rem.days_before === 0
+                            ? 'Same day'
+                            : `${rem.days_before} ${rem.days_before === 1 ? 'day' : 'days'} before`}{' '}
+                          at {formatTime12h(rem.time)}
+                        </p>
+                        {sched.ignored ? (
+                          <p className="mt-1 text-[12px] font-medium text-danger-text">
+                            Ignored: after the class starts
+                          </p>
+                        ) : hasStats && stats ? (
+                          <p className="tabular mt-1 text-[12px] text-text-secondary">
+                            Queued {stats.queued} · Sent {stats.sent} · Failed {stats.failed} ·
+                            Expired {stats.expired}
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-[12px] text-text-muted">{sched.text}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Reminder did not reach</CardTitle>
+            </CardHeader>
+            <CardBody>
+              {expiredRows.length === 0 ? (
+                <p className="text-[13px] text-text-muted">No expired reminders for this class.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {expiredRows.map((msg) => (
+                    <li key={msg.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                      <div>
+                        <p className="font-semibold text-text">
+                          {msg.student?.name ?? msg.target}
+                        </p>
+                        <p className="tabular text-[12px] text-text-muted">{msg.target}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {msg.target_type === 'phone' && (
+                          <a
+                            href={`tel:+91${msg.target}`}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm border border-border-strong bg-surface px-3 text-[13px] font-semibold text-text hover:bg-subtle md:min-h-[32px]"
+                          >
+                            <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                            Call
+                          </a>
+                        )}
+                        {msg.manual_link && (
+                          <Button
+                            variant="whatsapp"
+                            size="sm"
+                            icon={<MessageSquare className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              window.open(msg.manual_link!, '_blank', 'noopener,noreferrer')
+                            }
+                          >
+                            Open in WhatsApp
+                          </Button>
+                        )}
                         <Button
-                          variant="danger-outline"
+                          variant="ghost"
                           size="sm"
-                          icon={<Trash2 className="h-3.5 w-3.5" />}
-                          disabled={isOffline || isCancelled}
-                          onClick={() => setRemoveTarget(row)}
+                          disabled={isOffline || markSentMutation.isPending}
+                          onClick={() => void handleMarkReminderSent(msg.id)}
                         >
-                          Remove
+                          Mark as sent
                         </Button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardBody>
-      </Card>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      </div>
 
       <SafetyClassDialog
         slug={slug}
