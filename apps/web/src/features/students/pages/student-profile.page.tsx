@@ -17,6 +17,7 @@ import {
   ExternalLink,
   FileText,
   IndianRupee,
+  MessageSquare,
   MoreVertical,
   Pencil,
   RotateCcw,
@@ -60,6 +61,8 @@ import { CancelPaymentDialog } from '../../payments/components/cancel-payment.di
 import { PaymentsTable } from '../../payments/components/PaymentsTable';
 import { RefundDialog } from '../../payments/components/refund.dialog';
 import { useSettings } from '../../settings/api';
+import { useStudentMessages } from '../../whatsapp/api';
+import { MessagesTable } from '../../whatsapp/components/MessagesTable';
 import {
   useAddStudentDocument,
   useArchiveStudent,
@@ -131,6 +134,7 @@ export function StudentProfilePage() {
     opening: 'yes',
     voided: 'all',
   });
+  const messagesQuery = useStudentMessages(slug, studentId);
 
   const updateMutation = useUpdateStudent(slug, studentId ?? 0);
   const archiveMutation = useArchiveStudent(slug, studentId ?? 0);
@@ -151,7 +155,15 @@ export function StudentProfilePage() {
 
   const activeTab = (() => {
     const t = searchParams.get('tab');
-    if (t === 'payments' || t === 'classes' || t === 'documents' || t === 'history') return t;
+    if (
+      t === 'payments' ||
+      t === 'classes' ||
+      t === 'documents' ||
+      t === 'messages' ||
+      t === 'history'
+    ) {
+      return t;
+    }
     return 'overview';
   })();
 
@@ -570,6 +582,50 @@ export function StudentProfilePage() {
           },
         ]
       : []),
+    {
+      value: 'messages',
+      label: 'Messages',
+      content: (
+        <div className="space-y-4">
+          {messagesQuery.isLoading ? (
+            <Skeleton shape="table" />
+          ) : messagesQuery.isError ? (
+            <EmptyState
+              icon={<MessageSquare className="h-6 w-6" />}
+              message="Could not load messages."
+              primaryAction={{ label: 'Try again', onClick: () => void messagesQuery.refetch() }}
+            />
+          ) : (() => {
+            const msgRows = (messagesQuery.data?.pages ?? []).flatMap((p) => p.items);
+            if (msgRows.length === 0) {
+              return (
+                <EmptyState
+                  icon={<MessageSquare className="h-6 w-6" />}
+                  message="No messages yet for this student."
+                />
+              );
+            }
+            return (
+              <>
+                <MessagesTable
+                  slug={slug}
+                  branchName={settingsQuery.data?.profile.name ?? slug}
+                  rows={msgRows}
+                  hideStudentColumn
+                  onChanged={() => void messagesQuery.refetch()}
+                />
+                <LoadMore
+                  count={msgRows.length}
+                  hasMore={Boolean(messagesQuery.hasNextPage)}
+                  loading={messagesQuery.isFetchingNextPage}
+                  onLoadMore={() => void messagesQuery.fetchNextPage()}
+                />
+              </>
+            );
+          })()}
+        </div>
+      ),
+    },
     {
       value: 'documents',
       label: 'Documents',

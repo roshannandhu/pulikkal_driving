@@ -21,3 +21,5 @@ docs/reports/screens/
 data/
 .wrangler/
 .expo/
+
+test-results/

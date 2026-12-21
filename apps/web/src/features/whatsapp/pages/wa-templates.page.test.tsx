@@ -1,0 +1,74 @@
+import { controls } from '@pulikkal/mock-api';
+import { TEMPLATE_DEFAULTS } from '@pulikkal/shared';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { renderAt, setupMockApp } from '../../../test-utils';
+
+describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
+  setupMockApp('demo');
+
+  it('inserts variable chip at cursor, resets without saving, and displays TEMPLATE_UNKNOWN_VARIABLE', async () => {
+    renderAt('/b/pulikkal/whatsapp/templates', 'owner@test');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const textarea = (await screen.findByLabelText('Message text')) as HTMLTextAreaElement;
+    expect(textarea.value).toBe(TEMPLATE_DEFAULTS.welcome);
+
+    // Insert {student_code} at start of textarea
+    textarea.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole('button', { name: '{student_code}' }));
+    expect(textarea.value.startsWith('{student_code}')).toBe(true);
+
+    // Reset to default changes the box and sends no PUT request
+    fetchSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
+    expect(textarea.value).toBe(TEMPLATE_DEFAULTS.welcome);
+    const putCalls = fetchSpy.mock.calls.filter(
+      ([u, init]) => String(u).includes('/api/wa/templates/') && init?.method === 'PUT',
+    );
+    expect(putCalls).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+    // TEMPLATE_UNKNOWN_VARIABLE server error text
+    controls.set({ failNext: { on: 'save', code: 'TEMPLATE_UNKNOWN_VARIABLE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'This message uses a name in braces that is not available here. Use only the chips shown above the text.',
+      ),
+    ).toBeInTheDocument();
+
+    fetchSpy.mockRestore();
+  });
+
+  it('shows read-only view with no Save button for staff', async () => {
+    renderAt('/b/pulikkal/whatsapp/templates', 'staff.a@test');
+    expect(await screen.findByText('Only the owner can change these messages.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Message text')).toHaveAttribute('readonly');
+  });
+
+  it('debounces preview requests by 500 ms and passes student_id when previewing a student', async () => {
+    renderAt('/b/pulikkal/whatsapp/templates', 'owner@test');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const textarea = await screen.findByLabelText('Message text');
+    await waitFor(() => {
+      expect(
+        fetchSpy.mock.calls.some(([u]) => String(u).includes('/preview')),
+      ).toBe(true);
+    });
+    fetchSpy.mockClear();
+
+    fireEvent.change(textarea, { target: { value: 'First' } });
+    fireEvent.change(textarea, { target: { value: 'Second' } });
+    fireEvent.change(textarea, { target: { value: 'Third' } });
+
+    await new Promise((r) => setTimeout(r, 650));
+    const previewCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/preview'));
+    expect(previewCalls).toHaveLength(1);
+
+    fetchSpy.mockRestore();
+  });
+});

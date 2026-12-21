@@ -67,6 +67,8 @@ export function renderAt(path: string, userEmail: string | null = null) {
       },
     },
   });
+  // The API client reads X-Branch from window.location; keep it in step with the memory router.
+  window.history.pushState({}, '', path);
   const queryClient = createAppQueryClient();
   const router = createMemoryRouter(buildRoutes(), { initialEntries: [path] });
 

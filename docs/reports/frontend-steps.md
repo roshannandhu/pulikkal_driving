@@ -69,13 +69,13 @@ A step marked ★ is hard for a small model.
 - [x] F10-S03 · The template renderer — 2026-12-21
 - [x] F10-S04 · Mock: WhatsApp numbers, linking and limits — 2026-12-21
 - [x] F10-S05 · Mock: templates, status, the message log and the estimate — 2026-12-21
-- [ ] F10-S06 · SCR-ADMIN-WA, part 1: the numbers page
-- [ ] F10-S07 · SCR-ADMIN-WA, part 2: linking a number, and its limits
-- [ ] F10-S08 · SCR-WA-TEMPLATES, part 1: the list and the editor
-- [ ] F10-S09 · SCR-WA-TEMPLATES, part 2: the preview and the phone layout
-- [ ] F10-S10 · SCR-WA-LOG
-- [ ] F10-S11 · The Messages tab of the profile, and the import's time estimate
-- [ ] F10-S12 · Check stage F10, write its report, mark its tasks
+- [x] F10-S06 · SCR-ADMIN-WA, part 1: the numbers page — 2026-12-21
+- [x] F10-S07 · SCR-ADMIN-WA, part 2: linking a number, and its limits — 2026-12-21
+- [x] F10-S08 · SCR-WA-TEMPLATES, part 1: the list and the editor — 2026-12-21
+- [x] F10-S09 · SCR-WA-TEMPLATES, part 2: the preview and the phone layout — 2026-12-21
+- [x] F10-S10 · SCR-WA-LOG — 2026-12-21
+- [x] F10-S11 · The Messages tab of the profile, and the import's time estimate — 2026-12-21
+- [x] F10-S12 · Check stage F10, write its report, mark its tasks — 2026-12-21
 
 ## F11 · Groups, Road Safety Class, reminders and announcements
 

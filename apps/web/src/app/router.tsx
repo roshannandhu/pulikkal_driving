@@ -140,7 +140,13 @@ export function buildRoutes(): RouteObject[] {
         { index: true, element: <HomePlaceholderPage area="admin" /> },
         { path: 'branches', element: <NotFoundPage /> },
         { path: 'users', element: <NotFoundPage /> },
-        { path: 'whatsapp', element: <NotFoundPage /> },
+        {
+          path: 'whatsapp',
+          lazy: async () => {
+            const { AdminWaPage } = await import('../features/admin/pages/admin-wa.page');
+            return { Component: AdminWaPage };
+          },
+        },
         { path: 'audit', element: <NotFoundPage /> },
         { path: '*', element: <NotFoundPage /> },
       ],
@@ -283,11 +289,31 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'whatsapp',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { WaLogPage } = await import('../features/whatsapp/pages/wa-log.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <WaLogPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'whatsapp/templates',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { WaTemplatesPage } = await import(
+              '../features/whatsapp/pages/wa-templates.page'
+            );
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <WaTemplatesPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'whatsapp/settings',

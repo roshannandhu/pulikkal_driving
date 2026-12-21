@@ -24,6 +24,8 @@ import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { createIdempotencyKey } from '../../../lib/idempotency';
+import { useWaEstimate } from '../../whatsapp/api';
+import { formatEstimateDuration, formatEstimateFinishTime } from '../../whatsapp/labels';
 import { useCommitImport, useValidateImport } from '../api';
 import { readImportFile } from '../lib/read-import-file';
 
@@ -280,6 +282,12 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
       })
       .map((r) => r.normalised);
   }, [validateResults, includeDuplicates]);
+
+  const estimateQuery = useWaEstimate(
+    slug,
+    rowsToImport.length,
+    step === 2 && !opening && sendWelcome && rowsToImport.length > 0,
+  );
 
   const filteredResults = useMemo(() => {
     if (statusFilter === 'all') return validateResults;
@@ -667,11 +675,20 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
                     label="Also import duplicates"
                   />
                   {!opening && (
-                    <Checkbox
-                      checked={sendWelcome}
-                      onCheckedChange={setSendWelcome}
-                      label="Send the welcome message to these students"
-                    />
+                    <div className="space-y-1.5">
+                      <Checkbox
+                        checked={sendWelcome}
+                        onCheckedChange={setSendWelcome}
+                        label="Send the welcome message to these students"
+                      />
+                      {sendWelcome && rowsToImport.length > 0 && estimateQuery.data && (
+                        <p className="pl-7 text-[13px] text-text-secondary">
+                          {estimateQuery.data.minutes === -1
+                            ? 'Sending is paused. Messages will queue and wait until sending resumes.'
+                            : `${estimateQuery.data.count} ${estimateQuery.data.count === 1 ? 'message' : 'messages'}. They will take about ${formatEstimateDuration(estimateQuery.data.minutes)} and finish around ${formatEstimateFinishTime(estimateQuery.data.finishes_at)}.`}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
 
