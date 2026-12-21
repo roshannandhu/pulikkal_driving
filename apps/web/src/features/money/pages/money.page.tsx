@@ -36,6 +36,7 @@ import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
 import { useCategories, useTransactions, useVehicles } from '../api';
 import { CancelTxnDialog } from '../components/cancel-txn.dialog';
+import { TxnFormDialog } from '../components/txn-form.dialog';
 import {
   formatLitres,
   METHOD_LABELS,
@@ -60,6 +61,7 @@ export function MoneyPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
+  const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
 
   const tab = parseTab(searchParams.get('tab'));
   const defaultMonth = useMemo(() => monthOf(todayIST()), []);
@@ -204,6 +206,39 @@ export function MoneyPage() {
     </div>
   );
 
+  const isNewOpen = searchParams.get('new') === '1';
+  const editParam = searchParams.get('edit');
+  const resolvedEditTxn =
+    editingTxn ??
+    (editParam ? rows.find((r) => String(r.id) === editParam) ?? null : null);
+  const formOpen = isNewOpen || Boolean(resolvedEditTxn);
+
+  function closeForm() {
+    setEditingTxn(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('new');
+        next.delete('edit');
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  function openNew() {
+    setEditingTxn(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('new', '1');
+        next.delete('edit');
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
   const columns: DataTableColumn<Transaction>[] = useMemo(() => {
     const base: DataTableColumn<Transaction>[] = [
       {
@@ -345,12 +380,18 @@ export function MoneyPage() {
           const isSalary = t.category.system_key === 'salary' && t.staff;
           return (
             <div className="flex items-center justify-end gap-1">
-              {!t.voided_at && isSalary && (
+              {!t.voided_at && (
                 <Button
                   variant="ghost"
                   size="sm"
                   icon={<Pencil className="h-3.5 w-3.5" />}
-                  onClick={() => navigate(`/b/${slug}/staff/${t.staff!.id}`)}
+                  onClick={() => {
+                    if (isSalary) {
+                      navigate(`/b/${slug}/staff/${t.staff!.id}`);
+                    } else {
+                      setEditingTxn(t);
+                    }
+                  }}
                 >
                   Edit
                 </Button>
@@ -468,7 +509,7 @@ export function MoneyPage() {
           <Button variant="secondary" icon={<Tags className="h-4 w-4" />} disabled>
             Categories
           </Button>
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} disabled>
+          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNew}>
             {MONEY_TAB_ADD_LABEL[tab]}
           </Button>
         </div>
@@ -479,6 +520,16 @@ export function MoneyPage() {
         items={tabItems}
         value={tab}
         onValueChange={handleTabChange}
+      />
+
+      <TxnFormDialog
+        slug={slug}
+        open={formOpen}
+        tab={tab}
+        editing={resolvedEditTxn}
+        onOpenChange={(open) => {
+          if (!open) closeForm();
+        }}
       />
 
       <CancelTxnDialog

@@ -508,4 +508,13 @@ export const SCREENS: ScreenCase[] = [
     ready: 'text=/No expenses this month/i',
     frame: true,
   },
+  {
+    id: 'SCR-TXN-FORM',
+    name: 'new',
+    path: '/b/pulikkal/money?tab=expenses&new=1',
+    as: 'staff',
+    data: 'demo',
+    ready: '[role="dialog"]',
+    frame: true,
+  },
 ];
