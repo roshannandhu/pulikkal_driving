@@ -32,6 +32,7 @@ export interface DataTableRowAction {
   onClick: () => void;
   variant?: ButtonVariant;
   icon?: ReactNode;
+  iconOnly?: boolean;
   disabled?: boolean;
   title?: string;
 }
@@ -67,24 +68,37 @@ function RowActionsCell({ actions }: { actions: DataTableRowAction[] }) {
 
   return (
     <div
-      className="flex items-center justify-end gap-2"
+      className="flex items-center justify-end gap-1 md:gap-1.5"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {visible.map((act) => (
-        <Button
-          key={act.id}
-          variant={act.variant ?? 'ghost'}
-          size="sm"
-          compactOnPhone
-          icon={act.icon}
-          disabled={act.disabled}
-          title={act.title}
-          onClick={act.onClick}
-        >
-          {act.label}
-        </Button>
-      ))}
+      {visible.map((act) =>
+        act.iconOnly && act.icon ? (
+          <IconButton
+            key={act.id}
+            variant="ghost"
+            size="sm"
+            disabled={act.disabled}
+            aria-label={act.title ?? act.label}
+            title={act.title ?? act.label}
+            icon={act.icon}
+            onClick={act.onClick}
+          />
+        ) : (
+          <Button
+            key={act.id}
+            variant={act.variant ?? 'ghost'}
+            size="sm"
+            compactOnPhone
+            icon={act.icon}
+            disabled={act.disabled}
+            title={act.title}
+            onClick={act.onClick}
+          >
+            {act.label}
+          </Button>
+        ),
+      )}
       {overflow.length > 0 && (
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>

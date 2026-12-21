@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+
+// Lazy route imports in jsdom exceed the 1000ms default under parallel test workers.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

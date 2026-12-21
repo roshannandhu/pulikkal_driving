@@ -7,7 +7,7 @@ import {
   type StudentStage,
   type StudentsQuery,
 } from '@pulikkal/shared';
-import { BellOff, Plus, TriangleAlert, UploadCloud, Users } from 'lucide-react';
+import { BellOff, IndianRupee, Plus, TriangleAlert, UploadCloud, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
@@ -192,8 +192,8 @@ export function StudentsPage() {
       header: 'Student',
       cardRole: 'title',
       cell: (row) => (
-        <div className="flex min-w-0 max-w-[155px] items-center gap-2">
-          <Avatar name={row.name} size={32} className="shrink-0" />
+        <div className="flex min-w-0 items-center gap-2 md:max-w-[148px] 2xl:max-w-[200px]">
+          <Avatar name={row.name} size={32} className="shrink-0 md:hidden 2xl:inline-flex" />
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1">
               <LPlate
@@ -251,7 +251,7 @@ export function StudentsPage() {
       cell: (row) => {
         const sb = STAGE_BADGE[row.stage];
         return (
-          <div className="flex max-w-[112px] flex-col items-start gap-1">
+          <div className="flex max-w-[104px] flex-col items-start gap-1">
             <span className="text-[12px] font-medium leading-[1.25] text-text">
               {licenceClassLabel(row.licence_class, licenceClasses)}
             </span>
@@ -540,6 +540,20 @@ export function StudentsPage() {
                 label: 'View',
                 variant: 'ghost',
                 onClick: () => navigate(`/b/${slug}/students/${r.id}`),
+              },
+              {
+                id: 'pay',
+                label: 'Pay',
+                variant: 'ghost',
+                title: 'Record payment',
+                iconOnly: true,
+                icon: <IndianRupee className="h-4 w-4" />,
+                onClick: () =>
+                  setSearchParams((prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.set('pay', String(r.id));
+                    return next;
+                  }),
               },
             ]}
             aria-label="Students list"

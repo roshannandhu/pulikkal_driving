@@ -153,10 +153,25 @@ export function buildRoutes(): RouteObject[] {
         </RequireSession>
       ),
       children: [
-        { index: true, element: <HomePlaceholderPage area="branch" /> },
+        {
+          index: true,
+          lazy: async () => {
+            const { BranchHomePage } = await import('../features/dashboard/pages/branch-home.page');
+            return { Component: BranchHomePage };
+          },
+        },
         {
           path: 'my-students',
-          element: guardedNotFound(IN_ONLY, redirectSaStToStudents),
+          lazy: async () => {
+            const { MyStudentsPage } = await import('../features/classes/pages/my-students.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={IN_ONLY} redirectTo={redirectSaStToStudents}>
+                  <MyStudentsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'students',
@@ -201,15 +216,42 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'payments',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { PaymentsPage } = await import('../features/payments/pages/payments.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <PaymentsPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'payments/:id/receipt',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { ReceiptPage } = await import('../features/payments/pages/receipt.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <ReceiptPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'dues',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { DuesPage } = await import('../features/payments/pages/dues.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <DuesPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'groups',

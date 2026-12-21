@@ -87,3 +87,25 @@ export function balanceAfter(balancePaise: number, amountPaise: number): number 
   }
   return balancePaise - amountPaise;
 }
+
+export interface PercentChangeResult {
+  percent: number;
+  direction: 'up' | 'down' | 'flat';
+}
+
+/**
+ * Returns the rounded percentage change from `previous` to `current`.
+ * Returns `null` when `previous` is 0 so dashboard delta lines stay hidden (docs/09 SCR-DASH).
+ */
+export function percentChange(current: number, previous: number): PercentChangeResult | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) {
+    return null;
+  }
+  const diff = current - previous;
+  if (diff === 0) return { percent: 0, direction: 'flat' };
+  const percent = Math.round((Math.abs(diff) * 100) / Math.abs(previous));
+  return {
+    percent,
+    direction: diff > 0 ? 'up' : 'down',
+  };
+}

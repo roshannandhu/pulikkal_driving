@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceAfter, formatINR, toPaise } from './money';
+import { balanceAfter, formatINR, percentChange, toPaise } from './money';
 
 describe('money helpers', () => {
   it('converts rupee strings to exact integer paise without floating-point errors', () => {
@@ -49,5 +49,12 @@ describe('money helpers', () => {
     expect(balanceAfter(500000, 200000)).toBe(300000);
     expect(balanceAfter(500000, 500000)).toBe(0);
     expect(() => balanceAfter(500.5, 100)).toThrow(RangeError);
+  });
+
+  it('computes percentChange and hides delta when previous is 0', () => {
+    expect(percentChange(112000, 100000)).toEqual({ percent: 12, direction: 'up' });
+    expect(percentChange(92000, 100000)).toEqual({ percent: 8, direction: 'down' });
+    expect(percentChange(100000, 100000)).toEqual({ percent: 0, direction: 'flat' });
+    expect(percentChange(50000, 0)).toBeNull();
   });
 });

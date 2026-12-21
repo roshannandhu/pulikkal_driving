@@ -1,0 +1,178 @@
+import { CalendarCheck, CheckCircle2, Gauge, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useParams } from 'react-router';
+import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { EmptyState } from '../../../components/ui/EmptyState';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
+import { Skeleton } from '../../../components/ui/Skeleton';
+import { StatCard } from '../../../components/ui/StatCard';
+import type { StudentLite } from '@pulikkal/shared';
+import { useMe } from '../../auth/api';
+import { MyStudentCard } from '../../classes/components/MyStudentCard';
+import { MyStudentDrawer } from '../../classes/components/MyStudentDrawer';
+import { ReduceClassDialog } from '../../classes/components/reduce-class.dialog';
+import { useInstructorClassActions } from '../../classes/pages/my-students.page';
+import { useSettings } from '../../settings/api';
+import { useInstructorDashboard } from '../api';
+
+/**
+ * SCR-DASH-INSTRUCTOR (docs/09 §5): Instructor home with counts and +1/-1 cards.
+ * Strictly zero money, notes, documents, or messages.
+ */
+export function DashInstructorPage() {
+  const { slug = '' } = useParams<{ slug: string }>();
+  const meQuery = useMe();
+  const dashQuery = useInstructorDashboard(slug);
+  const settingsQuery = useSettings(slug);
+  const actions = useInstructorClassActions(slug);
+  const [drawerStudent, setDrawerStudent] = useState<StudentLite | null>(null);
+
+  const { shouldAnimate } = useDashboardAnimationKey(slug, Boolean(dashQuery.data));
+
+  const sortedItems = useMemo(() => {
+    const raw = dashQuery.data?.items ?? [];
+    return [...raw].sort((a, b) => {
+      const aDone = a.classes.class_status === 'completed' ? 1 : 0;
+      const bDone = b.classes.class_status === 'completed' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return a.name.localeCompare(b.name);
+    });
+  }, [dashQuery.data]);
+
+  const firstName = meQuery.data?.user.name ?? 'Instructor';
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
+          Hello, {firstName}
+        </h1>
+        <SegmentedControl
+          aria-label="Class date"
+          value={actions.dateChoice}
+          onChange={(v) => actions.setDateChoice(v as 'today' | 'yesterday')}
+          options={[
+            { value: 'today', label: 'Today' },
+            { value: 'yesterday', label: 'Yesterday' },
+          ]}
+        />
+      </div>
+
+      {dashQuery.isLoading ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+          <Skeleton shape="stat" />
+          <Skeleton shape="stat" />
+          <Skeleton shape="stat" />
+          <Skeleton shape="stat" />
+        </div>
+      ) : dashQuery.isError ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6" />}
+          message="Could not load your dashboard."
+          primaryAction={{ label: 'Try again', onClick: () => void dashQuery.refetch() }}
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+            <StatCard
+              label="My students"
+              value={dashQuery.data?.students ?? 0}
+              from={shouldAnimate ? 0 : (dashQuery.data?.students ?? 0)}
+              icon={<Users className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Marked today"
+              value={dashQuery.data?.marked_today ?? 0}
+              from={shouldAnimate ? 0 : (dashQuery.data?.marked_today ?? 0)}
+              icon={<CalendarCheck className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Marked this month"
+              value={dashQuery.data?.marked_this_month ?? 0}
+              from={shouldAnimate ? 0 : (dashQuery.data?.marked_this_month ?? 0)}
+              icon={<Gauge className="h-4 w-4" />}
+            />
+            <StatCard
+              label="Almost done"
+              value={dashQuery.data?.almost_done ?? 0}
+              from={shouldAnimate ? 0 : (dashQuery.data?.almost_done ?? 0)}
+              icon={<CheckCircle2 className="h-4 w-4" />}
+            />
+          </div>
+
+          {sortedItems.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-6 w-6" />}
+              message="No students are assigned to you yet. Ask the office to assign students."
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {sortedItems.map((student) => (
+                <MyStudentCard
+                  key={student.id}
+                  student={student}
+                  lastDirection={actions.directionMap[student.id] ?? null}
+                  completedCourse={actions.completedCourseIds.has(student.id)}
+                  isBusy={actions.busyStudentId === student.id}
+                  isOffline={actions.isOffline}
+                  licenceClasses={settingsQuery.data?.licence_classes}
+                  onPlusOne={(s) => void actions.runPlusOne(s)}
+                  onReduce={(s) => actions.setReduceStudent(s)}
+                  onOpenDrawer={(s) => setDrawerStudent(s)}
+                  onCourseCompleteToast={actions.handleCourseCompleteToast}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {actions.reduceStudent && (
+        <ReduceClassDialog
+          open={Boolean(actions.reduceStudent)}
+          onOpenChange={(open) => {
+            if (!open) actions.setReduceStudent(null);
+          }}
+          studentName={actions.reduceStudent.name}
+          completedClasses={actions.reduceStudent.classes.completed_classes}
+          totalClasses={actions.reduceStudent.classes.total_classes}
+          submitting={actions.isReducing}
+          onConfirm={(note) => actions.runReduce(actions.reduceStudent!, note)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(actions.confirmSameDay)}
+        onOpenChange={(open) => {
+          if (!open) actions.setConfirmSameDay(null);
+        }}
+        title="Please confirm"
+        consequence={
+          actions.confirmSameDay
+            ? `A class is already marked on this date for ${actions.confirmSameDay.student.name}. Add another?`
+            : ''
+        }
+        confirmLabel="Continue anyway"
+        onConfirm={() => {
+          if (actions.confirmSameDay) {
+            void actions.runPlusOne(
+              actions.confirmSameDay.student,
+              ['SAME_DAY_CLASS'],
+              actions.confirmSameDay.classDate,
+            );
+          }
+        }}
+      />
+
+      <MyStudentDrawer
+        slug={slug}
+        student={drawerStudent}
+        onOpenChange={(open) => {
+          if (!open) setDrawerStudent(null);
+        }}
+        licenceClasses={settingsQuery.data?.licence_classes}
+      />
+    </div>
+  );
+}

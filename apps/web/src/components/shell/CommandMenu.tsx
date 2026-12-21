@@ -1,7 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { formatPhoneDisplay, type Role } from '@pulikkal/shared';
 import { Command } from 'cmdk';
-import { Plus, Search, X } from 'lucide-react';
+import { IndianRupee, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useStudentSearch } from '../../features/students/api';
@@ -44,12 +44,21 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
 
   function handleSelectStudent(id: number) {
     onOpenChange(false);
+    if (role === 'instructor') {
+      navigate(`/b/${slug}/my-students?student=${id}`);
+      return;
+    }
     navigate(`/b/${slug}/students/${id}`);
   }
 
   function handleAddStudent() {
     onOpenChange(false);
     navigate(`/b/${slug}/students?new=1`);
+  }
+
+  function handleRecordPayment() {
+    onOpenChange(false);
+    navigate(`/b/${slug}/payments?pay=1`);
   }
 
   return (
@@ -98,6 +107,14 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
                   >
                     <Plus className="h-4 w-4 text-red" aria-hidden="true" />
                     <span>Add student</span>
+                  </Command.Item>
+                  <Command.Item
+                    value="shortcut-record-payment"
+                    onSelect={handleRecordPayment}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-[14px] font-medium text-text outline-none data-[selected=true]:bg-muted"
+                  >
+                    <IndianRupee className="h-4 w-4 text-text-secondary" aria-hidden="true" />
+                    <span>Record payment</span>
                   </Command.Item>
                 </Command.Group>
               )}

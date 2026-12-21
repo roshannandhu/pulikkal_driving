@@ -1,4 +1,5 @@
 import {
+  type Payment,
   ApiError,
   formatDate,
   formatINR,
@@ -15,6 +16,7 @@ import {
   BellOff,
   ExternalLink,
   FileText,
+  IndianRupee,
   MoreVertical,
   Pencil,
   RotateCcw,
@@ -51,7 +53,12 @@ import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { compressImage } from '../../../lib/image-compress';
+import { ClassesTab } from '../../classes/components/ClassesTab';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
+import { usePayments } from '../../payments/api';
+import { CancelPaymentDialog } from '../../payments/components/cancel-payment.dialog';
+import { PaymentsTable } from '../../payments/components/PaymentsTable';
+import { RefundDialog } from '../../payments/components/refund.dialog';
 import { useSettings } from '../../settings/api';
 import {
   useAddStudentDocument,
@@ -119,6 +126,11 @@ export function StudentProfilePage() {
   const settingsQuery = useSettings(slug);
   const docsQuery = useStudentDocuments(slug, studentId ?? 0);
   const historyQuery = useStudentHistory(slug, studentId ?? 0);
+  const paymentsQuery = usePayments(slug, {
+    student_id: studentId ? String(studentId) : undefined,
+    opening: 'yes',
+    voided: 'all',
+  });
 
   const updateMutation = useUpdateStudent(slug, studentId ?? 0);
   const archiveMutation = useArchiveStudent(slug, studentId ?? 0);
@@ -128,6 +140,8 @@ export function StudentProfilePage() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
   const [docDialogOpen, setDocDialogOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>('id_proof');
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -137,7 +151,7 @@ export function StudentProfilePage() {
 
   const activeTab = (() => {
     const t = searchParams.get('tab');
-    if (t === 'documents' || t === 'history') return t;
+    if (t === 'payments' || t === 'classes' || t === 'documents' || t === 'history') return t;
     return 'overview';
   })();
 
@@ -381,7 +395,13 @@ export function StudentProfilePage() {
 
             {student.classes && (
               <Card>
-                <CardHeader>
+                <CardHeader
+                  action={
+                    <Button variant="ghost" size="sm" onClick={() => setTab('classes')}>
+                      Open classes
+                    </Button>
+                  }
+                >
                   <CardTitle as="h2">Classes</CardTitle>
                 </CardHeader>
                 <CardBody className="flex flex-wrap items-center gap-4">
@@ -459,6 +479,97 @@ export function StudentProfilePage() {
         </div>
       ),
     },
+    {
+      value: 'payments',
+      label: 'Payments',
+      content: (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="tabular text-[14px] text-text-secondary">
+              Total <span className="font-semibold text-text">{formatINR(student.money.total_fee_paise)}</span> · Paid{' '}
+              <span className="font-semibold text-success-text">{formatINR(student.money.paid_paise)}</span> · Balance{' '}
+              <span className="font-semibold text-danger-text">{formatINR(student.money.balance_paise)}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isOffline || student.money.paid_paise <= 0}
+                onClick={() => setRefundOpen(true)}
+              >
+                Refund
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<IndianRupee className="h-4 w-4" />}
+                disabled={isArchived || isOffline}
+                onClick={() =>
+                  setSearchParams((prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.set('pay', String(student.id));
+                    return next;
+                  })
+                }
+              >
+                Record payment
+              </Button>
+            </div>
+          </div>
+
+          {paymentsQuery.isLoading ? (
+            <Skeleton shape="table" />
+          ) : paymentsQuery.isError ? (
+            <EmptyState
+              icon={<IndianRupee className="h-6 w-6" />}
+              message="Could not load payments."
+              primaryAction={{ label: 'Try again', onClick: () => void paymentsQuery.refetch() }}
+            />
+          ) : (() => {
+            const payRows = (paymentsQuery.data?.pages ?? []).flatMap((p) => p.items);
+            if (payRows.length === 0) {
+              return (
+                <EmptyState
+                  icon={<IndianRupee className="h-6 w-6" />}
+                  message="No payments yet."
+                  primaryAction={
+                    isArchived
+                      ? undefined
+                      : {
+                          label: 'Record payment',
+                          onClick: () =>
+                            setSearchParams((prev) => {
+                              const next = new URLSearchParams(prev);
+                              next.set('pay', String(student.id));
+                              return next;
+                            }),
+                        }
+                  }
+                />
+              );
+            }
+            return (
+              <PaymentsTable
+                slug={slug}
+                rows={payRows}
+                hideStudentColumn
+                onCancel={(p) => setCancelTarget(p)}
+                onOpenReceipt={(p) => navigate(`/b/${slug}/payments/${p.id}/receipt`)}
+              />
+            );
+          })()}
+        </div>
+      ),
+    },
+    ...(student.category === 'learning' && student.classes
+      ? [
+          {
+            value: 'classes',
+            label: 'Classes',
+            content: <ClassesTab slug={slug} student={student} />,
+          },
+        ]
+      : []),
     {
       value: 'documents',
       label: 'Documents',
@@ -646,7 +757,21 @@ export function StudentProfilePage() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              icon={<IndianRupee className="h-4 w-4" />}
+              disabled={isArchived || isOffline}
+              onClick={() =>
+                setSearchParams((prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set('pay', String(student.id));
+                  return next;
+                })
+              }
+            >
+              Record payment
+            </Button>
             <Button
               variant="secondary"
               icon={<Pencil className="h-4 w-4" />}
@@ -667,6 +792,14 @@ export function StudentProfilePage() {
                   sideOffset={4}
                   className="z-(--z-dropdown) min-w-[200px] rounded-sm border border-border bg-surface p-1 shadow-sm"
                 >
+                  <DropdownMenu.Item
+                    disabled={isOffline || student.money.paid_paise <= 0}
+                    onSelect={() => setRefundOpen(true)}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>Refund</span>
+                  </DropdownMenu.Item>
                   <DropdownMenu.Item
                     disabled={isArchived || isOffline}
                     onSelect={() => void handleToggleWaBlocked()}
@@ -719,6 +852,24 @@ export function StudentProfilePage() {
           studentId={student.id}
         />
       )}
+
+      {refundOpen && (
+        <RefundDialog
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          slug={slug}
+          student={student}
+        />
+      )}
+
+      <CancelPaymentDialog
+        open={Boolean(cancelTarget)}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null);
+        }}
+        slug={slug}
+        payment={cancelTarget}
+      />
 
       <ConfirmDialog
         open={archiveOpen}

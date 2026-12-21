@@ -49,18 +49,18 @@ A step marked ★ is hard for a small model.
 - [x] F09-S03 · Mock: classes, with the class history behind each sample student — 2026-12-21
 - [x] F09-S04 · Mock: payments, refunds, cancelling, the receipt and dues — 2026-12-21
 - [x] F09-S05 · Mock: the two dashboards — 2026-12-21
-- [ ] F09-S06 · SCR-MY-STUDENTS, part 1: the cards and "+1 class"
-- [ ] F09-S07 · SCR-MY-STUDENTS, part 2: "−1", the class date and the student drawer
-- [ ] F09-S08 · SCR-DASH-INSTRUCTOR, and the branch home chosen by role
-- [ ] F09-S09 · The Classes tab of the student profile
-- [ ] F09-S10 · SCR-PAYMENT-FORM, part 1: recording a payment
-- [ ] F09-S11 · SCR-PAYMENT-FORM, part 2: the saved view, refund and cancel
-- [ ] F09-S12 · SCR-PAYMENTS, and the Payments tab of the profile
-- [ ] F09-S13 · SCR-RECEIPT
-- [ ] F09-S14 · SCR-DUES, without the remind actions
-- [ ] F09-S15 · SCR-DASH, first version
-- [ ] F09-S16 · Wire the payment and class controls that stage F08 left out
-- [ ] F09-S17 · Check stage F09, write its report, mark its tasks
+- [x] F09-S06 · SCR-MY-STUDENTS, part 1: the cards and "+1 class" — 2026-12-21
+- [x] F09-S07 · SCR-MY-STUDENTS, part 2: "−1", the class date and the student drawer — 2026-12-21
+- [x] F09-S08 · SCR-DASH-INSTRUCTOR, and the branch home chosen by role — 2026-12-21
+- [x] F09-S09 · The Classes tab of the student profile — 2026-12-21
+- [x] F09-S10 · SCR-PAYMENT-FORM, part 1: recording a payment — 2026-12-21
+- [x] F09-S11 · SCR-PAYMENT-FORM, part 2: the saved view, refund and cancel — 2026-12-21
+- [x] F09-S12 · SCR-PAYMENTS, and the Payments tab of the profile — 2026-12-21
+- [x] F09-S13 · SCR-RECEIPT — 2026-12-21
+- [x] F09-S14 · SCR-DUES, without the remind actions — 2026-12-21
+- [x] F09-S15 · SCR-DASH, first version — 2026-12-21
+- [x] F09-S16 · Wire the payment and class controls that stage F08 left out — 2026-12-21
+- [x] F09-S17 · Check stage F09, write its report, mark its tasks — 2026-12-21
 
 ## F10 · WhatsApp screens
 

@@ -1,6 +1,6 @@
 import type { BranchRef, User } from '@pulikkal/shared';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router';
+import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
 import { homeForUser } from '../../lib/branch-url';
@@ -11,6 +11,12 @@ import { TopBar } from './TopBar';
 
 const LazyCommandMenu = lazy(() =>
   import('./CommandMenu').then((m) => ({ default: m.CommandMenu })),
+);
+
+const LazyPaymentFormDialog = lazy(() =>
+  import('../../features/payments/components/payment-form.dialog').then((m) => ({
+    default: m.PaymentFormDialog,
+  })),
 );
 
 export interface AppShellProps {
@@ -28,7 +34,25 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
   const [commandOpen, setCommandOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const homePath = homeForUser(user);
+
+  const payParam = searchParams.get('pay');
+  const canRecordPayment = area === 'branch' && Boolean(slug) && user.role !== 'instructor';
+  const isPayOpen = canRecordPayment && payParam !== null;
+  const fixedPayStudentId =
+    payParam && payParam !== '1' && /^[1-9]\d*$/.test(payParam) ? Number(payParam) : null;
+
+  function closePayDialog() {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('pay');
+        return next;
+      },
+      { replace: true },
+    );
+  }
 
   useEffect(() => {
     if (area !== 'branch') return;
@@ -102,6 +126,19 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
             onOpenChange={setCommandOpen}
             slug={slug}
             role={user.role}
+          />
+        </Suspense>
+      )}
+
+      {isPayOpen && slug && (
+        <Suspense fallback={null}>
+          <LazyPaymentFormDialog
+            open={isPayOpen}
+            onOpenChange={(open) => {
+              if (!open) closePayDialog();
+            }}
+            slug={slug}
+            fixedStudentId={fixedPayStudentId}
           />
         </Suspense>
       )}
