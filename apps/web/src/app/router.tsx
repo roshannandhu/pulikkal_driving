@@ -9,7 +9,6 @@ import {
   RequireSession,
   RootRedirect,
 } from './guards';
-import { HomePlaceholderPage } from '../features/dashboard/pages/home-placeholder.page';
 import { NotFoundPage } from '../features/errors/pages/not-found.page';
 import { appStatus } from '../lib/app-status';
 import { loginPathForPathname } from '../lib/branch-url';
@@ -126,7 +125,15 @@ export function buildRoutes(): RouteObject[] {
         </RequireSession>
       ),
       children: [
-        { index: true, element: <HomePlaceholderPage area="admin" /> },
+        {
+          index: true,
+          lazy: async () => {
+            const { AdminOverviewPage } = await import(
+              '../features/admin/pages/admin-overview.page'
+            );
+            return { Component: AdminOverviewPage };
+          },
+        },
         {
           path: 'branches',
           lazy: async () => {
