@@ -423,4 +423,12 @@ export const SCREENS: ScreenCase[] = [
     ready: 'text=/No batch period yet/i',
     frame: true,
   },
+  {
+    id: 'SCR-GROUP-DETAIL',
+    name: 'staff',
+    path: '/b/pulikkal/groups/1',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
 ];
