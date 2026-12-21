@@ -300,7 +300,16 @@ export function buildRoutes(): RouteObject[] {
         },
         {
           path: 'safety-classes/:id',
-          element: guardedNotFound(SA_ST, redirectToInstructorOrOwnBranch),
+          lazy: async () => {
+            const { SafetyDetailPage } = await import('../features/safety/pages/safety-detail.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <SafetyDetailPage />
+                </RequireRole>
+              ),
+            };
+          },
         },
         {
           path: 'money',

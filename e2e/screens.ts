@@ -456,4 +456,20 @@ export const SCREENS: ScreenCase[] = [
     ready: 'text=/No Road Safety Class yet/i',
     frame: true,
   },
+  {
+    id: 'SCR-SAFETY-DETAIL',
+    name: 'class1',
+    path: '/b/pulikkal/safety-classes/1',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
+  {
+    id: 'SCR-SAFETY-DETAIL',
+    name: 'class2',
+    path: '/b/pulikkal/safety-classes/2',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
 ];
