@@ -16,7 +16,13 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
   },
-  plugins: ['expo-router', 'expo-secure-store', 'expo-font', '@react-native-community/datetimepicker'],
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    'expo-font',
+    '@react-native-community/datetimepicker',
+    'expo-sharing',
+  ],
   experiments: {
     typedRoutes: false,
   },

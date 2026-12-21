@@ -187,11 +187,11 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-function PaymentRow({ payment }: { payment: Payment }) {
+function PaymentRow({ payment, onPress }: { payment: Payment; onPress: () => void }) {
   const voided = payment.voided_at !== null;
   const kind = payment.kind === 'refund' ? 'Refund' : 'Payment';
   return (
-    <View style={styles.listRow}>
+    <PressScale accessibilityRole="button" onPress={onPress} style={styles.listRow}>
       <View style={styles.listText}>
         <Text style={styles.rowTitle} maxFontSizeMultiplier={1.3}>
           {payment.receipt_no} · {kind}
@@ -210,7 +210,7 @@ function PaymentRow({ payment }: { payment: Payment }) {
       <Text style={[styles.rowAmount, voided && styles.struck]} maxFontSizeMultiplier={1.3}>
         {formatINR(payment.amount_paise)}
       </Text>
-    </View>
+    </PressScale>
   );
 }
 
@@ -252,8 +252,6 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
 }
 
 // MOB-STUDENT-PROFILE for staff and Super Admin (docs/10 section 6).
-// Not here yet: Record payment (the payment form), tapping a payment (the receipt) and Add document
-// (camera or gallery, which needs the picker package).
 export default function StaffStudentProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const studentId = Number(id);
@@ -527,7 +525,13 @@ export default function StaffStudentProfileScreen() {
       const data = paymentsQuery.data;
       if (!data) return <TabSkeleton />;
       if (data.items.length === 0) return <EmptyState message={NO_PAYMENTS} />;
-      return data.items.map((payment) => <PaymentRow key={payment.id} payment={payment} />);
+      return data.items.map((payment) => (
+        <PaymentRow
+          key={payment.id}
+          payment={payment}
+          onPress={() => router.push(`/(staff)/payments/${payment.id}`)}
+        />
+      ));
     }
     if (tab === 'classes') {
       if (classesQuery.isError) return <LoadError error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />;
@@ -630,6 +634,16 @@ export default function StaffStudentProfileScreen() {
 
       {archived ? null : (
         <View style={styles.actions}>
+          {balance > 0 ? (
+            <Button
+              label="Record payment"
+              variant="primary"
+              size="md"
+              fullWidth
+              disabled={saveDisabled}
+              onPress={() => router.push(`/(staff)/students/${studentId}/pay`)}
+            />
+          ) : null}
           {balance > 0 ? (
             <Button
               label="Send balance reminder"
