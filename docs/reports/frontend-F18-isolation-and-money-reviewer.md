@@ -47,8 +47,9 @@ None in groups 1–5 (branch separation, roles, money/counts, WhatsApp safety, s
 ## Test evidence run (`pnpm test`, 104 files, 424 passed, 0 failed)
 
 - `apps/mobile/src/lib/`: **5 files, 35 passed** (`action-key.test.ts` 9, `online.test.ts` 3, `image.test.ts` 6, `student-form.test.ts` 12, `receipt.test.ts` 5).
-- `packages/mock-api`: **14 files, 50 passed** (including `T-MOCK-01..04`, instructor `StudentLite` isolation, `EP-PAY-09..12`, `EP-CLS-03`).
-- `packages/shared`: **27 files, 116 passed** (including 110-endpoint permission table and integer paise money helpers).
+- `packages/mock-api`: **14 files, 52 passed** (including `T-MOCK-01..04`, instructor `StudentLite` isolation, `EP-PAY-09..12`, `EP-CLS-03`).
+- `packages/shared`: **27 files, 126 passed** (including 110-endpoint permission table and integer paise money helpers).
+- `apps/web`: **57 files, 207 passed**.
 - `ops/lint-rules.test.ts`: **1 file, 4 passed** (`T-ISO-06`).
 
 ## Answers to `docs/12` §12 checklist (Android + mock scope)
