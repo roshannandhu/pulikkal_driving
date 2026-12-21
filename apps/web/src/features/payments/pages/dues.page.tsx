@@ -1,17 +1,11 @@
-import {
-  formatDate,
-  formatINR,
-  todayIST,
-  type DuesItem,
-  type DuesQuery,
-  type StudentCategory,
-} from '@pulikkal/shared';
-import { CheckCircle2, IndianRupee } from 'lucide-react';
-import { useMemo } from 'react';
+import { ApiError, formatDate, formatINR, todayIST, type DuesItem, type DuesQuery, type StudentCategory } from '@pulikkal/shared';
+import { CheckCircle2, IndianRupee, MessageSquare } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
 import { formatDuesFlagBadge, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
+import { Button } from '../../../components/ui/Button';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { FilterBar } from '../../../components/ui/FilterBar';
@@ -20,9 +14,15 @@ import { LPlate } from '../../../components/ui/LPlate';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import { useDues } from '../api';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { createIdempotencyKey } from '../../../lib/idempotency';
+import { useGroups } from '../../groups/api';
+import { formatReminderToast } from '../../whatsapp/labels';
+import { useDues, useRemindStudent } from '../api';
+import { RemindManyDialog } from '../components/remind-many.dialog';
 
-const FILTER_KEYS = ['q', 'category', 'test_within_days'] as const;
+const FILTER_KEYS = ['q', 'category', 'group_id', 'test_within_days'] as const;
 
 function daysUntil(fromIso: string, toIso: string): number {
   const a = Date.parse(`${fromIso}T00:00:00Z`);
@@ -36,7 +36,10 @@ function daysUntil(fromIso: string, toIso: string): number {
  */
 export function DuesPage() {
   const { slug = '' } = useParams<{ slug: string }>();
+  const isOffline = useIsOffline();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [remindManyOpen, setRemindManyOpen] = useState(false);
   const today = todayIST();
 
   const filters = useMemo<Omit<DuesQuery, 'cursor'>>(() => {
@@ -45,12 +48,39 @@ export function DuesPage() {
     if (search) q.q = search;
     const cat = searchParams.get('category');
     if (cat === 'licence_only' || cat === 'learning') q.category = cat as StudentCategory;
+    const grp = searchParams.get('group_id');
+    if (grp) q.group_id = grp;
     const within = searchParams.get('test_within_days');
     if (within && /^\d+$/.test(within)) q.test_within_days = within;
     return q;
   }, [searchParams]);
 
   const duesQuery = useDues(slug, filters);
+  const groupsQuery = useGroups(slug, false);
+  const remindMutation = useRemindStudent(slug);
+  const tickedIds = useMemo(
+    () => [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0),
+    [selectedIds],
+  );
+
+  async function handleRemindRow(row: DuesItem) {
+    try {
+      const res = await remindMutation.mutateAsync({
+        studentId: row.id,
+        idempotencyKey: createIdempotencyKey(),
+      });
+      const msg = formatReminderToast(row.name, res.message);
+      if (msg.tone === 'success') toast.success(msg.text);
+      else if (msg.tone === 'error') toast.error(msg.text);
+      else toast.info(msg.text);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'NO_BALANCE') {
+        toast.error('There is no balance to remind about.');
+      } else {
+        toast.error('Could not send reminder. Try again.');
+      }
+    }
+  }
 
   const rows = useMemo<DuesItem[]>(() => {
     const pages = duesQuery.data?.pages ?? [];
@@ -205,8 +235,24 @@ export function DuesPage() {
     />
   );
 
+  const groupOptions = [
+    { value: '', label: 'All groups' },
+    { value: 'none', label: 'Passed with no group' },
+    ...(groupsQuery.data?.items ?? []).map((g) => ({
+      value: String(g.id),
+      label: g.name,
+    })),
+  ];
+
   const filterControls = (
     <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
+      <Select
+        label="Group"
+        value={filters.group_id ?? ''}
+        onChange={(v) => updateFilter('group_id', v)}
+        options={groupOptions}
+        wrapperClassName="md:w-[180px]"
+      />
       <Select
         label="Test within"
         value={filters.test_within_days ?? ''}
@@ -224,7 +270,7 @@ export function DuesPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
             Dues
@@ -238,6 +284,14 @@ export function DuesPage() {
             </p>
           )}
         </div>
+        <Button
+          variant="whatsapp"
+          icon={<MessageSquare className="h-4 w-4" />}
+          disabled={isOffline || rows.length === 0}
+          onClick={() => setRemindManyOpen(true)}
+        >
+          Remind…
+        </Button>
       </div>
 
       <FilterBar
@@ -277,7 +331,18 @@ export function DuesPage() {
             columns={columns}
             rows={rows}
             getRowId={(r) => String(r.id)}
+            selectable
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            maxSelection={200}
             rowActions={(r) => [
+              {
+                id: 'remind',
+                label: 'Remind',
+                variant: 'whatsapp',
+                disabled: isOffline || remindMutation.isPending,
+                onClick: () => void handleRemindRow(r),
+              },
               {
                 id: 'pay',
                 label: 'Record payment',
@@ -295,6 +360,14 @@ export function DuesPage() {
           />
         </>
       )}
+
+      <RemindManyDialog
+        slug={slug}
+        studentIds={tickedIds}
+        open={remindManyOpen}
+        onOpenChange={setRemindManyOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
     </div>
   );
 }

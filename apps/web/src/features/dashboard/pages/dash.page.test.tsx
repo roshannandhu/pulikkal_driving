@@ -21,4 +21,11 @@ describe('SCR-DASH v1 (F09-S15)', () => {
       expect(router.state.location.search).toMatch(/month=\d{4}-11/);
     });
   });
+
+  it('reminds a student from Tests in the next 7 days with fees due', async () => {
+    renderAt('/b/pulikkal', 'staff.a@test');
+    const remindBtns = await screen.findAllByRole('button', { name: 'Remind' });
+    fireEvent.click(remindBtns[0]);
+    expect(await screen.findByText(/Reminder queued for|already reminded|Do not message/i)).toBeInTheDocument();
+  });
 });

@@ -30,4 +30,18 @@ describe('SCR-DUES (F09-S14)', () => {
       await screen.findByText('Nobody owes anything. All fees are paid.'),
     ).toBeInTheDocument();
   });
+
+  it('shows NO_BALANCE error verbatim on row Remind and opens Remind… bulk dialog', async () => {
+    renderAt('/b/pulikkal/dues', 'staff.a@test');
+    expect(await screen.findByText('Karthik Pillai')).toBeInTheDocument();
+
+    controls.set({ failNext: { on: 'save', code: 'NO_BALANCE' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remind' })[0]);
+    expect(await screen.findByText('There is no balance to remind about.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remind…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check' }));
+    expect(await screen.findByText(/reminders will be sent\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Takes about|Sending is paused/i)).toBeInTheDocument();
+  });
 });

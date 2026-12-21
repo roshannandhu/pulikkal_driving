@@ -1,5 +1,5 @@
-import { formatDate, formatINR, monthOf, percentChange, todayIST } from '@pulikkal/shared';
-import { CalendarCheck, IndianRupee, Plus, Users } from 'lucide-react';
+import { ApiError, formatDate, formatINR, monthOf, percentChange, todayIST } from '@pulikkal/shared';
+import { CalendarCheck, IndianRupee, MessageSquare, Plus, Users } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
 import { Button } from '../../../components/ui/Button';
@@ -10,7 +10,12 @@ import { LPlate } from '../../../components/ui/LPlate';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { createIdempotencyKey } from '../../../lib/idempotency';
 import { useMe } from '../../auth/api';
+import { useRemindStudent } from '../../payments/api';
+import { formatReminderToast } from '../../whatsapp/labels';
 import { useDashboard } from '../api';
 
 /**
@@ -25,6 +30,27 @@ export function DashPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const meQuery = useMe();
+  const isOffline = useIsOffline();
+  const remindMutation = useRemindStudent(slug);
+
+  async function handleRemind(studentId: number, studentName: string) {
+    try {
+      const res = await remindMutation.mutateAsync({
+        studentId,
+        idempotencyKey: createIdempotencyKey(),
+      });
+      const msg = formatReminderToast(studentName, res.message);
+      if (msg.tone === 'success') toast.success(msg.text);
+      else if (msg.tone === 'error') toast.error(msg.text);
+      else toast.info(msg.text);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'NO_BALANCE') {
+        toast.error('There is no balance to remind about.');
+      } else {
+        toast.error('Could not send reminder. Try again.');
+      }
+    }
+  }
 
   const currentMonth = monthOf(todayIST());
   const selectedMonth = searchParams.get('month') ?? currentMonth;
@@ -220,9 +246,20 @@ export function DashPage() {
                             </p>
                           </div>
                         </div>
-                        <span className="tabular text-[14px] font-bold text-danger-text">
-                          {formatINR(s.money.balance_paise)}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className="tabular text-[14px] font-bold text-danger-text">
+                            {formatINR(s.money.balance_paise)}
+                          </span>
+                          <Button
+                            variant="whatsapp"
+                            size="sm"
+                            icon={<MessageSquare className="h-3.5 w-3.5" />}
+                            disabled={isOffline || remindMutation.isPending}
+                            onClick={() => void handleRemind(s.id, s.name)}
+                          >
+                            Remind
+                          </Button>
+                        </div>
                       </li>
                     ))}
                   </ul>
