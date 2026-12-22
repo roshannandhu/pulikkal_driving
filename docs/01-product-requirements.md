@@ -14,8 +14,8 @@ Pulikkal Motor Driving School (since 2011) runs two branches. Today student reco
 | Role | Who | Devices | Can do |
 |---|---|---|---|
 | Super Admin (`super_admin`) | Owner | Web, `.exe`, Android | Everything in both branches; users; WhatsApp numbers, templates, limits |
-| Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money |
-| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; add extra classes at the set fee; record a fee they take in cash or by UPI (D-073). No other money, no other students |
+| Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money, discounts (D-095) and linking the branch's WhatsApp number (D-097) |
+| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; update a student's stage (D-092). When the owner has switched each one on for that instructor (D-093): record a fee taken in cash or by UPI, add extra classes at the set fee, add a student (D-073, D-094). No other money, no other students, no past students |
 
 Students do not log in. They only receive WhatsApp messages.
 
@@ -26,16 +26,16 @@ Exact permissions: `12-security-and-permissions.md`.
 | # | Module | Summary |
 |---|---|---|
 | M1 | Sign-in and branches | Google sign-in button; a login page per branch; Super Admin switches between branches |
-| M2 | Students | Two types (Licence Only, Learning); single and bulk add; profile; documents; licence stages; learner's test passed; test date; archive |
+| M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; documents; licence stages; learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
-| M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
-| M5 | Groups | Batch periods that create a male and a female WhatsApp group; placement after the learner's test; invite links |
+| M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
+| M5 | Groups | Batch periods that create a male and a female WhatsApp group; placement after the learner's test; members added by hand from a contacts file, the invite link only on request (D-096) |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |
 | M9 | Dashboards and reports | Branch dashboard, Super Admin overview of both branches, reports with CSV export and print |
-| M10 | WhatsApp automation | Linked numbers, templates in Malayalam, automatic and manual messages, safety limits, message log |
-| M11 | Administration | Users, branches, settings, audit history |
+| M10 | WhatsApp automation | Linked numbers (each branch's staff link their own, D-097), templates in Malayalam, automatic and manual messages, safety limits, message log |
+| M11 | Administration | Users, branches, settings, the permissions of each instructor (D-093), audit history |
 
 ## 4. User stories
 
@@ -53,17 +53,18 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-A6 | I set limits (per hour, per day, gap, hours) so the number is not banned, and I can pause everything with one switch | `BR-WA-30..38`, `SCR-ADMIN-WA` |
 | US-A7 | I see every cancelled payment and refund with who did it and why | `EP-REP-01` kind `voids`, `SCR-REPORTS` |
 | US-A8 | I see who changed what and when | `EP-AUD-01`, `SCR-AUDIT` |
+| US-A9 | For each instructor I switch on or off: taking fees, adding extra classes, and adding students of each type | `BR-STU-18`, `SCR-STAFF-DETAIL` |
 
 ### 4.2 Branch Staff
 
 | ID | Story | Delivered by |
 |---|---|---|
-| US-S1 | I add a student as Licence Only or Learning in under a minute | `BR-STU-01..06`, `SCR-STUDENT-FORM` |
+| US-S1 | I add a student as Learning + Licence, Learning or Licence Only in under a minute | `BR-STU-01..06`, `SCR-STUDENT-FORM` |
 | US-S2 | I add many students at once from an Excel or CSV file and see which rows are wrong before saving | `BR-IMP-01..09`, `SCR-BULK-IMPORT` |
 | US-S3 | I record a payment and the student gets a WhatsApp message with the amount, total paid and balance | `BR-FEE-02..05`, `SCR-PAYMENT-FORM` |
 | US-S4 | I cancel a wrong payment with a reason; the student is told | `BR-FEE-06` |
 | US-S5 | I see who still owes money, sorted by how close their test is, and remind one student or all of them | `BR-FEE-10..14`, `SCR-DUES` |
-| US-S6 | I mark students as "learner's test passed" and they are put in the right WhatsApp group and sent the link | `BR-STU-11`, `BR-GRP-03..04` |
+| US-S6 | I mark students as "learner's test passed" and they are put in the right group's list, ready to be added in WhatsApp | `BR-STU-11`, `BR-GRP-03..04` |
 | US-S7 | I type a start and end date and the software creates the male and female WhatsApp groups | `BR-GRP-01..02`, `SCR-GROUPS` |
 | US-S8 | I create a Road Safety Class, the students are reminded personally, and I tick who came | `BR-SAF-01..09`, `SCR-SAFETY` |
 | US-S9 | I enter an expense or a petrol bill with a photo | `BR-TXN-01..07`, `SCR-MONEY` |
@@ -73,6 +74,10 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S13 | When a student wants more classes, at joining or after the last class, I add them and their fee is added at the set fee per class, which I can change for that student; the student is told | `BR-CLS-11`, `SCR-STUDENT-PROFILE` |
 | US-S14 | I see the cash each instructor has taken and not yet handed in, and I mark it received when they give it to me | `BR-FEE-17`, `SCR-PAYMENTS` |
 | US-S15 | I upload our UPI QR picture once, and it is shown whenever someone takes a fee by UPI | `BR-FEE-16`, `SCR-SETTINGS` |
+| US-S16 | I give a student a discount with a reason, and it is recorded who gave it | `BR-FEE-18`, `SCR-STUDENT-FORM`, `SCR-STUDENT-PROFILE` |
+| US-S17 | Years later I find a past student by licence number, joining date or instructor and see the whole record | `BR-STU-15..16`, `SCR-PAST-STUDENTS` |
+| US-S18 | I save a group's new members to the school phone as contacts, add them in WhatsApp myself, and send the link only to those I could not add | `BR-GRP-04`, `BR-GRP-06`, `BR-GRP-11`, `SCR-GROUP-DETAIL` |
+| US-S19 | I connect our branch's WhatsApp number myself, and connect it again if WhatsApp logs it out | `BR-WA-07`, `SCR-WA-LOG` |
 
 ### 4.3 Instructor
 
@@ -81,8 +86,10 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-I1 | I see only my students with their class count | `BR-STU-13`, `MOB-MY-STUDENTS` |
 | US-I2 | After a class I tap +1 once and it is saved with my name and the time | `BR-CLS-02`, `MOB-CLASS-TAP` |
 | US-I3 | If I tapped by mistake I reduce by one and give a reason | `BR-CLS-04` |
-| US-I4 | When a student pays me in cash or by UPI, I record it and the student gets the WhatsApp receipt | `BR-FEE-15`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
-| US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee | `BR-CLS-11`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I4 | When a student pays me in cash or by UPI, I record it and the student gets the WhatsApp receipt (if the owner has switched this on for me) | `BR-FEE-15`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee (if the owner has switched this on for me) | `BR-CLS-11`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I6 | I update a student's stage myself: learner's passed, test failed, test passed, licence issued | `BR-STU-17`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I7 | I add a new student and record the money I take, for the types the owner allows me | `BR-STU-19`, `MOB-ENROL`, `SCR-MY-STUDENTS` |
 
 ## 5. Requirements that apply everywhere
 

@@ -42,25 +42,33 @@ Two branches (`pulikkal`, prefix `PLK`; `branch2`, prefix `PM2`). Branch `branch
 
 Staff row without a login in each branch: Suresh, instructor, salary ₹16,000.
 
+Instructor permissions (BR-STU-18, D-093): Arun has all five switches on (`can_collect_fees`, `can_add_extra_classes` and the three add-student types); Suresh has all five off; a new instructor is created with all five off. Tests that need the "off" case switch Arun's off with `EP-STF-04` as `owner@test`.
+
+Types (D-090): the students that were "learning" before D-090 are `learning_licence`; `licence_only` is unchanged. `discount_paise` is 0 unless a row says otherwise.
+
 | Ref | Code | Category | Gender | Fee | Paid | Classes | Instructor | Pass date | Test date | State |
 |---|---|---|---|---|---|---|---|---|---|---|
-| A01 | `PLK-00001` | learning | male | 10,000 | 0 | 0/25 | Arun | — | — | New |
-| A02 | `PLK-00002` | learning | male | 10,000 | 5,000 (3,000 + 2,000) | 12/25 | Arun | 2026-12-05 | — | Member of "Pulikkal Boys Dec 2026", invite sent |
-| A03 | `PLK-00003` | learning | female | 9,500 | 9,500 | 24/25 | Arun | 2026-12-03 | today + 3 | Fully paid |
-| A04 | `PLK-00004` | learning | female | 9,500 | 4,000 | 25/25 | Arun | 2026-11-10 | today + 7 | Balance 5,500; attended Road Safety Class on 2026-12-13 |
+| A01 | `PLK-00001` | learning_licence | male | 10,000 | 0 | 0/25 | Arun | — | — | New |
+| A02 | `PLK-00002` | learning_licence | male | 10,000 | 5,000 (3,000 + 2,000) | 12/25 | Arun | 2026-12-05 | — | Member of "Pulikkal Boys Dec 2026", invite sent |
+| A03 | `PLK-00003` | learning_licence | female | 9,500 | 9,500 | 24/25 | Arun | 2026-12-03 | today + 3 | Fully paid |
+| A04 | `PLK-00004` | learning_licence | female | 9,500 | 4,000 | 25/25 | Arun | 2026-11-10 | today + 7 | Balance 5,500; attended Road Safety Class on 2026-12-13 |
 | A05 | `PLK-00005` | licence_only | male | 3,500 | 0 | — | — | 2026-11-12 | today + 1 | Balance 3,500 |
 | A06 | `PLK-00006` | licence_only | female | 3,500 | 3,500 | — | — | — | — | Paid |
-| A07 | `PLK-00007` | learning | male | 10,500 | 2,000 | 5/25 | Suresh | — | — | Another instructor's student |
-| A08 | `PLK-00008` | learning | empty | 9,500 | 0 | 0/25 | — | — | — | No gender, no instructor |
+| A07 | `PLK-00007` | learning_licence | male | 10,500 | 2,000 | 5/25 | Suresh | — | — | Another instructor's student |
+| A08 | `PLK-00008` | learning_licence | empty | 9,500 | 0 | 0/25 | — | — | — | No gender, no instructor |
 | A09 | `PLK-00009` | licence_only | male | 3,500 | 2,000 | — | — | — | — | Archived, balance 1,500 |
-| A10 | `PLK-00010` | learning | female | 9,500 | 1,000 | 3/25 | Arun | — | today + 3 | `wa_blocked` = 1 |
+| A10 | `PLK-00010` | learning_licence | female | 9,500 | 1,000 | 3/25 | Arun | — | today + 3 | `wa_blocked` = 1 |
 | A11 | `PLK-00011` | licence_only | male | 2,800 | 0 | — | — | — | — | `wa_invalid` = 1 |
-| A12 | `PLK-00012` | learning | male | 10,000 | 6,000 (payment 8,000, refund 2,000) | 0/25 | Arun | — | — | For the cancel guards |
+| A12 | `PLK-00012` | learning_licence | male | 10,000 | 6,000 (payment 8,000, refund 2,000) | 0/25 | Arun | — | — | For the cancel guards |
+| A13 | `PLK-00013` | learning | female | 6,500 (standard 7,000, discount 500, reason "Family discount", given by Priya) | 0 | 0/25 | Arun | — | — | Classes only, no stage shown; `LMV` |
+| A14 | `PLK-00014` | learning_licence | male | 9,500 | 9,500 | 25/25 | Arun | 2026-08-02 | 2026-09-20 | `licence_issued` on 2026-10-05, licence number `KL1020260001234`: a past student of Arun |
+| A15 | `PLK-00015` | licence_only | female | 3,500 | 3,500 | — | — | 2026-06-01 | 2026-07-15 | `licence_issued` on 2026-08-01, licence number `KL1020260000777`: a past student with no instructor |
+| A16 | `PLK-00016` | learning | male | 7,000 | 7,000 | 25/25 | Arun | — | — | Classes finished: a past student of Arun with no licence number |
 
 Other seed rows in `pulikkal`:
 
 - Sender 1 "Test number": `connected`, default limits, assigned to `pulikkal`.
-- Batch period 2026-12-01 to 2026-12-31: groups "Pulikkal Boys Dec 2026" (member A02) and "Pulikkal Girls Dec 2026" (members A03 and A04), both `ready` with invite links. A05 has passed and is in no group.
+- Batch period 2026-12-01 to 2026-12-31: groups "Pulikkal Boys Dec 2026" (member A02, in the group) and "Pulikkal Girls Dec 2026" (member A03 in the group; member A04 To add, link sent), both `ready` with invite links. A05 has passed and is in no group.
 - Road Safety Class on 2026-12-13 at 09:00, `done`: A04 `present`, A03 `absent`.
 - Road Safety Class on today + 1 at 09:00, `scheduled`, reminders `[{1,"18:00"},{0,"07:00"}]`: A02 and A03 `invited`.
 - Settings, categories and templates exactly as seeded by the migrations (`03`, section 4).
@@ -94,6 +102,10 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-ROLE-11 | `05` EP-DASH-04 | `instructor.a@test` | Search for a name that matches A07 and A02 | Only A02 |
 | T-ROLE-12 | S9 | The gateway secret; a user session | Secret on `EP-STU-01`; user session on `EP-GW-01` | `401 UNAUTHENTICATED` both times |
 | T-ROLE-13 | D-073, BR-FEE-15, BR-CLS-11, S2, S17 | `instructor.a@test` | `EP-PAY-09` and `EP-CLS-03` for A07; `EP-CLS-03` for A02 with `fee_per_class_paise`; `EP-PAY-01`, `EP-PAY-10`, `EP-PAY-11`, `EP-PAY-12` | `403 FORBIDDEN` every time; no row written |
+| T-ROLE-14 | BR-STU-18, D-093, S18 | `owner@test`, `staff.a@test`, `instructor.a@test`; Arun's switches on | `EP-STF-04` with `permissions` by each of them; then `owner@test` switches off `collect_fees` and `add_extra_classes`, and Arun calls `EP-PAY-09` for A02 and `EP-CLS-03` for A02 | Owner 200 with an audit row `staff.permissions` (before and after); staff `403 FORBIDDEN`; instructor `403 FORBIDDEN`; after the switch-off both Arun calls `403 FORBIDDEN` and write no row; `EP-AUTH-04` as Arun shows `collect_fees` and `add_extra_classes` false |
+| T-ROLE-15 | BR-STU-19, D-094, S18 | Arun with `add_students` = [`learning_licence`] only; then with all three; then with none | `EP-STU-19` for each of the three types, each time | `403 FORBIDDEN` for a type that is not switched on, with no row; 200 for one that is; with none, all three refused; `EP-SET-01` lists `enrol_options` only for the allowed types, and for a type with classes only for classes whose fee for it is above 0 |
+| T-ROLE-16 | BR-STU-13, BR-STU-15, BR-FEE-18, D-091, D-095 | `instructor.a@test` | `EP-STU-01` with `past=yes`; `EP-STU-03` for A14 and A16; `EP-STU-16`; `EP-STU-17` for A02; `EP-DASH-04` for the name of A14 | `EP-STU-01` ignores `past` and lists only Arun's current students (not A14, A16); the two `EP-STU-03` calls, `EP-STU-16` and `EP-STU-17` answer `403 FORBIDDEN`; the search does not return A14; no answer contains `discount_paise`, `licence_no` or `past` |
+| T-ROLE-17 | BR-STU-17, D-092 | `instructor.a@test` | `EP-STU-18` with `test_failed` for A02 (own); for A07 (Suresh's); for A05 (`licence_only`, no instructor); with `licence_issued` for A03 | A02 200, audited with Arun's name; A07 and A05 `403 FORBIDDEN`; A03 becomes a past student, `past` is true in the answer, and A03 is no longer in `EP-STU-01` for Arun |
 
 ## 4. Sign-in, security and validation
 
@@ -150,6 +162,16 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-STU-18 | `EP-STU-11..13` | A file key from `EP-FILE-01` | Add a document; list; delete; list | Listed; then not listed with `deleted_at` set; the object is still in the bucket |
 | T-STU-19 | `EP-STU-14`, `EP-STU-15` | A02 | Read history and messages | Audit rows with A02's `student_id`, newest first; A02's outbox rows |
 | T-STU-20 | `EP-DASH-04` | Seed | Search `ra`, `PLK-00002`, `98470`, an application number, and a single character | Matching students, at most 8; `400 VALIDATION` for one character |
+| T-STU-21 | BR-STU-02, BR-STU-05, D-090 | Settings with the three fees for `LMV` (9,500, 7,000, 3,500) and `RENEWAL` (Learning + Licence and Learning 0) | `EP-STU-02` for each type with `LMV`; for `learning_licence` and `learning` with `RENEWAL`; with a `total_fee_paise` in the body | Fees 9,500, 7,000 and 3,500; classes 25 × 4 for the first two and none for Licence Only; both `RENEWAL` calls `400 VALIDATION` on `licence_class`; the extra `total_fee_paise` key is refused by the strict schema |
+| T-STU-22 | BR-STU-09, D-090 | A02 (`learning_licence`, 12 classes); A01 (0 classes); A05 (`licence_only`, with a pass date and a test date) | PATCH `category`: A02 to `licence_only`; A01 to `licence_only`; A01 to `learning`; A05 to `learning_licence`; A05 to `learning` | `HAS_CLASSES` for A02; A01 loses its classes and instructor, then gains the default 25 × 4; A05 gains 25 classes and keeps its stage, pass date and test date; moving A05 to `learning` sets `enrolled`, clears the pass date and the test date and takes it out of any group; each change is audited as `student.category_change` |
+| T-STU-23 | BR-FEE-18, D-095 | A01 (fee 10,000, paid 0); A02 (fee 10,000, paid 5,000) | `EP-STU-17` on A01 with 1,000 and reason `Family`; with 1,000 and no reason; with 20,000; on A02 with 6,000; on A01 with 0 | The first: `discount_paise` 1,000, `total_fee_paise` 9,000, `balance_paise` 9,000, audit `student.discount` with before and after; no reason `400 VALIDATION`; above the standard fee (9,500) `400 VALIDATION`; A02 would fall to 4,000, below `paid_paise`: `422 FEE_BELOW_PAID`; 0 clears the discount and the reason and the fee is 10,000 again; no WhatsApp row is queued by any call |
+| T-STU-24 | BR-STU-05, BR-FEE-18, BR-STU-06 | `LMV`, Learning + Licence | `EP-STU-02` with `discount_paise` 500 and a reason; with 500 and no reason; with a first payment of 9,100 | Fee 9,000 and balance 9,000, the audit row names the discount; `400 VALIDATION`; `422 AMOUNT_EXCEEDS_BALANCE` |
+| T-STU-25 | BR-STU-15, BR-STU-16, D-091 | The seed with A13 to A16 | `EP-STU-01` with no `past`; with `past=yes`; with `past=all`; `EP-STU-16`; `EP-STU-01` with `past=yes` and, one at a time, `instructor_id=<Arun>`, `instructor_id=none`, `q=KL1020260001234`, `licence_from=2026-09-01&licence_to=2026-12-31`, `gender=female`, `category=learning` | The default list holds neither A14, A15 nor A16; `past=yes` holds exactly those three; `past=all` holds all; the folders are Arun 2 and no instructor 1, total 3; the six filters give A14 and A16, A15, A14, A14, A15, A16 |
+| T-STU-26 | BR-STU-15, BR-CLS-11 | A16 (past); A14 (past) | `EP-CLS-03` on A16 with 2 extra classes; PATCH A14 `stage` to `test_passed` | A16 and A14 are current again (`past` false) and appear in the default list |
+| T-STU-27 | BR-STU-12, D-091 | A03; A06 | PATCH A03 `stage` `licence_issued` with a `licence_no` of 31 characters; with 30 characters and `licence_issued_on` tomorrow; with 30 characters and a valid date; then only `licence_no` with a new value; PATCH A06 `stage` `licence_issued` alone | `400 VALIDATION` twice; then saved; the later change is audited; A06 gets `licence_issued_on` today and no number |
+| T-STU-28 | BR-STU-11, BR-STU-12, D-090, D-096 | A13 (`learning`) and A01 | `EP-STU-07` for both; `EP-STU-08` for A13 | A13 is in `skipped` with the reason `no_licence` in both answers; A01 as before; neither call queues any WhatsApp row |
+| T-STU-29 | BR-STU-17, D-092 | Arun; A01 (no pass date) | `EP-STU-18` with `learners_passed` and no `passed_on`; with `passed_on` 2026-12-05; with `test_scheduled` and a `test_date` 10 days after that; again with `confirm` | `400 VALIDATION`; A01 placed in the Boys group as by `EP-STU-07`, stage `learners_passed`; `CONFIRM_REQUIRED` with `TEST_BEFORE_30_DAYS`, then saved; every call audited as `student.stage` with Arun's name |
+| T-STU-30 | BR-STU-19, D-094, BR-FEE-15, BR-FEE-17 | Arun with all three types on; `LMV` fees as T-STU-21 | `EP-STU-19` for a Learning + Licence student with a payment of 2,000 in cash; for a Licence Only student with none; with a payment of 10,000; with a `bank` payment; a duplicate number without and with `confirm` | The first: `enrol_date` today, the standard fee 9,500, no discount, instructor Arun, balance 7,500, a receipt, a payment with `collected_by` Arun that is listed by `EP-PAY-10`, the welcome message queued; the second has no instructor and is not in Arun's list; `AMOUNT_EXCEEDS_BALANCE`; `400 VALIDATION`; `CONFIRM_REQUIRED` with `DUPLICATE_PHONE`, then saved; no answer has `total_fee_paise` |
 
 ### 5.2 Classes
 
@@ -169,6 +191,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-CLS-12 | `03` §6 | Five Learning students | 200 random valid complete, reduce and correct calls | For each student `completed_classes` equals `SUM(delta)`; the nightly query returns no row |
 | T-CLS-13 | `EP-CLS-01` | A02 | Read | Entries newest first, each with `count_after` |
 | T-CLS-14 | BR-CLS-11, BR-WA-62 (D-073) | A04 (LMV, extra class fee ₹500, 25/25, fee 9,500, paid 4,000) | Staff adds 2 with no fee given; Arun adds 1; staff adds 1 with `fee_per_class_paise` 0; staff adds 21; after raising the total to 95 with BR-CLS-06, staff adds 6; staff adds 1 for A05 | Total 27, fee 10,500, balance 6,500, one `student.extra_classes` audit row and one `extra_classes` outbox row with key `extra:{uid}`; then 28 and 11,000; then 29 and 11,000; `400 VALIDATION`; `422 CLASS_COUNT_OUT_OF_RANGE`; `422 NOT_A_LEARNING_STUDENT` |
+| T-CLS-15 | BR-CLS-01, BR-STU-15, D-090 | A13 (`learning`, 0/25), A05 (`licence_only`) | `EP-CLS-02` `complete` on A13 25 times, then on A05; `EP-CLS-03` on A13 with 1 | The 25th call has `completed_course` true and A13 becomes a past student; A05 `422 NOT_A_LEARNING_STUDENT`; the extra class makes A13 current again with 26 classes and a fee higher by the licence class's extra class fee |
 
 ### 5.3 Fees
 
@@ -200,6 +223,8 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-FEE-24 | BR-FEE-17 | The two collections of T-FEE-22 and 1,000 in cash from A04 | `EP-PAY-10`; `EP-PAY-11` with the two cash payments; `EP-PAY-10` again; `EP-PAY-11` again with one of them and a new key; a new cash collection, cancelled, then `EP-PAY-10` | Arun ₹3,000, 2 receipts (the UPI one is not listed); a hand-over of ₹3,000 with a `cash.handover` audit row; an empty list, and both payments show `handed_over_on`; `409 WRONG_STATUS`; the cancelled one is not listed |
 | T-FEE-25 | BR-FEE-16, `12` §8 | No QR in either branch | `EP-SET-03` as Arun; staff uploads a PNG with `purpose: payment_qr` and saves `payment_qr`; `EP-SET-03` as Arun; `EP-SET-03` as `staff.b@test`; a PDF with `purpose: payment_qr`; `payment_qr` saved as `{ file_key: null }`, then `EP-SET-03` | `404 NOT_FOUND`; saved; the picture; `404 NOT_FOUND` (branch2 has none); `422 FILE_TYPE`; `404 NOT_FOUND` |
 | T-FEE-26 | `03` §3.4, BR-GEN-03 | A hand-over and its payments | By direct SQL: change a payment's `collected_by_staff_id`; update or delete a `cash_handovers` or `cash_handover_items` row; add an item for a UPI payment, a cancelled payment or another instructor's cash payment; insert a payment with `collected_by_staff_id` and method `bank` | Each is refused by its trigger or `CHECK` |
+| T-FEE-27 | BR-FEE-18, BR-CLS-11, BR-STU-08 | A13 (discount 500, fee 6,500) | `EP-CLS-03` with 2 extra classes; then PATCH `total_fee_paise` with a reason | `discount_paise` stays 500 after both; the fee moves by the classes' fee and by the corrected amount; the audit rows show the fee before and after |
+| T-FEE-28 | BR-FEE-15, BR-STU-18, BR-STU-19 | Arun with `can_collect_fees` off and all add-student switches on | `EP-PAY-09` for A02; `EP-STU-19` with a cash payment | `403 FORBIDDEN` for the first and no row; the second saves the student and the payment (the payment with a new student does not need the switch) |
 
 ### 5.4 Groups
 
@@ -216,8 +241,13 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-GRP-09 | BR-GRP-07 | The December batch only | Mark a student passed on 2027-01-02; add a student by hand on 2027-01-02 | `unplaced` `no_group`; added |
 | T-GRP-10 | BR-GRP-08 | Three passed students with no group and pass dates in January | Create the January batch; then `EP-GRP-08` for each group | `placed` 3 and no invite row; then 3 invite rows |
 | T-GRP-11 | BR-GRP-09 | A `ready` group; a `pending` group; an archived group | Rename each of the first two; move dates onto another batch; mark a student passed inside the archived group's period | `422 GROUP_NAME_LOCKED` for `ready`, saved for `pending`; `409 GROUP_PERIOD_OVERLAP`; `unplaced` `no_group` |
-| T-GRP-12 | `EP-GRP-01`, `EP-GRP-03` | Seed plus A08 passed | List; read one | `member_count`, `invited_count` and `unplaced` are right; members listed with `source` and `invite_sent_at` |
+| T-GRP-12 | `EP-GRP-01`, `EP-GRP-03` | Seed plus A08 passed | List; read one | `member_count`, `invited_count`, `waiting_count` and `unplaced` are right; members listed with `source` and `invite_sent_at` |
 | T-GRP-13 | BR-WA-51 | `first_member_phone` empty, then set | Create two batches | Job `target` is empty the first time and the phone the second time; `body` is the group name |
+| T-GRP-14 | BR-GRP-03, BR-GRP-04, D-096 | The Boys group `ready`; A01 | `EP-STU-07` for A01; `EP-GRP-05` adding A08 with the gender mismatch confirmed; `EP-GRP-02` for the January batch of T-GRP-10 | No outbox row is created by any of the three; the new members have `wa_added_at` null and `invite_sent_at` null; `waiting_count` counts them; the January answer gives only the number placed |
+| T-GRP-15 | BR-GRP-11, D-096 | The seed plus A01 placed in the Boys group (To add) | `EP-GRP-09` with `added: true` for A01; again; with `added: false`; for A07, who is not a member | `wa_added_at` set once (a repeat keeps the first time), then cleared; `400 VALIDATION` for the non-member; one `group.members_marked` audit row for each successful call, with the count; `waiting_count` follows |
+| T-GRP-16 | BR-GRP-06, BR-WA-46, D-096 | A `ready` group with A01 and A02 To add; a `pending` group | `EP-GRP-08` for A01 with `dry_run` true, then false, then false again; for the `pending` group; with an empty `student_ids` | The count first and nothing queued; one `group_invite` row and `invite_sent_at` set; the repeat skipped `already_today`; `GROUP_NOT_READY`; `400 VALIDATION` |
+| T-GRP-17 | BR-GRP-05, D-096 | A02 in the Boys group, marked added; a second Boys group | `EP-GRP-05` adding A02 to the second group | A02 is a member of the second group only, To add again (`wa_added_at` and `invite_sent_at` cleared) |
+| T-GRP-18 | BR-GRP-11, `packages/shared` | Members whose names contain accents, commas and a very long name | `vcardFor(group, members)` | A vCard 3.0 text with `BEGIN:VCARD`, `VERSION:3.0`, `FN` = the group name, a space and the student name, `TEL;TYPE=CELL:+91` and the 10 digits, `END:VCARD`, one card for each member, `CRLF` line ends, commas, semicolons and backslashes escaped; the same input gives the same text |
 
 ### 5.5 Road Safety Class
 
@@ -282,11 +312,13 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-DSH-04 | BR-DSH-04 | Arun marked 2 classes today | `EP-DASH-02` | `students` 6 (A01, A02, A03, A04, A10, A12), `marked_today` 2, `almost_done` 2 (A03 and A04) |
 | T-DSH-05 | BR-DSH-05 | Both branches; one cancelled payment of 2,000 this month | `EP-ADM-07` | Per-branch figures equal each branch's own dashboard; combined = their sum; `voids` = 1 and 200000; senders listed with today's usage |
 | T-DSH-06 | BR-DSH-06, BR-WA-61 | A student whose `paid_paise` was changed by direct SQL; idempotency keys 49 hours old; send counts 61 days old; an expired session | Scheduler at 03:00 IST | A `reconcile.mismatch` audit row and the value left as it is; the old rows deleted; `reconcile.last_run` set |
-| T-DSH-07 | BR-DSH-07 | One condition at a time | `EP-DASH-03` as staff and as owner | Each of the 13 codes appears under its condition and not otherwise; `RECONCILE_MISMATCH` only for the owner |
+| T-DSH-07 | BR-DSH-07 | One condition at a time | `EP-DASH-03` as staff and as owner | Each of the 14 codes appears under its condition and not otherwise; `RECONCILE_MISMATCH` only for the owner |
 | T-DSH-08 | BR-GEN-01 | Clock `2026-12-20T19:00:00Z`; then `2026-12-31T19:00:00Z` | Record a payment with no date; read month figures | `paid_on` 2026-12-21; the second payment counts in January 2027 |
 | T-DSH-09 | `EP-REP-01` | Seed plus month rows | Call each of the 11 kinds | Each returns `columns`, `rows`, `totals`; `income-statement` net equals the dashboard; `voids` shows who and why; `petrol` gives cost per km when two readings exist |
 | T-DSH-10 | `EP-SET-01`, `EP-SET-02` | — | Replace `class_defaults`; send a wrong shape | Saved with before and after in a `settings.update` row; `400 VALIDATION` |
 | T-DSH-11 | `EP-AUD-01` | — | Owner filters by action and date; staff calls it | Matching rows; `403 FORBIDDEN` |
+| T-DSH-12 | BR-DSH-07, BR-GRP-04 | The seed (A04 To add) | `EP-DASH-03` as staff; mark A04 added with `EP-GRP-09`; `EP-DASH-03` again | An alert `GROUP_TO_ADD` with count 1 and the link `/b/pulikkal/groups`; the alert is gone the second time |
+| T-DSH-13 | BR-DSH-02, BR-STU-15 | The seed | `EP-DASH-01` | `students_active` counts current students only (A14, A15 and A16 are left out); `students_learning_licence`, `students_learning` and `students_licence_only` add up to it |
 
 ## 6. WhatsApp cases
 
@@ -324,6 +356,8 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-WA-28 | BR-WA-60 | Stale leases, expired rows, due reminders | Run the scheduler twice with the same clock | The first run does all four steps in order; the second changes nothing |
 | T-WA-29 | `EP-WA-01`, `EP-WA-06` | Mixed rows | Read status; list with `status=failed` and with a student filter | Sender figures and queue counts are right; the list matches the filter, newest first |
 | T-WA-30 | BR-WA-62, BR-WA-22 (D-073) | A04; A10 (`wa_blocked`) | Staff adds 1 extra class to A04 at the default fee; then 1 at ₹0; then 1 to A10 | The first body has the count, ₹500 and the new totals; the second has no fee line; A10 gets no outbox row and the answer's `message` is `blocked` |
+| T-WA-31 | BR-WA-07, D-097 | `staff.b@test` (branch2 has no sender); `staff.a@test` (sender connected) | `EP-WA-14`; `EP-WA-13` with `qr` as `staff.b@test`; `EP-WA-14` again; `EP-WA-13` as `staff.a@test` | `status` `none`; a sender "Branch 2 number" with the default limits is created and given to branch2 and the answer has `status` `pairing` with a `qr_payload`; the second read shows the QR; `409 WRONG_STATUS` for the connected sender; one `sender.link` audit row with the staff member's name in the central log |
+| T-WA-32 | BR-WA-07, S9 | `instructor.a@test`; `staff.a@test` | `EP-WA-13` and `EP-WA-14` as the instructor; `EP-ADM-13` and `EP-ADM-15` as staff | `403 FORBIDDEN` every time: an instructor never links, and staff never change limits or log a number out |
 
 ### 6.2 Safety limits
 
@@ -455,6 +489,7 @@ Extra things to look for on each screen:
 | `SCR-DASH` | SA ST | No figure is cut at 360 px; gauge and charts stay inside their cards; "tests soon" as cards on a phone |
 | `SCR-DASH-INSTRUCTOR`, `SCR-MY-STUDENTS` | IN | One student card per row at 360 px; +1 at least 48 px tall; the count is readable from arm's length; the −1 reason sheet works with the keyboard open |
 | `SCR-STUDENTS` | SA ST | Filters never overflow; the bulk-action bar does not cover the last row; the code stays visible beside a long name |
+| `SCR-PAST-STUDENTS` | SA ST | The folder cards scroll inside their own bar; filters never overflow; the licence number and the licence date stay visible beside a long name |
 | `SCR-STUDENT-FORM` | SA ST | One column on a phone; the duplicate-phone dialog is readable; Save reachable with the keyboard open |
 | `SCR-BULK-IMPORT` | SA ST | Column mapping usable at 360 px; the preview's cards scroll inside their box; progress visible during a chunked import |
 | `SCR-STUDENT-PROFILE` | SA ST | Tabs scroll inside their own bar; header actions collapse into a menu on a phone; ring and fee summary do not overlap |
@@ -462,7 +497,7 @@ Extra things to look for on each screen:
 | `SCR-PAYMENT-FORM` | SA ST | Numeric keypad for the amount; balance shown above the amount; Save visible at 360 × 420 |
 | `SCR-RECEIPT` | SA ST | Fits the screen at 360 px; prints on A5 with no navigation and nothing clipped; CANCELLED is obvious |
 | `SCR-DUES` | SA ST | "Test soon" and "Overdue" marks visible on cards; the bulk-remind dialog shows count and time in full |
-| `SCR-GROUPS`, `SCR-GROUP-DETAIL` | SA ST | The two groups of a period appear together; a long invite link shortens with a copy button; date fields usable at 360 px |
+| `SCR-GROUPS`, `SCR-GROUP-DETAIL` | SA ST | The two groups of a period appear together; a long invite link shortens with a copy button; date fields usable at 360 px; the To-add and In-the-group lists are tabs at 360 px and the selection bar does not cover the last row |
 | `SCR-SAFETY`, `SCR-SAFETY-DETAIL` | SA ST | The student picker scrolls inside the dialog; Present and Absent controls at least 44 px; counts stay in view while the list scrolls |
 | `SCR-MONEY`, `SCR-TXN-FORM` | SA ST | Petrol fields appear only for petrol and fit at 360 px; the bill preview does not push Save off screen; the phone camera opens from the photo field |
 | `SCR-STAFF`, `SCR-STAFF-DETAIL` | SA ST | Payable, paid and pending readable at 360 px; the pay dialog works as a bottom sheet |
@@ -491,12 +526,19 @@ Two phones: one small (about 5 inches, 360 dp wide) and one large (about 6.7 inc
 | 10 | `MOB-CLASS-TAP` | Tap +1; tap −1 with a reason; collect ₹500 in cash; add one extra class | Vibration and ring movement on +1; the count is right on the web app; under 10 seconds from opening the app to a saved class; the collection is listed on the web app under "Cash with instructors"; the extra class raises the total and the fee on the web app |
 | 11 | `MOB-MONEY`, `MOB-TXN-FORM` | Add a petrol expense with a camera photo | Saved; the photo opens on the web app; the uploaded picture is at most 1600 px on its long side |
 | 12 | `MOB-STAFF` | Pay an advance | Pending is right |
-| 13 | `MOB-GROUPS` | Open a group; send invites | Status shown; the count and the time are shown first; members already invited are left out |
+| 13 | `MOB-GROUPS` | Open a group; send the link to one student | Status shown; the count and the time are shown first; a student who was sent a link today is left out |
 | 14 | `MOB-SAFETY` | Mark attendance for a class | Marks appear on the web app |
 | 15 | `MOB-WA-STATUS` | Read the status | Matches `SCR-WA-LOG` |
 | 16 | `MOB-ADMIN-OVERVIEW` | As owner: read both branches; switch branch | Totals match the web overview |
 | 17 | `MOB-MORE` | Turn on "reduce animations"; sign out | Animations stop; sign-out returns to `MOB-LOGIN` and the old session no longer works |
 | 18 | all | Press the system Back button on every screen; rotate is locked | Back goes one step and never leaves a half-saved form without a warning |
+| 19 | `MOB-STUDENT-FORM` | Add a student of each of the three types; give a discount of ₹500 with a reason; type a discount above the standard fee | Learning + Licence is chosen when the form opens; the standard fee is shown and not typed; the fee to pay is the standard fee less the discount; the excess discount is refused under the field |
+| 20 | `MOB-STUDENT-PROFILE` | Give a discount to an existing student; set the stage to Licence issued with a licence number | The fee lines show the discount and who gave it on the web app; the student is found by licence number under Past students |
+| 21 | `MOB-PAST-STUDENTS` | Open the folders; search by licence number; filter by licence date and by type | Counts match the web app; an instructor never sees the screen |
+| 22 | `MOB-CLASS-TAP`, `MOB-ENROL` | As instructor with the switches on: update a student's stage; add a Learning + Licence student with ₹2,000 in cash; then the owner switches "Take fees" and "Add students" off | The stage is saved with the instructor's name; the new student is in the list, the cash is under "Cash with instructors" on the web app; after the switch-off and a refresh the Collect and Add student buttons are gone |
+| 23 | `MOB-STAFF` | As owner: open an instructor and switch the five permissions; as staff open the same card | The owner's switches save and show a toast; staff see On or Off and cannot change them |
+| 24 | `MOB-GROUPS` | Open a group with students waiting; press Save contacts and open the file; add the contacts in WhatsApp; press Mark as added; press Send link for one student | The share sheet offers the file and the phone saves the contacts with the group's name in front of each; the counts move from To add to In the group; one link is queued and a second press on the same day is skipped |
+| 25 | `MOB-WA-STATUS` | With the branch's number logged out, press Connect with a code and enter the code in WhatsApp | The sheet shows the 8-character code, then Connected; a connected number shows no Connect button |
 
 ## 10. End-to-end flows
 
@@ -505,12 +547,12 @@ Each runs at 360, 768 and 1280 px.
 | ID | Flow | Expected |
 |---|---|---|
 | T-E2E-01 | Sign in as staff; open the dashboard; sign out | Dashboard shows; after sign-out any page returns to the login page |
-| T-E2E-02 | Add a Learning student with an initial payment | Profile shows the code, 0/25 and the amount paid; the Messages tab shows the welcome |
+| T-E2E-02 | Add a Learning + Licence student with an initial payment | Profile shows the code, 0/25 and the amount paid; the Messages tab shows the welcome |
 | T-E2E-03 | Record a payment, open the receipt, open the print view | Balance updated; receipt number shown; print view has no navigation |
 | T-E2E-04 | Cancel that payment with a reason | Amount struck through, with a "Cancelled" badge; balance restored |
 | T-E2E-05 | As instructor: open my students, tap +1, then −1 with a reason | Count changes each time; the only amounts on the page are the students' balance lines (D-073) |
 | T-E2E-06 | Bulk import a file of 10 rows with 1 invalid and 1 duplicate | Preview shows 8, 1, 1; after the import 8 new students |
-| T-E2E-07 | Mark two students as passed from the list | The result dialog names their groups; the group page lists both with invites queued |
+| T-E2E-07 | Mark two students as passed from the list | The result dialog names their groups; the group page lists both under To add and nothing was queued |
 | T-E2E-08 | Create a Road Safety Class with a group, mark attendance on its date, create the next class | The absent student is invited to the new class |
 | T-E2E-09 | Add a petrol expense with a bill photo; pay a salary advance | Dashboard expenses rise by the two amounts |
 | T-E2E-10 | As owner: read the overview, switch branch, add a user, switch a user off | Combined totals equal the sum; the switched-off user's next click returns to the login page |
@@ -519,6 +561,9 @@ Each runs at 360, 768 and 1280 px.
 | T-E2E-13 | Run the collections report for the month; export; print | The CSV starts with a byte-order mark and holds the same rows; the print view fits |
 | T-E2E-14 | As owner: edit a template, preview, save; as staff: change class defaults | The preview shows the new wording; a student created afterwards has the new class count |
 | T-E2E-15 | D-073. As instructor: add one extra class to A04 (25/25); collect ₹500 in cash from A02. As staff: open Payments, mark Arun's cash received; open A04's profile | A04 shows 25/26 and the toast names the fee; A02's balance falls by ₹500 and the toast shows the receipt number; Payments shows "Cash with instructors · Arun · ₹500 · 1 receipt", and nothing after "Mark received"; A04's fee is ₹10,000 |
+| T-E2E-16 | D-090, D-091, D-095. As staff: add a student with a discount; set the stage to Licence issued with a licence number; open Past students and search the number | The profile shows the standard fee, the discount and who gave it; the student leaves the Students list and is found under the right instructor's folder by the number |
+| T-E2E-17 | D-093, D-094. As owner: switch on Add students for Arun and off Take fees; as instructor: add a student with cash and open an old student's drawer | The student appears in My students; the cash is listed for the office; no Collect button is shown |
+| T-E2E-18 | D-096. As staff: mark a student as passed; open the group; save the contacts; mark added; send the link to one student | No message was queued until the last step; the counts move from To add to In the group; one invite is queued |
 
 ## 11. Owner acceptance script
 
@@ -598,16 +643,17 @@ Every rule has at least one case.
 | Rules | Cases |
 |---|---|
 | BR-GEN-01 to 07 | T-DSH-08 · T-FEE-05, T-STU-06 · T-FEE-11, T-CLS-11 · T-STU-04, T-CLS-07 · T-VAL-02 · T-STU-10 · T-FEE-18, T-CLS-08 |
-| BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03 · T-STU-03 · T-STU-04 · T-STU-01 · T-STU-05, 06, T-WA-22 · T-STU-07 · T-STU-08 · T-STU-09 · T-STU-10 · T-STU-11, 12 · T-STU-13, 14 · T-STU-15, T-ROLE-03, 04 · T-STU-16, T-WA-15 |
+| BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03, T-STU-21 · T-STU-03 · T-STU-04 · T-STU-01, T-STU-21 · T-STU-05, 06, T-WA-22, T-STU-24 · T-STU-07 · T-STU-08 · T-STU-09, T-STU-22 · T-STU-10 · T-STU-11, 12, T-STU-28 · T-STU-13, 14, T-STU-27 · T-STU-15, T-ROLE-03, 04, T-ROLE-16 · T-STU-16, T-WA-15 |
+| BR-STU-15 to 19 | T-STU-25, 26, T-CLS-15, T-DSH-13 · T-STU-25, T-ROLE-16 · T-STU-29, T-ROLE-17 · T-ROLE-14 · T-STU-30, T-ROLE-15, T-FEE-28 |
 | BR-CLS-01 to 11 | T-CLS-01 to T-CLS-10, in order · T-CLS-14 |
-| BR-FEE-01 to 17 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 · T-FEE-22, 23 · T-FEE-25 · T-FEE-24, 26 |
-| BR-GRP-01 to 10 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05 · T-GRP-06 · T-GRP-07 · T-GRP-08 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 |
+| BR-FEE-01 to 18 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 · T-FEE-22, 23, T-FEE-28 · T-FEE-25 · T-FEE-24, 26 · T-STU-23, 24, T-FEE-27 |
+| BR-GRP-01 to 11 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05, T-GRP-14 · T-GRP-06, T-GRP-14 · T-GRP-07, T-GRP-17 · T-GRP-08, T-GRP-16 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 · T-GRP-15, T-GRP-18 |
 | BR-SAF-01 to 09 | T-SAF-01 · T-SAF-02 · T-SAF-03 · T-SAF-06 · T-SAF-07 · T-SAF-08 · T-SAF-09 · T-SAF-10 · T-SAF-11 |
 | BR-TXN-01 to 07 | T-TXN-01 to T-TXN-07, in order |
 | BR-SAL-01 to 06 | T-SAL-01 to T-SAL-06, in order |
 | BR-IMP-01 to 09 | T-IMP-01 · T-IMP-01 · T-IMP-02 · T-IMP-03, 09 · T-IMP-03 · T-IMP-04 · T-IMP-05, 06 · T-IMP-07 · T-IMP-08 |
-| BR-DSH-01 to 07 | T-DSH-01 to T-DSH-07, in order |
-| BR-WA-01 to 06 | T-WA-01 · T-WA-02 · T-WA-03 · T-WA-01 · T-WA-04 · T-WA-05 |
+| BR-DSH-01 to 07 | T-DSH-01 to T-DSH-07, in order · T-DSH-12, 13 |
+| BR-WA-01 to 07 | T-WA-01 · T-WA-02 · T-WA-03 · T-WA-01 · T-WA-04 · T-WA-05 · T-WA-31, 32 |
 | BR-WA-10 to 19 | T-WA-06 to T-WA-15, in order |
 | BR-WA-20 to 26 | T-WA-16 · T-WA-16, 21 · T-WA-17 · T-WA-18 · T-WA-19 · T-WA-20 · T-WA-21 |
 | BR-WA-30 to 39 | T-WA-LIM-01 · T-WA-LIM-02, 03 · T-WA-LIM-04 · T-WA-LIM-10 · T-WA-LIM-05 · T-WA-LIM-06 · T-WA-LIM-07 · T-WA-LIM-08 · T-WA-LIM-09 · T-WA-LIM-12 |

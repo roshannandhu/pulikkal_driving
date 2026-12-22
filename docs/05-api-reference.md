@@ -35,7 +35,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 400 | `BRANCH_REQUIRED` | Super Admin called a branch route without a valid `X-Branch` |
 | 401 | `UNAUTHENTICATED` | No session, or it is expired or revoked |
 | 401 | `GOOGLE_TOKEN_INVALID` | Google ID token failed verification |
-| 403 | `FORBIDDEN` | The role may not use this endpoint, or the record is outside the user's reach (an instructor and another instructor's student) |
+| 403 | `FORBIDDEN` | The role may not use this endpoint, the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
 | 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
 | 403 | `NOT_REGISTERED` | Google email is not in `users` |
 | 403 | `USER_INACTIVE` | The user is switched off |
@@ -81,6 +81,8 @@ type User = { id: number; email: string; name: string; role: Role; branch_slug: 
               staff_id: number | null; picture_url: string | null; active: boolean; last_login_at: string | null }
 type BranchRef = { id: number; slug: string; name: string; code_prefix: string }
 
+type StudentCategory = 'learning_licence' | 'learning' | 'licence_only'   // the student's type (D-090)
+
 type StudentMoney = { total_fee_paise: number; paid_paise: number; balance_paise: number;
                       payment_status: 'no_fee' | 'paid' | 'partial' | 'pending' }
 type ClassProgress = { total_classes: number; hours_per_class: number; completed_classes: number;
@@ -88,26 +90,31 @@ type ClassProgress = { total_classes: number; hours_per_class: number; completed
 
 // Staff and Super Admin
 type Student = {
-  id: number; code: string; category: 'licence_only' | 'learning'; name: string; whatsapp: string;
+  id: number; code: string; category: StudentCategory; name: string; whatsapp: string;
   alt_phone: string | null; gender: 'male' | 'female' | null; dob: string | null; address: string | null;
   licence_class: string; licence_app_no: string | null; stage: string; enrol_date: string;
   learners_passed_on: string | null; test_date: string | null; instructor: Ref | null;
+  licence_no: string | null; licence_issued_on: string | null;                 // D-091
   money: StudentMoney; classes: ClassProgress | null;        // classes is null for licence_only
+  discount_paise: number; discount_reason: string | null;    // BR-FEE-18; money.total_fee_paise is the fee after it
+  past: boolean;                                             // BR-STU-15, computed
   wa_blocked: boolean; wa_invalid: boolean; notes: string | null;
   status: 'active' | 'archived'; archived_at: string | null; archived_reason: string | null;
   group: Ref | null;
   safety: { state: 'attended' | 'invited' | 'none'; date: string | null };   // BR-SAF-08
   created_at: string; created_by_name: string }
 
-// Instructor (BR-STU-13). No notes, group or safety. Money only as the balance and the fee of one
-// extra class of the student's licence class (D-073).
-type StudentLite = { id: number; code: string; name: string; whatsapp: string; alt_phone: string | null;
+// Instructor (BR-STU-13). No notes, group, safety or discount. Money only as the balance and the fee of
+// one extra class of the student's licence class (D-073).
+type StudentLite = { id: number; code: string; category: StudentCategory; name: string; whatsapp: string;
+                     alt_phone: string | null;
                      gender: 'male' | 'female' | null; licence_class: string; stage: string;
                      test_date: string | null; classes: ClassProgress;
                      balance_paise: number; extra_class_fee_paise: number }
 
 type StudentRow = Pick<Student, 'id'|'code'|'category'|'name'|'whatsapp'|'gender'|'licence_class'|'stage'|'test_date'
-                               |'instructor'|'money'|'classes'|'wa_invalid'|'wa_blocked'|'status'|'enrol_date'>
+                               |'instructor'|'money'|'classes'|'wa_invalid'|'wa_blocked'|'status'|'enrol_date'
+                               |'licence_no'|'licence_issued_on'|'past'>
 
 type Payment = { id: number; kind: 'payment' | 'refund'; receipt_no: string; student: StudentRef;
                  amount_paise: number; method: Method; reference: string | null; note: string | null;
@@ -125,9 +132,11 @@ type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'openi
 
 type Group = { id: number; name: string; gender: 'male' | 'female'; start_date: string; end_date: string;
                wa_status: 'pending' | 'creating' | 'ready' | 'failed' | 'manual'; invite_link: string | null;
-               wa_error: string | null; archived: boolean; member_count: number; invited_count: number }
+               wa_error: string | null; archived: boolean; member_count: number; invited_count: number;
+               waiting_count: number }             // members still "To add" (BR-GRP-04)
 type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual'; added_at: string;
-                     added_by_name: string; invite_sent_at: string | null }
+                     added_by_name: string; invite_sent_at: string | null;
+                     wa_added_at: string | null }  // null = "To add" (BR-GRP-11)
 
 type Reminder = { days_before: number; time: string }
 type SafetyClass = { id: number; name: string; class_date: string; start_time: string; place: string | null;
@@ -147,7 +156,10 @@ type Transaction = { id: number; type: 'expense' | 'income'; category: Category;
 
 type Staff = { id: number; name: string; phone: string; designation: string; is_instructor: boolean;
                monthly_salary_paise: number; join_date: string | null; address: string | null; notes: string | null;
-               user_id: number | null; active: boolean }
+               user_id: number | null; active: boolean;
+               permissions: InstructorPermissions }   // BR-STU-18; all off for a staff member who is not an instructor
+type InstructorPermissions = { collect_fees: boolean; add_extra_classes: boolean;
+                               add_students: StudentCategory[] }   // the types whose switch is on
 type SalaryMonth = { month: string; payable_paise: number; paid_paise: number; pending_paise: number;
                      bonus_paise: number; note: string | null; payments: Transaction[] }
 
@@ -169,6 +181,11 @@ type Sender = { id: number; label: string; phone: string | null; status: string;
                 send_from_min: number; send_to_min: number; autopause_failures: number; consecutive_failures: number;
                 paused: boolean; paused_reason: string | null; sent_this_hour: number; sent_today: number;
                 branches: BranchRef[] }
+// What a branch's staff see while linking their branch's number (D-097). `status` is the sender's status,
+// or 'none' when the branch has no sender.
+type LinkState = { status: string; link_method: 'qr' | 'code' | null; qr_payload: string | null;
+                   pairing_code: string | null; link_expires_at: string | null; phone: string | null;
+                   last_error: string | null }
 type Alert = { code: string; level: 'info' | 'warning' | 'danger'; count: number | null; message: string; link: string | null }
 type AuditEntry = { id: number; at: string; actor_name: string; actor_role: string; action: string; entity: string;
                     entity_id: number | null; student: StudentRef | null; summary: string;
@@ -200,7 +217,7 @@ Complete the `.exe` hand-off. **Roles** public.
 **Roles** any signed-in. **204**. Revokes the current session and clears the cookie.
 
 ### EP-AUTH-04 · `GET /api/me`
-**Roles** any signed-in. **200** `{ user: User, branches: BranchRef[] }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise.
+**Roles** any signed-in. **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles.
 
 ### EP-AUTH-05 · `GET /api/public/branches/:slug`
 Login page branding. **Roles** public. **200** `{ slug, name }`. **Errors** `NOT_FOUND`.
@@ -234,7 +251,8 @@ All **Roles** SA.
 ```ts
 type MonthFigures = { fee_income_paise: number; other_income_paise: number; expenses_paise: number; net_paise: number;
                       previous: { fee_income_paise: number; other_income_paise: number; expenses_paise: number; net_paise: number } }
-type NowFigures = { students_active: number; students_licence_only: number; students_learning: number;
+type NowFigures = { students_active: number; students_learning_licence: number; students_learning: number;
+                    students_licence_only: number;   // current students: active and not past (BR-STU-15)
                     outstanding_paise: number; collection_ratio: number;      // 0 to 1
                     classes_this_month: number; salary_pending_paise: number }
 ```
@@ -270,43 +288,43 @@ The response lists every sender in the central database, including ones the gate
 
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
-| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, safety_class, welcome, groups, payment_qr }`; an instructor receives only `profile`, `class_defaults` and `payment_qr` | 03 §3.1 |
+| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, safety_class, welcome, groups, payment_qr }`; an instructor receives only `profile`, `class_defaults` and `payment_qr`, and, when they may add students, `enrol_options: { licence_class: string, label: string, category: StudentCategory, standard_fee_paise: number }[]`: one row for each active licence class and each type whose switch is on, a type with classes being left out where its fee is 0 (BR-STU-19, D-094) | 03 §3.1 |
 | EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after |
 | EP-SET-03 | `GET /api/settings/payment-qr` | SA ST IN | — | the picture of `settings.payment_qr`, `Cache-Control: private, max-age=300` | BR-FEE-16 (D-073). `NOT_FOUND` when none is set. Read only from the resolved branch's bucket |
 | EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests_soon: StudentRow[], activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03 |
 | EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04 |
 | EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07 |
-| EP-DASH-04 | `GET /api/search?q=` | SA ST IN | `q` at least 2 characters | `{ items: { id, code, name, whatsapp, category, status }[] }` max 8 | Matches name (contains), code, phone digits, application number. Instructors: own students only |
+| EP-DASH-04 | `GET /api/search?q=` | SA ST IN | `q` at least 2 characters | `{ items: { id, code, name, whatsapp, category, status, past }[] }` max 8 | Matches name (contains), code, phone digits, application number, licence number. Past students are found too (`past`: BR-STU-15). Instructors: own students of BR-STU-13 only |
 
 ## 8. Students (branch)
 
 ### EP-STU-01 · `GET /api/students`
-**Roles** SA ST IN (an instructor gets `StudentLite[]`, own students only, and may use only `q`).
-**Query** `category` · `status` (`active` default, `archived`, `all`) · `q` · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`).
+**Roles** SA ST IN (an instructor gets `StudentLite[]`, the own students of BR-STU-13 only, and may use only `q`).
+**Query** `category` · `status` (`active` default, `archived`, `all`) · `past` (`no` default, `yes`, `all`; BR-STU-15) · `q` (also matches the licence number) · `licence_class` · `gender` (`male`, `female`) · `enrol_from`, `enrol_to` · `licence_from`, `licence_to` (on `licence_issued_on`) · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`).
 **200** list of `StudentRow`.
 
 ### EP-STU-02 · `POST /api/students` · Idem
 **Roles** SA ST.
-**Body** `{ category, name, whatsapp, gender, licence_class, enrol_date, total_fee_paise, alt_phone?, dob?, address?, licence_app_no?, instructor_staff_id?, notes?, initial_payment?: { amount_paise, method, reference? }, confirm? }`
+**Body** `{ category, name, whatsapp, gender, licence_class, enrol_date, discount_paise?, discount_reason?, alt_phone?, dob?, address?, licence_app_no?, instructor_staff_id?, notes?, initial_payment?: { amount_paise, method, reference? }, confirm? }`. The fee is not sent: the server takes the standard fee of the licence class and type and subtracts the discount (BR-STU-05, D-095).
 **200** `{ student: Student, payment: Payment | null, message: MessageResult }`
 **Errors** `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`; its item's `data` is `{ students: { code, name, category }[] }`, the active students with the same `whatsapp`, BR-STU-04) `AMOUNT_EXCEEDS_BALANCE`.
-**Rules** BR-STU-01..06, BR-WA-40.
+**Rules** BR-STU-01..06, BR-FEE-18, BR-WA-40.
 
 ### EP-STU-03 · `GET /api/students/:id`
 **Roles** SA ST IN (instructor: `StudentLite`, own students; otherwise `FORBIDDEN`). **200** `{ student }`.
 
 ### EP-STU-04 · `PATCH /api/students/:id`
 **Roles** SA ST.
-**Body** any of `name, whatsapp, alt_phone, gender, dob, address, licence_class, licence_app_no, stage, instructor_staff_id, notes, wa_blocked, category, learners_passed_on (null to clear), total_fee_paise + fee_change_reason, total_classes + classes_change_reason, confirm`.
+**Body** any of `name, whatsapp, alt_phone, gender, dob, address, licence_class, licence_app_no, stage, licence_no, licence_issued_on, instructor_staff_id, notes, wa_blocked, category, learners_passed_on (null to clear), total_fee_paise + fee_change_reason, total_classes + classes_change_reason, confirm`.
 **200** `{ student }`.
 **Errors** `FEE_BELOW_PAID` `HAS_CLASSES` `CLASS_COUNT_OUT_OF_RANGE` `STUDENT_ARCHIVED` `CONFIRM_REQUIRED`.
-**Rules** BR-STU-07..09, BR-STU-14, BR-CLS-06.
+**Rules** BR-STU-07..09, BR-STU-12, BR-STU-14, BR-CLS-06. The discount is not set here: EP-STU-17.
 
 | ID | Method and path | Roles | Body | 200 | Rules |
 |---|---|---|---|---|---|
 | EP-STU-05 | `POST /api/students/:id/archive` | SA ST | `{ reason }` | `{ student }` | BR-STU-10 |
 | EP-STU-06 | `POST /api/students/:id/restore` | SA ST | — | `{ student }` | BR-STU-10 |
-| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" }[], invites: Queued }` | BR-STU-11, BR-GRP-03..04, BR-WA-46 |
+| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" \| "no_licence" }[] }` | BR-STU-11, BR-GRP-03, BR-GRP-04. Nothing is queued (D-096) |
 | EP-STU-08 | `POST /api/students/test-date` · Idem | SA ST | `{ student_ids: number[] (1 to 200), test_date: string \| null, confirm? }` | `{ updated: number, skipped: { student: StudentRef, reason: string }[] }` | BR-STU-12 |
 | EP-STU-09 | `POST /api/students/bulk/validate` | SA ST | `{ category, opening: boolean, rows: ImportRow[] (max 200 per call) }` | `{ rows: { row_no, status: "valid"\|"warning"\|"duplicate"\|"invalid", messages: string[], normalised: ImportRow }[], summary: { valid, warning, duplicate, invalid } }` | BR-IMP-03..05. The time estimate for the welcome messages (BR-IMP-08) comes from EP-WA-12 |
 | EP-STU-10 | `POST /api/students/bulk/commit` | SA ST | `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows: ImportRow[] (max 50 per call) }` | `{ imported: number, skipped: { row_no, reason }[], queued: number }` | BR-IMP-06..09. Safe to repeat for the same `import_uid` and rows |
@@ -315,6 +333,10 @@ The response lists every sender in the central database, including ones the gate
 | EP-STU-13 | `DELETE /api/students/:id/documents/:docId` | SA ST | — | 204 | Sets `deleted_at`; the file stays in storage |
 | EP-STU-14 | `GET /api/students/:id/history` | SA ST | `?cursor=` | list of `AuditEntry` | Rows with this `student_id` |
 | EP-STU-15 | `GET /api/students/:id/messages` | SA ST | `?cursor=` | list of `OutboxItem` | |
+| EP-STU-16 | `GET /api/students/past/folders` | SA ST | — | `{ items: { instructor: Ref \| null, count: number }[], total: number }` | BR-STU-16. Past students that are not archived, counted by instructor; `instructor: null` is the folder of students without one. The students of a folder come from EP-STU-01 with `past=yes` and `instructor_id` |
+| EP-STU-17 | `POST /api/students/:id/discount` · Idem | SA ST | `{ discount_paise: number, reason?: string }` | `{ student: Student }` | BR-FEE-18 (D-095). The whole discount of the student; `reason` (5 to 200 characters) is required when it is above 0. `FEE_BELOW_PAID` `STUDENT_ARCHIVED` `VALIDATION` |
+| EP-STU-18 | `POST /api/students/:id/stage` | IN (own students) | `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on?, confirm? }` | `{ student: StudentLite, past: boolean }` | BR-STU-17 (D-092). `passed_on` is required for `learners_passed`. `past` is true when the student has become a past student and left the instructor's lists. `FORBIDDEN` `VALIDATION` `CONFIRM_REQUIRED` (`TEST_BEFORE_30_DAYS`) |
+| EP-STU-19 | `POST /api/students/enrol` · Idem | IN | `{ category, name, whatsapp, gender, licence_class, payment?: { amount_paise, method: "cash" \| "upi", reference? }, confirm? }` | `{ student: { id, code, name, category }, balance_paise: number, receipt: { receipt_no, amount_paise, method } \| null, message: MessageResult }` | BR-STU-19 (D-094). `FORBIDDEN` when the instructor's switch for that type is off. `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`) `AMOUNT_EXCEEDS_BALANCE` |
 
 ```ts
 type ImportRow = { row_no: number; name: string; whatsapp: string; gender?: string; alt_phone?: string;
@@ -340,7 +362,7 @@ Import values arrive as the text found in the file. Money is typed in rupees the
 **Roles** SA ST IN (own students; an instructor may not send `fee_per_class_paise`). D-073.
 **Body** `{ count: number /* 1 to 20 */, fee_per_class_paise?: number /* SA ST only; default: the licence class's extra_class_fee_paise */ }`
 **200** `{ progress: ClassProgress, added_fee_paise: number, balance_paise: number, message: MessageResult }`; SA and ST also get `total_fee_paise: number`, the student's fee after this change, and an instructor's answer has no total (D-073, D-087).
-**Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` (the new total would pass 100) `FORBIDDEN` (another instructor's student, or an instructor sent `fee_per_class_paise`) `VALIDATION`.
+**Errors** `NOT_A_LEARNING_STUDENT` `STUDENT_ARCHIVED` `CLASS_COUNT_OUT_OF_RANGE` (the new total would pass 100) `FORBIDDEN` (another instructor's student, an instructor sent `fee_per_class_paise`, or the instructor's `can_add_extra_classes` is off: BR-STU-18) `VALIDATION`.
 **Rules** BR-CLS-11, BR-WA-62.
 
 ## 10. Payments and dues (branch)
@@ -355,7 +377,7 @@ Import values arrive as the text found in the file. Money is typed in rupees the
 | EP-PAY-06 | `GET /api/dues` | SA ST | `category, group_id, test_within_days, q` | list of `StudentRow & { test_soon: boolean, overdue: boolean, last_reminded_on: string \| null }` plus `totals: { students, outstanding_paise }` | BR-FEE-14 |
 | EP-PAY-07 | `POST /api/students/:id/remind` · Idem | SA ST | — | `{ message: MessageResult \| "already_today" }` | BR-FEE-11, BR-FEE-13, BR-WA-45. `NO_BALANCE` |
 | EP-PAY-08 | `POST /api/dues/remind` · Idem | SA ST | `{ scope: "all" \| "group" \| "students", group_id?, student_ids?, dry_run: boolean }` | `Queued` (with `queued` = 0 on a dry run and `estimate.count` = what would be queued) | BR-FEE-12, BR-FEE-13, BR-WA-45 |
-| EP-PAY-09 | `POST /api/students/:id/collect` · Idem | IN (own students) | `{ amount_paise, method: "cash" \| "upi", reference? }` | `{ receipt_no, amount_paise, method, paid_on, balance_paise, message: MessageResult }` | BR-FEE-15, BR-WA-41 (D-073). `NOT_A_LEARNING_STUDENT`, `FORBIDDEN` for another instructor's student |
+| EP-PAY-09 | `POST /api/students/:id/collect` · Idem | IN (own students) | `{ amount_paise, method: "cash" \| "upi", reference? }` | `{ receipt_no, amount_paise, method, paid_on, balance_paise, message: MessageResult }` | BR-FEE-15, BR-WA-41 (D-073). `NOT_A_LEARNING_STUDENT`; `FORBIDDEN` for another instructor's student, or when the instructor's `can_collect_fees` is off (BR-STU-18) |
 | EP-PAY-10 | `GET /api/cash-with-instructors` | SA ST | — | `{ items: { instructor: Ref, amount_paise, count, payments: Payment[] }[], total_paise }` | BR-FEE-17. An instructor with nothing pending is left out |
 | EP-PAY-11 | `POST /api/cash-handovers` · Idem | SA ST | `{ instructor_staff_id, payment_ids: number[] /* 1 to 200 */, received_on?, note? }` | `{ handover: CashHandover }` | BR-FEE-17. `WRONG_STATUS` when a payment is not cash still with that instructor |
 | EP-PAY-12 | `GET /api/cash-handovers` | SA ST | `instructor_staff_id, from, to` | list of `CashHandover` | BR-FEE-17. Newest first |
@@ -371,11 +393,12 @@ All **Roles** SA ST.
 | EP-GRP-01 | `GET /api/groups` | `?archived=yes\|no (default no)` | `{ items: Group[], unplaced: number }` | Newest period first |
 | EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-50 |
 | EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | |
-| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual` and queues waiting invites. `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
-| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), send_invites: boolean, confirm? }` | `{ added: number, moved: number, invites: Queued }` | BR-GRP-04, BR-GRP-05 |
+| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual`; nothing is queued (D-096). `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
+| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add; nothing is queued (D-096) |
 | EP-GRP-06 | `DELETE /api/groups/:id/members/:studentId` | — | 204 | BR-GRP-05 |
 | EP-GRP-07 | `POST /api/groups/:id/wa-group` | — | `{ group }` | BR-GRP-02. Queues a new `create_group` job. `WA_NO_SENDER` |
-| EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids?: number[], resend: boolean, dry_run: boolean }` | `Queued` | BR-GRP-04, BR-GRP-06, BR-WA-46. Default audience: members with no `invite_sent_at`. `GROUP_NOT_READY` |
+| EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids: number[] (1 to 200), dry_run: boolean }` | `Queued` | BR-GRP-06, BR-WA-46 ("Send link", D-096). Only the members named; one who was sent a link today is skipped (`already_today`). `GROUP_NOT_READY` |
+| EP-GRP-09 | `POST /api/groups/:id/members/mark-added` | `{ student_ids: number[] (1 to 200), added: boolean }` | `{ group: Group, members: GroupMember[] }` | BR-GRP-11 (D-096). Sets `wa_added_at` to now, or clears it, for those members |
 
 ## 12. Road Safety Class (branch)
 
@@ -418,7 +441,7 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 | EP-STF-01 | `GET /api/staff` | `?active=&instructors=1` | `{ items: (Staff & { students_assigned: number })[] }` | |
 | EP-STF-02 | `POST /api/staff` | `{ name, phone, designation, is_instructor, monthly_salary_paise, join_date?, address?, notes? }` | `Staff` | BR-STU-03 for the phone |
 | EP-STF-03 | `GET /api/staff/:id` | — | `{ staff: Staff, login: { email, role, active } \| null }` | `login` is looked up in the central database |
-| EP-STF-04 | `PATCH /api/staff/:id` | any EP-STF-02 field, `active` | `Staff` | BR-SAL-06 |
+| EP-STF-04 | `PATCH /api/staff/:id` | any EP-STF-02 field, `active`, `permissions` (any of `collect_fees`, `add_extra_classes`, `add_students`) | `Staff` | BR-SAL-06, BR-STU-18. `permissions` may be sent by the Super Admin only: `FORBIDDEN` for Branch Staff (D-093) |
 | EP-STF-05 | `GET /api/staff/:id/salary?year=YYYY` | — | `{ staff: Staff, months: SalaryMonth[] }` | BR-SAL-01..03, months from joining to next month within the year |
 | EP-STF-06 | `PUT /api/staff/:id/salary/:month` | `{ payable_paise, note }` | `SalaryMonth` | BR-SAL-01. `note` required when payable differs from the monthly salary |
 | EP-STF-07 | `POST /api/staff/:id/salary-payments` · Idem | `{ salary_kind, salary_month, amount_paise, method, txn_date, note?, confirm? }` | `{ transaction: Transaction, month: SalaryMonth }` | BR-SAL-02..05 |
@@ -459,6 +482,9 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 | EP-WA-11 | `POST /api/wa/send-template` · Idem | SA ST | `{ kind: "welcome" \| "group_invite", student_ids?: number[], group_id?: number, dry_run: boolean }` | `Queued` | BR-WA-40, BR-WA-46. One per student per day |
 | EP-WA-12 | `GET /api/wa/estimate?count=` | SA ST | `count` 1 to 5000 | `Estimate` | BR-WA-38. How long that many new messages would take for this branch's sender now. `WA_NO_SENDER` |
 
+| EP-WA-13 | `POST /api/wa/link` | SA ST | `{ method: "qr" \| "code", phone?: string }` | `LinkState` | BR-WA-07 (D-097). Starts linking the sender this branch uses, and creates one for the branch when it has none. `phone` (digits with country code) is required for `code`. `WRONG_STATUS` while the sender is `connected` or `disconnected` |
+| EP-WA-14 | `GET /api/wa/link` | SA ST | — | `LinkState` | Polled every 2 s while the link dialog is open (D-097) |
+
 (`EP-WA-05` is not used. Copying templates between branches is done by the browser with EP-WA-02 and EP-WA-03.)
 
 ## 17. Files and audit (branch)
@@ -471,6 +497,6 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 15 students, 3 classes, 12 payments, 8 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 11 WhatsApp, 3 files and audit: **110 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12).
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 19 students, 3 classes, 12 payments, 9 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **117 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

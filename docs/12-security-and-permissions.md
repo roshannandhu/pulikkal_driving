@@ -4,7 +4,7 @@
 
 1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
 2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
-3. **Least data.** An instructor's responses contain no notes, documents or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073).
+3. **Least data.** An instructor's responses contain no notes, documents or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number.
 4. **Nothing disappears.** Money rows, class rows and audit rows cannot be edited or deleted, by constraint.
 5. **No passwords.** Google sign-in only; only listed, active emails get in.
 6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session.
@@ -19,19 +19,25 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Sign in on `/admin/login`; switch branch | yes | no | no |
 | See both branches' overview | yes | no | no |
 | Manage users, branches | yes | no | no |
-| Link WhatsApp numbers, set limits, pause all | yes | no | no |
+| Link WhatsApp numbers, set limits, pause all, log a number out, choose a branch's number | yes | no | no |
+| Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no |
+| Switch an instructor's permissions on or off (BR-STU-18, D-093) | yes | read only | no |
 | Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
 | Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`) | yes | yes | no |
 | See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes |
 | Students: list, add, edit, archive, import, documents | yes | yes | own students, read only, limited fields |
+| Add a student (BR-STU-19, D-094) | through the student form | through the student form | for each type the Super Admin has switched on for them; the standard fee, no discount |
+| Give or change a discount (BR-FEE-18, D-095) | yes | yes | no |
+| Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no |
+| Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence |
 | Mark learner's test passed, set test date | yes | yes | no |
 | Classes: +1 and −1 | yes | yes | own students |
 | Classes: correction, change total classes | yes | yes | no |
-| Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee |
+| Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee, while `can_add_extra_classes` is on |
 | Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no |
-| Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance |
+| Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) |
 | Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no |
-| Groups and invites | yes | yes | no |
+| Groups: members, contacts file, mark as added, send link | yes | yes | no |
 | Road Safety Class and attendance | yes | yes | no |
 | Expenses, petrol, other income, categories | yes | yes | no |
 | Staff list, salary | yes | yes | no |
@@ -87,6 +93,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
+| S18 | An instructor adds students, takes fees or adds classes without being allowed, or adds a student at a lower fee (D-093, D-094) | Five switches on the staff record, off at first and changed only by the Super Admin (audited); the API checks the switch on every call and answers `FORBIDDEN`; the fee of an instructor's student is always the standard fee and a discount is refused for an instructor; the office sees who added each student | `T-ROLE-14` to `T-ROLE-17` |
 | S17 | An instructor keeps cash taken from a student, records a wrong amount, or adds classes the student did not ask for (D-073) | The student gets a WhatsApp receipt for every collection (BR-WA-41) and a message for every extra class (BR-WA-62); cash stays listed under the instructor until the office marks it received (BR-FEE-17); amount up to the balance, today only, cash or UPI only; the fee per extra class comes from settings; audit rows; the office cancels a wrong entry | `T-FEE-22` to `T-FEE-26`, `T-CLS-14` |
 
 ## 6. Audit log
@@ -97,15 +104,16 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Area | Actions |
 |---|---|
-| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
 | Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
 | Fees | `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` |
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
 | Road Safety | `safety.create` `safety.update` `safety.cancel` `safety.copy` `safety.invitees_add` `safety.invitee_remove` `safety.attendance` |
 | Money | `transaction.create` `transaction.update` `transaction.void` `category.create` `category.update` |
-| Staff | `staff.create` `staff.update` `salary.payable_set` `salary.payment` |
+| Staff | `staff.create` `staff.update` `staff.permissions` `salary.payable_set` `salary.payment` |
 | Settings | `settings.update` `template.update` |
 | WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
+| Groups | `group.members_marked` |
 | Other | `import.commit` `reconcile.mismatch` |
 
 ### 6.2 Actions (central `admin_audit_log`)
@@ -114,7 +122,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 ### 6.3 Visible activity (dashboard "Recent activity", BR-DSH-03)
 
-`student.create` `student.archive` `student.learners_passed` `student.extra_classes` `class.complete` `class.course_completed` `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
+`student.create` `student.archive` `student.learners_passed` `student.stage` `student.discount` `student.extra_classes` `class.complete` `class.course_completed` `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
 
 ### 6.4 What is stored
 
@@ -194,7 +202,7 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 
 1. Is `middleware/branch.ts` still the only file that reads a branch binding?
 2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
-3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise` and the answer of `EP-PAY-09` (D-073)?
+3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise`, the answer of `EP-PAY-09` (D-073) and the standard fees of `enrol_options` (D-094), or any past student, discount or licence number?
 4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items` or `audit_log` other than the void update?
 5. Does any code write `students.paid_paise` or `students.completed_classes`?
 6. Can a business action fail because WhatsApp is unavailable?
@@ -202,4 +210,4 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 8. Do the caps, sending hours and pause switch hold when two pulls arrive at once?
 9. Is any secret present in a client bundle or in the repository?
 10. Do month totals equal the sum of their rows, and do both-branch totals equal the sum of the branches?
-11. Can an instructor record a fee for another instructor's student, above the balance, on another date or by a method other than cash or UPI; add extra classes at a fee they type; or see the cash list or the hand-overs (D-073)?
+11. Can an instructor record a fee for another instructor's student, above the balance, on another date or by a method other than cash or UPI; add extra classes at a fee they type; see the cash list or the hand-overs (D-073); or do any of collecting, adding extra classes or adding a student while its switch is off (D-093)?

@@ -78,9 +78,11 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Branch database | Holds everything about one branch: students, payments, classes, groups, staff, money, messages |
 | Super Admin | The owner. Sees both branches, manages users, WhatsApp numbers, templates and limits |
 | Branch Staff (`staff`) | Office staff of one branch. Everything inside that branch, including money |
-| Instructor | Sees only students assigned to them, marks classes, adds extra classes and records fees they take in cash or by UPI (D-073). No other money screens |
-| Licence Only | Student who uses the school only for the licence process |
-| Learning | Student who also takes driving classes: 25 classes of 4 hours by default |
+| Instructor | Sees only students assigned to them, marks classes and updates their stage (D-092). When the Super Admin has switched it on for that instructor: records fees taken in cash or by UPI, adds extra classes, adds students (D-073, D-093, D-094). No other money screens |
+| Learning + Licence (`learning_licence`) | The usual student: takes driving classes (25 classes of 4 hours by default) and the licence process together (D-090) |
+| Learning (`learning`) | Student who takes classes only, with no licence process through the school |
+| Licence Only (`licence_only`) | Student who uses the school only for the licence process |
+| Past student | A student whose work is finished: licence issued, or all classes done for a Learning student. Kept for good and found by licence number, joining date and instructor (D-091) |
 | Learner's test | The MVD learner's licence test. Students prepare with the MVD LEADS app |
 | Batch period | A start date and end date typed by staff. It produces two WhatsApp groups, one for male and one for female students |
 | Group | One WhatsApp group belonging to a batch period |
@@ -140,6 +142,7 @@ These points could not be confirmed from documentation. Each has a planned fallb
 | V-18 | Whether Expo loads `.env.development` for `expo start` | Put the same line in `.env.local`, which is not committed | `P7-T01` |
 | V-19 | Whether `adb shell wm size`, `adb shell wm density` and `adb shell settings put system font_scale` behave as written on the test phone or emulator | Use two real phones or two emulator profiles, and the phone's own font setting | `P7-T15` |
 | V-20 | Whether `pnpm --filter web` selects the package `@pulikkal/web` (a name given without its scope) | Write the full package name in the scripts and in `AGENTS.md` | `P0-T01` |
+| V-21 | Whether the gateway can read the member list of a WhatsApp group it created (and of a group whose link was pasted), without raising the risk of a ban, so that group members are marked "In the group" without staff (D-096) | Staff press "Mark as added" (BR-GRP-11) | `P5-T17` |
 
 ## 8. Placeholders
 

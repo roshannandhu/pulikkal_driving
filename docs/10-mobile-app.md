@@ -16,7 +16,7 @@ The app is for daily work on a phone: instructors mark classes, staff add studen
 | Payments: record, receipt, share, cancel; dues; reminders | Refunds |
 | Expenses, petrol and other income with photo; cancel an entry | Editing an entry, expense categories |
 | Staff salary: view, pay salary, advance, bonus | Adding or editing staff, changing a month's payable |
-| Groups: list, new batch period, members, send invites, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
+| Groups: list, new batch period, members (to add and in the group), save contacts, mark as added, send link, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
 | Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
 | WhatsApp: status, message log, retry, "Open in WhatsApp" | Announcements, resending templates |
 | Documents: add a photo, view photos | PDF documents, deleting a document |
@@ -41,6 +41,7 @@ iOS is out of scope for the first build (`01`, section 6). Avoid Android-only AP
 | Camera and gallery | `expo-image-picker` | |
 | Image resize | `expo-image-manipulator` | |
 | Receipt PDF and share | `expo-print`, `expo-sharing` | |
+| Contacts file for a group | `expo-file-system` (writes the text file), then `expo-sharing` | Approved by D-098; installed with `expo install` |
 | Request IDs | `expo-crypto` (`randomUUID`) | For `Idempotency-Key` |
 | Date fields | `@react-native-community/datetimepicker` | Native Android date dialog |
 | Fonts | `expo-font` with Barlow Condensed and Inter files in `assets/fonts` | Malayalam uses the phone's system font (verify at build time on a test phone) |
@@ -79,6 +80,7 @@ apps/mobile/
 │   │   ├── students/[id]/edit.tsx           MOB-STUDENT-FORM (edit)
 │   │   ├── students/[id]/pay.tsx            MOB-PAYMENT-FORM
 │   │   ├── students/[id]/classes.tsx        MOB-CLASS-TAP
+│   │   ├── past-students.tsx                MOB-PAST-STUDENTS
 │   │   ├── payments/[id].tsx                MOB-RECEIPT
 │   │   ├── money/new.tsx                    MOB-TXN-FORM
 │   │   ├── staff/index.tsx, staff/[id].tsx  MOB-STAFF
@@ -89,13 +91,14 @@ apps/mobile/
 │       ├── _layout.tsx                      guard: instructor
 │       ├── (tabs)/index.tsx                 MOB-MY-STUDENTS
 │       ├── (tabs)/more.tsx                  MOB-MORE
-│       └── students/[id].tsx                MOB-CLASS-TAP
+│       ├── students/[id].tsx                MOB-CLASS-TAP
+│       └── students/new.tsx                 MOB-ENROL
 └── src/
     ├── api.ts               shared client + token, X-Client, X-Branch, error handling (section 9)
     ├── session.ts           token in secure store, current user, current branch
     ├── ui/                  Button, Card, Field, DateField, Ring, Gauge, Badge, Sheet, Toast, Skeleton, EmptyState, Banner
     ├── motion/              the M- patterns of 08 written with Reanimated
-    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts
+    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts, student-form.ts, contacts-file.ts
 ```
 
 `MOB-CLASS-TAP`, `MOB-MORE` and `MOB-STUDENT-FORM` are single components used from more than one route.
@@ -116,7 +119,7 @@ Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A
 
 | Role | Bottom tabs | Reached from More |
 |---|---|---|
-| `staff` | Home (`MOB-HOME`) · Students (`MOB-STUDENTS`) · Payments (`MOB-DUES`) · Money (`MOB-MONEY`) · More (`MOB-MORE`) | `MOB-STAFF`, `MOB-GROUPS`, `MOB-SAFETY`, `MOB-WA-STATUS` |
+| `staff` | Home (`MOB-HOME`) · Students (`MOB-STUDENTS`) · Payments (`MOB-DUES`) · Money (`MOB-MONEY`) · More (`MOB-MORE`) | `MOB-STAFF`, `MOB-GROUPS`, `MOB-SAFETY`, `MOB-WA-STATUS`, `MOB-PAST-STUDENTS` |
 | `instructor` | My students (`MOB-MY-STUDENTS`) · More (`MOB-MORE`) | — |
 | `super_admin` | Starts on `MOB-ADMIN-OVERVIEW`. Tapping a branch opens the five staff tabs for that branch | As staff, plus "Switch branch" back to the overview |
 
@@ -157,8 +160,8 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-MY-STUDENTS
 - **Purpose** The instructor's list. The most used screen: it must open in under 2 seconds and reach a +1 in two taps. **Roles** instructor.
-- **Data** `EP-DASH-02` (stats and `items: StudentLite[]`). The only money in it is each student's `balance_paise` and `extra_class_fee_paise` (D-073).
-- **Layout** Title "My students" → four small stats (students, marked today, this month, almost done) → search field → list. Row (72 high): ring 44 showing `completed/total`, name (16, weight 600), code and licence class (13, `colors.textMuted`), progress label (BR-CLS-09), "Balance ₹5,000" (13, `colors.red`) when the balance is above 0, chevron. Order: not completed first, then by name.
+- **Data** `EP-DASH-02` (stats and `items: StudentLite[]`). The only money in it is each student's `balance_paise` and `extra_class_fee_paise` (D-073). The instructor's permissions: `instructor` of `EP-AUTH-04` (BR-STU-18).
+- **Layout** Title "My students" with, at the right, the button "Add student" when `add_students` has a type (D-094; opens `MOB-ENROL`) → four small stats (students, marked today, this month, almost done) → search field → list. Row (72 high): ring 44 showing `completed/total`, name (16, weight 600), code and licence class (13, `colors.textMuted`), progress label (BR-CLS-09), "Balance ₹5,000" (13, `colors.red`) when the balance is above 0, chevron. Order: not completed first, then by name.
 - **Actions**
 
 | Action | Does | Feedback |
@@ -170,9 +173,9 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **Motion** `M-list-stagger` on first load; `M-ring-draw` on visible rings.
 
 ### MOB-CLASS-TAP
-- **Purpose** Add or reduce one class for one student; for an instructor also take a fee and add extra classes (D-073). **Roles** instructor (own students), staff, super_admin.
+- **Purpose** Add or reduce one class for one student; for an instructor also update the student's stage (D-092) and, when the owner has switched them on, take a fee and add extra classes (D-073, D-093). **Roles** instructor (own students), staff, super_admin.
 - **Data** `EP-STU-03`, `EP-CLS-01`; the UPI QR: `EP-SET-01` (`payment_qr`) and `EP-SET-03`. The fee per class (D-081): for an instructor, `extra_class_fee_paise` of the `StudentLite` (`EP-STU-03`); for staff and the Super Admin, `extra_class_fee_paise` of the student's licence class in `EP-SET-01` (`licence_classes`). The app never sends `fee_per_class_paise`, so the server uses the licence class's fee (`05` section 9, EP-CLS-03). After a save, every figure shown comes from the answer or from the refetch of the student.
-- **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done"; when the course is completed, "Add extra class" takes its place with the same size and colour → "Reduce by 1" button: 48 high, outline → "Balance ₹5,000" with the "Collect" button (outline, 48 high; instructor only; hidden when the balance is 0) → "Add extra class" button (outline, 48 high; hidden while it stands in the +1 place) → history list (date, kind, who, note, count after).
+- **Layout** Header: name, code, call and WhatsApp icon buttons (44) → ring 200 with "12 / 25" in Barlow Condensed 48 → "48 h done · 13 classes left" → progress label → date choice: chips "Today" and "Yesterday" for an instructor, a date field from the enrolment date to today for staff (BR-CLS-02) → **+1 button**: full width, at least 64 high, `colors.red`, label "+1 class done"; when the course is completed, "Add extra class" takes its place with the same size and colour → "Reduce by 1" button: 48 high, outline → "Balance ₹5,000" with the "Collect" button (outline, 48 high; instructor only; hidden when the balance is 0 or `collect_fees` is off) → "Add extra class" button (outline, 48 high; hidden while it stands in the +1 place, and for an instructor when `add_extra_classes` is off) → "Update progress" button (outline, 48 high; instructor, for a type with a licence) → history list (date, kind, who, note, count after).
 - **Actions**
 
 | Action | Endpoint | Request | Feedback |
@@ -183,15 +186,16 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Answer has `completed_course: true` | — | — | `M-course-complete`, success haptic, banner "Course completed" (BR-CLS-10) |
 | Collect (instructor) | `EP-PAY-09` | `{ amount_paise, method: "cash" \| "upi", reference? }` + one key for the same amount, method and reference, kept until a definite answer, also when the sheet is closed and opened again (D-084) | Sheet "Collect from Rahul": balance, amount (number keypad) with the chip "Full balance", Cash · UPI; with UPI the branch QR picture (240 wide, "Scan to pay") when one is set, nothing when none is set, and an optional UPI reference; button "Save ₹2,000", 56 high. On 200: success haptic, toast "₹2,000 received · receipt PLK-R-000123", the balance updates (BR-FEE-15) |
 | Add extra class | `EP-CLS-03` | `{ count }` + one key for the same count, kept until a definite answer, also when the sheet is closed and opened again (D-084) | Sheet "Extra classes for Rahul": a stepper from 1 to 20 (default 1) and the line "₹500 per class · ₹500 added to the fee · new total 26"; Confirm. On 200: the ring's total updates, toast "1 extra class added" (BR-CLS-11). The fee per class is never typed on Android |
+| Update progress (instructor) | `EP-STU-18` | `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on? }` + one key for the same body, kept until a definite answer (D-084) | Sheet "Progress of Rahul": the seven stages as a list of radio rows (labels of `07` section 8); "Learner's passed" asks "Date passed" (default today), the test stage "Test date" (optional), "Licence issued" "Licence number" (optional) and "Licence issued on" (default today) with the note "Rahul will leave your list." Soft rule `TEST_BEFORE_30_DAYS` → confirm sheet. On 200: toast "Progress saved"; when `past` is true, back to the list |
 | Call / WhatsApp | `tel:` and `https://wa.me/91…` links | — | Opens the phone or WhatsApp |
-- **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. Collect and Add extra class are disabled while offline and while their request is pending. `AMOUNT_EXCEEDS_BALANCE`: refetch the balance and show the server message. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `STUDENT_ARCHIVED`: buttons disabled with a note.
+- **States** +1 is disabled when `completed_classes` = `total_classes`, while a request is pending, and while offline. Reduce is disabled at 0. Collect and Add extra class are disabled while offline and while their request is pending. `AMOUNT_EXCEEDS_BALANCE`: refetch the balance and show the server message. `CLASS_COUNT_OUT_OF_RANGE`: refetch and show the server message. `FORBIDDEN` (student moved to another instructor): back to the list with "This student is no longer assigned to you". `FORBIDDEN` on Collect, Add extra class or Update progress (the switch was turned off): toast "You are not allowed to do this. Ask the office.", `EP-AUTH-04` is read again and the control disappears. `STUDENT_ARCHIVED`: buttons disabled with a note.
 - **Validation** Reason trimmed, 5 to 200 characters. Date limited by the control.
 - **Motion** `M-press` on both buttons; `M-class-tick`; `M-course-complete`; `M-sheet`; `M-toast`.
 
 ### MOB-STUDENTS
 - **Purpose** Find a student. **Roles** staff, super_admin.
-- **Data** `EP-STU-01` with `q`, `category`, `payment`, `instructor_id`, `group_id`, `wa`, `limit=50`, `cursor`.
-- **Layout** Search field → chips: All, Licence Only, Learning, Balance due → list. Row (72): initials avatar 40, name, code and licence class, L-plate badge for Learning, and the black licence-card badge for Licence Only (the licence variant of CMP-LPlate, `07` section 4, `09` Student marker); right side: balance in `colors.red`, or "Paid" in `colors.successText`; Learning rows add a ring 28. Round "+" button (56) bottom right → `MOB-STUDENT-FORM`.
+- **Data** `EP-STU-01` with `q`, `category`, `past=no`, `payment`, `instructor_id`, `group_id`, `wa`, `limit=50`, `cursor`.
+- **Layout** Search field → chips: All, Learning + Licence, Learning, Licence Only, Balance due → list. Row (72): initials avatar 40, name, code and licence class, L-plate badge for the two types with classes, and the black licence-card badge for Licence Only (the licence variant of CMP-LPlate, `07` section 4, `09` Student marker); right side: balance in `colors.red`, or "Paid" in `colors.successText`; rows of a type with classes add a ring 28. Round "+" button (56) bottom right → `MOB-STUDENT-FORM`.
 - **Actions** Search (300 ms after typing stops); chip filters; scroll to load the next page; pull down to refetch; tap → `MOB-STUDENT-PROFILE`.
 - **States** Skeleton rows; "No students yet. Tap + to add the first one."; "No student matches"; error with Retry. A warning dot marks `wa_invalid`.
 - **Motion** `M-list-stagger` on first page only.
@@ -199,17 +203,19 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-STUDENT-PROFILE
 - **Purpose** Everything about one student, and the actions on them. **Roles** staff, super_admin.
 - **Data** `EP-STU-03`; tabs: `EP-PAY-01` with `student_id` and `opening=yes`, `EP-CLS-01`, `EP-STU-11`.
-- **Layout** Header card (name, code, category badge, stage, call and WhatsApp icons) → money card (total fee, paid, balance, status label BR-FEE-08) → for Learning: class card with ring 64 and "Open class counter" → details (licence class, enrolled, learner's test passed on, test date, group, Road Safety status BR-SAF-08, instructor) → tabs Payments · Classes · Documents.
+- **Layout** Header card (name, code, type badge, stage for a type with a licence, "Past" badge, call and WhatsApp icons) → money card (fee to pay, paid, balance, status label BR-FEE-08; with a discount, the lines "Standard fee ₹9,500" and "Discount ₹500 · reason") → for a type with classes: class card with ring 64 and "Open class counter" → details (licence class, enrolled, learner's test passed on, test date, licence number and date when issued, group, Road Safety status BR-SAF-08, instructor) → tabs Payments · Classes · Documents.
 - **Actions**
 
 | Action | Endpoint | Feedback |
 |---|---|---|
 | Record payment | → `MOB-PAYMENT-FORM` | — |
+| Give discount | `EP-STU-17` `{ discount_paise, reason }` (key) | Sheet "Discount for Rahul": "Standard fee ₹9,500", "Paid ₹3,000", the discount (number keypad; 0 removes it), the reason once it is above 0, the line "Fee to pay ₹9,000". Toast "Discount saved". `FEE_BELOW_PAID` → the text of `09` SCR-STUDENT-FORM under the field |
 | Send balance reminder | `EP-PAY-07` (key) | Toast by result: queued, `already_today`, `off`, `no_sender`, `blocked`, `invalid_number`. Hidden when the balance is 0 |
-| Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026, invite queued" or "Passed. No group covers this date" |
+| Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026. Add them in WhatsApp from Groups" or "Passed. No group covers this date" |
 | Set test date | `EP-STU-08` `{ student_ids: [id], test_date }` (key) | Date dialog. Soft rule `TEST_BEFORE_30_DAYS` → confirm sheet |
+| Change stage | `EP-STU-04` `{ stage }`; choosing Licence issued also asks the licence number and date (D-091) | Picker sheet; toast "Stage changed" |
 | Edit details | → `MOB-STUDENT-FORM` (edit) | — |
-| Add document | Choose the kind (photo, ID proof, address proof, learner's licence, medical, other) → camera or gallery → compress (section 7) → `EP-FILE-01` (`purpose: document`) → `EP-STU-12` `{ kind, key, file_name }` | Progress on the tile, then the photo appears |
+| Add document | Choose the kind (photo, ID proof, address proof, learner's licence, driving licence, medical, other) → camera or gallery → compress (section 7) → `EP-FILE-01` (`purpose: document`) → `EP-STU-12` `{ kind, key, file_name }` | Progress on the tile, then the photo appears |
 | Tap a payment | → `MOB-RECEIPT` | — |
 - **States** Skeleton; `NOT_FOUND` → "Student not found" with Back. Archived student: grey banner "Archived", all action buttons hidden. Image documents load from `EP-FILE-02` with the bearer header; PDF documents show "Open on the web app".
 - **Motion** `M-ring-draw`; `M-count-up` on the balance once per load.
@@ -217,17 +223,39 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-STUDENT-FORM
 - **Purpose** Add a student, or edit basic details. **Roles** staff, super_admin.
 - **Data** `EP-SET-01` (`licence_classes`, `class_defaults`), `EP-STF-01?instructors=1`, `EP-STU-02` (add), `EP-STU-04` (edit).
-- **Layout (add)** Step 1: two large cards, "Licence Only" and "Learning". Step 2: name → WhatsApp number (number keypad) → gender (Male / Female) → licence class → enrolment date (default today) → total fee (pre-filled from class and category, editable) → instructor (Learning, optional) → "Amount paid now" with method and reference (optional) → "More details": other phone, date of birth, address, application number, notes. Save button fixed at the bottom, 48 high.
-- **Layout (edit)** Name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes (BR-STU-07). The stage is a picker of the seven stages of `03` section 3.3, labelled as `07` section 8 gives them (Enrolled, Learner's applied, Learner's passed, Test on {test date}, Test failed, Test passed, Licence issued), and the test stage reads "Test on —" when no test date is set; staff may move the stage in either direction (BR-STU-12). Fee, class totals, category and "Do not message" are web only.
+- **Layout (add)** Type first: three radio cards stacked, "Learning + Licence" (chosen when the screen opens, D-090), "Learning" and "Licence Only", then name → WhatsApp number (number keypad) → gender (Male / Female) → licence class → enrolment date (default today) → the line "Standard fee ₹9,500" (not typed, D-095) → "Discount" (optional, from 0 up to the standard fee) with a required reason once it is above 0 → the line "Fee to pay ₹9,000" → instructor (a type with classes, optional) → "Amount paid now" with method and reference (optional) → "More details": other phone, date of birth, address, application number, notes. Save button fixed at the bottom, 48 high.
+- **Layout (edit)** Name, phones, gender, date of birth, address, licence class, application number, stage, instructor, notes (BR-STU-07). The stage is a picker of the seven stages of `03` section 3.3, labelled as `07` section 8 gives them (Enrolled, Learner's applied, Learner's passed, Test on {test date}, Test failed, Test passed, Licence issued), and the test stage reads "Test on —" when no test date is set; staff may move the stage in either direction (BR-STU-12). Fee, class totals, type, discount (the profile has "Give discount") and "Do not message" are web only. With the stage Licence issued, "Licence number" and "Licence issued on" are asked (D-091).
 - **Actions**
 
 | Action | Endpoint | Feedback |
 |---|---|---|
-| Save (add) | `EP-STU-02` (key) | On 200: toast "Student added" plus the message result; go to `MOB-STUDENT-PROFILE` |
+| Save (add) | `EP-STU-02` (key; no fee is sent, with `discount_paise` and `discount_reason` when a discount is given) | On 200: toast "Student added" plus the message result; go to `MOB-STUDENT-PROFILE` |
 | Duplicate number | `EP-STU-02` again with `confirm: ["DUPLICATE_PHONE"]` | Sheet listing the students who share the number (from `error.confirm[0].data`), with "Go back" and "Continue anyway" |
 | Save (edit) | `EP-STU-04` | Toast "Saved"; back to the profile |
-- **Validation** Same Zod schema as the API. Shown under each field: name 2 to 80 characters; phone must be a 10-digit Indian mobile (BR-STU-03); enrolment date not after today; fee 0 or more; amount paid now from ₹1 to the total fee. The upper limit is checked with `exceedsPaise` from `packages/shared` (D-078, D-088); the server's `AMOUNT_EXCEEDS_BALANCE` stays the final check. A Learning student cannot pick a class whose Learning fee is 0 (those classes are hidden). Server `fields` errors are placed on the same fields.
+- **Validation** Same Zod schema as the API. Shown under each field: name 2 to 80 characters; phone must be a 10-digit Indian mobile (BR-STU-03); enrolment date not after today; discount from ₹0 to the standard fee; amount paid now from ₹1 to the fee to pay. The upper limit is checked with `exceedsPaise` from `packages/shared` (D-078, D-088); the server's `AMOUNT_EXCEEDS_BALANCE` stays the final check. A student whose type has classes cannot pick a class whose fee for that type is 0 (those classes are hidden). Server `fields` errors are placed on the same fields.
 - **Motion** `M-press`; `M-sheet`.
+
+### MOB-ENROL
+- **Purpose** An instructor adds a student of a type the owner allows, and records the money taken now (D-094, BR-STU-19). **Roles** instructor, with at least one type in `add_students`.
+- **Data** `EP-SET-01` (`enrol_options`: licence classes, types and standard fees), `EP-STU-19`, the UPI QR as in `MOB-CLASS-TAP`.
+- **Layout** Type (radio rows of the allowed types, in the order Learning + Licence, Learning, Licence Only; the first is chosen) → name → WhatsApp number → gender → licence class (the classes offered for the type) → the line "Fee ₹9,500" → "Amount taken now" (optional, from ₹1 to the fee) → when an amount is typed: Cash · UPI (with the QR picture when one is set) and an optional reference → for Licence Only the note "The office looks after Licence Only students. This student will not be in your list." → "Add student" fixed at the bottom, 56 high.
+- **Actions**
+
+| Action | Endpoint | Feedback |
+|---|---|---|
+| Add student | `EP-STU-19` `{ category, name, whatsapp, gender, licence_class, payment? }` + one key for the same body, kept until a definite answer, also across closing and reopening (D-084) | On 200: success haptic, toast "Rahul added (PLK-00131). Balance ₹6,500." and, with a payment, "Receipt PLK-R-000124"; back to the list |
+| Duplicate number | `EP-STU-19` again with `confirm: ["DUPLICATE_PHONE"]` and a new key | The sheet of `MOB-STUDENT-FORM` |
+- **States** `FORBIDDEN` (the switch was turned off): toast "You are not allowed to do this. Ask the office.", `EP-AUTH-04` is read again and the button disappears. `AMOUNT_EXCEEDS_BALANCE`: the server message.
+- **Validation** The texts of `MOB-STUDENT-FORM`; amount taken now from ₹1 to the fee (`exceedsPaise` of `packages/shared`, D-078).
+- **Motion** `M-press`; `M-sheet`; `M-success-check`.
+
+### MOB-PAST-STUDENTS
+- **Purpose** Find a finished student years later by licence number, joining date, instructor and other filters (BR-STU-16, D-091). **Roles** staff, super_admin. An instructor never sees it.
+- **Data** `EP-STU-16`, `EP-STU-01` with `past=yes`, `q`, `instructor_id`, `category`, `licence_class`, `gender`, `enrol_from`, `enrol_to`, `licence_from`, `licence_to`, `limit=50`, `cursor`.
+- **Layout** Search field ("Name, phone, code or licence number") → folder chips scrolling sideways: All, one for each instructor with its count, No instructor → a "Filters" button with a count badge, opening a sheet (type, licence class, gender, joined from and to, licence issued from and to; "Clear") → list. Row (72): initials avatar 40, name, code, "Licence {licence_no}" or "No licence number", "Issued {date} · Joined {date}", instructor name, the balance in `colors.red` when above 0, chevron. Tapping opens `MOB-STUDENT-PROFILE`.
+- **Actions** Search (300 ms after typing stops); folder chips; filters; scroll to load the next page; pull down to refetch.
+- **States** Skeleton rows; "No past students yet."; "No past student matches"; error with Retry.
+- **Motion** `M-list-stagger` on the first page only.
 
 ### MOB-PAYMENT-FORM
 - **Purpose** Record one payment in under 15 seconds. **Roles** staff, super_admin.
@@ -300,21 +328,23 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-STAFF
 - **Purpose** See and pay salaries. **Roles** staff, super_admin.
 - **Data** `EP-STF-08` (`month`), `EP-STF-05` (one staff member, `year`), `EP-STF-07`.
-- **Layout** Month stepper → totals: payable, paid, pending → rows: name, designation, pending amount. Detail: months of the year with payable, paid, pending, bonus and the payments under each. Button "Pay".
+- **Layout** Month stepper → totals: payable, paid, pending → rows: name, designation, pending amount. Detail: for an instructor, a card "What {name} may do" with five switches (D-093): "Take fees from own students", "Add extra classes", and "Add students" with "Learning + Licence", "Learning", "Licence Only" (the Super Admin changes them with `EP-STF-04`, `permissions`; staff see "On" / "Off"); then months of the year with payable, paid, pending, bonus and the payments under each. Button "Pay".
 - **Actions** Pay: sheet with kind (Salary · Advance · Bonus), month (default current), amount (default the pending amount for Salary), method, date, note → `EP-STF-07` (key). Soft rules `SALARY_EXCEEDS_PAYABLE` and `STAFF_INACTIVE` → confirm sheet.
 - **States** No staff: "Add staff on the web app".
 - **Motion** `M-sheet`; `M-success-check`.
 
 ### MOB-GROUPS
 - **Purpose** Batch periods and their WhatsApp groups. **Roles** staff, super_admin.
-- **Data** `EP-GRP-01`, `EP-GRP-03`, `EP-GRP-02`, `EP-GRP-07`, `EP-GRP-08`.
-- **Layout** Note "Passed, no group: 4" when `unplaced` > 0 (opens `MOB-STUDENTS` filtered `group_id=none`) → groups by period: name, Boys or Girls badge, dates, status chip (Not created, Creating, Ready, Failed, Link pasted), members and invited counts. Detail: members with "Invited 14 Dec 2026" or "Not invited".
+- **Data** `EP-GRP-01`, `EP-GRP-03`, `EP-GRP-02`, `EP-GRP-07`, `EP-GRP-08`, `EP-GRP-09`.
+- **Layout** Note "Passed, no group: 4" when `unplaced` > 0 (opens `MOB-STUDENTS` filtered `group_id=none`) → groups by period: name, Boys or Girls badge, dates, status chip (Not created, Creating, Ready, Failed, Link pasted), "{n} members · {m} to add". Detail (D-096): the line "{m} students are waiting to be added. Save their contacts, add them in WhatsApp, then press Mark as added." → buttons "Save contacts" and "Share link" → two segments, "To add ({m})" and "In the group ({n})" → member rows (60 high) with a checkbox, name, phone and a badge ("To add", "Link sent 14 Dec", "In the group"); ticking rows shows a bar at the bottom: "Mark as added" (primary) and "Send link" for To-add rows, "Mark as not added" for rows in the group.
 - **Actions**
 
 | Action | Endpoint | Feedback |
 |---|---|---|
 | New batch period | `EP-GRP-02` `{ start_date, end_date }` (key) | Sheet with two dates. Toast "2 groups created, 3 students placed". `GROUP_PERIOD_OVERLAP` → message |
-| Send invites | `EP-GRP-08` with `{ resend: false, dry_run: true }`, then with `dry_run: false` | Sheet with count and time estimate, then toast. `GROUP_NOT_READY` → message |
+| Save contacts | none: the file is built on the phone by `contacts-file.ts` from `GroupMember[]` and `vcardFor` of `packages/shared`, written to the cache folder with `expo-file-system` and offered to the share sheet with `expo-sharing` as `{group name} contacts.vcf` (BR-GRP-11, D-098) | Toast "{n} contacts ready. Open the file on this phone to save them." If sharing is unavailable: "This phone cannot open the file. Use the web app." |
+| Mark as added / not added | `EP-GRP-09` `{ student_ids, added }` | Rows move between the segments; toast "{n} marked as added" |
+| Send link | `EP-GRP-08` with `{ student_ids, dry_run: true }`, then with `dry_run: false` | Sheet with count and time estimate, then toast "{queued} links queued". `GROUP_NOT_READY` → message |
 | Share link | Android share sheet with `invite_link` | — |
 | Try again (failed group) | `EP-GRP-07` | Chip becomes "Creating" |
 - **States** Empty: "No batch periods yet". A `Creating` group refetches every 15 seconds while the screen is open.
@@ -330,7 +360,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-WA-STATUS
 - **Purpose** Is WhatsApp working, and what is waiting or failed. **Roles** staff, super_admin.
-- **Data** `EP-WA-01`, `EP-WA-06` (`status`).
+- **Data** `EP-WA-01`, `EP-WA-06` (`status`), and for "Connect with a code" `EP-WA-13`, `EP-WA-14` (D-097).
 - **Layout** Status card: sender label and number, status chip, pause reason, "42 of 150 today", "7 of 30 this hour", sending hours, gateway online or offline → queue counts → segments Waiting · Failed · Expired · Sent → message rows (student, kind, time). Tap: sheet with the full text and actions.
 - **Actions**
 
@@ -340,12 +370,13 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Mark as sent | `EP-WA-09` | After sending by hand |
 | Try again | `EP-WA-07` | `failed`, `expired` |
 | Cancel | `EP-WA-08` | `pending` |
-- **States** No sender: "No WhatsApp number is linked for this branch. The owner links it on the web app."
+| Connect with a code | `EP-WA-13` `{ method: "code", phone }`, then `EP-WA-14` every 2 seconds | Shown while there is no sender or its status is Not linked or Logged out. Sheet: the number in digits with 91 in front; then the 8-character code in large type with the steps "Open WhatsApp on this phone → Linked devices → Link with phone number, and type the code"; when connected the sheet shows "Connected" and closes. `WRONG_STATUS` → "A number is already connected. To change it, ask the owner to log it out." The QR is on the web app: a phone cannot scan its own screen |
+- **States** No sender: "No WhatsApp number is linked for this branch." with "Connect with a code".
 - **Motion** `M-sheet`.
 
 ### MOB-MORE
 - **Purpose** Account and the less-used areas. **Roles** all.
-- **Layout** Profile (name, email, role, branch) → for staff and Super Admin: Staff and salary, Groups, Road Safety Class, WhatsApp → Super Admin only: Switch branch → "Reduce animations" switch → app version → Sign out.
+- **Layout** Profile (name, email, role, branch) → for staff and Super Admin: Staff and salary, Groups, Road Safety Class, Past students, WhatsApp → Super Admin only: Switch branch → "Reduce animations" switch → app version → Sign out.
 - **Actions** Sign out: confirm sheet → `EP-AUTH-03` → `MOB-LOGIN`.
 - **Mock mode** A "Mock controls" group is added (`17`, section 4).
 

@@ -99,7 +99,7 @@ Exported as `controls` (`get()`, `set(values)`, `reset()`). On the web also avai
 
 | Data set | Contents | Used for |
 |---|---|---|
-| `seed` | Exactly the seed of `13` section 2, with settings, categories and templates as `03` section 4 seeds them | End-to-end tests, so the same expectations hold later on the real API |
+| `seed` | Exactly the seed of `13` section 2 (A01 to A16, the instructor permissions), with settings, categories and templates as `03` section 4 seeds them | End-to-end tests, so the same expectations hold later on the real API |
 | `demo` | `seed` plus the rows below | Looking at the app; the responsive check |
 | `empty` | Branches, users, staff with logins, settings, categories and templates only | Empty states |
 

@@ -97,7 +97,11 @@ Goal: staff can add, find, edit, archive and bulk-import students, attach docume
 | [m] 2026-12-21 | P2-T12 | Bulk import screen: SCR-BULK-IMPORT with mapping, preview, chunked commit, opening mode and the welcome tick (the time-estimate line under the tick is wired in P4-T17, when `EP-WA-12` exists) | `web-builder` | `09` SCR-BULK-IMPORT · `04` §8 | `apps/web/src/features/students/` | T-E2E-06 | P2-T06, P2-T07 |
 | [m] 2026-12-21 | P2-T13 | Settings screen: SCR-SETTINGS | `web-builder` | `09` SCR-SETTINGS | `apps/web/src/features/settings/` | The staff part of T-E2E-14 | P2-T02 |
 | [ ] | P2-T14 | Phase 2 suites: every case named in this phase written under its ID, and the end-to-end flows | `qa-tester` | `13` §4, §5.1, §5.7, §6.4, §10 | `apps/api/test/students/`, `e2e/students.spec.ts` | All Phase 2 cases pass; the matrix suites pass with the new routes | P2-T02 to P2-T13 |
-| [ ] | P2-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-2-*.md` | No open `must fix` | P2-T01 to P2-T14 |
+| [ ] | P2-T15 | D-090 to D-097 database: the three student types, `licence_no`, `licence_issued_on`, `discount_paise` and `discount_reason`, the five instructor permission switches on `staff`, `wa_added_at` on `group_members`, the `driving_licence` document kind, the class trigger for the two types with classes, the licence number index; seed rows A13 to A16 and the permission seed | `database-builder` | `03` §3.2, §3.3, §3.6 · `13` §2 | `apps/api/migrations/`, `apps/api/src/db/` | The migration applies to an empty and to a seeded database; the checks refuse a discount without a reason and classes on a Licence Only row | P2-T04 |
+| [ ] | P2-T16 | Student types, standard fee, discount and past students: `EP-STU-01`, `EP-STU-02`, `EP-STU-04` changed, `EP-STU-16`, `EP-STU-17` new (BR-STU-02, 05, 09, 15, 16; BR-FEE-18) | `api-builder` | `04` BR-STU-15, 16, BR-FEE-18 · `05` §8 · `03` §3.3 | `apps/api/src/modules/students/` | T-STU-21 to T-STU-28 · T-DSH-13 | P2-T15, P2-T05 |
+| [m] | P2-T17 | D-090 to D-097 contracts and mock: the shared rule file `student-rules.ts`, `vcard.ts`, the discount helper, schemas and client functions for the changed and new endpoints (EP-STU-16 to 19, EP-GRP-09, EP-WA-13, EP-WA-14), the permission rows, mock routes and the seed rows of `13` §2 | `contracts-builder` | `04` §1, §4 · `05` §3, §8, §11, §14, §16 · `13` §2 | `packages/shared/src/`, `packages/mock-api/src/` | T-MOCK-01 and T-MOCK-02 for the new routes; the rule file has a test; schemas strict | P2-T01, P3-T17 |
+| [m] | P2-T18 | Web screens for the types, the standard fee, the discount, the licence fields and Past students: SCR-STUDENT-FORM, SCR-STUDENTS, SCR-STUDENT-PROFILE, SCR-PAST-STUDENTS, SCR-SETTINGS (third fee), SCR-BULK-IMPORT, SCR-DUES, SCR-DASH, labels | `web-builder` | `09` those screens · `04` BR-STU-15, 16, BR-FEE-18 | `apps/web/src/features/`, `app/router.tsx`, `components/shell/` | T-E2E-16 | P2-T17 |
+| [ ] | P2-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-2-*.md` | No open `must fix` | P2-T01 to P2-T18 |
 
 ## 6. Phase 3 · Classes and fees
 
@@ -127,7 +131,9 @@ Goal: instructors count classes; staff take payments, cancel, refund and print r
 | [ ] | P3-T20 | Extra classes and the branch QR: EP-CLS-03, EP-SET-03, `StudentLite` with `balance_paise` and `extra_class_fee_paise`, `payment_qr` in EP-SET-01 and EP-FILE-01 | `api-builder`, `auth-security-builder` (permission rows) | `04` BR-CLS-11, BR-FEE-16, BR-STU-13 · `05` §7, §9, §17 | `apps/api/src/modules/classes/`, `settings/`, `students/`, `files/` | T-CLS-14 · T-FEE-25 · T-ROLE-04, 10, 13 | P3-T18 |
 | [m] | P3-T21 | Instructor screens for D-073: "Collect" and "Add extra class" on SCR-MY-STUDENTS and SCR-DASH-INSTRUCTOR | `web-builder` | `09` SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR · `04` BR-FEE-15, BR-CLS-11 | `apps/web/src/features/classes/`, `features/dashboard/` | The instructor half of T-E2E-15 · T-E2E-05 | P3-T17, P3-T19, P3-T20 | 2026-12-21 |
 | [m] | P3-T22 | Office screens for D-073: "Add extra classes" on the profile; "Cash with instructors" and "Collected by" on SCR-PAYMENTS; "Cash handed in" on SCR-STAFF-DETAIL; the QR on SCR-PAYMENT-FORM; the extra class fee and the UPI QR card on SCR-SETTINGS | `web-builder` | `09` those screens · `04` BR-CLS-11, BR-FEE-16, 17 | `apps/web/src/features/` (classes, payments, staff, settings) | The office half of T-E2E-15 | P3-T17, P3-T19, P3-T20 | 2026-12-21 |
-| [ ] | P3-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-3-*.md` | No open `must fix` | P3-T01 to P3-T22 |
+| [ ] | P3-T23 | Instructor permissions, stage and enrolment: the five switches in `EP-STF-04` (Super Admin only), `instructor` in `EP-AUTH-04`, the switch checks in `EP-PAY-09` and `EP-CLS-03`, `EP-STU-18`, `EP-STU-19`, `enrol_options` in `EP-SET-01`, the instructor's list without past students | `api-builder`, `auth-security-builder` (the permission checks) | `04` BR-STU-17 to 19 · `05` §4, §7, §8, §14 · `12` §2 | `apps/api/src/modules/` (students, staff, auth) | T-ROLE-14 to 17 · T-STU-29, 30 · T-FEE-28 | P3-T19, P3-T20, P2-T16 |
+| [m] | P3-T24 | Web screens for D-092 to D-094: the permissions card on SCR-STAFF-DETAIL; "Update progress" and "Add student" on SCR-MY-STUDENTS; "Collect" and "Add extra class" shown only when switched on | `web-builder` | `09` SCR-STAFF-DETAIL, SCR-MY-STUDENTS · `04` BR-STU-17 to 19 | `apps/web/src/features/staff/`, `features/classes/` | T-E2E-17 · T-E2E-05 | P2-T17, P3-T21 |
+| [ ] | P3-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-3-*.md` | No open `must fix` | P3-T01 to P3-T24 |
 
 ## 7. Phase 4 · WhatsApp core
 
@@ -156,7 +162,9 @@ Goal: a number is linked, a welcome and every payment message reach a real phone
 | [ ] | P4-T19 | Phase 4 suites | `qa-tester` | `13` §6 | `apps/api/test/wa/`, `e2e/whatsapp.spec.ts` | All Phase 4 cases pass; T-E2E-11 at three widths | P4-T02 to P4-T18 except P4-T10 |
 | [ ] | P4-T20 | Real-phone tests on staging: T-WA-DEV-01 to 05 and 09 to 14, 16 | `qa-tester` with the owner | `13` §7 | `docs/reports/phase-4-qa-tester.md` | Each listed case passes, with the time recorded | P4-T11, P4-T12, P4-T15 to P4-T17 |
 | [ ] | P4-T21 | The `extra_classes` message (BR-WA-62, D-073): seeded body, queued by EP-CLS-03, the owner's reading of the Malayalam text | `whatsapp-automation`, `content-writer` (wording) | `06` §5, §6, BR-WA-62 | `apps/api/src/wa/`, `packages/shared/src/template-defaults.ts` | T-WA-30 | P4-T05, P3-T20 |
-| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T21 |
+| [ ] | P4-T22 | Branch staff link their branch's number: `EP-WA-13`, `EP-WA-14` (creates the sender for a branch that has none, refuses while connected) | `whatsapp-automation`, `auth-security-builder` (the role rows) | `06` BR-WA-07 · `05` §16 · `12` §2 | `apps/api/src/wa/` | T-WA-31, T-WA-32 | P4-T03 |
+| [m] | P4-T23 | "Connect WhatsApp" on SCR-WA-LOG for branch staff, with the link dialog reused | `web-builder` | `09` SCR-WA-LOG, SCR-ADMIN-WA | `apps/web/src/features/whatsapp/`, `features/admin/components/` | The connect step of T-E2E-11 as staff | P2-T17, P4-T15 |
+| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T23 |
 
 ## 8. Phase 5 · Groups, Road Safety Class, reminders
 
@@ -167,7 +175,7 @@ Goal: batch periods create the two WhatsApp groups; passing the learner's test p
 | [x] 2026-12-21 | P5-T01 | Schemas and client functions: groups, Road Safety Class, reminders, announcements | `contracts-builder` | `05` §3, §10 to §12, §16 | `packages/shared/src/schemas/groups.ts`, `safety.ts` | Schemas are strict; types compile | P4-GATE |
 | [ ] | P5-T02 | WhatsApp group creation job (settles V-1 and V-7): the job on batch creation and on `EP-GRP-07`, the first member, the answer that makes a group `ready` or `failed`, the pasted link; in the gateway `createGroup`, the invite code and the group metadata cache | `whatsapp-automation` (API), `gateway-builder` (gateway) | `06` §9, BR-WA-50 to 53 · `04` BR-GRP-02 · `00` §7 (V-1, V-7) | `apps/api/src/wa/`; `apps/wa-gateway/src/baileys-provider.ts` | T-GRP-01, 03, 13 · T-GW-09 · T-WA-DEV-06, whose result is reported to `architect` | P5-T03, P4-T11 |
 | [ ] | P5-T03 | Batch periods and members: `EP-GRP-01` to `EP-GRP-06` | `api-builder` | `04` §4 (BR-GRP-01, 05, 07 to 10) · `05` §11 · `03` §3.6 | `apps/api/src/modules/groups/` | T-GRP-02, 07, 09, 11, 12; the groups and names of T-GRP-01 | P5-T01 |
-| [ ] | P5-T04 | Learner's test passed, placement and invites: `EP-STU-07`, `EP-GRP-08`, `EP-WA-11`, and the queueing of waiting invites when a group becomes `ready` or `manual` | `api-builder` | `04` BR-STU-11, BR-GRP-03, 04, 06, 08 · `06` BR-WA-46 · `05` EP-STU-07, EP-GRP-08, EP-WA-11 | `apps/api/src/modules/students/`, `modules/groups/` | T-STU-11, 12 · T-GRP-04, 05, 06, 08, 10 · T-WA-24, 26 | P5-T03, P5-T02 |
+| [ ] | P5-T04 | Learner's test passed and placement (no invite is queued, D-096): `EP-STU-07`, `EP-GRP-08` for chosen members, `EP-WA-11` | `api-builder` | `04` BR-STU-11, BR-GRP-03, 04, 06, 08 · `06` BR-WA-46 · `05` EP-STU-07, EP-GRP-08, EP-WA-11 | `apps/api/src/modules/students/`, `modules/groups/` | T-STU-11, 12 · T-GRP-04, 05, 06, 08, 10 · T-WA-24, 26 | P5-T03, P5-T02 |
 | [ ] | P5-T05 | Road Safety Class: `EP-SAF-01` to `EP-SAF-10` | `api-builder` | `04` §5 · `05` §12 · `03` §3.7 | `apps/api/src/modules/safety/` | T-SAF-01, 02, 06, 07, 10, 11, 12; the status changes of T-SAF-08, 09 | P5-T01 |
 | [ ] | P5-T06 | Road Safety reminders and notices: scheduler step 4, the change stamp, the changed and cancelled messages | `whatsapp-automation` | `06` BR-WA-47, 48 · `04` BR-SAF-06, 07 | `apps/api/src/wa/scheduler.ts` | T-SAF-03, 04, 05, 08, 09, 13 | P5-T05 |
 | [ ] | P5-T07 | Automatic balance reminders: scheduler step 3 | `whatsapp-automation` | `06` BR-WA-44, §10 · `04` BR-FEE-10, 13 | `apps/api/src/wa/scheduler.ts` | T-FEE-17 · T-ISO-09 | P4-GATE |
@@ -180,7 +188,9 @@ Goal: batch periods create the two WhatsApp groups; passing the learner's test p
 | [m] 2026-12-21 | P5-T14 | Announcement composer on SCR-WA-LOG | `web-builder` | `09` SCR-WA-LOG | `apps/web/src/features/whatsapp/` | A dry run is shown before a send; the group-chat option is offered only for a `ready` group | P5-T09 |
 | [ ] | P5-T15 | Phase 5 suites | `qa-tester` | `13` §5.3 to §5.5, §6.1, §10 | `apps/api/test/groups/`, `test/safety/`, `test/reminders/`, `e2e/groups.spec.ts`, `e2e/safety.spec.ts` | All Phase 5 cases pass, including T-WA-28 in full; T-E2E-07, 08 at three widths | P5-T02 to P5-T14 |
 | [ ] | P5-T16 | Real-phone tests on staging: T-WA-DEV-06, 07, 08, 15 | `qa-tester` with the owner | `13` §7 | `docs/reports/phase-5-qa-tester.md` | Each listed case passes, with the time recorded | P5-T02, P5-T10 to P5-T14 |
-| [ ] | P5-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-5-*.md` | No open `must fix` | P5-T01 to P5-T16 |
+| [ ] | P5-T17 | Groups by hand: no invite is queued by placement or adding, `wa_added_at`, `waiting_count`, `EP-GRP-08` for chosen members, `EP-GRP-09`, the alert `GROUP_TO_ADD`; settles V-21 on the gateway (reading a group's member list) | `api-builder`, `gateway-builder` (V-21) | `04` BR-GRP-04 to 06, 08, 11 · `05` §11 · `06` BR-WA-46, 50, 52 | `apps/api/src/modules/groups/`, `apps/wa-gateway/` | T-GRP-14 to 18 · T-DSH-12 | P5-T03, P5-T04, P2-T15 |
+| [m] | P5-T18 | SCR-GROUP-DETAIL by hand: To add and In the group, "Save contacts", "Mark as added", "Send link", the counts on SCR-GROUPS, the alert text | `web-builder` | `09` SCR-GROUPS, SCR-GROUP-DETAIL · `04` BR-GRP-11 | `apps/web/src/features/groups/` | T-E2E-18 | P2-T17, P5-T10 |
+| [ ] | P5-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-5-*.md` | No open `must fix` | P5-T01 to P5-T18 |
 
 ## 9. Phase 6 · Money, staff, dashboards, reports
 
@@ -228,7 +238,8 @@ All tasks are owned by `mobile-builder` unless a row says otherwise. "Device scr
 | [ ] | P7-T13 | MOB-WA-STATUS and MOB-ADMIN-OVERVIEW | `mobile-builder` | `10` §6 | `apps/mobile/app/` | Device script steps 15 and 16 | P7-T04 |
 | [ ] | P7-T14 | Android build and update channel: an installable APK and an over-the-air update | `devops-release` | `15` §8 · `10` §13 | Build profiles and the APK | The APK installs on both test phones; an update published afterwards reaches the installed app | P7-T05 to P7-T13 |
 | [ ] | P7-T15 | Device tests on a small and a large phone | `qa-tester`, `responsive-checker` | `13` §9 · `10` §12 | `docs/reports/phase-7-qa-tester.md`, `phase-7-responsive-checker.md` | T-UI-18: all 18 steps on both phones | P7-T14 |
-| [ ] | P7-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-7-*.md` | No open `must fix` | P7-T01 to P7-T15 |
+| [m] | P7-T16 | Android screens for D-090 to D-098: the three types, standard fee and discount on MOB-STUDENT-FORM and MOB-STUDENT-PROFILE, MOB-PAST-STUDENTS, MOB-ENROL, progress and gated buttons on MOB-CLASS-TAP, the permission switches on MOB-STAFF, the contacts file, mark added and send link on MOB-GROUPS, "Connect with a code" on MOB-WA-STATUS; `expo-file-system` | `mobile-builder` | `10` those screens · `04` BR-STU-15 to 19, BR-GRP-11 | `apps/mobile/` | Device script steps 19 to 25 | P7-T15, P2-T17 |
+| [ ] | P7-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-7-*.md` | No open `must fix` | P7-T01 to P7-T16 |
 
 ## 11. Phase 8 · Windows app, polish, go-live
 
@@ -303,7 +314,7 @@ The full list with reasons is in `15` section 1. By phase:
 | Before | Needed from the owner |
 |---|---|
 | Phase 1 | Cloudflare account; Google Cloud project; a private GitHub repository; the web address (own domain or the free `workers.dev` one); the second branch's name; the owner's own Google email |
-| Phase 2 ends | Default fee for each licence class; each branch's address and phone as they should print |
+| Phase 2 ends | Default fee for each licence class and each student type (Learning + Licence, Learning, Licence Only); each branch's address and phone as they should print |
 | Phase 4 | The VPS; the WhatsApp SIM or SIMs; a spare number and two test phones for the real-phone tests |
 | Phase 5 | A staff phone number per branch to be the first member of new groups; the usual place and time of the Road Safety Class; the reminder days before a test |
 | Phase 6 | The staff list with monthly salaries; the expense categories actually used; vehicle numbers |
@@ -316,14 +327,14 @@ The full list with reasons is in `15` section 1. By phase:
 |---|---|
 | 0 Repository and tooling | 13 |
 | 1 Foundations | 20 |
-| 2 Students | 14 |
-| 3 Classes and fees | 22 |
-| 4 WhatsApp core | 21 |
-| 5 Groups, Road Safety Class, reminders | 16 |
+| 2 Students | 18 |
+| 3 Classes and fees | 24 |
+| 4 WhatsApp core | 23 |
+| 5 Groups, Road Safety Class, reminders | 18 |
 | 6 Money, staff, dashboards, reports | 15 |
-| 7 Android app | 15 |
+| 7 Android app | 16 |
 | 8 Windows app, polish, go-live | 14 |
-| **Total** | **150 tasks and 9 gates** (143 before D-073 added P3-T17 to P3-T22 and P4-T21) |
+| **Total** | **161 tasks and 9 gates** (143 before D-073 added P3-T17 to P3-T22 and P4-T21; 150 before D-090 to D-098 added P2-T15 to P2-T18, P3-T23, P3-T24, P4-T22, P4-T23, P5-T17, P5-T18 and P7-T16) |
 
 ## 16. Frontend-first track
 
@@ -361,6 +372,7 @@ Rules of the track:
 | F17 | Android: money, staff, groups, Road Safety Class, WhatsApp status, owner overview | P7-T10, P7-T11, P7-T12, P7-T13 | `mobile-builder` | `responsive-checker`, `code-reviewer` | `[m]` |
 | F18 | Whole Android app on two screen sizes, reviews, fixes | P7-T15 | `mobile-builder` for fixes | `responsive-checker`, `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer` | `[m]` |
 | F19 | Summary and hand-over to the backend track | — | `orchestrator`, `architect` | — | `docs/reports/frontend-summary.md` |
+| F20 | Student types, past students, instructor permissions, discount, groups by hand, WhatsApp linked by branch staff (D-090 to D-099): documents, shared rules, mock, web and Android screens | P2-T17, P2-T18, P3-T24, P4-T23, P5-T18, P7-T16 | `orchestrator` builds it in Claude Code (D-099) | `responsive-checker` (one agent, on both apps) | `[m]` |
 
 Notes on single stages:
 

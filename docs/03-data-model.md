@@ -185,7 +185,7 @@ Setting keys and their JSON shapes:
 |---|---|---|
 | `profile` | `{"name":"Pulikkal Motor Driving School","short_name":"Pulikkal","address":"","phone":""}` (`short_name` is used in WhatsApp group names) | staff, super_admin |
 | `class_defaults` | `{"total_classes":25,"hours_per_class":4}` | staff, super_admin |
-| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_licence_only_paise":350000,"fee_learning_paise":950000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. `extra_class_fee_paise` is the fee for one extra class of a Learning student (BR-CLS-11, D-073) | staff, super_admin |
+| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073) | staff, super_admin |
 | `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
 | `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
@@ -194,13 +194,15 @@ Setting keys and their JSON shapes:
 
 Default `licence_classes` (fees are placeholders until the owner gives real ones):
 
-| code | label | Licence Only fee | Learning fee | Extra class fee |
-|---|---|---|---|---|
-| `LMV` | LMV (Car) | ₹3,500 | ₹9,500 | ₹500 |
-| `MCWG` | MCWG (Two-wheeler) | ₹2,800 | ₹6,000 | ₹300 |
-| `LMV_MCWG` | LMV + MCWG | ₹4,500 | ₹10,500 | ₹500 |
-| `HEAVY` | Heavy / Transport | ₹6,500 | ₹14,000 | ₹800 |
-| `RENEWAL` | Renewal | ₹2,200 | not offered (`fee_learning_paise` = 0) | ₹0 (no Learning) |
+| code | label | Learning + Licence fee | Learning fee | Licence Only fee | Extra class fee |
+|---|---|---|---|---|---|
+| `LMV` | LMV (Car) | ₹9,500 | ₹7,000 | ₹3,500 | ₹500 |
+| `MCWG` | MCWG (Two-wheeler) | ₹6,000 | ₹4,000 | ₹2,800 | ₹300 |
+| `LMV_MCWG` | LMV + MCWG | ₹10,500 | ₹8,000 | ₹4,500 | ₹500 |
+| `HEAVY` | Heavy / Transport | ₹14,000 | ₹10,000 | ₹6,500 | ₹800 |
+| `RENEWAL` | Renewal | not offered (0) | not offered (0) | ₹2,200 | ₹0 (no classes) |
+
+The Learning + Licence fee is the fee that was called "Learning fee" before D-090. The Learning fee (classes alone) is a placeholder the owner has not given yet (`14`, section 14).
 
 Rules for setting values (checked by the API when a setting is saved):
 
@@ -234,6 +236,12 @@ CREATE TABLE staff (
   phone                TEXT    NOT NULL,
   designation          TEXT    NOT NULL,                 -- free text: 'Instructor', 'Office staff'
   is_instructor        INTEGER NOT NULL DEFAULT 0 CHECK (is_instructor IN (0,1)),
+  -- Instructor permissions (BR-STU-18, D-093): set by the Super Admin only, 0 until switched on
+  can_collect_fees          INTEGER NOT NULL DEFAULT 0 CHECK (can_collect_fees IN (0,1)),
+  can_add_extra_classes     INTEGER NOT NULL DEFAULT 0 CHECK (can_add_extra_classes IN (0,1)),
+  can_add_learning_licence  INTEGER NOT NULL DEFAULT 0 CHECK (can_add_learning_licence IN (0,1)),
+  can_add_learning          INTEGER NOT NULL DEFAULT 0 CHECK (can_add_learning IN (0,1)),
+  can_add_licence_only      INTEGER NOT NULL DEFAULT 0 CHECK (can_add_licence_only IN (0,1)),
   monthly_salary_paise INTEGER NOT NULL DEFAULT 0 CHECK (monthly_salary_paise >= 0),
   join_date            TEXT,
   address              TEXT,
@@ -255,7 +263,8 @@ CREATE TABLE students (
   id                  INTEGER PRIMARY KEY,
   uid                 TEXT    NOT NULL UNIQUE,
   code                TEXT    NOT NULL UNIQUE,           -- 'PLK-00042' (section 5)
-  category            TEXT    NOT NULL CHECK (category IN ('licence_only','learning')),
+  category            TEXT    NOT NULL                   -- the student's type (D-090)
+                      CHECK (category IN ('learning_licence','learning','licence_only')),
   name                TEXT    NOT NULL,
   whatsapp            TEXT    NOT NULL,                  -- 10 digits
   alt_phone           TEXT,
@@ -270,8 +279,12 @@ CREATE TABLE students (
   enrol_date          TEXT    NOT NULL,
   learners_passed_on  TEXT,
   test_date           TEXT,
+  licence_no          TEXT,                              -- driving licence number, up to 30 characters (D-091)
+  licence_issued_on   TEXT,                              -- date the licence was issued
   instructor_staff_id INTEGER REFERENCES staff(id),
-  total_fee_paise     INTEGER NOT NULL CHECK (total_fee_paise >= 0),
+  total_fee_paise     INTEGER NOT NULL CHECK (total_fee_paise >= 0),               -- the fee to pay, after the discount
+  discount_paise      INTEGER NOT NULL DEFAULT 0 CHECK (discount_paise >= 0),      -- BR-FEE-18, D-095
+  discount_reason     TEXT,
   paid_paise          INTEGER NOT NULL DEFAULT 0 CHECK (paid_paise >= 0),          -- CACHE, maintained by triggers
   total_classes       INTEGER NOT NULL DEFAULT 0 CHECK (total_classes >= 0),       -- 0 for licence_only
   hours_per_class     INTEGER NOT NULL DEFAULT 0 CHECK (hours_per_class >= 0),
@@ -290,11 +303,13 @@ CREATE TABLE students (
   updated_at          TEXT,
   CHECK (paid_paise <= total_fee_paise),
   CHECK (completed_classes <= total_classes),
-  CHECK (category = 'learning' OR (total_classes = 0 AND completed_classes = 0))
+  CHECK (category IN ('learning_licence','learning') OR (total_classes = 0 AND completed_classes = 0)),
+  CHECK (discount_paise = 0 OR discount_reason IS NOT NULL)
 );
 CREATE INDEX students_list       ON students(status, category, id);
 CREATE INDEX students_name       ON students(name COLLATE NOCASE);
 CREATE INDEX students_whatsapp   ON students(whatsapp);
+CREATE INDEX students_licence_no ON students(licence_no) WHERE licence_no IS NOT NULL;
 CREATE INDEX students_instructor ON students(instructor_staff_id, status);
 CREATE INDEX students_test_date  ON students(test_date) WHERE test_date IS NOT NULL AND status = 'active';
 CREATE UNIQUE INDEX students_import ON students(import_uid, import_row) WHERE import_uid IS NOT NULL;
@@ -303,7 +318,7 @@ CREATE TABLE student_documents (
   id              INTEGER PRIMARY KEY,
   uid             TEXT    NOT NULL UNIQUE,
   student_id      INTEGER NOT NULL REFERENCES students(id),
-  kind            TEXT    NOT NULL CHECK (kind IN ('photo','id_proof','address_proof','learners_licence','medical','other')),
+  kind            TEXT    NOT NULL CHECK (kind IN ('photo','id_proof','address_proof','learners_licence','driving_licence','medical','other')),
   r2_key          TEXT    NOT NULL,
   file_name       TEXT    NOT NULL,
   mime            TEXT    NOT NULL,
@@ -317,7 +332,7 @@ CREATE INDEX student_documents_student ON student_documents(student_id);
 
 CREATE TABLE bulk_imports (
   uid             TEXT PRIMARY KEY,
-  category        TEXT    NOT NULL CHECK (category IN ('licence_only','learning')),
+  category        TEXT    NOT NULL CHECK (category IN ('learning_licence','learning','licence_only')),
   file_name       TEXT    NOT NULL,
   opening         INTEGER NOT NULL DEFAULT 0 CHECK (opening IN (0,1)),   -- 1 = existing students with opening figures
   send_welcome    INTEGER NOT NULL DEFAULT 0 CHECK (send_welcome IN (0,1)),
@@ -329,6 +344,8 @@ CREATE TABLE bulk_imports (
   created_by_name TEXT    NOT NULL
 );
 ```
+
+A past student (BR-STU-15, D-091) is not a stored state. The condition is written once in the student queries: `(category IN ('learning_licence','licence_only') AND stage = 'licence_issued') OR (category = 'learning' AND total_classes > 0 AND completed_classes = total_classes)`. The default student list, every instructor query and the student counts add `NOT (…)`; the Past students list adds the condition itself.
 
 ### 3.4 Payments
 
@@ -481,7 +498,7 @@ CREATE INDEX class_log_date    ON class_log(class_date, instructor_staff_id);
 CREATE TRIGGER class_log_guard_insert BEFORE INSERT ON class_log
 BEGIN
   SELECT RAISE(ABORT, 'NOT_A_LEARNING_STUDENT')
-   WHERE (SELECT category FROM students WHERE id = NEW.student_id) <> 'learning';
+   WHERE (SELECT category FROM students WHERE id = NEW.student_id) NOT IN ('learning_licence','learning');
   SELECT RAISE(ABORT, 'STUDENT_ARCHIVED')
    WHERE NEW.kind <> 'opening' AND (SELECT status FROM students WHERE id = NEW.student_id) <> 'active';
   SELECT RAISE(ABORT, 'CLASS_COUNT_OUT_OF_RANGE')
@@ -533,7 +550,8 @@ CREATE TABLE group_members (
   added_at       TEXT    NOT NULL,
   added_by       INTEGER NOT NULL,
   added_by_name  TEXT    NOT NULL,
-  invite_sent_at TEXT                                              -- when an invite message was last queued
+  invite_sent_at TEXT,                                             -- when an invite message was last queued
+  wa_added_at    TEXT                                              -- when staff marked the member as added in WhatsApp; NULL = "To add" (BR-GRP-04, BR-GRP-11)
 );
 CREATE INDEX group_members_group ON group_members(group_id);
 ```

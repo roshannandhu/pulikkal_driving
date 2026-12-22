@@ -167,7 +167,7 @@ Four things make the interface recognisably this school's. They are used exactly
 |---|---|---|---|
 | **Ring**, from the logo's roundel | CMP-ProgressRing | Class progress of a Learning student: `sm` in student rows and cards, `md` on instructor cards and the profile's Overview, `lg` (one segment per class) on the profile's Classes tab. The Android class screen draws the same ring at the size `10` gives. Spinner form on the app loading screen; a countdown ring around the linking QR code | For money, percentages of anything else, or decoration |
 | **Lane stripe**, a dashed road centre line | CMP-LaneDivider | Under the page title block; between field groups in long forms; between sidebar sections (white at 12%); on the receipt between header and amounts; between the summary row and the rows under it on the two dashboards; between batch periods on the groups page; as the spine of CMP-Timeline and the connector of CMP-Stepper | Inside tables or between table rows (those use solid 1 px lines) |
-| **L-plate**, the learner's red L on white | CMP-LPlate | Beside the name of every Learning student, in every list, card, header and search result. A Licence Only student gets the black licence-card badge in the same place | As a general "new" or "learning" marker for anything else |
+| **L-plate**, the learner's red L on white | CMP-LPlate | Beside the name of every student whose type has classes (Learning + Licence and Learning, D-090), in every list, card, header and search result. A Licence Only student gets the black licence-card badge in the same place | As a general "new" or "learning" marker for anything else |
 | **Speedometer gauge** | CMP-Gauge | Branch dashboard "Collection" card (`collection_ratio`); one per branch on the Super Admin overview; the branch's WhatsApp page, "Today" against the daily limit; the Android home screen | For class progress (that is the ring) or anywhere a plain number is enough |
 
 ## 5. Components
@@ -185,7 +185,7 @@ Built on shadcn `button`. Props: `variant`, `size`, `icon`, `iconRight`, `loadin
 | `secondary` | Ordinary actions | bg white, 1 px `colors.borderStrong`, text `colors.text` | border `colors.black`, bg `colors.subtle` | bg `colors.muted` |
 | `ghost` | Low-weight actions, table row actions | transparent, text `colors.textSecondary` | bg `colors.muted`, text `colors.text` | bg `colors.border` |
 | `danger-outline` | Cancel payment, archive, log out a sender | bg white, 1 px `colors.redBorder`, text `colors.dangerText` | bg `colors.redSoft`, border `colors.red` | bg `colors.redBorder` |
-| `whatsapp` | Open in WhatsApp, send invites, send reminder | bg `colors.whatsappText` (`#15803D`), text white | bg `colors.whatsappHover` | bg `colors.whatsappPressed` |
+| `whatsapp` | Open in WhatsApp, send link, send reminder | bg `colors.whatsappText` (`#15803D`), text white | bg `colors.whatsappHover` | bg `colors.whatsappPressed` |
 
 | Size | Height | Side padding | Text | Icon | Radius | Where |
 |---|---|---|---|---|---|---|
@@ -297,7 +297,7 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 
 | List (shape in `05`) | Title | Subtitle | Meta | Value / badge | Actions |
 |---|---|---|---|---|---|
-| Students (`StudentRow`) | `name` with CMP-LPlate or licence badge | `code` · `whatsapp` | `licence_class`; stage badge; test date when set | Learning: `sm` ring. Payment status badge | Tap opens the profile; overflow: Record payment |
+| Students (`StudentRow`) | `name` with CMP-LPlate or licence badge | `code` · `whatsapp` | `licence_class`; stage badge; test date when set | A type with classes: `sm` ring. Payment status badge | Tap opens the profile; overflow: Record payment |
 | Dues (`EP-PAY-06`) | `name` | `code` · test date | `test_soon` or `overdue` badge; last reminded | `balance_paise` | Remind, Record payment |
 | Payments (`Payment`) | `student.name` | `receipt_no` · `paid_on` | method; refund or cancelled badge; `created_by_name` | `amount_paise` (struck through when cancelled) | Tap opens the receipt |
 | Money (`Transaction`) | `category.name` | `txn_date` · method | `note`; petrol: `vehicle_no` and litres | `amount_paise` | Tap opens the entry |
@@ -314,10 +314,11 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 |---|---|---|
 | `payment_status` `no_fee` / `paid` / `partial` / `pending` | No fee / Paid / Partially paid / Pending | neutral / success / warning / danger |
 | `class_status` `not_started` / `in_progress` / `almost` / `completed` | Not started / In progress / Almost completed / Completed | neutral / info / warning / success |
-| `category` `learning` / `licence_only` | Learning / Licence Only | Shown by CMP-LPlate and its `licence` variant. Where the word is written beside it: neutral / dark |
+| `category` `learning_licence` / `learning` / `licence_only` | Learning + Licence / Learning / Licence Only (always in this order, D-090) | The two types with classes are shown by CMP-LPlate, Licence Only by its `licence` variant. Where the word is written beside it: neutral / neutral / dark |
 | `stage` | Enrolled / Learner's applied / Learner's passed / Test on 27 Dec / Test failed / Test passed / Licence issued | neutral / info / info / dark / danger / success / success |
 | Dues flags `test_soon` / `overdue` | Test in 3 days / Test date passed | warning / danger |
-| Student flags `wa_invalid` / `wa_blocked` / archived | Not on WhatsApp / Do not message / Archived | warning / neutral / neutral |
+| Student flags `wa_invalid` / `wa_blocked` / archived / `past` | Not on WhatsApp / Do not message / Archived / Past | warning / neutral / neutral / neutral |
+| Group member, from `wa_added_at` and `invite_sent_at` (BR-GRP-04) | To add / Link sent / In the group | warning / info / whatsapp |
 | Outbox `pending` / `leased` / `sent` / `sent_manual` / `failed` / `expired` / `cancelled` / `skipped` | Waiting / Sending / Sent / Sent by hand / Failed / Expired / Cancelled / Skipped | neutral / info / whatsapp / whatsapp / danger / warning / neutral / neutral |
 | Sender `unlinked` / `pairing` / `connected` / `disconnected` / `logged_out`; `paused` | Not linked / Linking / Connected / Disconnected / Logged out; Paused | neutral / info / whatsapp / warning / danger; warning |
 | Group `wa_status` `pending` / `creating` / `ready` / `failed` / `manual` | Not created / Creating / Ready / Failed / Link pasted | neutral / info / whatsapp / danger / neutral |

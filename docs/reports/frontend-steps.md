@@ -187,3 +187,20 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 ## F19 · Summary and hand-over
 
 - [x] F19-S01 · The summary page — 2026-12-21 (docs/reports/frontend-summary.md written; F18-S02 and F18-S03 stay open awaiting the owner's filled phone sheet)
+
+## F20 · Student types, past students, instructor permissions, discount, groups by hand, WhatsApp linked by branch staff (D-090 to D-099)
+
+Built by the orchestrator in Claude Code (D-099). Order: documents, shared rules, mock API, web, Android, checks. Each group of steps is committed.
+
+- [x] F20-S01 · Documents: D-090 to D-099, rules, data model, endpoints, web and Android screens, permissions, test cases, tasks of stage F20 — 2026-12-22
+- [ ] F20-S02 · Shared rules (`student-rules.ts`, `vcard.ts`, discount helper), schemas, client functions and permission rows, with tests
+- [ ] F20-S03 · Mock API and sample data: new and changed routes, the instructor guard, seed rows A13 to A16 and the permission seed, with tests
+- [ ] F20-S04 · Web: three types, standard fee, discount, licence fields (form, list, profile, settings, import, dues, receipt, dashboard, reports)
+- [ ] F20-S05 · Web: Past students (page, route, sidebar, search badge)
+- [ ] F20-S06 · Web: instructors (permissions card, progress, add student, gated buttons)
+- [ ] F20-S07 · Web: groups by hand (To add and In the group, contacts file, mark as added, send link, alert)
+- [ ] F20-S08 · Web: Connect WhatsApp for branch staff
+- [ ] F20-S09 · Android: types, fee, discount, licence fields
+- [ ] F20-S10 · Android: instructors (progress, add student, gated buttons, permission switches)
+- [ ] F20-S11 · Android: groups by hand with the contacts file, Past students, Connect with a code
+- [ ] F20-S12 · Checks: full tests, screen check at five widths, the responsive checker, stage report, new rows on the owner's phone sheet
