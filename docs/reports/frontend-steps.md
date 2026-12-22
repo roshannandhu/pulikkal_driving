@@ -188,19 +188,21 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 
 - [x] F19-S01 · The summary page — 2026-12-21 (docs/reports/frontend-summary.md written; F18-S02 and F18-S03 stay open awaiting the owner's filled phone sheet)
 
-## F20 · Student types, past students, instructor permissions, discount, groups by hand, WhatsApp linked by branch staff (D-090 to D-099)
+## F20 · Student types, past students, instructor permissions, discount, groups filled by gender, WhatsApp linked by branch staff (D-090 to D-100)
 
 Built by the orchestrator in Claude Code (D-099). Order: documents, shared rules, mock API, web, Android, checks. Each group of steps is committed.
+
+On 2026-12-23 the owner changed the group rule (D-100): staff choose per group "Create on WhatsApp" or "Use an existing group" (a pasted link), students are placed by gender and the software sends each one the link of their own group by itself. This replaced the "no automatic link, a person adds everyone" rule of D-096 before S04 to S11 were finished, so S07 and S11 were built to D-100 (documents, shared rules and the mock API were updated first). In the same hours a separate session removed student documents (D-101); its changes are in the same working tree and in the same commits, because the files overlap.
 
 - [x] F20-S01 · Documents: D-090 to D-099, rules, data model, endpoints, web and Android screens, permissions, test cases, tasks of stage F20 — 2026-12-22
 - [x] F20-S02 · Shared rules (`student-rules.ts`, `vcard.ts`, discount helper), schemas, client functions and permission rows, with tests — 2026-12-22 (29 test files, 166 tests; typecheck and lint pass)
 - [x] F20-S03 · Mock API and sample data: new and changed routes, the instructor guard, seed rows A13 to A16 and the permission seed, with tests — 2026-12-22 (15 test files, 86 tests; typecheck and lint pass; the web and Android apps do not compile until S04 to S11)
-- [ ] F20-S04 · Web: three types, standard fee, discount, licence fields (form, list, profile, settings, import, dues, receipt, dashboard, reports)
-- [ ] F20-S05 · Web: Past students (page, route, sidebar, search badge)
-- [ ] F20-S06 · Web: instructors (permissions card, progress, add student, gated buttons)
-- [ ] F20-S07 · Web: groups by hand (To add and In the group, contacts file, mark as added, send link, alert)
-- [ ] F20-S08 · Web: Connect WhatsApp for branch staff
-- [ ] F20-S09 · Android: types, fee, discount, licence fields
-- [ ] F20-S10 · Android: instructors (progress, add student, gated buttons, permission switches)
-- [ ] F20-S11 · Android: groups by hand with the contacts file, Past students, Connect with a code
-- [ ] F20-S12 · Checks: full tests, screen check at five widths, the responsive checker, stage report, new rows on the owner's phone sheet
+- [x] F20-S04 · Web: three types, standard fee, discount, licence fields (form, list, profile, settings, import, dues, receipt, dashboard, reports) — 2026-12-23
+- [x] F20-S05 · Web: Past students (page, route, sidebar, search badge) — 2026-12-23
+- [x] F20-S06 · Web: instructors (permissions card, progress, add student, gated buttons) — 2026-12-23
+- [x] F20-S07 · Web: groups (D-100: source chosen per group, link sent by itself, member states, contacts file, mark as added, send link, alert) — 2026-12-23
+- [x] F20-S08 · Web: Connect WhatsApp for branch staff — 2026-12-23
+- [x] F20-S09 · Android: types, fee, discount, licence fields — 2026-12-23 (not seen on a phone)
+- [x] F20-S10 · Android: instructors (progress, add student, gated buttons, permission switches) — 2026-12-23 (not seen on a phone)
+- [x] F20-S11 · Android: groups (D-100) with the contacts file, Past students, Connect with a code — 2026-12-23 (not seen on a phone)
+- [x] F20-S12 · Checks: full tests, screen check at five widths, the responsive checker, stage report, new rows on the owner's phone sheet — 2026-12-23 (typecheck and lint clean; 579 unit tests, the four known load timeouts pass alone; 539 browser cases pass, 3 skipped; web build 239.6 kB first load; Android bundle builds; one responsive review: all 4 must fix fixed, 10 of 15 should fix fixed (2 more partly or not verifiable here, 3 open) and 3 of 12 notes fixed; the Android ones that need a phone are rows F10 and F11 of the owner's sheet; report `frontend-F20.md`)
