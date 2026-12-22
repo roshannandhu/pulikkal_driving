@@ -19,9 +19,11 @@ export const monthFiguresSchema = previousMonthFiguresSchema
 
 export const nowFiguresSchema = z
   .object({
+    // Current students only: active and not past (BR-STU-15, BR-DSH-02).
     students_active: z.number().int().min(0),
-    students_licence_only: z.number().int().min(0),
+    students_learning_licence: z.number().int().min(0),
     students_learning: z.number().int().min(0),
+    students_licence_only: z.number().int().min(0),
     outstanding_paise: z.number().int().min(0),
     collection_ratio: z.number().min(0).max(1),
     classes_this_month: z.number().int().min(0),

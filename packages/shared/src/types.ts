@@ -156,6 +156,7 @@ import type {
   staffQuerySchema,
   staffSchema,
   updateStaffRequestSchema,
+  instructorPermissionsSchema,
 } from './schemas/staff';
 import type {
   archiveStudentRequestSchema,
@@ -203,6 +204,13 @@ import type {
   testDateRequestSchema,
   testDateResponseSchema,
   updateStudentRequestSchema,
+  discountRequestSchema,
+  enrolOptionSchema,
+  enrolRequestSchema,
+  enrolResponseSchema,
+  instructorStageRequestSchema,
+  instructorStageResponseSchema,
+  pastFoldersResponseSchema,
 } from './schemas/students';
 
 export type AdminAuditListResponse = z.infer<typeof adminAuditListResponseSchema>;
@@ -371,6 +379,8 @@ import type {
   templateKindSchema,
   waStatusSenderSchema,
   waTemplateSchema,
+  epWa13RequestSchema,
+  linkStateSchema,
 } from './schemas/wa';
 import type {
   epGrp01QuerySchema,
@@ -390,6 +400,8 @@ import type {
   groupMemberSourceSchema,
   groupSchema,
   groupWaStatusSchema,
+  epGrp09RequestSchema,
+  epGrp09ResponseSchema,
 } from './schemas/groups';
 import type {
   epGw01RequestSchema,
@@ -608,3 +620,17 @@ export type EpRep01Response = z.infer<typeof epRep01ResponseSchema>;
 
 export type EpAud01Query = z.infer<typeof epAud01QuerySchema>;
 export type EpAud01Response = z.infer<typeof epAud01ResponseSchema>;
+
+// Stage F20 (D-090 to D-097)
+export type PastFoldersResponse = z.infer<typeof pastFoldersResponseSchema>;
+export type DiscountRequest = z.infer<typeof discountRequestSchema>;
+export type InstructorStageRequest = z.infer<typeof instructorStageRequestSchema>;
+export type InstructorStageResponse = z.infer<typeof instructorStageResponseSchema>;
+export type EnrolRequest = z.infer<typeof enrolRequestSchema>;
+export type EnrolResponse = z.infer<typeof enrolResponseSchema>;
+export type EnrolOption = z.infer<typeof enrolOptionSchema>;
+export type InstructorPermissions = z.infer<typeof instructorPermissionsSchema>;
+export type EpGrp09Request = z.infer<typeof epGrp09RequestSchema>;
+export type EpGrp09Response = z.infer<typeof epGrp09ResponseSchema>;
+export type EpWa13Request = z.infer<typeof epWa13RequestSchema>;
+export type LinkState = z.infer<typeof linkStateSchema>;

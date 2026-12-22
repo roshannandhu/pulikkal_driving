@@ -1,6 +1,8 @@
 import {
   addDays,
+  categoryHasClasses,
   formatTemplateValues,
+  isPastStudent,
   renderTemplate,
   TEMPLATE_DEFAULTS,
   todayIST,
@@ -14,6 +16,7 @@ import {
   type GroupGender,
   type GroupMemberSource,
   type GroupWaStatus,
+  type InstructorPermissions,
   type OutboxItem,
   type Payment,
   type PaymentStatus,
@@ -76,6 +79,7 @@ export interface StoredGroupMember {
   added_at: string;
   added_by_name: string;
   invite_sent_at: string | null;
+  wa_added_at: string | null;
 }
 
 export interface StoredSafetyClass {
@@ -103,13 +107,16 @@ export interface StoredOutboxItem extends OutboxItem {
   related_id?: number | null;
 }
 
+// The stored settings. `enrol_options` is built for an instructor's answer and never stored (BR-STU-19).
+export type BranchSettings = Required<Omit<SettingsResponse, 'enrol_options'>>;
+
 export interface BranchSeed {
   slug: string;
   name: string;
   code_prefix: string;
   students: Student[];
   staff: Staff[];
-  settings: Required<SettingsResponse>;
+  settings: BranchSettings;
   groups: StoredGroup[];
   groupMembers: StoredGroupMember[];
   safetyClasses: StoredSafetyClass[];
@@ -174,7 +181,7 @@ function computeClassStatus(completed: number, total: number): ClassStatus {
   return 'in_progress';
 }
 
-function makeDefaultSettings(branchName: string, shortName: string): Required<SettingsResponse> {
+function makeDefaultSettings(branchName: string, shortName: string): BranchSettings {
   return {
     profile: {
       name: branchName,
@@ -190,40 +197,45 @@ function makeDefaultSettings(branchName: string, shortName: string): Required<Se
       {
         code: 'LMV',
         label: 'LMV (Car)',
+        fee_learning_licence_paise: 950000,
+        fee_learning_paise: 700000,
         fee_licence_only_paise: 350000,
-        fee_learning_paise: 950000,
         extra_class_fee_paise: 50000,
         active: true,
       },
       {
         code: 'MCWG',
         label: 'MCWG (Two-wheeler)',
+        fee_learning_licence_paise: 600000,
+        fee_learning_paise: 400000,
         fee_licence_only_paise: 280000,
-        fee_learning_paise: 600000,
         extra_class_fee_paise: 30000,
         active: true,
       },
       {
         code: 'LMV_MCWG',
         label: 'LMV + MCWG',
+        fee_learning_licence_paise: 1050000,
+        fee_learning_paise: 800000,
         fee_licence_only_paise: 450000,
-        fee_learning_paise: 1050000,
         extra_class_fee_paise: 50000,
         active: true,
       },
       {
         code: 'HEAVY',
         label: 'Heavy / Transport',
+        fee_learning_licence_paise: 1400000,
+        fee_learning_paise: 1000000,
         fee_licence_only_paise: 650000,
-        fee_learning_paise: 1400000,
         extra_class_fee_paise: 80000,
         active: true,
       },
       {
         code: 'RENEWAL',
         label: 'Renewal',
-        fee_licence_only_paise: 220000,
+        fee_learning_licence_paise: 0,
         fee_learning_paise: 0,
+        fee_licence_only_paise: 220000,
         extra_class_fee_paise: 0,
         active: true,
       },
@@ -277,6 +289,10 @@ interface StudentSeedRow {
   safety?: StudentSafety;
   whatsapp: string;
   licence_app_no?: string | null;
+  licence_no?: string | null;
+  licence_issued_on?: string | null;
+  discount_paise?: number;
+  discount_reason?: string | null;
   notes?: string | null;
 }
 
@@ -303,6 +319,10 @@ function buildBranchStudents(
           'Fathima Beevi',
           'Nikhil Babu',
           'Roshan Kumar',
+          'Sandra Joseph',
+          'Midhun Raj',
+          'Faisal Ahmed',
+          'Gayathri Menon',
         ]
       : [
           'Ashwin Nair',
@@ -317,13 +337,17 @@ function buildBranchStudents(
           'Aysha Beevi',
           'Jithin Babu',
           'Abhinav Kumar',
+          'Teena Paul',
+          'Kiran Das',
+          'Rashid Ali',
+          'Haritha Nair',
         ];
 
   const rows: StudentSeedRow[] = [
     {
       id: 1,
       name: names[0],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'male',
       licence_class: 'LMV',
       fee_paise: 1000000,
@@ -340,7 +364,7 @@ function buildBranchStudents(
     {
       id: 2,
       name: names[1],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'male',
       licence_class: 'LMV',
       fee_paise: 1000000,
@@ -357,7 +381,7 @@ function buildBranchStudents(
     {
       id: 3,
       name: names[2],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'female',
       licence_class: 'LMV',
       fee_paise: 950000,
@@ -374,7 +398,7 @@ function buildBranchStudents(
     {
       id: 4,
       name: names[3],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'female',
       licence_class: 'LMV',
       fee_paise: 950000,
@@ -425,7 +449,7 @@ function buildBranchStudents(
     {
       id: 7,
       name: names[6],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'male',
       licence_class: 'LMV_MCWG',
       fee_paise: 1050000,
@@ -442,7 +466,7 @@ function buildBranchStudents(
     {
       id: 8,
       name: names[7],
-      category: 'learning',
+      category: 'learning_licence',
       gender: null,
       licence_class: 'LMV',
       fee_paise: 950000,
@@ -479,7 +503,7 @@ function buildBranchStudents(
     {
       id: 10,
       name: names[9],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'female',
       licence_class: 'LMV',
       fee_paise: 950000,
@@ -515,7 +539,7 @@ function buildBranchStudents(
     {
       id: 12,
       name: names[11],
-      category: 'learning',
+      category: 'learning_licence',
       gender: 'male',
       licence_class: 'LMV',
       fee_paise: 1000000,
@@ -529,11 +553,85 @@ function buildBranchStudents(
       stage: 'enrolled',
       whatsapp: '9847011212',
     },
+    {
+      id: 13,
+      name: names[12],
+      category: 'learning',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 650000,
+      paid_paise: 0,
+      completed_classes: 0,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-12-10',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      discount_paise: 50000,
+      discount_reason: 'Family discount',
+      whatsapp: '9847011213',
+    },
+    {
+      id: 14,
+      name: names[13],
+      category: 'learning_licence',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 950000,
+      paid_paise: 950000,
+      completed_classes: 25,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-07-20',
+      learners_passed_on: '2026-08-02',
+      test_date: '2026-09-20',
+      stage: 'licence_issued',
+      licence_no: 'KL1020260001234',
+      licence_issued_on: '2026-10-05',
+      whatsapp: '9847011214',
+    },
+    {
+      id: 15,
+      name: names[14],
+      category: 'licence_only',
+      gender: 'female',
+      licence_class: 'LMV',
+      fee_paise: 350000,
+      paid_paise: 350000,
+      completed_classes: null,
+      total_classes: null,
+      instructor_id: null,
+      enrol_date: '2026-05-10',
+      learners_passed_on: '2026-06-01',
+      test_date: '2026-07-15',
+      stage: 'licence_issued',
+      licence_no: 'KL1020260000777',
+      licence_issued_on: '2026-08-01',
+      whatsapp: '9847011215',
+    },
+    {
+      id: 16,
+      name: names[15],
+      category: 'learning',
+      gender: 'male',
+      licence_class: 'LMV',
+      fee_paise: 700000,
+      paid_paise: 700000,
+      completed_classes: 25,
+      total_classes: 25,
+      instructor_id: 1,
+      enrol_date: '2026-09-01',
+      learners_passed_on: null,
+      test_date: null,
+      stage: 'enrolled',
+      whatsapp: '9847011216',
+    },
   ];
 
   return rows.map((row) => {
     const classes: ClassProgress | null =
-      row.category === 'learning' && row.total_classes !== null && row.completed_classes !== null
+      categoryHasClasses(row.category) && row.total_classes !== null && row.completed_classes !== null
         ? {
             total_classes: row.total_classes,
             hours_per_class: 4,
@@ -566,13 +664,18 @@ function buildBranchStudents(
       learners_passed_on: row.learners_passed_on,
       test_date: row.test_date,
       instructor,
+      licence_no: row.licence_no ?? null,
+      licence_issued_on: row.licence_issued_on ?? null,
       money: {
         total_fee_paise: row.fee_paise,
         paid_paise: row.paid_paise,
         balance_paise: Math.max(0, row.fee_paise - row.paid_paise),
         payment_status: computePaymentStatus(row.fee_paise, row.paid_paise),
       },
+      discount_paise: row.discount_paise ?? 0,
+      discount_reason: row.discount_reason ?? null,
       classes,
+      past: isPastStudent({ category: row.category, stage: row.stage, classes }),
       wa_blocked: row.wa_blocked ?? false,
       wa_invalid: row.wa_invalid ?? false,
       notes: row.notes ?? null,
@@ -586,6 +689,18 @@ function buildBranchStudents(
     };
   });
 }
+
+// docs/13 §2: Arun has every instructor switch on, Suresh has every one off (BR-STU-18).
+const ALL_PERMISSIONS_ON = (): InstructorPermissions => ({
+  collect_fees: true,
+  add_extra_classes: true,
+  add_students: ['learning_licence', 'learning', 'licence_only'],
+});
+const ALL_PERMISSIONS_OFF = (): InstructorPermissions => ({
+  collect_fees: false,
+  add_extra_classes: false,
+  add_students: [],
+});
 
 function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
   const result: Staff[] = [];
@@ -606,6 +721,7 @@ function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
         notes: null,
         user_id: user.id,
         active: true,
+        permissions: ALL_PERMISSIONS_ON(),
       });
     }
   }
@@ -624,6 +740,7 @@ function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
     notes: null,
     user_id: null,
     active: true,
+    permissions: ALL_PERMISSIONS_OFF(),
   });
 
   return result.sort((a, b) => a.id - b.id);
@@ -1005,6 +1122,7 @@ export function buildSeedData(
             added_at: SEED_TIMESTAMP,
             added_by_name: 'Priya',
             invite_sent_at: SEED_TIMESTAMP,
+            wa_added_at: SEED_TIMESTAMP,
           },
           {
             id: 2,
@@ -1014,6 +1132,7 @@ export function buildSeedData(
             added_at: SEED_TIMESTAMP,
             added_by_name: 'Priya',
             invite_sent_at: null,
+            wa_added_at: SEED_TIMESTAMP,
           },
           {
             id: 3,
@@ -1022,7 +1141,8 @@ export function buildSeedData(
             source: 'manual',
             added_at: SEED_TIMESTAMP,
             added_by_name: 'Priya',
-            invite_sent_at: null,
+            invite_sent_at: SEED_TIMESTAMP,
+            wa_added_at: null,
           },
         ];
 
@@ -1095,6 +1215,12 @@ export function buildSeedData(
       } else if (s.id === 12) {
         addPay(s, 'payment', 800000, 'upi', addDays(today, -7));
         addPay(s, 'refund', 200000, 'cash', addDays(today, -2), 'Fee adjustment refund');
+      } else if (s.id === 14) {
+        addPay(s, 'payment', 950000, 'upi', addDays(today, -80));
+      } else if (s.id === 15) {
+        addPay(s, 'payment', 350000, 'cash', addDays(today, -120));
+      } else if (s.id === 16) {
+        addPay(s, 'payment', 700000, 'upi', addDays(today, -50));
       }
 
       // Seed class history on past days matching docs/13 §2 counts (A02=12, A03=24, A04=25, A07=5, A10=3)

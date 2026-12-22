@@ -116,6 +116,22 @@ export const epAdm14RequestSchema = z
   })
   .strict();
 
+// EP-WA-13: POST /api/wa/link and EP-WA-14: GET /api/wa/link (BR-WA-07, D-097). Branch staff link the
+// number their branch uses. `status` is the sender's status, or `none` while the branch has no sender.
+export const epWa13RequestSchema = epAdm14RequestSchema;
+
+export const linkStateSchema = z
+  .object({
+    status: z.union([senderStatusSchema, z.literal('none')]),
+    link_method: senderLinkMethodSchema.nullable(),
+    qr_payload: z.string().nullable(),
+    pairing_code: z.string().nullable(),
+    link_expires_at: z.string().nullable(),
+    phone: z.string().nullable(),
+    last_error: z.string().nullable(),
+  })
+  .strict();
+
 // EP-ADM-16: POST /api/admin/wa/pause-all
 export const epAdm16RequestSchema = z
   .object({

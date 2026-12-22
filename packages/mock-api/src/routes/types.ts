@@ -88,6 +88,9 @@ const INSTRUCTOR_MONEY_FIELDS: ReadonlySet<string> = new Set(['balance_paise', '
 const INSTRUCTOR_ENDPOINT_MONEY_FIELDS: Readonly<Partial<Record<EndpointId, ReadonlySet<string>>>> = {
   'EP-PAY-09': new Set(['amount_paise', 'balance_paise']),
   'EP-CLS-03': new Set(['added_fee_paise', 'balance_paise']),
+  // D-094: the receipt of the money taken with a new student, and the standard fees of `enrol_options`.
+  'EP-STU-19': new Set(['amount_paise', 'balance_paise']),
+  'EP-SET-01': new Set(['standard_fee_paise']),
 };
 
 /**

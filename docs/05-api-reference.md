@@ -300,7 +300,7 @@ The response lists every sender in the central database, including ones the gate
 
 ### EP-STU-01 · `GET /api/students`
 **Roles** SA ST IN (an instructor gets `StudentLite[]`, the own students of BR-STU-13 only, and may use only `q`).
-**Query** `category` · `status` (`active` default, `archived`, `all`) · `past` (`no` default, `yes`, `all`; BR-STU-15) · `q` (also matches the licence number) · `licence_class` · `gender` (`male`, `female`) · `enrol_from`, `enrol_to` · `licence_from`, `licence_to` (on `licence_issued_on`) · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`).
+**Query** `category` · `status` (`active` default, `archived`, `all`) · `past` (`no` default, `yes`, `all`; BR-STU-15) · `q` (also matches the licence number) · `licence_class` · `gender` (`male`, `female`) · `enrol_from`, `enrol_to` · `licence_from`, `licence_to` (on `licence_issued_on`) · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`, `licence_date`: newest licence first, then by name; the Past students screen uses it).
 **200** list of `StudentRow`.
 
 ### EP-STU-02 · `POST /api/students` · Idem

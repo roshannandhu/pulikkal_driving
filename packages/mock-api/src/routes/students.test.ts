@@ -27,7 +27,8 @@ describe('F08-S05 & F08-S06 student routes', () => {
         headers: STAFF_HEADERS,
       });
       expect(list.status).toBe(200);
-      const expectedActive = dataset === 'empty' ? 0 : 11; // A09 is archived
+      // A09 is archived; A14, A15 and A16 are past students (BR-STU-15).
+      const expectedActive = dataset === 'empty' ? 0 : 12;
       expect((list.body as { items: unknown[] }).items).toHaveLength(expectedActive);
 
       const search = await handle({
@@ -45,13 +46,12 @@ describe('F08-S05 & F08-S06 student routes', () => {
         query: {},
         headers: STAFF_HEADERS,
         body: {
-          category: 'learning',
+          category: 'learning_licence',
           name: 'Test Student',
           whatsapp: '+91 98470 99999',
           gender: 'male',
           licence_class: 'LMV',
           enrol_date: '2026-12-20',
-          total_fee_paise: 1000000,
           instructor_staff_id: 1,
           initial_payment: { amount_paise: 200000, method: 'upi', reference: 'UPI123' },
         },
@@ -61,10 +61,11 @@ describe('F08-S05 & F08-S06 student routes', () => {
         student: { id: number; money: { paid_paise: number; balance_paise: number } };
         payment: { receipt_no: string } | null;
       };
+      // D-095: the fee is the standard fee of LMV for Learning + Licence, ₹9,500.
       expect(createdBody.student.money.paid_paise).toBe(200000);
-      expect(createdBody.student.money.balance_paise).toBe(800000);
+      expect(createdBody.student.money.balance_paise).toBe(750000);
       expect(createdBody.payment?.receipt_no).toBe(
-        dataset === 'empty' ? 'PLK-R-000001' : dataset === 'demo' ? 'PLK-R-000014' : 'PLK-R-000011',
+        dataset === 'empty' ? 'PLK-R-000001' : dataset === 'demo' ? 'PLK-R-000017' : 'PLK-R-000014',
       );
 
       const sid = createdBody.student.id;
@@ -285,13 +286,12 @@ describe('F08-S05 & F08-S06 student routes', () => {
         query: {},
         headers: STAFF_HEADERS,
         body: {
-          category: 'learning',
+          category: 'learning_licence',
           name: 'Second Phone',
           whatsapp,
           gender: 'male',
           licence_class: 'LMV',
           enrol_date: '2026-12-20',
-          total_fee_paise: 1000000,
         },
       });
 

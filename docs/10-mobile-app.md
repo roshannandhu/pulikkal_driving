@@ -209,7 +209,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Action | Endpoint | Feedback |
 |---|---|---|
 | Record payment | → `MOB-PAYMENT-FORM` | — |
-| Give discount | `EP-STU-17` `{ discount_paise, reason }` (key) | Sheet "Discount for Rahul": "Standard fee ₹9,500", "Paid ₹3,000", the discount (number keypad; 0 removes it), the reason once it is above 0, the line "Fee to pay ₹9,000". Toast "Discount saved". `FEE_BELOW_PAID` → the text of `09` SCR-STUDENT-FORM under the field |
+| Give discount | `EP-STU-17` `{ discount_paise, reason }` (key) | Sheet "Discount for Rahul": "Fee before discount ₹9,500", "Paid ₹3,000", the discount (number keypad; 0 removes it), the reason once it is above 0, the line "Fee to pay ₹9,000". Toast "Discount saved". `FEE_BELOW_PAID` → the text of `09` SCR-STUDENT-FORM under the field |
 | Send balance reminder | `EP-PAY-07` (key) | Toast by result: queued, `already_today`, `off`, `no_sender`, `blocked`, `invalid_number`. Hidden when the balance is 0 |
 | Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026. Add them in WhatsApp from Groups" or "Passed. No group covers this date" |
 | Set test date | `EP-STU-08` `{ student_ids: [id], test_date }` (key) | Date dialog. Soft rule `TEST_BEFORE_30_DAYS` → confirm sheet |

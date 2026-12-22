@@ -10,6 +10,7 @@ import {
   testSessionResponseSchema,
 } from '@pulikkal/shared';
 import type { AuthGoogleRequest, TestSessionRequest } from '@pulikkal/shared';
+import { instructorPermissionsOf } from '../derive';
 import {
   appendAdminAudit,
   findUserByEmail,
@@ -160,9 +161,13 @@ export const authRoutes: RouteEntry[] = [
           : store.central.branches
               .filter((b) => b.active && b.slug === current.branch_slug)
               .map(toBranchRef);
+      const branchStore = current.branch_slug ? (store.branches.get(current.branch_slug) ?? null) : null;
       return {
         user: toPublicUser(current),
         branches,
+        // BR-STU-18: the instructor's switches; null for the other roles.
+        instructor:
+          current.role === 'instructor' ? instructorPermissionsOf(branchStore, current) : null,
       };
     },
   },

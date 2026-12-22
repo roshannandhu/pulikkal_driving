@@ -5,7 +5,6 @@ import type {
   CashHandover,
   Category,
   Payment,
-  SettingsResponse,
   Staff,
   Student,
   StudentRef,
@@ -17,6 +16,7 @@ import { type MockDataSet, controls, registerStoreReloader } from './controls';
 import type { StoredClassEntry } from './derive';
 import {
   type BranchSeed,
+  type BranchSettings,
   type StoredAttendance,
   type StoredDocument,
   type StoredGroup,
@@ -45,7 +45,7 @@ export interface BranchStore {
   code_prefix: string;
   students: Student[];
   staff: Staff[];
-  settings: Required<SettingsResponse>;
+  settings: BranchSettings;
   groups: StoredGroup[];
   groupMembers: StoredGroupMember[];
   safetyClasses: StoredSafetyClass[];

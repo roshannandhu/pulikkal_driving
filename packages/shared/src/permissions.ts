@@ -53,7 +53,7 @@ export const PERMISSIONS = {
   'EP-DASH-03': SA_ST,
   'EP-DASH-04': ALL,
 
-  // Section 8: Students (15 endpoints)
+  // Section 8: Students (19 endpoints)
   'EP-STU-01': ALL,
   'EP-STU-02': SA_ST,
   'EP-STU-03': ALL,
@@ -69,6 +69,10 @@ export const PERMISSIONS = {
   'EP-STU-13': SA_ST,
   'EP-STU-14': SA_ST,
   'EP-STU-15': SA_ST,
+  'EP-STU-16': SA_ST,
+  'EP-STU-17': SA_ST,
+  'EP-STU-18': IN_ONLY,
+  'EP-STU-19': IN_ONLY,
 
   // Section 9: Classes (3 endpoints)
   'EP-CLS-01': ALL,
@@ -89,7 +93,7 @@ export const PERMISSIONS = {
   'EP-PAY-11': SA_ST,
   'EP-PAY-12': SA_ST,
 
-  // Section 11: Groups (8 endpoints)
+  // Section 11: Groups (9 endpoints)
   'EP-GRP-01': SA_ST,
   'EP-GRP-02': SA_ST,
   'EP-GRP-03': SA_ST,
@@ -98,6 +102,7 @@ export const PERMISSIONS = {
   'EP-GRP-06': SA_ST,
   'EP-GRP-07': SA_ST,
   'EP-GRP-08': SA_ST,
+  'EP-GRP-09': SA_ST,
 
   // Section 12: Road Safety Class (10 endpoints)
   'EP-SAF-01': SA_ST,
@@ -134,7 +139,7 @@ export const PERMISSIONS = {
   // Section 15: Reports (1 endpoint, 11 kinds)
   'EP-REP-01': SA_ST,
 
-  // Section 16: WhatsApp (11 endpoints; EP-WA-05 is unused)
+  // Section 16: WhatsApp (13 endpoints; EP-WA-05 is unused)
   'EP-WA-01': SA_ST,
   'EP-WA-02': SA_ST,
   'EP-WA-03': SA,
@@ -146,6 +151,8 @@ export const PERMISSIONS = {
   'EP-WA-10': SA_ST,
   'EP-WA-11': SA_ST,
   'EP-WA-12': SA_ST,
+  'EP-WA-13': SA_ST,
+  'EP-WA-14': SA_ST,
 
   // Section 17: Files and audit (3 endpoints)
   'EP-FILE-01': SA_ST,

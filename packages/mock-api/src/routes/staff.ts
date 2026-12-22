@@ -153,6 +153,8 @@ export const staffRoutes: RouteEntry[] = [
         notes: req.notes ?? null,
         user_id: null,
         active: true,
+        // BR-STU-18: a new instructor starts with every switch off.
+        permissions: { collect_fees: false, add_extra_classes: false, add_students: [] },
       };
       branch!.staff.push(staff);
 
@@ -215,6 +217,13 @@ export const staffRoutes: RouteEntry[] = [
       }
 
       const req = body as UpdateStaffRequest;
+      if (req.permissions !== undefined && user?.role !== 'super_admin') {
+        throw new MockHttpError({
+          status: errorStatus('FORBIDDEN'),
+          code: 'FORBIDDEN',
+          message: errorMessage('FORBIDDEN'),
+        });
+      }
       if (req.phone !== undefined) {
         const phone = cleanIndianPhone(req.phone);
         if (!isValidIndianPhone(phone)) {
@@ -237,6 +246,28 @@ export const staffRoutes: RouteEntry[] = [
       if (req.address !== undefined) staff.address = req.address;
       if (req.notes !== undefined) staff.notes = req.notes;
       if (req.active !== undefined) staff.active = req.active;
+
+      if (req.permissions !== undefined) {
+        // BR-STU-18, D-093: only the Super Admin switches an instructor's permissions.
+        const before = structuredClone(staff.permissions);
+        staff.permissions = {
+          collect_fees: req.permissions.collect_fees ?? staff.permissions.collect_fees,
+          add_extra_classes: req.permissions.add_extra_classes ?? staff.permissions.add_extra_classes,
+          add_students: req.permissions.add_students
+            ? [...req.permissions.add_students]
+            : staff.permissions.add_students,
+        };
+        appendBranchActivity(branch!, {
+          actor: user,
+          action: 'staff.permissions',
+          entity: 'staff',
+          entity_id: staff.id,
+          summary: `Changed what ${staff.name} may do`,
+          before,
+          after: structuredClone(staff.permissions),
+          client,
+        });
+      }
 
       appendBranchActivity(branch!, {
         actor: user,

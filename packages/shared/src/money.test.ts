@@ -10,6 +10,8 @@ import {
   pricePerLitrePaise,
   sumPaise,
   toPaise,
+  feeAfterDiscount,
+  feeBeforeDiscount,
 } from './money';
 
 describe('extra classes (BR-CLS-11, D-073)', () => {
@@ -132,5 +134,17 @@ describe('money helpers', () => {
     expect(paiseToWholeRupees(500000)).toBe(5000);
     expect(paiseToWholeRupees(500050)).toBe(5001);
     expect(() => paiseToWholeRupees(1.5)).toThrow(RangeError);
+  });
+
+  it('gives the fee to pay after a discount, and the fee before it (BR-FEE-18)', () => {
+    expect(feeAfterDiscount(950000, 50000)).toBe(900000);
+    expect(feeAfterDiscount(950000, 0)).toBe(950000);
+    expect(feeBeforeDiscount(900000, 50000)).toBe(950000);
+    expect(feeBeforeDiscount(feeAfterDiscount(1000000, 100000), 100000)).toBe(1000000);
+    // A discount above the fee is left for the caller to refuse with exceedsPaise.
+    expect(feeAfterDiscount(100000, 150000)).toBe(-50000);
+    expect(exceedsPaise(150000, 100000)).toBe(true);
+    expect(() => feeAfterDiscount(950000.5, 100)).toThrow(RangeError);
+    expect(() => feeBeforeDiscount(900000, 0.5)).toThrow(RangeError);
   });
 });

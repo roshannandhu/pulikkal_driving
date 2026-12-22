@@ -15,7 +15,8 @@ import {
 } from './common';
 import { outboxItemSchema } from './wa';
 
-export const studentCategorySchema = z.enum(['licence_only', 'learning']);
+// The student's type (D-090), always listed in this order: Learning + Licence first.
+export const studentCategorySchema = z.enum(['learning_licence', 'learning', 'licence_only']);
 export const studentGenderSchema = z.enum(['male', 'female']);
 export const studentStageSchema = z.enum([
   'enrolled',
@@ -41,9 +42,12 @@ export const documentKindSchema = z.enum([
   'id_proof',
   'address_proof',
   'learners_licence',
+  'driving_licence',
   'medical',
   'other',
 ]);
+// Driving licence number (D-091): free text, up to 30 characters.
+export const licenceNoSchema = z.string().trim().min(1).max(30);
 export const studentMoneySchema = z
   .object({
     total_fee_paise: z.number().int().min(0),
@@ -87,8 +91,14 @@ export const studentSchema = z
     learners_passed_on: isoDateSchema.nullable(),
     test_date: isoDateSchema.nullable(),
     instructor: refSchema.nullable(),
+    licence_no: z.string().nullable(),
+    licence_issued_on: isoDateSchema.nullable(),
     money: studentMoneySchema,
+    // BR-FEE-18, D-095: `money.total_fee_paise` is the fee to pay, after this discount.
+    discount_paise: z.number().int().min(0),
+    discount_reason: z.string().nullable(),
     classes: classProgressSchema.nullable(),
+    past: z.boolean(),
     wa_blocked: z.boolean(),
     wa_invalid: z.boolean(),
     notes: z.string().nullable(),
@@ -108,6 +118,7 @@ export const studentLiteSchema = z
   .object({
     id: positiveIntIdSchema,
     code: z.string().min(1),
+    category: studentCategorySchema,
     name: z.string().min(1),
     whatsapp: z.string().min(1),
     alt_phone: z.string().nullable(),
@@ -133,8 +144,11 @@ export const studentRowSchema = z
     stage: studentStageSchema,
     test_date: isoDateSchema.nullable(),
     instructor: refSchema.nullable(),
+    licence_no: z.string().nullable(),
+    licence_issued_on: isoDateSchema.nullable(),
     money: studentMoneySchema,
     classes: classProgressSchema.nullable(),
+    past: z.boolean(),
     wa_invalid: z.boolean(),
     wa_blocked: z.boolean(),
     status: studentStatusSchema,
@@ -146,7 +160,15 @@ export const studentsQuerySchema = z
   .object({
     category: studentCategorySchema.optional(),
     status: z.enum(['active', 'archived', 'all']).optional(),
+    // BR-STU-15: `no` (default) current students, `yes` past students, `all` both.
+    past: z.enum(['no', 'yes', 'all']).optional(),
     q: z.string().max(120).optional(),
+    licence_class: z.string().min(2).max(12).optional(),
+    gender: studentGenderSchema.optional(),
+    enrol_from: isoDateSchema.optional(),
+    enrol_to: isoDateSchema.optional(),
+    licence_from: isoDateSchema.optional(),
+    licence_to: isoDateSchema.optional(),
     stage: studentStageSchema.optional(),
     instructor_id: z.string().regex(/^(none|[1-9]\d*)$/).optional(),
     payment: z.enum(['due', 'paid', 'pending', 'partial']).optional(),
@@ -156,7 +178,7 @@ export const studentsQuerySchema = z
     test_from: isoDateSchema.optional(),
     test_to: isoDateSchema.optional(),
     wa: z.enum(['invalid', 'blocked']).optional(),
-    sort: z.enum(['recent', 'name', 'test_date', 'balance']).optional(),
+    sort: z.enum(['recent', 'name', 'test_date', 'balance', 'licence_date']).optional(),
     limit: z
       .string()
       .regex(/^\d+$/)
@@ -182,6 +204,26 @@ export const initialPaymentRequestSchema = z
   })
   .strict();
 
+// A discount above 0 needs its reason (BR-FEE-18). Shared by the create form and EP-STU-17.
+const discountReasonSchema = z.string().trim().min(5).max(200);
+
+function requireReasonWithDiscount(
+  data: { discount_paise?: number; discount_reason?: string; reason?: string },
+  ctx: z.RefinementCtx,
+  field: 'discount_reason' | 'reason',
+): void {
+  const reason = field === 'reason' ? data.reason : data.discount_reason;
+  if ((data.discount_paise ?? 0) > 0 && !reason) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: 'Give a reason of at least 5 characters.',
+    });
+  }
+}
+
+// D-095: the fee is not sent. The server takes the standard fee of the licence class and type and
+// subtracts the discount.
 export const createStudentRequestSchema = z
   .object({
     category: studentCategorySchema,
@@ -190,7 +232,8 @@ export const createStudentRequestSchema = z
     gender: studentGenderSchema,
     licence_class: z.string().trim().min(2).max(12),
     enrol_date: isoDateSchema,
-    total_fee_paise: z.number().int().min(0).max(100_000_000),
+    discount_paise: z.number().int().min(0).max(100_000_000).optional(),
+    discount_reason: discountReasonSchema.optional(),
     alt_phone: z.string().trim().max(20).optional(),
     dob: isoDateSchema.optional(),
     address: z.string().trim().max(300).optional(),
@@ -200,7 +243,8 @@ export const createStudentRequestSchema = z
     initial_payment: initialPaymentRequestSchema.optional(),
     confirm: z.array(z.string().min(1)).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => requireReasonWithDiscount(data, ctx, 'discount_reason'));
 
 export const createStudentResponseSchema = z
   .object({
@@ -245,6 +289,8 @@ export const updateStudentRequestSchema = z
     licence_class: z.string().trim().min(2).max(12).optional(),
     licence_app_no: z.string().trim().max(60).nullable().optional(),
     stage: studentStageSchema.optional(),
+    licence_no: licenceNoSchema.nullable().optional(),
+    licence_issued_on: isoDateSchema.nullable().optional(),
     instructor_staff_id: positiveIntIdSchema.nullable().optional(),
     notes: z.string().trim().max(1000).nullable().optional(),
     wa_blocked: z.boolean().optional(),
@@ -284,6 +330,7 @@ export const searchResultItemSchema = z
     whatsapp: z.string().min(1),
     category: studentCategorySchema,
     status: studentStatusSchema,
+    past: z.boolean(),
   })
   .strict();
 
@@ -322,15 +369,15 @@ export const learnersPassedResponseSchema = z
         })
         .strict(),
     ),
+    // `no_licence`: a Learning student has no licence stages (D-090). No invite is queued (D-096).
     skipped: z.array(
       z
         .object({
           student: studentRefSchema,
-          reason: z.enum(['already_passed', 'archived']),
+          reason: z.enum(['already_passed', 'archived', 'no_licence']),
         })
         .strict(),
     ),
-    invites: queuedSchema,
   })
   .strict();
 
@@ -474,3 +521,103 @@ export const studentHistoryListResponseSchema = createListResponseSchema(auditEn
 
 // EP-STU-15: Messages
 export const studentMessagesListResponseSchema = createListResponseSchema(outboxItemSchema);
+
+// EP-STU-16: Past students, counted by instructor (BR-STU-16, D-091). `instructor: null` is the folder
+// of past students without an instructor.
+export const pastFoldersResponseSchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          instructor: refSchema.nullable(),
+          count: z.number().int().min(1),
+        })
+        .strict(),
+    ),
+    total: z.number().int().min(0),
+  })
+  .strict();
+
+// EP-STU-17: Discount (BR-FEE-18, D-095). The whole discount of the student; 0 removes it.
+export const discountRequestSchema = z
+  .object({
+    discount_paise: z.number().int().min(0).max(100_000_000),
+    reason: discountReasonSchema.optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => requireReasonWithDiscount(data, ctx, 'reason'));
+
+// EP-STU-18: An instructor sets the stage of an own student (BR-STU-17, D-092).
+export const instructorStageRequestSchema = z
+  .object({
+    stage: studentStageSchema,
+    passed_on: isoDateSchema.optional(),
+    test_date: isoDateSchema.optional(),
+    licence_no: licenceNoSchema.optional(),
+    licence_issued_on: isoDateSchema.optional(),
+    confirm: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+export const instructorStageResponseSchema = z
+  .object({
+    student: studentLiteSchema,
+    past: z.boolean(),
+  })
+  .strict();
+
+// EP-STU-19: An instructor adds a student (BR-STU-19, D-094). The fee is the standard fee.
+export const enrolPaymentMethodSchema = z.enum(['cash', 'upi']);
+
+export const enrolRequestSchema = z
+  .object({
+    category: studentCategorySchema,
+    name: z.string().trim().min(2).max(80),
+    whatsapp: z.string().trim().min(10).max(20),
+    gender: studentGenderSchema,
+    licence_class: z.string().trim().min(2).max(12),
+    payment: z
+      .object({
+        amount_paise: z.number().int().positive(),
+        method: enrolPaymentMethodSchema,
+        reference: z.string().trim().max(60).optional(),
+      })
+      .strict()
+      .optional(),
+    confirm: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+export const enrolResponseSchema = z
+  .object({
+    student: z
+      .object({
+        id: positiveIntIdSchema,
+        code: z.string().min(1),
+        name: z.string().min(1),
+        category: studentCategorySchema,
+      })
+      .strict(),
+    balance_paise: z.number().int().min(0),
+    receipt: z
+      .object({
+        receipt_no: z.string().min(1),
+        amount_paise: z.number().int().positive(),
+        method: enrolPaymentMethodSchema,
+      })
+      .strict()
+      .nullable(),
+    message: messageResultSchema,
+  })
+  .strict();
+
+// What an instructor who may add students sees in the settings (BR-STU-19): one row for each active
+// licence class and each type they may add.
+export const enrolOptionSchema = z
+  .object({
+    licence_class: z.string().min(1),
+    label: z.string().min(1),
+    category: studentCategorySchema,
+    standard_fee_paise: z.number().int().min(0).max(100_000_000),
+  })
+  .strict();

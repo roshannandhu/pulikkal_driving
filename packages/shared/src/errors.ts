@@ -138,7 +138,7 @@ export const ERRORS = {
   },
   NOT_A_LEARNING_STUDENT: {
     status: 422,
-    message: 'Classes are only tracked for Learning students.',
+    message: 'Classes are only tracked for students who take classes.',
   },
   USE_SALARY_ENDPOINT: {
     status: 422,

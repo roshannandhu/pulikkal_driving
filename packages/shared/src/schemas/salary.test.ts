@@ -19,6 +19,7 @@ const sampleStaff = {
   notes: null,
   user_id: 3,
   active: true,
+  permissions: { collect_fees: false, add_extra_classes: false, add_students: [] },
 };
 
 const sampleSalaryMonth = {

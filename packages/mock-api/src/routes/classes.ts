@@ -3,6 +3,7 @@ import {
   epCls02RequestSchema,
   epCls02ResponseSchema,
   epCls03RequestSchema,
+  categoryHasClasses,
   epCls03ResponseSchema,
   errorMessage,
   errorStatus,
@@ -17,6 +18,8 @@ import {
   computeStudentMoney,
   enqueueMockOutbox,
   findStudentRaw,
+  instructorPermissionsOf,
+  isOwnStudent,
   toStudentRef,
   type StoredClassEntry,
 } from '../derive';
@@ -67,7 +70,7 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
-        if (student.category !== 'learning' || student.instructor?.id !== user.staff_id) {
+        if (!isOwnStudent(branch!, student, user.staff_id)) {
           throw new MockHttpError({
             status: errorStatus('FORBIDDEN'),
             code: 'FORBIDDEN',
@@ -109,11 +112,7 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
-        if (
-          req.action === 'correct' ||
-          student.category !== 'learning' ||
-          student.instructor?.id !== user.staff_id
-        ) {
+        if (req.action === 'correct' || !isOwnStudent(branch!, student, user.staff_id)) {
           throw new MockHttpError({
             status: errorStatus('FORBIDDEN'),
             code: 'FORBIDDEN',
@@ -219,10 +218,11 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
+        // BR-CLS-11, BR-STU-18: an own student, no fee typed, and the instructor's switch on.
         if (
-          student.category !== 'learning' ||
-          student.instructor?.id !== user.staff_id ||
-          req.fee_per_class_paise !== undefined
+          !isOwnStudent(branch!, student, user.staff_id) ||
+          req.fee_per_class_paise !== undefined ||
+          !instructorPermissionsOf(branch!, user).add_extra_classes
         ) {
           throw new MockHttpError({
             status: errorStatus('FORBIDDEN'),
@@ -231,7 +231,7 @@ export const classRoutes: RouteEntry[] = [
           });
         }
       }
-      if (student.category !== 'learning' || !student.classes) {
+      if (!categoryHasClasses(student.category) || !student.classes) {
         throw new MockHttpError({
           status: errorStatus('NOT_A_LEARNING_STUDENT'),
           code: 'NOT_A_LEARNING_STUDENT',

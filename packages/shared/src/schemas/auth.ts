@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { branchRefSchema, clientKindSchema, emailSchema, userSchema } from './common';
+import { instructorPermissionsSchema } from './staff';
 
 export const authGoogleRequestSchema = z
   .object({
@@ -71,6 +72,8 @@ export const meResponseSchema = z
   .object({
     user: userSchema,
     branches: z.array(branchRefSchema),
+    // BR-STU-18: the signed-in instructor's switches; null for the other roles.
+    instructor: instructorPermissionsSchema.nullable(),
   })
   .strict();
 

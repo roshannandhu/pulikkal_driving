@@ -370,8 +370,9 @@ export const adminRoutes: RouteEntry[] = [
       };
       const combinedNow = {
         students_active: 0,
-        students_licence_only: 0,
+        students_learning_licence: 0,
         students_learning: 0,
+        students_licence_only: 0,
         outstanding_paise: 0,
         collection_ratio: 0,
         classes_this_month: 0,
@@ -404,8 +405,9 @@ export const adminRoutes: RouteEntry[] = [
         combinedMonth.previous.net_paise += computed.monthFigures.previous.net_paise;
 
         combinedNow.students_active += computed.nowFigures.students_active;
-        combinedNow.students_licence_only += computed.nowFigures.students_licence_only;
+        combinedNow.students_learning_licence += computed.nowFigures.students_learning_licence;
         combinedNow.students_learning += computed.nowFigures.students_learning;
+        combinedNow.students_licence_only += computed.nowFigures.students_licence_only;
         combinedNow.outstanding_paise += computed.nowFigures.outstanding_paise;
         combinedNow.classes_this_month += computed.nowFigures.classes_this_month;
         combinedNow.salary_pending_paise += computed.nowFigures.salary_pending_paise;

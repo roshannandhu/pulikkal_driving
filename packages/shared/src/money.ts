@@ -128,6 +128,33 @@ export function exceedsPaise(amountPaise: number, limitPaise: number): boolean {
   return amountPaise > limitPaise;
 }
 
+function assertPaise(value: number, what: string): void {
+  if (!Number.isInteger(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`Expected integer paise for ${what}, received: ${String(value)}`);
+  }
+}
+
+/**
+ * The fee to pay once a discount is given (BR-FEE-18, D-095): the fee before the discount less the
+ * discount. Screens use it for "Fee to pay"; they compare a discount with the fee before it with
+ * `exceedsPaise`, and the fee with the amount already paid the same way.
+ */
+export function feeAfterDiscount(feeBeforeDiscountPaise: number, discountPaise: number): number {
+  assertPaise(feeBeforeDiscountPaise, 'the fee before the discount');
+  assertPaise(discountPaise, 'the discount');
+  return feeBeforeDiscountPaise - discountPaise;
+}
+
+/**
+ * The fee before any discount, from the fee to pay and the discount now given (BR-FEE-18): what the
+ * profile's discount dialog shows as "Fee before discount".
+ */
+export function feeBeforeDiscount(feePaise: number, discountPaise: number): number {
+  assertPaise(feePaise, 'the fee');
+  assertPaise(discountPaise, 'the discount');
+  return feePaise + discountPaise;
+}
+
 /**
  * Whole rupees of an amount in paise, rounded, for chart bars and axes only. Money text is always
  * shown with formatINR, never with this.

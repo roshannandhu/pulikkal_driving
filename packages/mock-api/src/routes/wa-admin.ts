@@ -73,6 +73,56 @@ export function resolveSenderView(sender: StoredSender, store: MockStore): Sende
   };
 }
 
+/** A new, unlinked sender with the default limits (BR-WA-01, docs/03 §2). */
+export function newSender(store: MockStore, label: string): StoredSender {
+  return {
+    id: store.central.nextSenderId++,
+    label,
+    phone: null,
+    status: 'unlinked',
+    desired: 'idle',
+    link_method: null,
+    qr_payload: null,
+    pairing_code: null,
+    link_expires_at: null,
+    last_seen_at: null,
+    connected_at: null,
+    last_error: null,
+    per_hour: 30,
+    per_day: 150,
+    gap_min_s: 10,
+    gap_max_s: 30,
+    send_from_min: 480,
+    send_to_min: 1260,
+    autopause_failures: 5,
+    consecutive_failures: 0,
+    paused: false,
+    paused_reason: null,
+    sent_this_hour: 0,
+    sent_today: 0,
+    branches: [],
+    link_started_at: null,
+  };
+}
+
+/** BR-WA-02, BR-WA-03: starts linking by QR or by code. Shared by EP-ADM-14 and EP-WA-13. */
+export function beginLink(sender: StoredSender, req: EpAdm14Request, now: Date): void {
+  sender.status = 'pairing';
+  sender.desired = 'link';
+  sender.link_method = req.method;
+  sender.link_started_at = now.getTime();
+  sender.link_expires_at = new Date(now.getTime() + 60_000).toISOString();
+  sender.last_error = null;
+  if (req.method === 'qr') {
+    sender.qr_payload = `mock-wa-qr:${sender.id}:${now.getTime()}`;
+    sender.pairing_code = null;
+  } else {
+    sender.qr_payload = null;
+    sender.pairing_code = 'ABCD1234';
+    if (req.phone) sender.phone = req.phone;
+  }
+}
+
 function findSenderOrThrow(store: MockStore, id: number): StoredSender {
   const sender = store.central.senders.find((s) => s.id === id);
   if (!sender) {
@@ -111,34 +161,7 @@ export const waAdminRoutes: RouteEntry[] = [
     response: senderSchema,
     run({ body, store, user, client }) {
       const req = body as EpAdm11Request;
-      const created: StoredSender = {
-        id: store.central.nextSenderId++,
-        label: req.label,
-        phone: null,
-        status: 'unlinked',
-        desired: 'idle',
-        link_method: null,
-        qr_payload: null,
-        pairing_code: null,
-        link_expires_at: null,
-        last_seen_at: null,
-        connected_at: null,
-        last_error: null,
-        per_hour: 30,
-        per_day: 150,
-        gap_min_s: 10,
-        gap_max_s: 30,
-        send_from_min: 480,
-        send_to_min: 1260,
-        autopause_failures: 5,
-        consecutive_failures: 0,
-        paused: false,
-        paused_reason: null,
-        sent_this_hour: 0,
-        sent_today: 0,
-        branches: [],
-        link_started_at: null,
-      };
+      const created = newSender(store, req.label);
       store.central.senders.push(created);
 
       appendAdminAudit({
@@ -214,22 +237,7 @@ export const waAdminRoutes: RouteEntry[] = [
     run({ params, body, store }) {
       const sender = findSenderOrThrow(store, parsePositiveId(params.id));
       const req = body as EpAdm14Request;
-      const now = store.clock();
-
-      sender.status = 'pairing';
-      sender.desired = 'link';
-      sender.link_method = req.method;
-      sender.link_started_at = now.getTime();
-      sender.link_expires_at = new Date(now.getTime() + 60_000).toISOString();
-      sender.last_error = null;
-      if (req.method === 'qr') {
-        sender.qr_payload = `mock-wa-qr:${sender.id}:${now.getTime()}`;
-        sender.pairing_code = null;
-      } else {
-        sender.qr_payload = null;
-        sender.pairing_code = 'ABCD1234';
-        if (req.phone) sender.phone = req.phone;
-      }
+      beginLink(sender, req, store.clock());
 
       return resolveSenderView(sender, store);
     },

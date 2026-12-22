@@ -5,15 +5,27 @@ import {
   bulkCommitResponseSchema,
   bulkValidateRequestSchema,
   bulkValidateResponseSchema,
+  categoryHasClasses,
+  categoryHasLicence,
   cleanIndianPhone,
   createStudentDocumentRequestSchema,
   createStudentRequestSchema,
   createStudentResponseSchema,
+  discountRequestSchema,
+  enrolRequestSchema,
+  enrolResponseSchema,
   errorMessage,
   errorStatus,
+  exceedsPaise,
+  feeAfterDiscount,
+  feeBeforeDiscount,
+  formatINR,
+  instructorStageRequestSchema,
+  instructorStageResponseSchema,
   isValidIndianPhone,
   learnersPassedRequestSchema,
   learnersPassedResponseSchema,
+  pastFoldersResponseSchema,
   searchQuerySchema,
   searchResponseSchema,
   studentDetailResponseSchema,
@@ -34,32 +46,40 @@ import {
   type ClassStatus,
   type CreateStudentDocumentRequest,
   type CreateStudentRequest,
+  type DiscountRequest,
+  type EnrolRequest,
   type ImportRow,
+  type InstructorStageRequest,
   type ImportRowStatus,
   type LearnersPassedRequest,
   type LearnersPassedResponse,
-  type MessageResult,
   type Payment,
   type PaymentStatus,
   type SearchQuery,
   type Student,
   type StudentRef,
-  type StudentRow,
   type StudentsQuery,
   type TestDateRequest,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
 import {
+  addStudentPayment,
+  computeMessageResult,
+  computeStudentMoney,
+  createStudentRecord,
   enqueueMockOutbox,
   hydrateStudent,
-  mockEstimate,
-  queueGroupInvites,
-  resolveGroupView,
+  instructorPermissionsOf,
+  isOwnStudent,
+  nextReceiptNo,
+  nextStudentCode,
+  placeStudentInGroup,
+  standardFeeOf,
   toPublicOutboxItem,
   toStudentLite,
+  toStudentRow,
 } from '../derive';
-import type { StoredGroupMember } from '../seed';
-import type { BranchStore, MockStore } from '../store';
+import type { BranchStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
@@ -93,46 +113,6 @@ function toStudentRef(s: Student): StudentRef {
   return { id: s.id, code: s.code, name: s.name, whatsapp: s.whatsapp };
 }
 
-function toStudentRow(s: Student): StudentRow {
-  return {
-    id: s.id,
-    code: s.code,
-    category: s.category,
-    name: s.name,
-    whatsapp: s.whatsapp,
-    gender: s.gender,
-    licence_class: s.licence_class,
-    stage: s.stage,
-    test_date: s.test_date,
-    instructor: s.instructor,
-    money: s.money,
-    classes: s.classes,
-    wa_invalid: s.wa_invalid,
-    wa_blocked: s.wa_blocked,
-    status: s.status,
-    enrol_date: s.enrol_date,
-  };
-}
-
-function nextStudentCode(branch: BranchStore): string {
-  branch.counters.student += 1;
-  return `${branch.code_prefix}-${String(branch.counters.student).padStart(5, '0')}`;
-}
-
-function nextReceiptNo(branch: BranchStore): string {
-  branch.counters.receipt += 1;
-  return `${branch.code_prefix}-R-${String(branch.counters.receipt).padStart(6, '0')}`;
-}
-
-function computeMessageResult(branch: BranchStore, store: MockStore, student: Student): MessageResult {
-  if (student.wa_invalid) return 'invalid_number';
-  if (student.wa_blocked) return 'blocked';
-  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
-  if (!centralBranch || centralBranch.wa_sender_id === null) return 'no_sender';
-  if (!branch.settings.welcome.send_on_enrol) return 'off';
-  return 'queued';
-}
-
 function findStudentOrThrow(branch: BranchStore, id: number): Student {
   const s = branch.students.find((x) => x.id === id);
   if (!s) {
@@ -152,6 +132,7 @@ function matchesSearch(s: Student, rawQ: string): boolean {
   if (s.name.toLowerCase().includes(needle)) return true;
   if (s.code.toLowerCase().includes(needle)) return true;
   if (s.licence_app_no?.toLowerCase().includes(needle)) return true;
+  if (s.licence_no?.toLowerCase().includes(needle)) return true;
   if (digits.length >= 2 && s.whatsapp.includes(digits)) return true;
   return false;
 }
@@ -164,6 +145,23 @@ function parseRupeesToPaise(raw?: string): number {
   return Number(rupees) * 100 + Number(paisePart.padEnd(2, '0'));
 }
 
+function validation(fields: Record<string, string>): MockHttpError {
+  return new MockHttpError({
+    status: errorStatus('VALIDATION'),
+    code: 'VALIDATION',
+    message: errorMessage('VALIDATION'),
+    fields,
+  });
+}
+
+function forbidden(): MockHttpError {
+  return new MockHttpError({
+    status: errorStatus('FORBIDDEN'),
+    code: 'FORBIDDEN',
+    message: errorMessage('FORBIDDEN'),
+  });
+}
+
 export const studentRoutes: RouteEntry[] = [
   {
     ep: 'EP-DASH-04',
@@ -174,10 +172,9 @@ export const studentRoutes: RouteEntry[] = [
     response: searchResponseSchema,
     run({ query, branch, user }) {
       const { q } = query as SearchQuery;
+      // BR-STU-13: an instructor finds only own current students. Staff also find past students (D-091).
       const items = branch!.students
-        .filter((s) =>
-          user?.role === 'instructor' ? s.instructor?.id === user.staff_id && s.status === 'active' : true,
-        )
+        .filter((s) => (user?.role === 'instructor' ? isOwnStudent(branch!, s, user.staff_id) : true))
         .filter((s) => matchesSearch(s, q))
         .slice(0, 8)
         .map((s) => ({
@@ -187,6 +184,7 @@ export const studentRoutes: RouteEntry[] = [
           whatsapp: s.whatsapp,
           category: s.category,
           status: s.status,
+          past: hydrateStudent(branch!, s).past,
         }));
       return { items };
     },
@@ -212,14 +210,10 @@ export const studentRoutes: RouteEntry[] = [
       const offset = q.cursor ? Number(q.cursor) : 0;
 
       if (user?.role === 'instructor') {
+        // BR-STU-13: own current students who take classes; `past` and the filters do not apply.
         const own = branch!.students
+          .filter((s) => isOwnStudent(branch!, s, user.staff_id))
           .map((s) => hydrateStudent(branch!, s))
-          .filter(
-            (s) =>
-              s.status === 'active' &&
-              s.category === 'learning' &&
-              s.instructor?.id === user.staff_id,
-          )
           .filter((s) => (q.q ? matchesSearch(s, q.q) : true))
           .sort((a, b) => a.name.localeCompare(b.name));
         const page = own.slice(offset, offset + limit).map((s) => toStudentLite(branch!, s));
@@ -228,11 +222,20 @@ export const studentRoutes: RouteEntry[] = [
       }
 
       const statusFilter = q.status ?? 'active';
+      const pastFilter = q.past ?? 'no';
       let filtered = branch!.students
         .map((s) => hydrateStudent(branch!, s))
         .filter((s) => {
         if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+        if (pastFilter === 'no' && s.past) return false;
+        if (pastFilter === 'yes' && !s.past) return false;
         if (q.category && s.category !== q.category) return false;
+        if (q.licence_class && s.licence_class !== q.licence_class) return false;
+        if (q.gender && s.gender !== q.gender) return false;
+        if (q.enrol_from && s.enrol_date < q.enrol_from) return false;
+        if (q.enrol_to && s.enrol_date > q.enrol_to) return false;
+        if (q.licence_from && (!s.licence_issued_on || s.licence_issued_on < q.licence_from)) return false;
+        if (q.licence_to && (!s.licence_issued_on || s.licence_issued_on > q.licence_to)) return false;
         if (q.q && !matchesSearch(s, q.q)) return false;
         if (q.stage && s.stage !== q.stage) return false;
         if (q.instructor_id === 'none' && s.instructor !== null) return false;
@@ -258,6 +261,10 @@ export const studentRoutes: RouteEntry[] = [
       filtered = [...filtered].sort((a, b) => {
         if (sortKey === 'name') return a.name.localeCompare(b.name);
         if (sortKey === 'balance') return b.money.balance_paise - a.money.balance_paise;
+        if (sortKey === 'licence_date') {
+          const byDate = (b.licence_issued_on ?? '').localeCompare(a.licence_issued_on ?? '');
+          return byDate !== 0 ? byDate : a.name.localeCompare(b.name);
+        }
         if (sortKey === 'test_date') {
           if (!a.test_date && !b.test_date) return a.id - b.id;
           if (!a.test_date) return 1;
@@ -280,122 +287,95 @@ export const studentRoutes: RouteEntry[] = [
     request: createStudentRequestSchema,
     response: createStudentResponseSchema,
     run({ body, branch, store, user, now, client }) {
+      const b = branch!;
       const req = body as CreateStudentRequest;
       const phone = cleanIndianPhone(req.whatsapp);
       if (!isValidIndianPhone(phone)) {
+        throw validation({ whatsapp: 'Enter a valid 10-digit Indian mobile number.' });
+      }
+      // BR-STU-02, BR-STU-05, D-095: the fee is the standard fee of the class and type, less the discount.
+      const standard = standardFeeOf(b, req.licence_class, req.category);
+      if (standard === null) throw validation({ licence_class: 'Choose a licence class.' });
+      const discount = req.discount_paise ?? 0;
+      if (exceedsPaise(discount, standard)) {
+        throw validation({
+          discount_paise: `Enter a discount from ₹0 up to the standard fee of ${formatINR(standard)}.`,
+        });
+      }
+      const fee = feeAfterDiscount(standard, discount);
+      const paidPaise = req.initial_payment?.amount_paise ?? 0;
+      if (exceedsPaise(paidPaise, fee)) {
         throw new MockHttpError({
-          status: errorStatus('VALIDATION'),
-          code: 'VALIDATION',
-          message: errorMessage('VALIDATION'),
-          fields: { whatsapp: 'Enter a valid 10-digit Indian mobile number.' },
+          status: errorStatus('AMOUNT_EXCEEDS_BALANCE'),
+          code: 'AMOUNT_EXCEEDS_BALANCE',
+          message: errorMessage('AMOUNT_EXCEEDS_BALANCE'),
         });
       }
 
-      const instructor =
+      const actorName = user?.name ?? 'Staff';
+      const instructorRow =
         req.instructor_staff_id != null
-          ? (() => {
-              const st = branch!.staff.find((x) => x.id === req.instructor_staff_id);
-              return st ? { id: st.id, name: st.name } : null;
-            })()
-          : null;
-
-      const paidPaise = req.initial_payment?.amount_paise ?? 0;
-      const totalClasses =
-        req.category === 'learning' ? branch!.settings.class_defaults.total_classes : null;
-      const hoursPerClass =
-        req.category === 'learning' ? branch!.settings.class_defaults.hours_per_class : null;
-
-      const student: Student = {
-        id: branch!.nextStudentId++,
-        code: nextStudentCode(branch!),
+          ? b.staff.find((x) => x.id === req.instructor_staff_id)
+          : undefined;
+      const student = createStudentRecord(b, now, actorName, {
         category: req.category,
         name: req.name,
         whatsapp: phone,
-        alt_phone: req.alt_phone ? cleanIndianPhone(req.alt_phone) : null,
         gender: req.gender,
+        licenceClass: req.licence_class,
+        enrolDate: req.enrol_date,
+        standardFeePaise: standard,
+        discountPaise: discount,
+        discountReason: req.discount_reason ?? null,
+        instructor: instructorRow ? { id: instructorRow.id, name: instructorRow.name } : null,
+        altPhone: req.alt_phone ? cleanIndianPhone(req.alt_phone) : null,
         dob: req.dob ?? null,
         address: req.address ?? null,
-        licence_class: req.licence_class,
-        licence_app_no: req.licence_app_no ?? null,
-        stage: 'enrolled',
-        enrol_date: req.enrol_date,
-        learners_passed_on: null,
-        test_date: null,
-        instructor,
-        money: {
-          total_fee_paise: req.total_fee_paise,
-          paid_paise: paidPaise,
-          balance_paise: balanceAfter(req.total_fee_paise, paidPaise),
-          payment_status: computePaymentStatus(req.total_fee_paise, paidPaise),
-        },
-        classes:
-          totalClasses !== null && hoursPerClass !== null
-            ? {
-                total_classes: totalClasses,
-                hours_per_class: hoursPerClass,
-                completed_classes: 0,
-                class_status: 'not_started',
-              }
-            : null,
-        wa_blocked: false,
-        wa_invalid: false,
+        licenceAppNo: req.licence_app_no ?? null,
         notes: req.notes ?? null,
-        status: 'active',
-        archived_at: null,
-        archived_reason: null,
-        group: null,
-        safety: { state: 'none', date: null },
-        created_at: now.toISOString(),
-        created_by_name: user?.name ?? 'Staff',
-      };
-      branch!.students.push(student);
+      });
 
-      let payment: Payment | null = null;
-      if (req.initial_payment) {
-        payment = {
-          id: branch!.nextPaymentId++,
-          kind: 'payment',
-          receipt_no: nextReceiptNo(branch!),
-          student: toStudentRef(student),
-          amount_paise: req.initial_payment.amount_paise,
-          method: req.initial_payment.method,
-          reference: req.initial_payment.reference ?? null,
-          note: null,
-          paid_on: req.enrol_date,
-          opening: false,
-          created_at: now.toISOString(),
-          created_by_name: user?.name ?? 'Staff',
-          voided_at: null,
-          voided_by_name: null,
-          void_reason: null,
-          collected_by: null,
-          handed_over_on: null,
-        };
-        branch!.payments.unshift(payment);
-      }
+      const payment: Payment | null = req.initial_payment
+        ? addStudentPayment(b, student, {
+            amountPaise: req.initial_payment.amount_paise,
+            method: req.initial_payment.method,
+            reference: req.initial_payment.reference ?? null,
+            paidOn: req.enrol_date,
+            now,
+            actorName,
+            collectedBy: null,
+          })
+        : null;
 
-      appendBranchActivity(branch!, {
+      appendBranchActivity(b, {
         actor: user,
         action: 'student.create',
         entity: 'students',
         entity_id: student.id,
         student: toStudentRef(student),
         summary: `Added student ${student.name} (${student.code})`,
-        after: { code: student.code, category: student.category, total_fee_paise: student.money.total_fee_paise },
+        after: {
+          code: student.code,
+          category: student.category,
+          total_fee_paise: fee,
+          ...(discount > 0
+            ? { discount_paise: discount, discount_reason: student.discount_reason }
+            : {}),
+        },
         client,
       });
 
-      const message = computeMessageResult(branch!, store, student);
-      const hydrated = hydrateStudent(branch!, student);
+      const message = computeMessageResult(b, store, student, 'welcome');
+      const hydrated = hydrateStudent(b, student);
       if (message === 'queued') {
-        enqueueMockOutbox(branch!, store, {
+        enqueueMockOutbox(b, store, {
           kind: 'welcome',
           student,
           values: {
             total_fee_paise: hydrated.money.total_fee_paise,
             total_paid_paise: hydrated.money.paid_paise,
             balance_paise: hydrated.money.balance_paise,
-            mock_test_link: branch!.settings.welcome.mock_test_link,
+            mock_test_link: b.settings.welcome.mock_test_link,
           },
           actorName: user?.name ?? null,
         });
@@ -413,13 +393,8 @@ export const studentRoutes: RouteEntry[] = [
       const id = parsePositiveId(params.id);
       const student = hydrateStudent(branch!, findStudentOrThrow(branch!, id));
       if (user?.role === 'instructor') {
-        if (student.instructor?.id !== user.staff_id || student.category !== 'learning') {
-          throw new MockHttpError({
-            status: errorStatus('FORBIDDEN'),
-            code: 'FORBIDDEN',
-            message: errorMessage('FORBIDDEN'),
-          });
-        }
+        // BR-STU-13: an own current student who takes classes; otherwise FORBIDDEN.
+        if (!isOwnStudent(branch!, student, user.staff_id)) throw forbidden();
         return { student: toStudentLite(branch!, student) };
       }
       return { student };
@@ -432,7 +407,7 @@ export const studentRoutes: RouteEntry[] = [
     branchScoped: true,
     request: updateStudentRequestSchema,
     response: studentStaffResponseSchema,
-    run({ params, body, branch, user, client }) {
+    run({ params, body, branch, user, now, client }) {
       const id = parsePositiveId(params.id);
       const student = findStudentOrThrow(branch!, id);
       const req = body as UpdateStudentRequest;
@@ -477,10 +452,25 @@ export const studentRoutes: RouteEntry[] = [
         student.licence_class = req.licence_class;
       }
       if (req.licence_app_no !== undefined) student.licence_app_no = req.licence_app_no;
+      if (req.licence_no !== undefined && req.licence_no !== student.licence_no) {
+        before.licence_no = student.licence_no;
+        after.licence_no = req.licence_no;
+        student.licence_no = req.licence_no;
+      }
+      if (req.licence_issued_on !== undefined && req.licence_issued_on !== student.licence_issued_on) {
+        before.licence_issued_on = student.licence_issued_on;
+        after.licence_issued_on = req.licence_issued_on;
+        student.licence_issued_on = req.licence_issued_on;
+      }
       if (req.stage !== undefined && req.stage !== student.stage) {
         before.stage = student.stage;
         after.stage = req.stage;
         student.stage = req.stage;
+        // BR-STU-12: the licence date is today when the stage is set to Licence issued without one.
+        if (req.stage === 'licence_issued' && student.licence_issued_on === null) {
+          student.licence_issued_on = todayIST(now);
+          after.licence_issued_on = student.licence_issued_on;
+        }
       }
       if (req.instructor_staff_id !== undefined) {
         if (req.instructor_staff_id === null) {
@@ -511,20 +501,30 @@ export const studentRoutes: RouteEntry[] = [
         }
       }
       if (req.category !== undefined && req.category !== student.category) {
-        before.category = student.category;
+        // BR-STU-09, D-090: classes come and go with the type; the licence side goes with Learning.
+        const from = student.category;
+        before.category = from;
         after.category = req.category;
         student.category = req.category;
-        if (req.category === 'learning') {
-          const defs = branch!.settings.class_defaults;
-          student.classes = {
-            total_classes: defs.total_classes,
-            hours_per_class: defs.hours_per_class,
-            completed_classes: 0,
-            class_status: 'not_started',
-          };
+        if (categoryHasClasses(req.category)) {
+          if (!categoryHasClasses(from)) {
+            const defs = branch!.settings.class_defaults;
+            student.classes = {
+              total_classes: defs.total_classes,
+              hours_per_class: defs.hours_per_class,
+              completed_classes: 0,
+              class_status: 'not_started',
+            };
+          }
         } else {
           student.classes = null;
           student.instructor = null;
+        }
+        if (!categoryHasLicence(req.category)) {
+          student.stage = 'enrolled';
+          student.learners_passed_on = null;
+          student.test_date = null;
+          branch!.groupMembers = branch!.groupMembers.filter((m) => m.student_id !== student.id);
         }
       }
       if (req.total_fee_paise !== undefined && req.total_fee_paise !== student.money.total_fee_paise) {
@@ -630,7 +630,7 @@ export const studentRoutes: RouteEntry[] = [
     branchScoped: true,
     request: learnersPassedRequestSchema,
     response: learnersPassedResponseSchema,
-    run({ body, branch, user, store, now, client }) {
+    run({ body, branch, user, now, client }) {
       const b = branch!;
       const req = body as LearnersPassedRequest;
       const actorName = user?.name ?? 'Staff';
@@ -638,13 +638,16 @@ export const studentRoutes: RouteEntry[] = [
       const placed: LearnersPassedResponse['placed'] = [];
       const unplaced: LearnersPassedResponse['unplaced'] = [];
       const skipped: LearnersPassedResponse['skipped'] = [];
-      const newlyAddedByGroup = new Map<number, StoredGroupMember[]>();
 
       for (const id of req.student_ids) {
         const student = b.students.find((s) => s.id === id);
         if (!student) continue;
         if (student.status === 'archived') {
           skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (!categoryHasLicence(student.category)) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_licence' });
           continue;
         }
         if (student.learners_passed_on !== null) {
@@ -658,49 +661,12 @@ export const studentRoutes: RouteEntry[] = [
         }
         updated += 1;
 
-        const existing = b.groupMembers.find((m) => m.student_id === student.id);
-        let placedGroupName: string | null = null;
-        if (existing) {
-          const group = b.groups.find((g) => g.id === existing.group_id);
-          if (group) {
-            placed.push({
-              student: toStudentRef(student),
-              group: { id: group.id, name: group.name },
-            });
-            placedGroupName = group.name;
-          }
-        } else if (student.gender === null) {
-          unplaced.push({ student: toStudentRef(student), reason: 'no_gender' });
-        } else {
-          const group = b.groups.find(
-            (g) =>
-              !g.archived &&
-              g.gender === student.gender &&
-              g.start_date <= req.passed_on &&
-              req.passed_on <= g.end_date,
-          );
-          if (!group) {
-            unplaced.push({ student: toStudentRef(student), reason: 'no_group' });
-          } else {
-            const row: StoredGroupMember = {
-              id: b.nextGroupMemberId++,
-              group_id: group.id,
-              student_id: student.id,
-              source: 'learners_passed',
-              added_at: now.toISOString(),
-              added_by_name: actorName,
-              invite_sent_at: null,
-            };
-            b.groupMembers.push(row);
-            const rows = newlyAddedByGroup.get(group.id) ?? [];
-            rows.push(row);
-            newlyAddedByGroup.set(group.id, rows);
-            placed.push({
-              student: toStudentRef(student),
-              group: { id: group.id, name: group.name },
-            });
-            placedGroupName = group.name;
-          }
+        // BR-GRP-03: into the group of the same gender whose period holds the date. Nothing is queued (D-096).
+        const placement = placeStudentInGroup(b, student, req.passed_on, now, actorName);
+        if (placement.group) {
+          placed.push({ student: toStudentRef(student), group: placement.group });
+        } else if (placement.reason) {
+          unplaced.push({ student: toStudentRef(student), reason: placement.reason });
         }
 
         appendBranchActivity(b, {
@@ -714,31 +680,13 @@ export const studentRoutes: RouteEntry[] = [
           after: {
             learners_passed_on: req.passed_on,
             stage: student.stage,
-            group: placedGroupName,
+            group: placement.group?.name ?? null,
           },
           client,
         });
       }
 
-      let queued = 0;
-      const inviteSkipped: LearnersPassedResponse['invites']['skipped'] = [];
-      for (const [groupId, members] of newlyAddedByGroup) {
-        const group = b.groups.find((g) => g.id === groupId);
-        if (!group) continue;
-        const view = resolveGroupView(b, group, now);
-        if (view.wa_status !== 'ready' && view.wa_status !== 'manual') continue;
-        const result = queueGroupInvites(b, store, group, members, actorName, false);
-        queued += result.queued;
-        inviteSkipped.push(...result.skipped);
-      }
-
-      return {
-        updated,
-        placed,
-        unplaced,
-        skipped,
-        invites: { queued, skipped: inviteSkipped, estimate: mockEstimate(queued, now) },
-      };
+      return { updated, placed, unplaced, skipped };
     },
   },
   {
@@ -758,6 +706,10 @@ export const studentRoutes: RouteEntry[] = [
         if (!student) continue;
         if (student.status === 'archived') {
           skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (!categoryHasLicence(student.category)) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_licence' });
           continue;
         }
         const prev = student.test_date;
@@ -882,21 +834,17 @@ export const studentRoutes: RouteEntry[] = [
         }
 
         const licenceClass = row.licence_class?.trim().toUpperCase() || 'LMV';
-        const classDef = branch!.settings.licence_classes.find((c) => c.code === licenceClass);
-        const defaultFee =
-          req.category === 'learning'
-            ? (classDef?.fee_learning_paise ?? 950000)
-            : (classDef?.fee_licence_only_paise ?? 350000);
+        // BR-IMP-03: no fee in the row = the standard fee of the class for the file's type (BR-STU-05).
+        const defaultFee = standardFeeOf(branch!, licenceClass, req.category) ?? 0;
         const totalFeePaise = row.total_fee ? parseRupeesToPaise(row.total_fee) : defaultFee;
         const paidPaise = req.opening && row.amount_paid ? parseRupeesToPaise(row.amount_paid) : 0;
+        const takesClasses = categoryHasClasses(req.category);
         const classesDone =
-          req.opening && req.category === 'learning' && row.classes_done
+          req.opening && takesClasses && row.classes_done
             ? Math.max(0, Number(row.classes_done) || 0)
             : 0;
-        const totalClasses =
-          req.category === 'learning' ? branch!.settings.class_defaults.total_classes : null;
-        const hoursPerClass =
-          req.category === 'learning' ? branch!.settings.class_defaults.hours_per_class : null;
+        const totalClasses = takesClasses ? branch!.settings.class_defaults.total_classes : null;
+        const hoursPerClass = takesClasses ? branch!.settings.class_defaults.hours_per_class : null;
 
         const student: Student = {
           id: branch!.nextStudentId++,
@@ -915,12 +863,17 @@ export const studentRoutes: RouteEntry[] = [
           learners_passed_on: row.learners_passed_on || null,
           test_date: row.test_date || null,
           instructor: null,
+          licence_no: null,
+          licence_issued_on: null,
           money: {
             total_fee_paise: totalFeePaise,
             paid_paise: paidPaise,
             balance_paise: balanceAfter(totalFeePaise, paidPaise),
             payment_status: computePaymentStatus(totalFeePaise, paidPaise),
           },
+          discount_paise: 0,
+          discount_reason: null,
+          past: false,
           classes:
             totalClasses !== null && hoursPerClass !== null
               ? {
@@ -981,7 +934,7 @@ export const studentRoutes: RouteEntry[] = [
         existingPhones.add(phone);
         imported += 1;
 
-        if (req.send_welcome && computeMessageResult(branch!, store, student) === 'queued') {
+        if (req.send_welcome && computeMessageResult(branch!, store, student, 'welcome') === 'queued') {
           queued += 1;
         }
       }
@@ -1130,6 +1083,269 @@ export const studentRoutes: RouteEntry[] = [
       const items = filtered.slice(offset, offset + limit).map(toPublicOutboxItem);
       const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor: nextCursor };
+    },
+  },
+  {
+    ep: 'EP-STU-16',
+    method: 'GET',
+    path: '/api/students/past/folders',
+    branchScoped: true,
+    response: pastFoldersResponseSchema,
+    run({ branch }) {
+      // BR-STU-16: past students that are not archived, counted by instructor; the last folder is
+      // the students without one.
+      const counts = new Map<number | null, { name: string | null; count: number }>();
+      for (const raw of branch!.students) {
+        if (raw.status !== 'active') continue;
+        const s = hydrateStudent(branch!, raw);
+        if (!s.past) continue;
+        const key = s.instructor?.id ?? null;
+        const row = counts.get(key) ?? { name: s.instructor?.name ?? null, count: 0 };
+        row.count += 1;
+        counts.set(key, row);
+      }
+      const items = [...counts.entries()]
+        .map(([id, row]) => ({
+          instructor: id === null ? null : { id, name: row.name ?? '' },
+          count: row.count,
+        }))
+        .sort((a, b) => {
+          if (a.instructor === null) return 1;
+          if (b.instructor === null) return -1;
+          return a.instructor.name.localeCompare(b.instructor.name);
+        });
+      return { items, total: items.reduce((sum, row) => sum + row.count, 0) };
+    },
+  },
+  {
+    ep: 'EP-STU-17',
+    method: 'POST',
+    path: '/api/students/:id/discount',
+    branchScoped: true,
+    request: discountRequestSchema,
+    response: studentStaffResponseSchema,
+    run({ params, body, branch, user, client }) {
+      const b = branch!;
+      const student = findStudentOrThrow(b, parsePositiveId(params.id));
+      const req = body as DiscountRequest;
+      // BR-FEE-18: the new discount replaces the old one; the fee to pay moves by the difference.
+      const feeBefore = feeBeforeDiscount(student.money.total_fee_paise, student.discount_paise);
+      if (exceedsPaise(req.discount_paise, feeBefore)) {
+        throw validation({
+          discount_paise: `Enter a discount from ₹0 up to ${formatINR(feeBefore)}.`,
+        });
+      }
+      const newFee = feeAfterDiscount(feeBefore, req.discount_paise);
+      const paid = computeStudentMoney(b, student).paid_paise;
+      if (exceedsPaise(paid, newFee)) {
+        throw new MockHttpError({
+          status: errorStatus('FEE_BELOW_PAID'),
+          code: 'FEE_BELOW_PAID',
+          message: errorMessage('FEE_BELOW_PAID'),
+        });
+      }
+      const before = {
+        discount_paise: student.discount_paise,
+        total_fee_paise: student.money.total_fee_paise,
+      };
+      student.money.total_fee_paise = newFee;
+      student.discount_paise = req.discount_paise;
+      student.discount_reason = req.discount_paise > 0 ? (req.reason ?? null) : null;
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'student.discount',
+        entity: 'students',
+        entity_id: student.id,
+        student: toStudentRef(student),
+        summary:
+          req.discount_paise > 0
+            ? `Gave ${student.name} a discount of ${formatINR(req.discount_paise)}`
+            : `Removed the discount of ${student.name}`,
+        before,
+        after: {
+          discount_paise: student.discount_paise,
+          discount_reason: student.discount_reason,
+          total_fee_paise: newFee,
+        },
+        client,
+      });
+      return { student: hydrateStudent(b, student) };
+    },
+  },
+  {
+    ep: 'EP-STU-18',
+    method: 'POST',
+    path: '/api/students/:id/stage',
+    branchScoped: true,
+    request: instructorStageRequestSchema,
+    response: instructorStageResponseSchema,
+    run({ params, body, branch, user, now, client }) {
+      const b = branch!;
+      const student = findStudentOrThrow(b, parsePositiveId(params.id));
+      const req = body as InstructorStageRequest;
+      // BR-STU-17, D-092: an own student whose type has a licence.
+      if (!isOwnStudent(b, student, user!.staff_id) || !categoryHasLicence(student.category)) {
+        throw forbidden();
+      }
+      const actorName = user?.name ?? 'Instructor';
+      const before = {
+        stage: student.stage,
+        learners_passed_on: student.learners_passed_on,
+        test_date: student.test_date,
+        licence_no: student.licence_no,
+        licence_issued_on: student.licence_issued_on,
+      };
+
+      let groupName: string | null = null;
+      if (req.stage === 'learners_passed' && student.learners_passed_on === null) {
+        if (!req.passed_on) {
+          throw validation({ passed_on: 'Choose the date the student passed (not after today).' });
+        }
+        student.learners_passed_on = req.passed_on;
+        groupName = placeStudentInGroup(b, student, req.passed_on, now, actorName).group?.name ?? null;
+      }
+      if (req.stage === 'test_scheduled' && req.test_date) student.test_date = req.test_date;
+      if (req.stage === 'licence_issued') {
+        if (req.licence_no !== undefined) student.licence_no = req.licence_no;
+        student.licence_issued_on = req.licence_issued_on ?? student.licence_issued_on ?? todayIST(now);
+      }
+      student.stage = req.stage;
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'student.stage',
+        entity: 'students',
+        entity_id: student.id,
+        student: toStudentRef(student),
+        summary: `${actorName} set the stage of ${student.name} to ${req.stage}`,
+        before,
+        after: {
+          stage: student.stage,
+          learners_passed_on: student.learners_passed_on,
+          test_date: student.test_date,
+          licence_no: student.licence_no,
+          licence_issued_on: student.licence_issued_on,
+          group: groupName,
+        },
+        client,
+      });
+
+      const current = hydrateStudent(b, student);
+      return { student: toStudentLite(b, current), past: current.past };
+    },
+  },
+  {
+    ep: 'EP-STU-19',
+    method: 'POST',
+    path: '/api/students/enrol',
+    branchScoped: true,
+    request: enrolRequestSchema,
+    response: enrolResponseSchema,
+    run({ body, branch, store, user, now, client }) {
+      const b = branch!;
+      const req = body as EnrolRequest;
+      // BR-STU-19, D-093: only for a type whose switch is on.
+      const allowed = instructorPermissionsOf(b, user).add_students;
+      if (!allowed.includes(req.category)) throw forbidden();
+
+      const phone = cleanIndianPhone(req.whatsapp);
+      if (!isValidIndianPhone(phone)) {
+        throw validation({ whatsapp: 'Enter a valid 10-digit Indian mobile number.' });
+      }
+      const standard = standardFeeOf(b, req.licence_class, req.category);
+      if (standard === null) throw validation({ licence_class: 'Choose a licence class.' });
+      if (req.payment && exceedsPaise(req.payment.amount_paise, standard)) {
+        throw new MockHttpError({
+          status: errorStatus('AMOUNT_EXCEEDS_BALANCE'),
+          code: 'AMOUNT_EXCEEDS_BALANCE',
+          message: errorMessage('AMOUNT_EXCEEDS_BALANCE'),
+        });
+      }
+
+      const staffRow = b.staff.find((x) => x.id === user?.staff_id);
+      const instructor = staffRow ? { id: staffRow.id, name: staffRow.name } : null;
+      const actorName = user?.name ?? 'Instructor';
+      // The fee is the standard fee and today is the enrolment date; no discount (D-094).
+      const student = createStudentRecord(b, now, actorName, {
+        category: req.category,
+        name: req.name,
+        whatsapp: phone,
+        gender: req.gender,
+        licenceClass: req.licence_class,
+        enrolDate: todayIST(now),
+        standardFeePaise: standard,
+        discountPaise: 0,
+        discountReason: null,
+        instructor,
+      });
+      const payment = req.payment
+        ? addStudentPayment(b, student, {
+            amountPaise: req.payment.amount_paise,
+            method: req.payment.method,
+            reference: req.payment.reference?.trim() ? req.payment.reference.trim() : null,
+            paidOn: todayIST(now),
+            now,
+            actorName,
+            collectedBy: instructor,
+          })
+        : null;
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'student.create',
+        entity: 'students',
+        entity_id: student.id,
+        student: toStudentRef(student),
+        summary: `${actorName} added student ${student.name} (${student.code})`,
+        after: { code: student.code, category: student.category, total_fee_paise: standard },
+        client,
+      });
+      if (payment) {
+        appendBranchActivity(b, {
+          actor: user,
+          action: 'payment.collect',
+          entity: 'payments',
+          entity_id: payment.id,
+          student: toStudentRef(student),
+          summary: `${actorName} collected ${payment.receipt_no} from ${student.name}`,
+          after: {
+            receipt_no: payment.receipt_no,
+            amount_paise: payment.amount_paise,
+            method: payment.method,
+            collected_by_staff_id: instructor?.id ?? null,
+          },
+          client,
+        });
+      }
+
+      const money = computeStudentMoney(b, student);
+      const message = computeMessageResult(b, store, student, 'welcome');
+      if (message === 'queued') {
+        enqueueMockOutbox(b, store, {
+          kind: 'welcome',
+          student,
+          values: {
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+            mock_test_link: b.settings.welcome.mock_test_link,
+          },
+          actorName,
+        });
+      }
+      return {
+        student: { id: student.id, code: student.code, name: student.name, category: student.category },
+        balance_paise: money.balance_paise,
+        receipt: payment
+          ? {
+              receipt_no: payment.receipt_no,
+              amount_paise: payment.amount_paise,
+              method: req.payment!.method,
+            }
+          : null,
+        message,
+      };
     },
   },
 ];

@@ -12,7 +12,7 @@ import {
   type NowFigures,
 } from '@pulikkal/shared';
 import { controls } from '../controls';
-import { hydrateStudent, toStudentLite, toStudentRow } from '../derive';
+import { hydrateStudent, isOwnStudent, toStudentLite, toStudentRow } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { computeSalaryMonth } from './staff';
 import type { RouteEntry } from './types';
@@ -96,8 +96,11 @@ export function computeBranchMonthAndNow(
     .filter((s) => s.status === 'active')
     .map((s) => hydrateStudent(branch, s));
 
-  const students_licence_only = hydratedActive.filter((s) => s.category === 'licence_only').length;
-  const students_learning = hydratedActive.filter((s) => s.category === 'learning').length;
+  // BR-DSH-02: the student counts are of current students, so past students are left out (BR-STU-15).
+  const hydratedCurrent = hydratedActive.filter((s) => !s.past);
+  const students_learning_licence = hydratedCurrent.filter((s) => s.category === 'learning_licence').length;
+  const students_learning = hydratedCurrent.filter((s) => s.category === 'learning').length;
+  const students_licence_only = hydratedCurrent.filter((s) => s.category === 'licence_only').length;
   const totalActiveFees = hydratedActive.reduce((sum, s) => sum + s.money.total_fee_paise, 0);
   const totalActivePaid = hydratedActive.reduce((sum, s) => sum + s.money.paid_paise, 0);
   const outstanding_paise = hydratedActive.reduce((sum, s) => sum + s.money.balance_paise, 0);
@@ -135,9 +138,10 @@ export function computeBranchMonthAndNow(
       },
     },
     nowFigures: {
-      students_active: hydratedActive.length,
-      students_licence_only,
+      students_active: hydratedCurrent.length,
+      students_learning_licence,
       students_learning,
+      students_licence_only,
       outstanding_paise,
       collection_ratio,
       classes_this_month: sumClassesForMonth(branch, month),
@@ -175,6 +179,20 @@ export function computeBranchAlerts(
       count: duesSoonCount,
       message: `${duesSoonCount} ${duesSoonCount === 1 ? 'student has' : 'students have'} a test within 7 days with fees due.`,
       link: `/b/${branch.slug}/dues?test_within_days=7`,
+    });
+  }
+
+  // BR-GRP-04, D-096: members of groups that are not archived who are still "To add".
+  const waiting = branch.groupMembers.filter(
+    (m) => m.wa_added_at === null && branch.groups.some((g) => g.id === m.group_id && !g.archived),
+  ).length;
+  if (waiting > 0) {
+    alerts.push({
+      code: 'GROUP_TO_ADD',
+      level: 'info',
+      count: waiting,
+      message: `${waiting} ${waiting === 1 ? 'student is' : 'students are'} waiting to be added to a WhatsApp group.`,
+      link: `/b/${branch.slug}/groups`,
     });
   }
 
@@ -277,12 +295,7 @@ export const dashboardRoutes: RouteEntry[] = [
       const thisMonth = monthOf(today);
 
       const items = branch!.students
-        .filter(
-          (s) =>
-            s.status === 'active' &&
-            s.category === 'learning' &&
-            s.instructor?.id === user?.staff_id,
-        )
+        .filter((s) => isOwnStudent(branch!, s, user?.staff_id ?? null))
         .map((s) => hydrateStudent(branch!, s))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((s) => toStudentLite(branch!, s));

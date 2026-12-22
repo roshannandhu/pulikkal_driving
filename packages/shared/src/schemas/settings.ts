@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cleanIndianPhone, isValidIndianPhone } from '../phone';
+import { enrolOptionSchema } from './students';
 
 const timeHHMMSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected time in HH:MM');
 
@@ -43,8 +44,10 @@ export const licenceClassItemSchema = z
       .trim()
       .regex(/^[A-Z0-9_]{2,12}$/, 'Use 2 to 12 capital letters, digits or underscores.'),
     label: z.string().trim().min(2).max(40),
-    fee_licence_only_paise: z.number().int().min(0).max(100_000_000),
+    // One standard fee for each student type (D-090). 0 means the type is not offered for this class.
+    fee_learning_licence_paise: z.number().int().min(0).max(100_000_000),
     fee_learning_paise: z.number().int().min(0).max(100_000_000),
+    fee_licence_only_paise: z.number().int().min(0).max(100_000_000),
     extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
     active: z.boolean(),
   })
@@ -165,5 +168,7 @@ export const settingsResponseSchema = z
     welcome: welcomeSettingSchema.optional(),
     groups: groupsSettingSchema.optional(),
     payment_qr: paymentQrSettingSchema.optional(),
+    // BR-STU-19: only for an instructor who may add students; never stored, built for the answer.
+    enrol_options: z.array(enrolOptionSchema).optional(),
   })
   .strict();

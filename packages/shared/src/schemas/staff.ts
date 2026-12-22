@@ -1,5 +1,18 @@
 import { z } from 'zod';
 import { isoDateSchema, positiveIntIdSchema, roleSchema } from './common';
+import { studentCategorySchema } from './students';
+
+// The five switches of BR-STU-18 (D-093), as the apps see them. All off for a new instructor. Only the
+// Super Admin changes them. `add_students` lists the types whose switch is on.
+export const instructorPermissionsSchema = z
+  .object({
+    collect_fees: z.boolean(),
+    add_extra_classes: z.boolean(),
+    add_students: z
+      .array(studentCategorySchema)
+      .refine((items) => new Set(items).size === items.length, 'Each type can be listed only once.'),
+  })
+  .strict();
 
 export const staffSchema = z
   .object({
@@ -14,6 +27,7 @@ export const staffSchema = z
     notes: z.string().trim().max(1000).nullable(),
     user_id: positiveIntIdSchema.nullable(),
     active: z.boolean(),
+    permissions: instructorPermissionsSchema,
   })
   .strict();
 
@@ -60,6 +74,8 @@ export const updateStaffRequestSchema = z
     address: z.string().trim().max(300).nullable().optional(),
     notes: z.string().trim().max(1000).nullable().optional(),
     active: z.boolean().optional(),
+    // Super Admin only (BR-STU-18): the API answers FORBIDDEN to Branch Staff.
+    permissions: instructorPermissionsSchema.partial().optional(),
   })
   .strict();
 

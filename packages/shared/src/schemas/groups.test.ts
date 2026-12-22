@@ -12,6 +12,8 @@ import {
   epGrp07ResponseSchema,
   epGrp08RequestSchema,
   epGrp08ResponseSchema,
+  epGrp09RequestSchema,
+  epGrp09ResponseSchema,
   groupMemberSchema,
   groupSchema,
 } from './groups';
@@ -28,6 +30,7 @@ const group = {
   archived: false,
   member_count: 3,
   invited_count: 1,
+  waiting_count: 2,
 };
 
 const member = {
@@ -36,6 +39,7 @@ const member = {
   added_at: '2026-12-10T05:00:00Z',
   added_by_name: 'Priya',
   invite_sent_at: null,
+  wa_added_at: null,
 };
 
 const estimate = {
@@ -125,51 +129,52 @@ describe('group schemas', () => {
     expect(epGrp04ResponseSchema.safeParse({ group, extra: true }).success).toBe(false);
   });
 
-  it('validates EP-GRP-05 and refuses 201 student IDs', () => {
+  it('validates EP-GRP-05 and refuses 201 student IDs; nothing is queued (D-096)', () => {
     const ids = Array.from({ length: 200 }, (_, i) => i + 1);
+    expect(epGrp05RequestSchema.safeParse({ student_ids: ids }).success).toBe(true);
     expect(
-      epGrp05RequestSchema.safeParse({ student_ids: ids, send_invites: true }).success,
+      epGrp05RequestSchema.safeParse({ student_ids: ids, confirm: ['GENDER_MISMATCH'] }).success,
     ).toBe(true);
-    expect(
-      epGrp05RequestSchema.safeParse({
-        student_ids: ids,
-        send_invites: true,
-        confirm: ['MOVE_STUDENT'],
-      }).success,
-    ).toBe(true);
-    expect(
-      epGrp05RequestSchema.safeParse({ student_ids: [...ids, 201], send_invites: true }).success,
-    ).toBe(false);
-    expect(epGrp05RequestSchema.safeParse({ student_ids: [], send_invites: true }).success).toBe(
+    expect(epGrp05RequestSchema.safeParse({ student_ids: [...ids, 201] }).success).toBe(false);
+    expect(epGrp05RequestSchema.safeParse({ student_ids: [] }).success).toBe(false);
+    expect(epGrp05RequestSchema.safeParse({ student_ids: [1], send_invites: true }).success).toBe(
       false,
     );
-    expect(
-      epGrp05RequestSchema.safeParse({ student_ids: [1], send_invites: true, extra: true }).success,
-    ).toBe(false);
-    expect(
-      epGrp05ResponseSchema.safeParse({ added: 1, moved: 0, invites: queued }).success,
-    ).toBe(true);
-    expect(
-      epGrp05ResponseSchema.safeParse({ added: 1, moved: 0, invites: queued, extra: true }).success,
-    ).toBe(false);
+    expect(epGrp05RequestSchema.safeParse({ student_ids: [1], extra: true }).success).toBe(false);
+    expect(epGrp05ResponseSchema.safeParse({ added: 1, moved: 0 }).success).toBe(true);
+    expect(epGrp05ResponseSchema.safeParse({ added: 1, moved: 0, invites: queued }).success).toBe(
+      false,
+    );
   });
 
-  it('validates EP-GRP-08 request and answer', () => {
-    expect(epGrp08RequestSchema.safeParse({ resend: false, dry_run: true }).success).toBe(true);
-    expect(
-      epGrp08RequestSchema.safeParse({ student_ids: [1, 2], resend: true, dry_run: false }).success,
-    ).toBe(true);
-    expect(epGrp08RequestSchema.safeParse({ student_ids: [], resend: false, dry_run: true }).success).toBe(
+  it('validates EP-GRP-08 ("Send link") request and answer', () => {
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [1], dry_run: true }).success).toBe(true);
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [1, 2], dry_run: false }).success).toBe(true);
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [], dry_run: true }).success).toBe(false);
+    expect(epGrp08RequestSchema.safeParse({ dry_run: true }).success).toBe(false);
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [1] }).success).toBe(false);
+    expect(epGrp08RequestSchema.safeParse({ student_ids: [1], resend: true, dry_run: true }).success).toBe(
       false,
     );
-    expect(epGrp08RequestSchema.safeParse({ resend: false }).success).toBe(false);
-    expect(
-      epGrp08RequestSchema.safeParse({ resend: false, dry_run: true, extra: true }).success,
-    ).toBe(false);
     expect(epGrp08ResponseSchema.safeParse(queued).success).toBe(true);
     expect(epGrp08ResponseSchema.safeParse({ ...queued, extra: true }).success).toBe(false);
+    expect(epGrp08ResponseSchema.safeParse({ ...queued, queued: -1 }).success).toBe(false);
+  });
+
+  it('validates EP-GRP-09 (Mark as added) request and answer (BR-GRP-11)', () => {
+    expect(epGrp09RequestSchema.safeParse({ student_ids: [1, 2], added: true }).success).toBe(true);
+    expect(epGrp09RequestSchema.safeParse({ student_ids: [1], added: false }).success).toBe(true);
+    expect(epGrp09RequestSchema.safeParse({ student_ids: [], added: true }).success).toBe(false);
+    expect(epGrp09RequestSchema.safeParse({ student_ids: [1] }).success).toBe(false);
+    expect(epGrp09RequestSchema.safeParse({ student_ids: [1], added: true, extra: 1 }).success).toBe(
+      false,
+    );
     expect(
-      epGrp08ResponseSchema.safeParse({ ...queued, queued: -1 }).success,
-    ).toBe(false);
+      epGrp09ResponseSchema.safeParse({
+        group,
+        members: [{ ...member, wa_added_at: '2026-12-11T05:00:00Z' }],
+      }).success,
+    ).toBe(true);
+    expect(epGrp09ResponseSchema.safeParse({ group }).success).toBe(false);
   });
 });

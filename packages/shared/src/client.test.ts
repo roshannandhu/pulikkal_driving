@@ -334,8 +334,9 @@ describe('typed API client (P0-T08)', () => {
         },
         now: {
           students_active: 0,
-          students_licence_only: 0,
+          students_learning_licence: 0,
           students_learning: 0,
+          students_licence_only: 0,
           outstanding_paise: 0,
           collection_ratio: 0,
           classes_this_month: 0,
@@ -422,6 +423,7 @@ describe('typed API client (P0-T08)', () => {
       archived: false,
       member_count: 3,
       invited_count: 1,
+      waiting_count: 2,
     };
     const estimate = {
       count: 1,
@@ -447,7 +449,7 @@ describe('typed API client (P0-T08)', () => {
         return jsonResponse({ group });
       }
       if (url === '/api/groups/1/members' && method === 'POST') {
-        return jsonResponse({ added: 1, moved: 0, invites: queued });
+        return jsonResponse({ added: 1, moved: 0 });
       }
       if (url === '/api/groups/1/members/2' && method === 'DELETE') {
         return new Response(null, { status: 204 });
@@ -466,10 +468,10 @@ describe('typed API client (P0-T08)', () => {
     await client.epGrp02({ start_date: '2026-12-01', end_date: '2026-12-31' });
     await client.epGrp03(1);
     await client.epGrp04(1, { archived: true });
-    await client.epGrp05(1, { student_ids: [2, 3], send_invites: true });
+    await client.epGrp05(1, { student_ids: [2, 3] });
     await client.epGrp06(1, 2);
     await client.epGrp07(1);
-    await client.epGrp08(1, { student_ids: [2], resend: false, dry_run: true });
+    await client.epGrp08(1, { student_ids: [2], dry_run: true });
 
     expect(mockFetch).toHaveBeenCalledTimes(8);
     const calls = mockFetch.mock.calls as unknown as [string, RequestInit][];
@@ -488,21 +490,14 @@ describe('typed API client (P0-T08)', () => {
     expect(JSON.parse(String(calls[3][1].body))).toEqual({ archived: true });
     expect(calls[4][0]).toBe('/api/groups/1/members');
     expect(calls[4][1].method).toBe('POST');
-    expect(JSON.parse(String(calls[4][1].body))).toEqual({
-      student_ids: [2, 3],
-      send_invites: true,
-    });
+    expect(JSON.parse(String(calls[4][1].body))).toEqual({ student_ids: [2, 3] });
     expect(calls[5][0]).toBe('/api/groups/1/members/2');
     expect(calls[5][1].method).toBe('DELETE');
     expect(calls[6][0]).toBe('/api/groups/1/wa-group');
     expect(calls[6][1].method).toBe('POST');
     expect(calls[7][0]).toBe('/api/groups/1/send-invites');
     expect(calls[7][1].method).toBe('POST');
-    expect(JSON.parse(String(calls[7][1].body))).toEqual({
-      student_ids: [2],
-      resend: false,
-      dry_run: true,
-    });
+    expect(JSON.parse(String(calls[7][1].body))).toEqual({ student_ids: [2], dry_run: true });
   });
 
   it('sends Road Safety Class, reminder and announcement requests (P5-T01)', async () => {
@@ -766,6 +761,7 @@ describe('typed API client (P0-T08)', () => {
       notes: null,
       user_id: 3,
       active: true,
+      permissions: { collect_fees: false, add_extra_classes: false, add_students: [] },
     };
     const salaryMonth = {
       month: '2026-12',
@@ -820,8 +816,9 @@ describe('typed API client (P0-T08)', () => {
     };
     const nowFigs = {
       students_active: 0,
-      students_licence_only: 0,
+      students_learning_licence: 0,
       students_learning: 0,
+      students_licence_only: 0,
       outstanding_paise: 0,
       collection_ratio: 0,
       classes_this_month: 0,
@@ -892,5 +889,191 @@ describe('typed API client (P0-T08)', () => {
     await client.epAud01({ entity: 'payments' });
 
     expect(mockFetch).toHaveBeenCalledTimes(8);
+  });
+});
+
+describe('typed API client for stage F20 (D-090 to D-097)', () => {
+  const key = '22222222-2222-4222-8222-222222222222';
+  const student = {
+    id: 2,
+    code: 'PLK-00002',
+    category: 'learning_licence',
+    name: 'Ameer Khan',
+    whatsapp: '9847011002',
+    alt_phone: null,
+    gender: 'male',
+    dob: null,
+    address: null,
+    licence_class: 'LMV',
+    licence_app_no: null,
+    stage: 'learners_passed',
+    enrol_date: '2026-12-01',
+    learners_passed_on: '2026-12-05',
+    test_date: null,
+    instructor: { id: 1, name: 'Arun' },
+    licence_no: null,
+    licence_issued_on: null,
+    money: { total_fee_paise: 900000, paid_paise: 500000, balance_paise: 400000, payment_status: 'partial' },
+    discount_paise: 100000,
+    discount_reason: 'Family',
+    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 12, class_status: 'in_progress' },
+    past: false,
+    wa_blocked: false,
+    wa_invalid: false,
+    notes: null,
+    status: 'active',
+    archived_at: null,
+    archived_reason: null,
+    group: null,
+    safety: { state: 'none', date: null },
+    created_at: '2026-12-01T04:30:00Z',
+    created_by_name: 'Priya',
+  };
+  const lite = {
+    id: 2,
+    code: 'PLK-00002',
+    category: 'learning_licence',
+    name: 'Ameer Khan',
+    whatsapp: '9847011002',
+    alt_phone: null,
+    gender: 'male',
+    licence_class: 'LMV',
+    stage: 'licence_issued',
+    test_date: null,
+    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, class_status: 'completed' },
+    balance_paise: 0,
+    extra_class_fee_paise: 50000,
+  };
+
+  function mock(answer: unknown) {
+    return vi.fn(async () => jsonResponse(answer));
+  }
+  function call(fn: ReturnType<typeof mock>): [string, RequestInit] {
+    return fn.mock.calls[0] as unknown as [string, RequestInit];
+  }
+
+  it('EP-STU-16 reads the past-student folders', async () => {
+    const fetchMock = mock({ items: [{ instructor: null, count: 1 }], total: 1 });
+    const client = createApiClient({ client: 'web', fetch: fetchMock, validateResponses: true });
+    const answer = await client.epStu16();
+    expect(answer.total).toBe(1);
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/students/past/folders');
+    expect(init.method).toBe('GET');
+  });
+
+  it('EP-STU-17 posts the discount with its key', async () => {
+    const fetchMock = mock({ student });
+    const client = createApiClient({ client: 'web', fetch: fetchMock, validateResponses: true });
+    await client.epStu17(2, { discount_paise: 100000, reason: 'Family' }, { idempotencyKey: key });
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/students/2/discount');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ discount_paise: 100000, reason: 'Family' });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('EP-STU-18 posts the stage of an own student and parses the past flag', async () => {
+    const fetchMock = mock({ student: lite, past: true });
+    const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
+    const answer = await client.epStu18(2, { stage: 'licence_issued', licence_no: 'KL1' });
+    expect(answer.past).toBe(true);
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/students/2/stage');
+    expect(JSON.parse(String(init.body))).toEqual({ stage: 'licence_issued', licence_no: 'KL1' });
+  });
+
+  it('EP-STU-19 posts a new student by an instructor with its key', async () => {
+    const fetchMock = mock({
+      student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
+      balance_paise: 750000,
+      receipt: { receipt_no: 'PLK-R-000040', amount_paise: 200000, method: 'cash' },
+      message: 'queued',
+    });
+    const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
+    const body = {
+      category: 'learning_licence' as const,
+      name: 'Rahul Kumar',
+      whatsapp: '9847011223',
+      gender: 'male' as const,
+      licence_class: 'LMV',
+      payment: { amount_paise: 200000, method: 'cash' as const },
+    };
+    const answer = await client.epStu19(body, { idempotencyKey: key });
+    expect(answer.receipt?.receipt_no).toBe('PLK-R-000040');
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/students/enrol');
+    expect(JSON.parse(String(init.body))).toEqual(body);
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('EP-GRP-09 marks members as added', async () => {
+    const group = {
+      id: 1, name: 'Pulikkal Boys Dec 2026', gender: 'male', start_date: '2026-12-01', end_date: '2026-12-31',
+      wa_status: 'ready', invite_link: 'https://chat.whatsapp.com/abc', wa_error: null, archived: false,
+      member_count: 1, invited_count: 0, waiting_count: 0,
+    };
+    const fetchMock = mock({
+      group,
+      members: [
+        {
+          student: { id: 2, code: 'PLK-00002', name: 'Ameer Khan', whatsapp: '9847011002' },
+          source: 'learners_passed',
+          added_at: '2026-12-05T05:00:00Z',
+          added_by_name: 'Priya',
+          invite_sent_at: null,
+          wa_added_at: '2026-12-06T05:00:00Z',
+        },
+      ],
+    });
+    const client = createApiClient({ client: 'web', fetch: fetchMock, validateResponses: true });
+    const answer = await client.epGrp09(1, { student_ids: [2], added: true });
+    expect(answer.members[0].wa_added_at).not.toBeNull();
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/groups/1/members/mark-added');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ student_ids: [2], added: true });
+  });
+
+  it('EP-WA-13 starts linking the branch number and EP-WA-14 reads its state', async () => {
+    const state = {
+      status: 'pairing',
+      link_method: 'code',
+      qr_payload: null,
+      pairing_code: 'ABCD1234',
+      link_expires_at: '2026-12-22T10:01:00.000Z',
+      phone: '919847000001',
+      last_error: null,
+    };
+    const fetchMock = mock(state);
+    const client = createApiClient({ client: 'web', fetch: fetchMock, validateResponses: true });
+    const started = await client.epWa13({ method: 'code', phone: '919847000001' });
+    expect(started.pairing_code).toBe('ABCD1234');
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/wa/link');
+    expect(init.method).toBe('POST');
+
+    const readMock = mock({ ...state, status: 'none', link_method: null, pairing_code: null, link_expires_at: null, phone: null });
+    const reader = createApiClient({ client: 'web', fetch: readMock, validateResponses: true });
+    expect((await reader.epWa14()).status).toBe('none');
+    expect(call(readMock)[1].method).toBe('GET');
+  });
+
+  it('EP-AUTH-04 carries the instructor permissions, or null', async () => {
+    const user = {
+      id: 3, email: 'instructor.a@test', name: 'Arun', role: 'instructor', branch_slug: 'pulikkal',
+      staff_id: 1, picture_url: null, active: true, last_login_at: null,
+    };
+    const fetchMock = mock({
+      user,
+      branches: [],
+      instructor: { collect_fees: true, add_extra_classes: false, add_students: ['learning'] },
+    });
+    const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
+    expect((await client.epAuth04()).instructor?.add_students).toEqual(['learning']);
+
+    const staffMock = mock({ user: { ...user, role: 'staff' }, branches: [], instructor: null });
+    const staffClient = createApiClient({ client: 'web', fetch: staffMock, validateResponses: true });
+    expect((await staffClient.epAuth04()).instructor).toBeNull();
   });
 });

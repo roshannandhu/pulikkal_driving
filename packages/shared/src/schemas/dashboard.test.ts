@@ -18,8 +18,9 @@ describe('dashboard schemas (P3-T01)', () => {
       },
       now: {
         students_active: 11,
+        students_learning_licence: 5,
+        students_learning: 3,
         students_licence_only: 3,
-        students_learning: 8,
         outstanding_paise: 4880000,
         collection_ratio: 0.35,
         classes_this_month: 20,

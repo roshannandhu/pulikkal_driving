@@ -12,6 +12,7 @@ import {
   epPay11ResponseSchema,
   epPay12QuerySchema,
   epPay12ResponseSchema,
+  categoryHasClasses,
   errorMessage,
   errorStatus,
   paymentsListResponseSchema,
@@ -45,7 +46,9 @@ import {
   enqueueMockOutbox,
   findStudentRaw,
   hydrateStudent,
+  instructorPermissionsOf,
   isBranchSenderPaused,
+  isOwnStudent,
   mockEstimate,
   nextReceiptNo,
   toStudentRef,
@@ -626,14 +629,18 @@ export const paymentRoutes: RouteEntry[] = [
           message: errorMessage('NOT_FOUND'),
         });
       }
-      if (student.category !== 'learning') {
+      if (!categoryHasClasses(student.category)) {
         throw new MockHttpError({
           status: errorStatus('NOT_A_LEARNING_STUDENT'),
           code: 'NOT_A_LEARNING_STUDENT',
           message: errorMessage('NOT_A_LEARNING_STUDENT'),
         });
       }
-      if (user?.role === 'instructor' && student.instructor?.id !== user.staff_id) {
+      // BR-FEE-15, BR-STU-18: an own student only, and only while the instructor's switch is on.
+      if (
+        user?.role === 'instructor' &&
+        (!isOwnStudent(b, student, user.staff_id) || !instructorPermissionsOf(b, user).collect_fees)
+      ) {
         throw new MockHttpError({
           status: errorStatus('FORBIDDEN'),
           code: 'FORBIDDEN',

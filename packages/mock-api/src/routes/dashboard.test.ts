@@ -74,6 +74,7 @@ describe('mock dashboard routes (F09-S05)', () => {
       .replaceAll('balance_paise', '')
       .replaceAll('extra_class_fee_paise', '');
     expect(withoutAllowed).not.toContain('_paise');
-    expect((inst.body as { students: number }).students).toBe(6); // A01, A02, A03, A04, A10, A12
+    // A01, A02, A03, A04, A10, A12 and A13; A14 and A16 are past students and left out (BR-STU-13).
+    expect((inst.body as { students: number }).students).toBe(7);
   });
 });

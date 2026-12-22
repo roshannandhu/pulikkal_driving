@@ -29,6 +29,11 @@ import {
   type SkipReason,
   type StudentRef,
   type WaTemplateKind,
+  epWa13RequestSchema,
+  linkStateSchema,
+  type EpWa13Request,
+  type LinkState,
+  type Sender,
 } from '@pulikkal/shared';
 import {
   computeStudentMoney,
@@ -39,9 +44,9 @@ import {
   toPublicOutboxItem,
   toStudentRef,
 } from '../derive';
-import { appendBranchActivity } from '../store';
+import { appendAdminAudit, appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
-import { resolveSenderView } from './wa-admin';
+import { beginLink, newSender, resolveSenderView } from './wa-admin';
 
 function parsePositiveId(raw: string): number {
   if (!/^[1-9]\d*$/.test(raw)) {
@@ -65,6 +70,28 @@ function parseTemplateKind(raw: string): WaTemplateKind {
     });
   }
   return parsed.data;
+}
+
+const NO_LINK_STATE: LinkState = {
+  status: 'none',
+  link_method: null,
+  qr_payload: null,
+  pairing_code: null,
+  link_expires_at: null,
+  phone: null,
+  last_error: null,
+};
+
+function toLinkState(sender: Sender): LinkState {
+  return {
+    status: sender.status,
+    link_method: sender.link_method,
+    qr_payload: sender.qr_payload,
+    pairing_code: sender.pairing_code,
+    link_expires_at: sender.link_expires_at,
+    phone: sender.phone,
+    last_error: sender.last_error,
+  };
 }
 
 export const waRoutes: RouteEntry[] = [
@@ -579,6 +606,63 @@ export const waRoutes: RouteEntry[] = [
         finishes_at: finishesAt.toISOString(),
         spills_to_next_day: todayIST(finishesAt) !== todayIST(now),
       };
+    },
+  },
+  {
+    ep: 'EP-WA-13',
+    method: 'POST',
+    path: '/api/wa/link',
+    branchScoped: true,
+    request: epWa13RequestSchema,
+    response: linkStateSchema,
+    run({ body, branch, store, user, now, client }) {
+      const req = body as EpWa13Request;
+      const centralBranch = store.central.branches.find((b) => b.slug === branch!.slug)!;
+      let sender =
+        centralBranch.wa_sender_id !== null
+          ? store.central.senders.find((x) => x.id === centralBranch.wa_sender_id)
+          : undefined;
+      if (sender) {
+        // BR-WA-07, D-097: a working number is replaced only after the Super Admin logs it out.
+        const status = resolveSenderView(sender, store).status;
+        if (status === 'connected' || status === 'disconnected') {
+          throw new MockHttpError({
+            status: errorStatus('WRONG_STATUS'),
+            code: 'WRONG_STATUS',
+            message: errorMessage('WRONG_STATUS'),
+          });
+        }
+      } else {
+        // The branch has no sender: make one with the default limits and give it to this branch.
+        sender = newSender(store, `${branch!.settings.profile.short_name} number`);
+        store.central.senders.push(sender);
+        centralBranch.wa_sender_id = sender.id;
+      }
+      beginLink(sender, req, now);
+      appendAdminAudit({
+        actor: user,
+        action: 'sender.link',
+        entity: 'wa_senders',
+        entity_id: sender.id,
+        summary: `${user?.name ?? 'Staff'} started linking ${sender.label}`,
+        client,
+      });
+      return toLinkState(resolveSenderView(sender, store));
+    },
+  },
+  {
+    ep: 'EP-WA-14',
+    method: 'GET',
+    path: '/api/wa/link',
+    branchScoped: true,
+    response: linkStateSchema,
+    run({ branch, store }) {
+      const centralBranch = store.central.branches.find((b) => b.slug === branch!.slug);
+      const sender =
+        centralBranch?.wa_sender_id != null
+          ? store.central.senders.find((x) => x.id === centralBranch.wa_sender_id)
+          : undefined;
+      return sender ? toLinkState(resolveSenderView(sender, store)) : { ...NO_LINK_STATE };
     },
   },
 ];

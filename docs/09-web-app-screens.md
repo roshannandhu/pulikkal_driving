@@ -650,7 +650,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Remind | whatsapp, sm | Queues one balance reminder | EP-PAY-07 | Result texts of SCR-DUES | Toast |
 | Edit | secondary | Opens SCR-STUDENT-FORM | EP-STU-04 | — | — |
 | Change stage | CMP-Select | Sends `{ stage }`. Choosing "Licence issued" first opens a dialog with "Licence number" (optional, up to 30 characters) and "Licence issued on" (default today), and sends `{ stage, licence_no, licence_issued_on }` (D-091) | EP-STU-04 | Toast "Stage changed to {label}."; with Licence issued also "{name} is now under Past students." | Select returns |
-| Discount → Save | primary | Dialog "Discount for {name}" (D-095): the lines "Standard fee ₹9,500" (the fee to pay plus the present discount) and "Paid ₹3,000"; Discount (CMP-MoneyField; 0 removes it); Reason\* once it is above 0; the line "Fee to pay ₹9,000". One key for the same body (D-084). Sends `{ discount_paise, reason }` | EP-STU-17 | Toast "Discount saved. Fee to pay ₹9,000." or "Discount removed." | `FEE_BELOW_PAID` → the text of SCR-STUDENT-FORM, under the field; texts below |
+| Discount → Save | primary | Dialog "Discount for {name}" (D-095): the lines "Fee before discount ₹9,500" (the fee to pay plus the present discount) and "Paid ₹3,000"; Discount (CMP-MoneyField; 0 removes it); Reason\* once it is above 0; the line "Fee to pay ₹9,000". One key for the same body (D-084). Sends `{ discount_paise, reason }` | EP-STU-17 | Toast "Discount saved. Fee to pay ₹9,000." or "Discount removed." | `FEE_BELOW_PAID` → the text of SCR-STUDENT-FORM, under the field; texts below |
 | Mark learner's test passed | — | Date dialog; sends `{ student_ids: [id], passed_on }` | EP-STU-07 | Toast "Marked as passed." and one of: "Added to {group}. Add them in WhatsApp from the group's page." · "No batch period covers this date. Create one under Groups." · "Gender is missing, so no group was chosen." | Toast |
 | Set test date | — | The dialog of SCR-STUDENTS (test date and "Clear the test date"); sends `{ student_ids: [id], test_date }` | EP-STU-08 | Toast "Test date saved." | `TEST_BEFORE_30_DAYS` → confirm "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?" |
 | Do not message | CMP-Switch | Sends `{ wa_blocked }` | EP-STU-04 | Toast "No WhatsApp messages will be sent to this student." or "Messages are on again." | Switch returns |
@@ -675,7 +675,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 |---|---|
 | Reason (any dialog) | Give a reason of at least 5 characters. |
 | Refund amount | Enter an amount from ₹1 up to the amount paid. |
-| Discount | Enter a discount from ₹0 up to the standard fee of {standard fee}. |
+| Discount | Enter a discount from ₹0 up to {fee before discount}. |
 | Licence number | Use up to 30 characters. |
 | Licence issued on | The date cannot be after today or before the enrolment date. |
 | `REFUND_EXCEEDS_PAID` | The refund is more than the amount paid. |

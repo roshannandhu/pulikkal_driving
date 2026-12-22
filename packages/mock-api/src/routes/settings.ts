@@ -7,6 +7,7 @@ import {
   settingsResponseSchema,
   type SettingKey,
 } from '@pulikkal/shared';
+import { enrolOptionsFor, instructorPermissionsOf } from '../derive';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
@@ -20,10 +21,13 @@ export const settingsRoutes: RouteEntry[] = [
     run({ branch, user }) {
       const s = branch!.settings;
       if (user?.role === 'instructor') {
+        // BR-STU-19: the standard fees of the types this instructor may add, and nothing more.
+        const allowed = instructorPermissionsOf(branch, user).add_students;
         return {
           profile: structuredClone(s.profile),
           class_defaults: structuredClone(s.class_defaults),
           payment_qr: structuredClone(s.payment_qr),
+          ...(allowed.length > 0 ? { enrol_options: enrolOptionsFor(branch!, allowed) } : {}),
         };
       }
       return structuredClone(s);

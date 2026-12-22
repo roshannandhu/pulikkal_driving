@@ -40,8 +40,10 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
         headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
       });
       expect(instSettings.status).toBe(200);
+      // Arun may add students of every type (D-093), so he also gets the standard fees (D-094).
       expect(Object.keys(instSettings.body as object).sort()).toEqual([
         'class_defaults',
+        'enrol_options',
         'payment_qr',
         'profile',
       ]);
@@ -68,13 +70,13 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
     }
   });
 
-  it('seeds A01-A12 matching docs/13 section 2 for both branches and empty for empty dataset', () => {
+  it('seeds A01-A16 matching docs/13 section 2 for both branches and empty for empty dataset', () => {
     const store = getStore();
     const plk = store.branches.get('pulikkal')!;
     const br2 = store.branches.get('branch2')!;
 
-    expect(plk.students).toHaveLength(12);
-    expect(br2.students).toHaveLength(12);
+    expect(plk.students).toHaveLength(16);
+    expect(br2.students).toHaveLength(16);
 
     for (const s of [...plk.students, ...br2.students]) {
       expect(() => studentSchema.parse(s)).not.toThrow();
@@ -82,7 +84,7 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
 
     expect(plk.students[0].code).toBe('PLK-00001');
     expect(br2.students[0].code).toBe('PM2-00001');
-    expect(br2.students[11].code).toBe('PM2-00012');
+    expect(br2.students[15].code).toBe('PM2-00016');
 
     // A02: fee 10,000, paid 5,000
     expect(plk.students[1].money.total_fee_paise).toBe(1000000);

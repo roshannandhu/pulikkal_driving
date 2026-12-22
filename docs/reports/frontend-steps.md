@@ -193,8 +193,8 @@ These steps may run while F14 is blocked only on the architect's answers (`docs/
 Built by the orchestrator in Claude Code (D-099). Order: documents, shared rules, mock API, web, Android, checks. Each group of steps is committed.
 
 - [x] F20-S01 · Documents: D-090 to D-099, rules, data model, endpoints, web and Android screens, permissions, test cases, tasks of stage F20 — 2026-12-22
-- [ ] F20-S02 · Shared rules (`student-rules.ts`, `vcard.ts`, discount helper), schemas, client functions and permission rows, with tests
-- [ ] F20-S03 · Mock API and sample data: new and changed routes, the instructor guard, seed rows A13 to A16 and the permission seed, with tests
+- [x] F20-S02 · Shared rules (`student-rules.ts`, `vcard.ts`, discount helper), schemas, client functions and permission rows, with tests — 2026-12-22 (29 test files, 166 tests; typecheck and lint pass)
+- [x] F20-S03 · Mock API and sample data: new and changed routes, the instructor guard, seed rows A13 to A16 and the permission seed, with tests — 2026-12-22 (15 test files, 86 tests; typecheck and lint pass; the web and Android apps do not compile until S04 to S11)
 - [ ] F20-S04 · Web: three types, standard fee, discount, licence fields (form, list, profile, settings, import, dues, receipt, dashboard, reports)
 - [ ] F20-S05 · Web: Past students (page, route, sidebar, search badge)
 - [ ] F20-S06 · Web: instructors (permissions card, progress, add student, gated buttons)

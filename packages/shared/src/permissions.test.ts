@@ -22,13 +22,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 110 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 117 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(110);
-    expect(keys.length).toBe(110);
-    expect(new Set(keys).size).toBe(110);
+    expect(docIds.size).toBe(117);
+    expect(keys.length).toBe(117);
+    expect(new Set(keys).size).toBe(117);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -72,6 +72,18 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(isRoleAllowed('EP-PAY-12', 'super_admin')).toBe(true);
     expect(isRoleAllowed('EP-PAY-12', 'staff')).toBe(true);
     expect(isRoleAllowed('EP-PAY-12', 'instructor')).toBe(false);
+
+    // Stage F20 (D-091 to D-097)
+    for (const ep of ['EP-STU-16', 'EP-STU-17', 'EP-GRP-09', 'EP-WA-13', 'EP-WA-14'] as const) {
+      expect(isRoleAllowed(ep, 'super_admin')).toBe(true);
+      expect(isRoleAllowed(ep, 'staff')).toBe(true);
+      expect(isRoleAllowed(ep, 'instructor')).toBe(false);
+    }
+    for (const ep of ['EP-STU-18', 'EP-STU-19'] as const) {
+      expect(isRoleAllowed(ep, 'instructor')).toBe(true);
+      expect(isRoleAllowed(ep, 'staff')).toBe(false);
+      expect(isRoleAllowed(ep, 'super_admin')).toBe(false);
+    }
 
     expect(Object.keys(SETTINGS_KEY_ROLES).sort()).toEqual([
       'class_defaults',

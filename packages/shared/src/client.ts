@@ -34,6 +34,7 @@ import {
   epGrp05ResponseSchema,
   epGrp07ResponseSchema,
   epGrp08ResponseSchema,
+  epGrp09ResponseSchema,
 } from './schemas/groups';
 import {
   categorySchema,
@@ -95,6 +96,9 @@ import {
   studentStaffResponseSchema,
   studentsListResponseSchema,
   testDateResponseSchema,
+  enrolResponseSchema,
+  instructorStageResponseSchema,
+  pastFoldersResponseSchema,
 } from './schemas/students';
 import {
   epAdm10ResponseSchema,
@@ -109,6 +113,7 @@ import {
   outboxItemSchema,
   senderSchema,
   waTemplateSchema,
+  linkStateSchema,
 } from './schemas/wa';
 import type {
   AdminAuditListResponse,
@@ -273,6 +278,16 @@ import type {
   VoidPaymentResponse,
   WaTemplate,
   WaTemplateKind,
+  DiscountRequest,
+  EnrolRequest,
+  EnrolResponse,
+  EpGrp09Request,
+  EpGrp09Response,
+  EpWa13Request,
+  InstructorStageRequest,
+  InstructorStageResponse,
+  LinkState,
+  PastFoldersResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -867,6 +882,49 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    epStu16(requestOptions?: RequestOptions): Promise<PastFoldersResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/students/past/folders',
+        schema: pastFoldersResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu17(
+      id: number,
+      body: DiscountRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<StudentStaffResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/discount`,
+        body,
+        schema: studentStaffResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu18(
+      id: number,
+      body: InstructorStageRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<InstructorStageResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/students/${id}/stage`,
+        body,
+        schema: instructorStageResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu19(body: EnrolRequest, requestOptions?: RequestOptions): Promise<EnrolResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/enrol',
+        body,
+        schema: enrolResponseSchema,
+        requestOptions,
+      });
+    },
     epStu15(
       id: number,
       query?: { cursor?: string },
@@ -1131,6 +1189,19 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    epGrp09(
+      id: number,
+      body: EpGrp09Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp09Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/members/mark-added`,
+        body,
+        schema: epGrp09ResponseSchema,
+        requestOptions,
+      });
+    },
 
     // Road Safety Class (docs/05 §12)
     epSaf01(query?: EpSaf01Query, requestOptions?: RequestOptions): Promise<EpSaf01Response> {
@@ -1383,6 +1454,23 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/wa/estimate',
         query,
         schema: estimateSchema,
+        requestOptions,
+      });
+    },
+    epWa13(body: EpWa13Request, requestOptions?: RequestOptions): Promise<LinkState> {
+      return request({
+        method: 'POST',
+        path: '/api/wa/link',
+        body,
+        schema: linkStateSchema,
+        requestOptions,
+      });
+    },
+    epWa14(requestOptions?: RequestOptions): Promise<LinkState> {
+      return request({
+        method: 'GET',
+        path: '/api/wa/link',
+        schema: linkStateSchema,
         requestOptions,
       });
     },

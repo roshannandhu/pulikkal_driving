@@ -23,6 +23,8 @@ export const groupSchema = z
     archived: z.boolean(),
     member_count: z.number().int().min(0),
     invited_count: z.number().int().min(0),
+    // Members still "To add" in WhatsApp (BR-GRP-04, D-096).
+    waiting_count: z.number().int().min(0),
   })
   .strict();
 
@@ -33,6 +35,8 @@ export const groupMemberSchema = z
     added_at: z.string().min(1),
     added_by_name: z.string().min(1),
     invite_sent_at: z.string().nullable(),
+    // When staff marked the member as added in WhatsApp; null = "To add" (BR-GRP-11).
+    wa_added_at: z.string().nullable(),
   })
   .strict();
 
@@ -91,10 +95,10 @@ export const epGrp04ResponseSchema = z
   .strict();
 
 // EP-GRP-05: POST /api/groups/:id/members
+// D-096: adding members queues nothing; they are "To add".
 export const epGrp05RequestSchema = z
   .object({
     student_ids: z.array(positiveIntIdSchema).min(1).max(200),
-    send_invites: z.boolean(),
     confirm: z.array(z.string().min(1)).optional(),
   })
   .strict();
@@ -103,7 +107,6 @@ export const epGrp05ResponseSchema = z
   .object({
     added: z.number().int().min(0),
     moved: z.number().int().min(0),
-    invites: queuedSchema,
   })
   .strict();
 
@@ -114,13 +117,22 @@ export const epGrp07ResponseSchema = z
   })
   .strict();
 
-// EP-GRP-08: POST /api/groups/:id/send-invites
+// EP-GRP-08: POST /api/groups/:id/send-invites ("Send link", BR-GRP-06, D-096): only the named members.
 export const epGrp08RequestSchema = z
   .object({
-    student_ids: z.array(positiveIntIdSchema).min(1).max(200).optional(),
-    resend: z.boolean(),
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200),
     dry_run: z.boolean(),
   })
   .strict();
 
 export const epGrp08ResponseSchema = queuedSchema;
+
+// EP-GRP-09: POST /api/groups/:id/members/mark-added (BR-GRP-11, D-096)
+export const epGrp09RequestSchema = z
+  .object({
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200),
+    added: z.boolean(),
+  })
+  .strict();
+
+export const epGrp09ResponseSchema = epGrp03ResponseSchema;

@@ -5,10 +5,18 @@ import {
   bulkValidateRequestSchema,
   createStudentDocumentRequestSchema,
   createStudentRequestSchema,
+  discountRequestSchema,
   duplicatePhoneConfirmItemSchema,
+  enrolRequestSchema,
+  enrolResponseSchema,
+  instructorStageRequestSchema,
   learnersPassedRequestSchema,
+  learnersPassedResponseSchema,
+  pastFoldersResponseSchema,
   searchQuerySchema,
+  studentCategorySchema,
   studentLiteSchema,
+  studentRowSchema,
   studentSchema,
   studentsQuerySchema,
   testDateRequestSchema,
@@ -18,7 +26,7 @@ import {
 const sampleStudent = {
   id: 2,
   code: 'PLK-00002',
-  category: 'learning' as const,
+  category: 'learning_licence' as const,
   name: 'Ameer Khan',
   whatsapp: '9847011002',
   alt_phone: null,
@@ -32,18 +40,23 @@ const sampleStudent = {
   learners_passed_on: '2026-12-05',
   test_date: null,
   instructor: { id: 1, name: 'Arun' },
+  licence_no: null,
+  licence_issued_on: null,
   money: {
     total_fee_paise: 1000000,
     paid_paise: 500000,
     balance_paise: 500000,
     payment_status: 'partial' as const,
   },
+  discount_paise: 0,
+  discount_reason: null,
   classes: {
     total_classes: 25,
     hours_per_class: 4,
     completed_classes: 12,
     class_status: 'in_progress' as const,
   },
+  past: false,
   wa_blocked: false,
   wa_invalid: false,
   notes: null,
@@ -59,6 +72,7 @@ const sampleStudent = {
 const sampleStudentLite = {
   id: 2,
   code: 'PLK-00002',
+  category: 'learning_licence' as const,
   name: 'Ameer Khan',
   whatsapp: '9847011002',
   alt_phone: null,
@@ -89,13 +103,12 @@ describe('student schemas (P2-T01)', () => {
 
   it('validates create, update, query, and search schemas strictly', () => {
     const createOk = createStudentRequestSchema.safeParse({
-      category: 'learning',
+      category: 'learning_licence',
       name: 'Rahul Kumar',
       whatsapp: '9847011223',
       gender: 'male',
       licence_class: 'LMV',
       enrol_date: '2026-12-20',
-      total_fee_paise: 950000,
       initial_payment: { amount_paise: 200000, method: 'upi' },
     });
     expect(createOk.success).toBe(true);
@@ -108,7 +121,7 @@ describe('student schemas (P2-T01)', () => {
         gender: 'male',
         licence_class: 'LMV',
         enrol_date: '2026-13-40',
-        total_fee_paise: -100,
+        discount_paise: -100,
       }).success,
     ).toBe(false);
 
@@ -140,7 +153,7 @@ describe('student schemas (P2-T01)', () => {
     const row = (n: number) => ({ row_no: n, name: 'Test', whatsapp: '9847011000' });
     expect(
       bulkValidateRequestSchema.safeParse({
-        category: 'learning',
+        category: 'learning_licence',
         opening: false,
         rows: Array.from({ length: 201 }, (_, i) => row(i + 1)),
       }).success,
@@ -150,7 +163,7 @@ describe('student schemas (P2-T01)', () => {
       bulkCommitRequestSchema.safeParse({
         import_uid: 'uid-1',
         file_name: 'students.csv',
-        category: 'learning',
+        category: 'learning_licence',
         opening: false,
         send_welcome: false,
         include_duplicates: false,
@@ -191,12 +204,11 @@ describe('instructor shape money (BR-STU-13, D-073)', () => {
 
 describe('student name length (BR-STU-02, MOB-STUDENT-FORM)', () => {
   const createBase = {
-    category: 'learning' as const,
+    category: 'learning_licence' as const,
     whatsapp: '9847011223',
     gender: 'male' as const,
     licence_class: 'LMV',
     enrol_date: '2026-12-20',
-    total_fee_paise: 950000,
   };
 
   it('takes a name of 2 to 80 characters on create and on update', () => {
@@ -218,7 +230,7 @@ describe('DUPLICATE_PHONE confirm item (BR-STU-04, D-088)', () => {
   const item = {
     code: 'DUPLICATE_PHONE',
     message: 'Please confirm DUPLICATE_PHONE before continuing.',
-    data: { students: [{ code: 'PLK-00002', name: 'Ameer Khan', category: 'learning' }] },
+    data: { students: [{ code: 'PLK-00002', name: 'Ameer Khan', category: 'learning_licence' }] },
   };
 
   it('lists the active students with the same number, each with code, name and category', () => {
@@ -245,5 +257,136 @@ describe('DUPLICATE_PHONE confirm item (BR-STU-04, D-088)', () => {
         error: { code: 'CONFIRM_REQUIRED', message: 'Confirm to continue', confirm: [item] },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('student types, discount and past students (D-090, D-091, D-095)', () => {
+  it('lists the three types with Learning + Licence first', () => {
+    expect(studentCategorySchema.options).toEqual(['learning_licence', 'learning', 'licence_only']);
+    expect(studentCategorySchema.safeParse('licence').success).toBe(false);
+  });
+
+  it('refuses a fee in the create request, because the server takes the standard fee', () => {
+    const base = {
+      category: 'learning' as const,
+      name: 'Rahul Kumar',
+      whatsapp: '9847011223',
+      gender: 'male' as const,
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
+    expect(createStudentRequestSchema.safeParse(base).success).toBe(true);
+    expect(createStudentRequestSchema.safeParse({ ...base, total_fee_paise: 950000 }).success).toBe(false);
+  });
+
+  it('needs a reason of 5 or more characters with a discount above 0, on create and on EP-STU-17', () => {
+    const base = {
+      category: 'learning' as const,
+      name: 'Rahul Kumar',
+      whatsapp: '9847011223',
+      gender: 'male' as const,
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
+    expect(createStudentRequestSchema.safeParse({ ...base, discount_paise: 50000 }).success).toBe(false);
+    expect(
+      createStudentRequestSchema.safeParse({ ...base, discount_paise: 50000, discount_reason: 'Fam' }).success,
+    ).toBe(false);
+    expect(
+      createStudentRequestSchema.safeParse({ ...base, discount_paise: 50000, discount_reason: 'Family' }).success,
+    ).toBe(true);
+    expect(createStudentRequestSchema.safeParse({ ...base, discount_paise: 0 }).success).toBe(true);
+
+    expect(discountRequestSchema.safeParse({ discount_paise: 0 }).success).toBe(true);
+    expect(discountRequestSchema.safeParse({ discount_paise: 100 }).success).toBe(false);
+    expect(discountRequestSchema.safeParse({ discount_paise: 100, reason: 'Family' }).success).toBe(true);
+    expect(discountRequestSchema.safeParse({ discount_paise: -1 }).success).toBe(false);
+  });
+
+  it('has the licence number and date on the student and the row, and the past flag', () => {
+    const issued = { ...sampleStudent, stage: 'licence_issued' as const, licence_no: 'KL1020260001234', licence_issued_on: '2026-10-05', past: true };
+    expect(studentSchema.safeParse(issued).success).toBe(true);
+    expect(studentSchema.safeParse({ ...sampleStudent, past: undefined }).success).toBe(false);
+    const row = {
+      id: 2, code: 'PLK-00002', category: 'learning_licence' as const, name: 'Ameer Khan', whatsapp: '9847011002',
+      gender: 'male' as const, licence_class: 'LMV', stage: 'licence_issued' as const, test_date: null,
+      instructor: { id: 1, name: 'Arun' }, licence_no: 'KL1020260001234', licence_issued_on: '2026-10-05',
+      money: sampleStudent.money, classes: sampleStudent.classes, past: true, wa_invalid: false, wa_blocked: false,
+      status: 'active' as const, enrol_date: '2026-12-01',
+    };
+    expect(studentRowSchema.safeParse(row).success).toBe(true);
+    expect(studentRowSchema.safeParse({ ...row, licence_no: undefined }).success).toBe(false);
+  });
+
+  it('accepts licence numbers of up to 30 characters and the new query filters', () => {
+    expect(updateStudentRequestSchema.safeParse({ licence_no: 'K'.repeat(30), licence_issued_on: '2026-10-05' }).success).toBe(true);
+    expect(updateStudentRequestSchema.safeParse({ licence_no: 'K'.repeat(31) }).success).toBe(false);
+    expect(updateStudentRequestSchema.safeParse({ licence_no: null, licence_issued_on: null }).success).toBe(true);
+    expect(
+      studentsQuerySchema.safeParse({
+        past: 'yes', licence_class: 'LMV', gender: 'female', enrol_from: '2026-01-01', enrol_to: '2026-12-31',
+        licence_from: '2026-09-01', licence_to: '2026-12-31', instructor_id: 'none', q: 'KL10',
+      }).success,
+    ).toBe(true);
+    expect(studentsQuerySchema.safeParse({ past: 'maybe' }).success).toBe(false);
+  });
+
+  it('describes the past-student folders of EP-STU-16', () => {
+    expect(
+      pastFoldersResponseSchema.safeParse({
+        items: [{ instructor: { id: 1, name: 'Arun' }, count: 2 }, { instructor: null, count: 1 }],
+        total: 3,
+      }).success,
+    ).toBe(true);
+    expect(pastFoldersResponseSchema.safeParse({ items: [{ instructor: null, count: 0 }], total: 0 }).success).toBe(false);
+  });
+
+  it('has no invites on EP-STU-07 and a no_licence skip reason', () => {
+    const ok = {
+      updated: 1,
+      placed: [],
+      unplaced: [],
+      skipped: [{ student: { id: 13, code: 'PLK-00013', name: 'Meera', whatsapp: '9847011013' }, reason: 'no_licence' }],
+    };
+    expect(learnersPassedResponseSchema.safeParse(ok).success).toBe(true);
+    expect(learnersPassedResponseSchema.safeParse({ ...ok, invites: { queued: 0 } }).success).toBe(false);
+  });
+
+  it('validates the instructor stage update (EP-STU-18)', () => {
+    expect(instructorStageRequestSchema.safeParse({ stage: 'learners_passed', passed_on: '2026-12-05' }).success).toBe(true);
+    expect(instructorStageRequestSchema.safeParse({ stage: 'licence_issued', licence_no: 'KL1', licence_issued_on: '2026-12-05' }).success).toBe(true);
+    expect(instructorStageRequestSchema.safeParse({ stage: 'done' }).success).toBe(false);
+    expect(instructorStageRequestSchema.safeParse({ stage: 'enrolled', fee: 1 }).success).toBe(false);
+  });
+
+  it('validates the instructor enrolment (EP-STU-19): cash or UPI only, no fee, no discount', () => {
+    const base = { category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const, licence_class: 'LMV' };
+    expect(enrolRequestSchema.safeParse(base).success).toBe(true);
+    expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'cash' } }).success).toBe(true);
+    expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'bank' } }).success).toBe(false);
+    expect(enrolRequestSchema.safeParse({ ...base, discount_paise: 100 }).success).toBe(false);
+    expect(enrolRequestSchema.safeParse({ ...base, total_fee_paise: 100 }).success).toBe(false);
+    expect(
+      enrolResponseSchema.safeParse({
+        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
+        balance_paise: 750000,
+        receipt: { receipt_no: 'PLK-R-000040', amount_paise: 200000, method: 'cash' },
+        message: 'queued',
+      }).success,
+    ).toBe(true);
+    expect(
+      enrolResponseSchema.safeParse({
+        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only' },
+        balance_paise: 350000,
+        receipt: null,
+        message: 'off',
+      }).success,
+    ).toBe(true);
+    expect(
+      enrolResponseSchema.safeParse({
+        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only', total_fee_paise: 1 },
+        balance_paise: 350000, receipt: null, message: 'off',
+      }).success,
+    ).toBe(false);
   });
 });
