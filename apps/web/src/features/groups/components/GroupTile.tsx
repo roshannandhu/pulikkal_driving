@@ -1,4 +1,4 @@
-import type { Group } from '@pulikkal/shared';
+import { groupCountsLine, type Group } from '@pulikkal/shared';
 import { Copy, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
 import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
@@ -56,8 +56,7 @@ export function GroupTile({
         </div>
 
         <p className="tabular text-[13px] text-text-secondary">
-          {group.member_count} {group.member_count === 1 ? 'member' : 'members'} ·{' '}
-          {group.invited_count} invited
+          {groupCountsLine(group)}
         </p>
 
         {group.wa_status === 'failed' && group.wa_error && (

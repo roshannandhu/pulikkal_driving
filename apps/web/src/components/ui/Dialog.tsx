@@ -264,7 +264,7 @@ export function Dialog({
                 >
                   <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-[22px] py-[18px]">
                     <div className="min-w-0 flex-1">
-                      <DialogPrimitive.Title className="truncate text-[17px] font-bold leading-[1.35] text-text">
+                      <DialogPrimitive.Title className="line-clamp-2 break-words text-[17px] font-bold leading-[1.35] text-text">
                         {title}
                       </DialogPrimitive.Title>
                       <DialogPrimitive.Description
@@ -292,8 +292,10 @@ export function Dialog({
                   {footer && (
                     <div
                       className={cn(
-                        'shrink-0 border-t border-border bg-subtle px-[22px] py-[14px]',
-                        isPhone ? 'pb-[max(14px,env(safe-area-inset-bottom))]' : 'rounded-b-lg',
+                        'flex shrink-0 gap-2 border-t border-border bg-subtle px-[22px] py-[14px]',
+                        isPhone
+                          ? 'flex-col-reverse pb-[max(14px,env(safe-area-inset-bottom))]'
+                          : 'items-center justify-end rounded-b-lg',
                       )}
                     >
                       {footer}

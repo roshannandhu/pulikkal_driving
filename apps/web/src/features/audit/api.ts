@@ -34,8 +34,6 @@ const BRANCH_ACTIONS = [
   'student.learners_passed',
   'student.test_date',
   'student.wa_blocked',
-  'document.add',
-  'document.delete',
   'class.complete',
   'class.reduce',
   'class.correct',

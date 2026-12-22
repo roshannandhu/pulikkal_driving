@@ -36,6 +36,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { useMe } from '../../auth/api';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useUpdateTransaction } from '../../money/api';
 import { CancelTxnDialog } from '../../money/components/cancel-txn.dialog';
@@ -48,6 +49,7 @@ import {
   useUpdateSalaryPayable,
 } from '../api';
 import { PaySalaryDialog } from '../components/pay-salary.dialog';
+import { PermissionsCard } from '../components/permissions.card';
 import { StaffDialog } from '../components/staff.dialog';
 import { SALARY_KIND_LABELS } from '../labels';
 
@@ -65,6 +67,7 @@ export function StaffDetailPage() {
   const { slug = '', id = '' } = useParams<{ slug: string; id: string }>();
   const staffId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
   const isOffline = useIsOffline();
+  const isOwner = useMe().data?.user.role === 'super_admin';
 
   const currentMonth = useMemo(() => monthOf(todayIST()), []);
   const currentYear = currentMonth.slice(0, 4);
@@ -345,6 +348,14 @@ export function StaffDetailPage() {
                 </Link>
               </CardBody>
             </Card>
+
+            <PermissionsCard
+              slug={slug}
+              staffId={staff.id}
+              name={staff.name}
+              permissions={staff.permissions}
+              canEdit={isOwner}
+            />
 
             <Card>
               <CardHeader>

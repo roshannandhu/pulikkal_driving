@@ -142,7 +142,7 @@ A capability file names its windows, the remote addresses it applies to, and its
 | Links that must leave the app | "Open in WhatsApp" (`https://wa.me/…`), the MVD LEADS link, phone numbers: the web app calls `open_external` when `window.__TAURI__` is present |
 | Printing a receipt | The web page's `window.print()` opens the WebView2 print dialog, including "Save as PDF" |
 | CSV export | The web app's normal file download; the file lands in the user's Downloads folder |
-| Bill and document photos | The web app's file field opens the Windows file picker |
+| Bill photos | The web app's file field opens the Windows file picker |
 
 ## 8. Installer
 

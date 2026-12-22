@@ -1,8 +1,8 @@
 import type {
   BulkCommitRequest,
   BulkValidateRequest,
-  CreateStudentDocumentRequest,
   CreateStudentRequest,
+  DiscountRequest,
   LearnersPassedRequest,
   StaffQuery,
   StudentsQuery,
@@ -121,39 +121,6 @@ export function useRestoreStudent(slug: string, id: number) {
   });
 }
 
-export function useStudentDocuments(slug: string, id: number) {
-  return useQuery({
-    queryKey: queryKeys.branch(slug).studentDocuments(id),
-    queryFn: () => api.epStu11(id),
-    enabled: Boolean(slug) && id > 0,
-    staleTime: THIRTY_SECONDS_MS,
-  });
-}
-
-export function useAddStudentDocument(slug: string, id: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateStudentDocumentRequest) => api.epStu12(id, body),
-    onSuccess: () => {
-      const bk = queryKeys.branch(slug);
-      void queryClient.invalidateQueries({ queryKey: bk.studentDocuments(id) });
-      void queryClient.invalidateQueries({ queryKey: bk.studentHistory(id) });
-    },
-  });
-}
-
-export function useDeleteStudentDocument(slug: string, id: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (docId: number) => api.epStu13(id, docId),
-    onSuccess: () => {
-      const bk = queryKeys.branch(slug);
-      void queryClient.invalidateQueries({ queryKey: bk.studentDocuments(id) });
-      void queryClient.invalidateQueries({ queryKey: bk.studentHistory(id) });
-    },
-  });
-}
-
 export function useStudentHistory(slug: string, id: number) {
   return useInfiniteQuery({
     queryKey: queryKeys.branch(slug).studentHistory(id),
@@ -216,5 +183,34 @@ export function useSetTestDate(slug: string) {
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
     },
+  });
+}
+
+/** BR-FEE-18, D-095: the whole discount of one student; the fee to pay moves by the difference. */
+export function useGiveDiscount(slug: string, id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: DiscountRequest; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu17(id, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      void queryClient.invalidateQueries({ queryKey: bk.students });
+      void queryClient.invalidateQueries({ queryKey: bk.payments });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: bk.studentHistory(id) });
+    },
+  });
+}
+
+/** BR-STU-16: the folders of past students, one for each instructor. */
+export function usePastFolders(slug: string) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).pastFolders,
+    queryFn: () => api.epStu16(),
+    staleTime: THIRTY_SECONDS_MS,
+    enabled: Boolean(slug),
   });
 }

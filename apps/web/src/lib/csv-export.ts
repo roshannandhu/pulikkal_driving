@@ -42,11 +42,8 @@ export function reportCsvFilename(
   return `${slug}-${kind}-${effectiveFrom}-to-${effectiveTo}.csv`;
 }
 
-/**
- * Triggers a browser file download for generated CSV text.
- */
-export function downloadCsv(fileName: string, text: string): void {
-  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+function downloadText(fileName: string, text: string, type: string): void {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -56,4 +53,16 @@ export function downloadCsv(fileName: string, text: string): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Triggers a browser file download for generated CSV text.
+ */
+export function downloadCsv(fileName: string, text: string): void {
+  downloadText(fileName, text, 'text/csv;charset=utf-8');
+}
+
+/** Triggers a download of the contacts file of a group (BR-GRP-11, D-096). */
+export function downloadVcard(fileName: string, text: string): void {
+  downloadText(fileName, text, 'text/vcard;charset=utf-8');
 }

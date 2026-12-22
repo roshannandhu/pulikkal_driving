@@ -18,7 +18,6 @@ import {
   type BranchSeed,
   type BranchSettings,
   type StoredAttendance,
-  type StoredDocument,
   type StoredGroup,
   type StoredGroupMember,
   type StoredOutboxItem,
@@ -57,7 +56,6 @@ export interface BranchStore {
   transactions: Transaction[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
-  documents: StoredDocument[];
   activity: AuditEntry[];
   templates: WaTemplate[];
   outbox: StoredOutboxItem[];
@@ -76,7 +74,6 @@ export interface BranchStore {
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
-  nextDocumentId: number;
   nextActivityId: number;
   nextOutboxId: number;
 }
@@ -109,7 +106,6 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
       [...b.salaryOverrides.entries()].map(([k, v]) => [k, { ...v }]),
     ),
     classLog: structuredClone(b.classLog),
-    documents: structuredClone(b.documents),
     activity: structuredClone(b.activity),
     templates: structuredClone(b.templates),
     outbox: structuredClone(b.outbox),
@@ -125,7 +121,6 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextCategoryId: b.nextCategoryId,
     nextTransactionId: b.nextTransactionId,
     nextClassEntryId: b.nextClassEntryId,
-    nextDocumentId: b.nextDocumentId,
     nextActivityId: b.nextActivityId,
     nextOutboxId: b.nextOutboxId,
   };

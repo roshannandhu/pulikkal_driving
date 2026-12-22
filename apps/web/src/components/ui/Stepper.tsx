@@ -23,6 +23,8 @@ export interface StepperProps {
  * CMP-Stepper (docs/07 §5.4).
  * 28 px numbered circles joined by lane-stripe connectors inside `<li>` items (valid `<ol>`).
  * Collapses to "Step X of N · Label" over CMP-ProgressBar on phones for `variant="steps"`.
+ * `variant="status"` is a vertical list until its own container is 640 px wide (seven labels need that
+ * room), then a row; so a narrow card on a wide screen keeps the list.
  */
 export function Stepper({ steps, currentIndex, variant = 'steps', className }: StepperProps) {
   const isPhone = useIsPhone();
@@ -44,12 +46,13 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
     );
   }
 
-  return (
+  const status = variant === 'status';
+  const list = (
     <ol
-      aria-label={variant === 'status' ? 'Status progress' : 'Steps'}
+      aria-label={status ? 'Status progress' : 'Steps'}
       className={cn(
-        variant === 'status'
-          ? 'flex flex-col gap-3 md:flex-row md:items-start md:gap-0'
+        status
+          ? 'flex flex-col gap-3 @[640px]:flex-row @[640px]:items-start @[640px]:gap-0'
           : 'flex items-start',
         className,
       )}
@@ -66,7 +69,14 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
             aria-current={isCurrent ? 'step' : undefined}
             className="flex flex-1 items-start"
           >
-            <div className="flex flex-1 shrink-0 items-center gap-2.5 md:flex-col md:items-center md:gap-1.5">
+            <div
+              className={cn(
+                'flex flex-1 shrink-0 items-center gap-2.5',
+                status
+                  ? '@[640px]:flex-col @[640px]:items-center @[640px]:gap-1.5'
+                  : 'md:flex-col md:items-center md:gap-1.5',
+              )}
+            >
               <span
                 className={cn(
                   'tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold leading-none',
@@ -86,7 +96,8 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
               </span>
               <span
                 className={cn(
-                  'text-[12px] leading-[1.3] md:text-center',
+                  'text-[12px] leading-[1.3]',
+                  status ? '@[640px]:text-center' : 'md:text-center',
                   isCurrent
                     ? 'font-semibold text-text'
                     : isDone
@@ -98,7 +109,13 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
               </span>
             </div>
             {!isLast && (
-              <div className="hidden flex-1 pt-[13px] md:block" aria-hidden="true">
+              <div
+                className={cn(
+                  'hidden flex-1 pt-[13px]',
+                  status ? '@[640px]:block' : 'md:block',
+                )}
+                aria-hidden="true"
+              >
                 <LaneDivider />
               </div>
             )}
@@ -107,4 +124,6 @@ export function Stepper({ steps, currentIndex, variant = 'steps', className }: S
       })}
     </ol>
   );
+
+  return status ? <div className="@container">{list}</div> : list;
 }

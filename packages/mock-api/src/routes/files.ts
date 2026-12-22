@@ -50,7 +50,7 @@ export const fileRoutes: RouteEntry[] = [
           status: errorStatus('VALIDATION'),
           code: 'VALIDATION',
           message: errorMessage('VALIDATION'),
-          fields: { purpose: 'Expected document, bill or payment_qr.' },
+          fields: { purpose: 'Expected bill or payment_qr.' },
         });
       }
 

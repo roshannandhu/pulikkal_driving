@@ -1,9 +1,19 @@
 import {
   addDays,
   balanceAfter,
+  categoryHasClasses,
+  categoryHasLicence,
   cleanIndianPhone,
+  DEFAULT_STUDENT_CATEGORY,
+  exceedsPaise,
+  feeAfterDiscount,
   formatINR,
+  isCategoryOffered,
   isValidIndianPhone,
+  STUDENT_CATEGORIES,
+  standardFeePaise,
+  studentCategoryLabel,
+  studentMarkVariant,
   todayIST,
   type ConfirmItem,
   type CreateStudentRequest,
@@ -11,14 +21,14 @@ import {
   type Student,
   type StudentCategory,
   type StudentGender,
+  type StudentStage,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
-import { Car, IdCard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
 import { Button, ButtonGroup } from '../../../components/ui/Button';
-import { ConfirmDialog, type SoftRuleItem } from '../../../components/ui/ConfirmDialog';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
@@ -35,7 +45,13 @@ import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api';
-import { STUDENT_FORM_RULE_MESSAGES } from '../labels';
+import {
+  duplicatePhoneMessages,
+  STAGE_LABELS,
+  STAGE_ORDER,
+  STUDENT_FORM_RULE_MESSAGES,
+} from '../labels';
+import { TypeCards } from './type-cards';
 
 interface StudentFormValues {
   name: string;
@@ -43,21 +59,26 @@ interface StudentFormValues {
   gender: StudentGender | '';
   licence_class: string;
   enrol_date: string;
-  total_fee_paise: number | null;
   instructor_staff_id: string;
   alt_phone: string;
   dob: string;
   licence_app_no: string;
   address: string;
   notes: string;
-  // Create-only first payment
+  // Create-only: the discount (D-095) and the first payment
+  discount_paise: number | null;
+  discount_reason: string;
   first_amount_paise: number | null;
   first_method: Method;
   first_reference: string;
   // Edit-only fields
+  total_fee_paise: number | null;
   fee_change_reason: string;
   total_classes: string;
   classes_change_reason: string;
+  stage: StudentStage;
+  licence_no: string;
+  licence_issued_on: string;
 }
 
 export interface StudentFormDialogProps {
@@ -71,25 +92,34 @@ export interface StudentFormDialogProps {
   keys: IdempotencyKeys;
 }
 
-function formatDuplicateMessage(items: ConfirmItem[]): SoftRuleItem[] {
-  return items.map((item) => {
-    const data = item.data as
-      | { matches?: { code?: string; name?: string; category?: string }[] }
-      | undefined;
-    if (Array.isArray(data?.matches) && data.matches.length > 0) {
-      const list = data.matches
-        .map((m) => `${m.code ?? ''} ${m.name ?? ''} (${m.category === 'learning' ? 'Learning' : 'Licence Only'})`)
-        .join(', ');
-      return {
-        code: item.code,
-        message: `This number is already used by ${list}. Save anyway?`,
-      };
-    }
-    return {
-      code: item.code,
-      message: item.message || 'This WhatsApp number is already used by another student. Save anyway?',
-    };
-  });
+const REASON_MESSAGE = 'Give a reason of at least 5 characters.';
+
+function emptyValues(totalClasses: number, today: string): StudentFormValues {
+  return {
+    name: '',
+    whatsapp: '',
+    gender: '',
+    licence_class: '',
+    enrol_date: today,
+    instructor_staff_id: '',
+    alt_phone: '',
+    dob: '',
+    licence_app_no: '',
+    address: '',
+    notes: '',
+    discount_paise: null,
+    discount_reason: '',
+    first_amount_paise: null,
+    first_method: 'cash',
+    first_reference: '',
+    total_fee_paise: null,
+    fee_change_reason: '',
+    total_classes: String(totalClasses),
+    classes_change_reason: '',
+    stage: 'enrolled',
+    licence_no: '',
+    licence_issued_on: '',
+  };
 }
 
 function isStaffStudent(val: unknown): val is Student {
@@ -98,6 +128,7 @@ function isStaffStudent(val: unknown): val is Student {
 
 /**
  * SCR-STUDENT-FORM (docs/09 §5): Add or edit a student in one dialog (bottom sheet on phones).
+ * The fee of a new student is the standard fee of the licence class and type, less a discount (D-095).
  */
 export function StudentFormDialog({
   open,
@@ -117,10 +148,10 @@ export function StudentFormDialog({
   const createMutation = useCreateStudent(slug);
   const updateMutation = useUpdateStudent(slug, studentId ?? 0);
 
+  // A new student starts as Learning + Licence, the usual choice (D-090).
   const [category, setCategory] = useState<StudentCategory | null>(
-    mode === 'create' ? null : null,
+    mode === 'create' ? DEFAULT_STUDENT_CATEGORY : null,
   );
-  const [feeTouched, setFeeTouched] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [confirmItems, setConfirmItems] = useState<ConfirmItem[] | null>(null);
   const [pendingCreatePayload, setPendingCreatePayload] = useState<CreateStudentRequest | null>(
@@ -139,28 +170,7 @@ export function StudentFormDialog({
     setValue,
     setError,
     formState: { errors, isDirty, isSubmitting },
-  } = useForm<StudentFormValues>({
-    defaultValues: {
-      name: '',
-      whatsapp: '',
-      gender: '',
-      licence_class: '',
-      enrol_date: today,
-      total_fee_paise: null,
-      instructor_staff_id: '',
-      alt_phone: '',
-      dob: '',
-      licence_app_no: '',
-      address: '',
-      notes: '',
-      first_amount_paise: null,
-      first_method: 'cash',
-      first_reference: '',
-      fee_change_reason: '',
-      total_classes: '25',
-      classes_change_reason: '',
-    },
-  });
+  } = useForm<StudentFormValues>({ defaultValues: emptyValues(25, today) });
 
   const existingStudent =
     mode === 'edit' && studentQuery.data && isStaffStudent(studentQuery.data.student)
@@ -169,10 +179,10 @@ export function StudentFormDialog({
 
   const settings = settingsQuery.data;
   const activeClasses = (settings?.licence_classes ?? []).filter((c) => c.active);
-  const classOptions = activeClasses.filter((c) =>
-    category === 'learning' ? c.fee_learning_paise > 0 : true,
-  );
   const classDefaults = settings?.class_defaults ?? { total_classes: 25, hours_per_class: 4 };
+  // A type with classes is offered for a licence class only where its fee is above 0 (BR-STU-02).
+  const classOptions = activeClasses.filter((c) => (category ? isCategoryOffered(c, category) : true));
+  const typeOffered = (c: StudentCategory) => activeClasses.some((item) => isCategoryOffered(item, c));
 
   // Reset form state whenever dialog opens or switches mode
   useEffect(() => {
@@ -182,28 +192,8 @@ export function StudentFormDialog({
     setPendingCreatePayload(null);
     submittingRef.current = false;
     if (mode === 'create') {
-      setCategory(null);
-      setFeeTouched(false);
-      reset({
-        name: '',
-        whatsapp: '',
-        gender: '',
-        licence_class: '',
-        enrol_date: today,
-        total_fee_paise: null,
-        instructor_staff_id: '',
-        alt_phone: '',
-        dob: '',
-        licence_app_no: '',
-        address: '',
-        notes: '',
-        first_amount_paise: null,
-        first_method: 'cash',
-        first_reference: '',
-        fee_change_reason: '',
-        total_classes: String(classDefaults.total_classes),
-        classes_change_reason: '',
-      });
+      setCategory(DEFAULT_STUDENT_CATEGORY);
+      reset(emptyValues(classDefaults.total_classes, today));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode, studentId]);
@@ -212,8 +202,8 @@ export function StudentFormDialog({
   useEffect(() => {
     if (!open || mode !== 'edit' || !existingStudent) return;
     setCategory(existingStudent.category);
-    setFeeTouched(true);
     reset({
+      ...emptyValues(classDefaults.total_classes, today),
       name: existingStudent.name,
       whatsapp: existingStudent.whatsapp,
       gender: existingStudent.gender ?? '',
@@ -226,35 +216,34 @@ export function StudentFormDialog({
       licence_app_no: existingStudent.licence_app_no ?? '',
       address: existingStudent.address ?? '',
       notes: existingStudent.notes ?? '',
-      first_amount_paise: null,
-      first_method: 'cash',
-      first_reference: '',
-      fee_change_reason: '',
       total_classes: String(existingStudent.classes?.total_classes ?? classDefaults.total_classes),
-      classes_change_reason: '',
+      stage: existingStudent.stage,
+      licence_no: existingStudent.licence_no ?? '',
+      licence_issued_on: existingStudent.licence_issued_on ?? '',
     });
-  }, [open, mode, existingStudent, reset, classDefaults.total_classes]);
+  }, [open, mode, existingStudent, reset, classDefaults.total_classes, today]);
 
   const watchedClass = watch('licence_class');
   const watchedTotalFee = watch('total_fee_paise');
+  const watchedDiscount = watch('discount_paise');
   const watchedFirstAmount = watch('first_amount_paise');
   const watchedTotalClasses = watch('total_classes');
+  const watchedStage = watch('stage');
 
-  // Pick a default licence class once settings load after a category is chosen
-  useEffect(() => {
-    if (mode !== 'create' || !category || watchedClass || classOptions.length === 0) return;
-    setValue('licence_class', classOptions[0].code, { shouldDirty: false });
-  }, [mode, category, watchedClass, classOptions, setValue]);
+  // The standard fee of the chosen class for the chosen type (BR-STU-05); the fee is not typed.
+  const selectedClass = activeClasses.find((c) => c.code === watchedClass);
+  const standardFee = selectedClass && category ? standardFeePaise(selectedClass, category) : 0;
+  const discount = watchedDiscount ?? 0;
+  const feeToPay = feeAfterDiscount(standardFee, Math.min(discount, standardFee));
 
-  // Auto-fill fee from selected class and category until manually edited
+  // Pick a default licence class once settings load, and again when the type no longer offers it
   useEffect(() => {
-    if (mode !== 'create' || !category || !watchedClass || feeTouched) return;
-    const found = activeClasses.find((c) => c.code === watchedClass);
-    if (!found) return;
-    const defaultFee =
-      category === 'learning' ? found.fee_learning_paise : found.fee_licence_only_paise;
-    setValue('total_fee_paise', defaultFee, { shouldDirty: false });
-  }, [mode, category, watchedClass, feeTouched, activeClasses, setValue]);
+    if (mode !== 'create' || !category || classOptions.length === 0) return;
+    if (!classOptions.some((c) => c.code === watchedClass)) {
+      setValue('licence_class', classOptions[0].code, { shouldDirty: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, category, watchedClass, settings]);
 
   const feeChangedInEdit =
     mode === 'edit' &&
@@ -265,24 +254,15 @@ export function StudentFormDialog({
   const classesChangedInEdit =
     mode === 'edit' &&
     existingStudent !== null &&
-    category === 'learning' &&
-    existingStudent.category === 'learning' &&
-    Number(watchedTotalClasses) !== (existingStudent.classes?.total_classes ?? 0);
+    category !== null &&
+    categoryHasClasses(category) &&
+    existingStudent.classes !== null &&
+    Number(watchedTotalClasses) !== existingStudent.classes.total_classes;
 
   function handleSelectCategory(next: StudentCategory) {
     setCategory(next);
-    setFeeTouched(false);
     setRuleError(null);
-    const available = activeClasses.filter((c) =>
-      next === 'learning' ? c.fee_learning_paise > 0 : true,
-    );
-    const currentValid = available.some((c) => c.code === watchedClass);
-    if (!currentValid) {
-      setValue('licence_class', available[0]?.code ?? '', { shouldDirty: false });
-    }
-    if (next === 'licence_only') {
-      setValue('instructor_staff_id', '', { shouldDirty: false });
-    }
+    if (!categoryHasClasses(next)) setValue('instructor_staff_id', '', { shouldDirty: false });
   }
 
   async function executeCreate(payload: CreateStudentRequest) {
@@ -367,7 +347,7 @@ export function StudentFormDialog({
       setError('licence_class', { message: 'Choose a licence class.' });
       hasClientError = true;
     }
-    if (values.total_fee_paise === null || values.total_fee_paise < 0) {
+    if (mode === 'edit' && (values.total_fee_paise === null || values.total_fee_paise < 0)) {
       setError('total_fee_paise', { message: 'Enter the total fee (0 or more).' });
       hasClientError = true;
     }
@@ -382,11 +362,20 @@ export function StudentFormDialog({
         });
         hasClientError = true;
       }
+      const discountPaise = values.discount_paise ?? 0;
+      if (exceedsPaise(discountPaise, standardFee)) {
+        setError('discount_paise', {
+          message: `Enter a discount from ₹0 up to the standard fee of ${formatINR(standardFee)}.`,
+        });
+        hasClientError = true;
+      } else if (discountPaise > 0 && values.discount_reason.trim().length < 5) {
+        setError('discount_reason', { message: REASON_MESSAGE });
+        hasClientError = true;
+      }
       if (values.first_amount_paise !== null) {
-        const fee = values.total_fee_paise ?? 0;
-        if (values.first_amount_paise < 100 || values.first_amount_paise > fee) {
+        if (values.first_amount_paise < 100 || exceedsPaise(values.first_amount_paise, feeToPay)) {
           setError('first_amount_paise', {
-            message: 'Enter an amount from ₹1 up to the total fee.',
+            message: 'Enter an amount from ₹1 up to the fee to pay.',
           });
           hasClientError = true;
         }
@@ -404,12 +393,14 @@ export function StudentFormDialog({
         gender: values.gender as StudentGender,
         licence_class: values.licence_class,
         enrol_date: values.enrol_date,
-        total_fee_paise: values.total_fee_paise ?? 0,
+        ...(discountPaise > 0
+          ? { discount_paise: discountPaise, discount_reason: values.discount_reason.trim() }
+          : {}),
         ...(cleanedAlt ? { alt_phone: cleanedAlt } : {}),
         ...(values.dob ? { dob: values.dob } : {}),
         ...(values.address.trim() ? { address: values.address.trim() } : {}),
         ...(values.licence_app_no.trim() ? { licence_app_no: values.licence_app_no.trim() } : {}),
-        ...(category === 'learning' && values.instructor_staff_id
+        ...(categoryHasClasses(category) && values.instructor_staff_id
           ? { instructor_staff_id: Number(values.instructor_staff_id) }
           : {}),
         ...(values.notes.trim() ? { notes: values.notes.trim() } : {}),
@@ -433,7 +424,7 @@ export function StudentFormDialog({
     // Edit mode: validate reasons & send only changed fields
     if (!existingStudent) return;
     if (feeChangedInEdit && values.fee_change_reason.trim().length < 5) {
-      setError('fee_change_reason', { message: 'Give a reason of at least 5 characters.' });
+      setError('fee_change_reason', { message: REASON_MESSAGE });
       hasClientError = true;
     }
     if (classesChangedInEdit) {
@@ -445,9 +436,23 @@ export function StudentFormDialog({
         hasClientError = true;
       }
       if (values.classes_change_reason.trim().length < 5) {
-        setError('classes_change_reason', { message: 'Give a reason of at least 5 characters.' });
+        setError('classes_change_reason', { message: REASON_MESSAGE });
         hasClientError = true;
       }
+    }
+    const licenceNo = values.licence_no.trim();
+    if (licenceNo.length > 30) {
+      setError('licence_no', { message: 'Use up to 30 characters.' });
+      hasClientError = true;
+    }
+    if (
+      values.licence_issued_on &&
+      (values.licence_issued_on > today || values.licence_issued_on < existingStudent.enrol_date)
+    ) {
+      setError('licence_issued_on', {
+        message: 'The date cannot be after today or before the enrolment date.',
+      });
+      hasClientError = true;
     }
     if (hasClientError) return;
 
@@ -474,10 +479,17 @@ export function StudentFormDialog({
     if (values.notes.trim() !== prevNotes) patch.notes = values.notes.trim() || null;
     if (category !== existingStudent.category) patch.category = category;
     const prevInst = existingStudent.instructor ? String(existingStudent.instructor.id) : '';
-    if (category === 'learning' && values.instructor_staff_id !== prevInst) {
+    if (categoryHasClasses(category) && values.instructor_staff_id !== prevInst) {
       patch.instructor_staff_id = values.instructor_staff_id
         ? Number(values.instructor_staff_id)
         : null;
+    }
+    if (categoryHasLicence(category)) {
+      if (values.stage !== existingStudent.stage) patch.stage = values.stage;
+      if (licenceNo !== (existingStudent.licence_no ?? '')) patch.licence_no = licenceNo || null;
+      if (values.licence_issued_on !== (existingStudent.licence_issued_on ?? '')) {
+        patch.licence_issued_on = values.licence_issued_on || null;
+      }
     }
     if (feeChangedInEdit && values.total_fee_paise !== null) {
       patch.total_fee_paise = values.total_fee_paise;
@@ -519,7 +531,9 @@ export function StudentFormDialog({
   const isBusy = isSubmitting || createMutation.isPending || updateMutation.isPending;
   const dialogTitle = mode === 'create' ? 'Add student' : 'Edit student';
   const showFooterForm = category !== null && (mode === 'create' || existingStudent !== null);
-  const balancePreview = balanceAfter(watchedTotalFee ?? 0, watchedFirstAmount ?? 0);
+  const balancePreview = balanceAfter(feeToPay, watchedFirstAmount ?? 0);
+  const takesClasses = category !== null && categoryHasClasses(category);
+  const hasLicence = category !== null && categoryHasLicence(category);
 
   return (
     <>
@@ -531,7 +545,7 @@ export function StudentFormDialog({
         dirty={isDirty}
         footer={
           showFooterForm ? (
-            <ButtonGroup>
+            <ButtonGroup className="flex-col-reverse items-stretch md:flex-row md:items-center md:justify-end">
               <Button variant="ghost" disabled={isBusy} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
@@ -561,42 +575,8 @@ export function StudentFormDialog({
               Open Settings
             </Link>
           </div>
-        ) : mode === 'create' && category === null ? (
-          <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => handleSelectCategory('licence_only')}
-              className="flex min-h-[120px] cursor-pointer flex-col items-start gap-2 rounded-md border border-border bg-surface p-5 text-left transition-colors hover:border-black"
-            >
-              <div className="flex items-center gap-2">
-                <LPlate size={28} variant="licence" />
-                <IdCard className="h-5 w-5 text-text-muted" aria-hidden="true" />
-              </div>
-              <span className="font-display text-[22px] font-bold uppercase leading-[1.1] text-text">
-                Licence Only
-              </span>
-              <span className="text-[13px] text-text-secondary">
-                No driving classes required. Test and licence processing only.
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectCategory('learning')}
-              className="flex min-h-[120px] cursor-pointer flex-col items-start gap-2 rounded-md border border-border bg-surface p-5 text-left transition-colors hover:border-red"
-            >
-              <div className="flex items-center gap-2">
-                <LPlate size={28} variant="learning" />
-                <Car className="h-5 w-5 text-red" aria-hidden="true" />
-              </div>
-              <span className="font-display text-[22px] font-bold uppercase leading-[1.1] text-text">
-                Learning
-              </span>
-              <span className="text-[13px] text-text-secondary">
-                {classDefaults.total_classes} classes × {classDefaults.hours_per_class} hours
-              </span>
-            </button>
-          </div>
+        ) : category === null || !settings ? (
+          <Skeleton shape="text" />
         ) : (
           <form
             id="student-form"
@@ -604,34 +584,34 @@ export function StudentFormDialog({
             onSubmit={handleSubmit(onSubmit)}
             className="space-y-5"
           >
-            {/* Category heading */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-subtle px-3 py-2">
-              <div className="flex items-center gap-2">
-                <LPlate size={20} variant={category === 'licence_only' ? 'licence' : 'learning'} />
-                <span className="text-[14px] font-semibold text-text">
-                  {category === 'learning' ? 'Learning student' : 'Licence Only student'}
-                </span>
+            {mode === 'create' ? (
+              <TypeCards
+                value={category}
+                onChange={handleSelectCategory}
+                offered={typeOffered}
+                classCount={classDefaults.total_classes}
+                hours={classDefaults.hours_per_class}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-subtle px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <LPlate size={20} variant={studentMarkVariant(category)} />
+                  <span className="text-[14px] font-semibold text-text">
+                    {studentCategoryLabel(category)} student
+                  </span>
+                </div>
+                <Select
+                  label="Change type"
+                  value={category}
+                  onChange={(v) => handleSelectCategory(v as StudentCategory)}
+                  options={STUDENT_CATEGORIES.map((c) => ({
+                    value: c,
+                    label: studentCategoryLabel(c),
+                  }))}
+                  wrapperClassName="w-full sm:w-[200px]"
+                />
               </div>
-              {mode === 'create' ? (
-                <button
-                  type="button"
-                  onClick={() => setCategory(null)}
-                  className="text-[13px] font-semibold text-red hover:underline"
-                >
-                  Change
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleSelectCategory(category === 'learning' ? 'licence_only' : 'learning')
-                  }
-                  className="text-[13px] font-semibold text-red hover:underline"
-                >
-                  Change category
-                </button>
-              )}
-            </div>
+            )}
 
             {ruleError && (
               <div
@@ -735,22 +715,65 @@ export function StudentFormDialog({
                 )}
               />
 
-              <Controller
-                name="total_fee_paise"
-                control={control}
-                render={({ field }) => (
-                  <MoneyField
-                    label="Total fee"
-                    required
-                    value={field.value}
-                    onChange={(paise) => {
-                      setFeeTouched(true);
-                      field.onChange(paise);
-                    }}
-                    error={errors.total_fee_paise?.message}
-                  />
-                )}
-              />
+              {mode === 'create' ? (
+                <div className="space-y-4 md:col-span-2">
+                  <p className="tabular text-[14px] font-medium text-text-secondary">
+                    Standard fee{' '}
+                    <span className="font-semibold text-text" data-testid="standard-fee">
+                      {formatINR(standardFee)}
+                    </span>
+                  </p>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <Controller
+                      name="discount_paise"
+                      control={control}
+                      render={({ field }) => (
+                        <MoneyField
+                          label="Discount"
+                          value={field.value}
+                          onChange={field.onChange}
+                          error={errors.discount_paise?.message}
+                        />
+                      )}
+                    />
+                    {discount > 0 && (
+                      <Controller
+                        name="discount_reason"
+                        control={control}
+                        render={({ field }) => (
+                          <Input
+                            {...field}
+                            label="Reason for the discount"
+                            required
+                            placeholder="Give a reason (at least 5 characters)"
+                            error={errors.discount_reason?.message}
+                          />
+                        )}
+                      />
+                    )}
+                  </div>
+                  <p className="tabular text-[14px] font-medium text-text-secondary">
+                    Fee to pay{' '}
+                    <span className="font-semibold text-text" data-testid="fee-to-pay">
+                      {formatINR(feeToPay)}
+                    </span>
+                  </p>
+                </div>
+              ) : (
+                <Controller
+                  name="total_fee_paise"
+                  control={control}
+                  render={({ field }) => (
+                    <MoneyField
+                      label="Total fee"
+                      required
+                      value={field.value}
+                      onChange={field.onChange}
+                      error={errors.total_fee_paise?.message}
+                    />
+                  )}
+                />
+              )}
 
               {feeChangedInEdit && (
                 <div className="md:col-span-2">
@@ -770,7 +793,15 @@ export function StudentFormDialog({
                 </div>
               )}
 
-              {category === 'learning' && (
+              {mode === 'edit' && existingStudent && existingStudent.discount_paise > 0 && (
+                <p className="text-[12px] text-text-muted md:col-span-2">
+                  A discount of {formatINR(existingStudent.discount_paise)} was given
+                  {existingStudent.discount_reason ? ` (${existingStudent.discount_reason})` : ''}.
+                  Change it from the profile.
+                </p>
+              )}
+
+              {takesClasses && (
                 <Controller
                   name="instructor_staff_id"
                   control={control}
@@ -791,7 +822,7 @@ export function StudentFormDialog({
                 />
               )}
 
-              {mode === 'edit' && category === 'learning' && (
+              {mode === 'edit' && takesClasses && existingStudent?.classes && (
                 <Controller
                   name="total_classes"
                   control={control}
@@ -824,6 +855,52 @@ export function StudentFormDialog({
                     )}
                   />
                 </div>
+              )}
+
+              {mode === 'edit' && hasLicence && (
+                <Controller
+                  name="stage"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      label="Stage"
+                      value={field.value}
+                      onChange={(v) => field.onChange(v as StudentStage)}
+                      options={STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
+                    />
+                  )}
+                />
+              )}
+
+              {mode === 'edit' && hasLicence && watchedStage === 'licence_issued' && (
+                <>
+                  <Controller
+                    name="licence_no"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        label="Licence number"
+                        placeholder="Optional"
+                        maxLength={30}
+                        error={errors.licence_no?.message}
+                      />
+                    )}
+                  />
+                  <Controller
+                    name="licence_issued_on"
+                    control={control}
+                    render={({ field }) => (
+                      <DateField
+                        label="Licence issued on"
+                        value={field.value}
+                        onChange={field.onChange}
+                        max={today}
+                        error={errors.licence_issued_on?.message}
+                      />
+                    )}
+                  />
+                </>
               )}
 
               <Controller
@@ -909,8 +986,8 @@ export function StudentFormDialog({
                         label="Amount"
                         value={field.value}
                         onChange={field.onChange}
-                        balancePaise={watchedTotalFee ?? undefined}
-                        showFullBalanceChip={Boolean(watchedTotalFee && watchedTotalFee > 0)}
+                        balancePaise={feeToPay > 0 ? feeToPay : undefined}
+                        showFullBalanceChip={feeToPay > 0}
                         error={errors.first_amount_paise?.message}
                       />
                     )}
@@ -968,7 +1045,7 @@ export function StudentFormDialog({
             setPendingCreatePayload(null);
           }
         }}
-        softRules={confirmItems ? formatDuplicateMessage(confirmItems) : undefined}
+        softRules={confirmItems ? duplicatePhoneMessages(confirmItems) : undefined}
         loading={isBusy}
         onConfirm={() => {
           if (!pendingCreatePayload || !confirmItems) return;

@@ -5,6 +5,9 @@ import {
   type ImportRow,
   type ImportRowStatus,
   type StudentCategory,
+  DEFAULT_STUDENT_CATEGORY,
+  STUDENT_CATEGORIES,
+  studentCategoryLabel,
 } from '@pulikkal/shared';
 import { Download, UploadCloud } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,6 +25,7 @@ import { Select } from '../../../components/ui/Select';
 import { Stepper } from '../../../components/ui/Stepper';
 import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
 import { createIdempotencyKey } from '../../../lib/idempotency';
 import { useWaEstimate } from '../../whatsapp/api';
@@ -95,11 +99,12 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
   const { slug = '' } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
   const validateMutation = useValidateImport(slug);
   const commitMutation = useCommitImport(slug);
 
   const [step, setStep] = useState(0); // 0 File, 1 Columns, 2 Check, 3 Import
-  const [category, setCategory] = useState<StudentCategory>('learning');
+  const [category, setCategory] = useState<StudentCategory>(DEFAULT_STUDENT_CATEGORY);
   const [opening, setOpening] = useState(false);
 
   // Step 1
@@ -443,16 +448,22 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
           </CardHeader>
           <CardBody className="space-y-5">
             <div className="space-y-2">
-              <span className="block text-[13px] font-semibold text-text">Category</span>
-              <SegmentedControl
-                aria-label="Category"
-                value={category}
-                onChange={(v) => setCategory(v as StudentCategory)}
-                options={[
-                  { value: 'licence_only', label: 'Licence Only' },
-                  { value: 'learning', label: 'Learning' },
-                ]}
-              />
+              <span className="block text-[13px] font-semibold text-text">Type of every row</span>
+              {isPhone ? (
+                <Select
+                  label="Type"
+                  value={category}
+                  onChange={(v) => setCategory(v as StudentCategory)}
+                  options={STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) }))}
+                />
+              ) : (
+                <SegmentedControl
+                  aria-label="Type"
+                  value={category}
+                  onChange={(v) => setCategory(v as StudentCategory)}
+                  options={STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) }))}
+                />
+              )}
             </div>
 
             <div className="rounded-sm bg-subtle p-4">

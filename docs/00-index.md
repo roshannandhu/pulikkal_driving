@@ -143,6 +143,7 @@ These points could not be confirmed from documentation. Each has a planned fallb
 | V-19 | Whether `adb shell wm size`, `adb shell wm density` and `adb shell settings put system font_scale` behave as written on the test phone or emulator | Use two real phones or two emulator profiles, and the phone's own font setting | `P7-T15` |
 | V-20 | Whether `pnpm --filter web` selects the package `@pulikkal/web` (a name given without its scope) | Write the full package name in the scripts and in `AGENTS.md` | `P0-T01` |
 | V-21 | Whether the gateway can read the member list of a WhatsApp group it created (and of a group whose link was pasted), without raising the risk of a ban, so that group members are marked "In the group" without staff (D-096) | Staff press "Mark as added" (BR-GRP-11) | `P5-T17` |
+| V-22 | Whether the gateway may add a student directly to a WhatsApp group it created itself, without raising the risk of a ban, so that the student need not tap a link (D-100). Adding people is what WhatsApp bans (BR-WA-52); the owner called direct adding the better choice if it is safe | The link message is the automatic path (BR-GRP-04) | `P5-T17` |
 
 ## 8. Placeholders
 

@@ -314,22 +314,6 @@ CREATE INDEX students_instructor ON students(instructor_staff_id, status);
 CREATE INDEX students_test_date  ON students(test_date) WHERE test_date IS NOT NULL AND status = 'active';
 CREATE UNIQUE INDEX students_import ON students(import_uid, import_row) WHERE import_uid IS NOT NULL;
 
-CREATE TABLE student_documents (
-  id              INTEGER PRIMARY KEY,
-  uid             TEXT    NOT NULL UNIQUE,
-  student_id      INTEGER NOT NULL REFERENCES students(id),
-  kind            TEXT    NOT NULL CHECK (kind IN ('photo','id_proof','address_proof','learners_licence','driving_licence','medical','other')),
-  r2_key          TEXT    NOT NULL,
-  file_name       TEXT    NOT NULL,
-  mime            TEXT    NOT NULL,
-  size_bytes      INTEGER NOT NULL,
-  created_at      TEXT    NOT NULL,
-  created_by      INTEGER NOT NULL,
-  created_by_name TEXT    NOT NULL,
-  deleted_at      TEXT
-);
-CREATE INDEX student_documents_student ON student_documents(student_id);
-
 CREATE TABLE bulk_imports (
   uid             TEXT PRIMARY KEY,
   category        TEXT    NOT NULL CHECK (category IN ('learning_licence','learning','licence_only')),

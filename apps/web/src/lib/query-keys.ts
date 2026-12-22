@@ -30,8 +30,8 @@ export const queryKeys = {
     studentsList: (filters: Record<string, unknown> = {}) =>
       ['b', slug, 'students', 'list', filters] as const,
     studentDetail: (id: number) => ['b', slug, 'students', 'detail', id] as const,
+    pastFolders: ['b', slug, 'students', 'past-folders'] as const,
     studentClasses: (id: number) => ['b', slug, 'students', id, 'classes'] as const,
-    studentDocuments: (id: number) => ['b', slug, 'students', id, 'documents'] as const,
     studentHistory: (id: number) => ['b', slug, 'students', id, 'history'] as const,
     studentMessages: (id: number) => ['b', slug, 'students', id, 'messages'] as const,
 
@@ -75,6 +75,7 @@ export const queryKeys = {
 
     wa: ['b', slug, 'wa'] as const,
     waStatus: ['b', slug, 'wa', 'status'] as const,
+    waLink: ['b', slug, 'wa', 'link'] as const,
     waTemplates: ['b', slug, 'wa', 'templates'] as const,
     waOutbox: (filters: Record<string, unknown> = {}) =>
       ['b', slug, 'wa', 'outbox', filters] as const,

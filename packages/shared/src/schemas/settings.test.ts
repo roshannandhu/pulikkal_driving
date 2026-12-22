@@ -105,7 +105,7 @@ describe('the branch UPI QR and the extra class fee (BR-FEE-16, D-073)', () => {
       settingValueSchemas.payment_qr.safeParse({ file_key: 'payment_qr/2026/12/a.png' }).success,
     ).toBe(true);
     expect(
-      settingValueSchemas.payment_qr.safeParse({ file_key: 'document/2026/12/a.png' }).success,
+      settingValueSchemas.payment_qr.safeParse({ file_key: 'bill/2026/12/a.png' }).success,
     ).toBe(false);
     expect(settingValueSchemas.payment_qr.safeParse({ file_key: '' }).success).toBe(false);
     expect(paymentQrSettingSchema.safeParse({ file_key: null, extra: true }).success).toBe(false);

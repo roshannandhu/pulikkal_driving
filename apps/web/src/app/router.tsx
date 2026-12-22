@@ -213,6 +213,20 @@ export function buildRoutes(): RouteObject[] {
           },
         },
         {
+          path: 'past-students',
+          lazy: async () => {
+            const { PastStudentsPage } =
+              await import('../features/students/pages/past-students.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <PastStudentsPage />
+                </RequireRole>
+              ),
+            };
+          },
+        },
+        {
           path: 'students/import',
           lazy: async () => {
             const { BulkImportPage } = await import('../features/students/pages/bulk-import.page');

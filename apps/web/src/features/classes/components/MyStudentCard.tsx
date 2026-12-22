@@ -1,4 +1,11 @@
-import { formatDate, formatINR, type LicenceClassItem, type StudentLite } from '@pulikkal/shared';
+import {
+  categoryHasLicence,
+  formatDate,
+  formatINR,
+  studentMarkVariant,
+  type LicenceClassItem,
+  type StudentLite,
+} from '@pulikkal/shared';
 import { Calendar, Check } from 'lucide-react';
 import { ClassTick } from '../../../components/motion/ClassTick';
 import { Badge } from '../../../components/ui/Badge';
@@ -79,7 +86,7 @@ export function MyStudentCard({
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <LPlate size={16} variant="learning" />
+              <LPlate size={16} variant={studentMarkVariant(student.category)} />
               <span className="truncate text-[16px] font-bold leading-[1.25] text-text">
                 {student.name}
                 <span className="sr-only"> — open class history</span>
@@ -90,14 +97,18 @@ export function MyStudentCard({
               {student.code} · {licenceClassLabel(student.licence_class, licenceClasses)}
             </p>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <Badge tone={stageBadge.tone}>{stageBadge.label}</Badge>
-              {isComplete && (
-                <Badge tone="success" icon={<Check className="h-3 w-3" />}>
-                  Completed
-                </Badge>
-              )}
-            </div>
+            {(categoryHasLicence(student.category) || isComplete) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {categoryHasLicence(student.category) && (
+                  <Badge tone={stageBadge.tone}>{stageBadge.label}</Badge>
+                )}
+                {isComplete && (
+                  <Badge tone="success" icon={<Check className="h-3 w-3" />}>
+                    Completed
+                  </Badge>
+                )}
+              </div>
+            )}
 
             <p className="tabular text-[13px] text-text-secondary">
               {hoursDone} h done · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left

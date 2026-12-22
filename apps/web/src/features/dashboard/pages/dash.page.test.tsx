@@ -23,8 +23,9 @@ describe('SCR-DASH in full (F09-S15, F12-S11)', () => {
       },
       now: {
         students_active: 12,
+        students_learning_licence: 9,
         students_licence_only: 3,
-        students_learning: 9,
+        students_learning: 0,
         outstanding_paise: 5400000,
         collection_ratio: 0.6,
         classes_this_month: 28,
@@ -44,7 +45,7 @@ describe('SCR-DASH in full (F09-S15, F12-S11)', () => {
       expect(screen.getByText('Other income')).toBeInTheDocument();
       expect(screen.getByText('Expenses')).toBeInTheDocument();
       expect(screen.getByText('Net')).toBeInTheDocument();
-      expect(screen.getByText('Active students')).toBeInTheDocument();
+      expect(screen.getByText('Current students')).toBeInTheDocument();
       expect(screen.getByText('Classes this month')).toBeInTheDocument();
       expect(screen.getByText('Salary pending')).toBeInTheDocument();
       expect(screen.getByText('Tests in the next 7 days with fees due')).toBeInTheDocument();

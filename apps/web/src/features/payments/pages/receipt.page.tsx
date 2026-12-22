@@ -1,4 +1,4 @@
-import { ApiError, formatDate, formatINR } from '@pulikkal/shared';
+import { ApiError, formatDate, formatINR, studentCategoryLabel } from '@pulikkal/shared';
 import { ArrowLeft, Printer, Share2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
@@ -220,11 +220,9 @@ export function ReceiptPage() {
             </div>
             <div>
               <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-muted">
-                Category
+                Type
               </dt>
-              <dd className="mt-0.5 text-text">
-                {student.category === 'learning' ? 'Learning' : 'Licence Only'}
-              </dd>
+              <dd className="mt-0.5 text-text">{studentCategoryLabel(student.category)}</dd>
             </div>
             <div>
               <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-muted">

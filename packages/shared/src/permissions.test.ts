@@ -22,13 +22,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 117 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 114 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(117);
-    expect(keys.length).toBe(117);
-    expect(new Set(keys).size).toBe(117);
+    expect(docIds.size).toBe(114);
+    expect(keys.length).toBe(114);
+    expect(new Set(keys).size).toBe(114);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);

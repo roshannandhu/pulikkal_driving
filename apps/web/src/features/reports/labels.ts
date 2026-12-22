@@ -102,7 +102,8 @@ export const METHOD_FILTER_OPTIONS = [
 ];
 
 export const CATEGORY_FILTER_OPTIONS = [
-  { value: '', label: 'All categories' },
+  { value: '', label: 'All types' },
+  { value: 'learning_licence', label: 'Learning + Licence' },
   { value: 'learning', label: 'Learning' },
   { value: 'licence_only', label: 'Licence Only' },
 ];

@@ -19,7 +19,6 @@ The app is for daily work on a phone: instructors mark classes, staff add studen
 | Groups: list, new batch period, members (to add and in the group), save contacts, mark as added, send link, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
 | Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
 | WhatsApp: status, message log, retry, "Open in WhatsApp" | Announcements, resending templates |
-| Documents: add a photo, view photos | PDF documents, deleting a document |
 | — | Reports and export, users, branches, settings, audit log |
 
 iOS is out of scope for the first build (`01`, section 6). Avoid Android-only APIs where a cross-platform one exists.
@@ -202,8 +201,8 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-STUDENT-PROFILE
 - **Purpose** Everything about one student, and the actions on them. **Roles** staff, super_admin.
-- **Data** `EP-STU-03`; tabs: `EP-PAY-01` with `student_id` and `opening=yes`, `EP-CLS-01`, `EP-STU-11`.
-- **Layout** Header card (name, code, type badge, stage for a type with a licence, "Past" badge, call and WhatsApp icons) → money card (fee to pay, paid, balance, status label BR-FEE-08; with a discount, the lines "Standard fee ₹9,500" and "Discount ₹500 · reason") → for a type with classes: class card with ring 64 and "Open class counter" → details (licence class, enrolled, learner's test passed on, test date, licence number and date when issued, group, Road Safety status BR-SAF-08, instructor) → tabs Payments · Classes · Documents.
+- **Data** `EP-STU-03`; tabs: `EP-PAY-01` with `student_id` and `opening=yes`, `EP-CLS-01`.
+- **Layout** Header card (name, code, type badge, stage for a type with a licence, "Past" badge, call and WhatsApp icons) → money card (fee to pay, paid, balance, status label BR-FEE-08; with a discount, the lines "Standard fee ₹9,500" and "Discount ₹500 · reason") → for a type with classes: class card with ring 64 and "Open class counter" → details (licence class, enrolled, learner's test passed on, test date, licence number and date when issued, group, Road Safety status BR-SAF-08, instructor) → tabs Payments · Classes.
 - **Actions**
 
 | Action | Endpoint | Feedback |
@@ -211,13 +210,12 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Record payment | → `MOB-PAYMENT-FORM` | — |
 | Give discount | `EP-STU-17` `{ discount_paise, reason }` (key) | Sheet "Discount for Rahul": "Fee before discount ₹9,500", "Paid ₹3,000", the discount (number keypad; 0 removes it), the reason once it is above 0, the line "Fee to pay ₹9,000". Toast "Discount saved". `FEE_BELOW_PAID` → the text of `09` SCR-STUDENT-FORM under the field |
 | Send balance reminder | `EP-PAY-07` (key) | Toast by result: queued, `already_today`, `off`, `no_sender`, `blocked`, `invalid_number`. Hidden when the balance is 0 |
-| Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026. Add them in WhatsApp from Groups" or "Passed. No group covers this date" |
+| Mark learner's test passed | `EP-STU-07` `{ student_ids: [id], passed_on }` (key) | Sheet with a date (default today). Toast: "Added to Pulikkal Boys Dec 2026. The link is sent by itself" or "Passed. No group covers this date" |
 | Set test date | `EP-STU-08` `{ student_ids: [id], test_date }` (key) | Date dialog. Soft rule `TEST_BEFORE_30_DAYS` → confirm sheet |
 | Change stage | `EP-STU-04` `{ stage }`; choosing Licence issued also asks the licence number and date (D-091) | Picker sheet; toast "Stage changed" |
 | Edit details | → `MOB-STUDENT-FORM` (edit) | — |
-| Add document | Choose the kind (photo, ID proof, address proof, learner's licence, driving licence, medical, other) → camera or gallery → compress (section 7) → `EP-FILE-01` (`purpose: document`) → `EP-STU-12` `{ kind, key, file_name }` | Progress on the tile, then the photo appears |
 | Tap a payment | → `MOB-RECEIPT` | — |
-- **States** Skeleton; `NOT_FOUND` → "Student not found" with Back. Archived student: grey banner "Archived", all action buttons hidden. Image documents load from `EP-FILE-02` with the bearer header; PDF documents show "Open on the web app".
+- **States** Skeleton; `NOT_FOUND` → "Student not found" with Back. Archived student: grey banner "Archived", all action buttons hidden.
 - **Motion** `M-ring-draw`; `M-count-up` on the balance once per load.
 
 ### MOB-STUDENT-FORM
@@ -336,12 +334,12 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-GROUPS
 - **Purpose** Batch periods and their WhatsApp groups. **Roles** staff, super_admin.
 - **Data** `EP-GRP-01`, `EP-GRP-03`, `EP-GRP-02`, `EP-GRP-07`, `EP-GRP-08`, `EP-GRP-09`.
-- **Layout** Note "Passed, no group: 4" when `unplaced` > 0 (opens `MOB-STUDENTS` filtered `group_id=none`) → groups by period: name, Boys or Girls badge, dates, status chip (Not created, Creating, Ready, Failed, Link pasted), "{n} members · {m} to add". Detail (D-096): the line "{m} students are waiting to be added. Save their contacts, add them in WhatsApp, then press Mark as added." → buttons "Save contacts" and "Share link" → two segments, "To add ({m})" and "In the group ({n})" → member rows (60 high) with a checkbox, name, phone and a badge ("To add", "Link sent 14 Dec", "In the group"); ticking rows shows a bar at the bottom: "Mark as added" (primary) and "Send link" for To-add rows, "Mark as not added" for rows in the group.
+- **Layout** Note "Passed, no group: 4" when `unplaced` > 0 (opens `MOB-STUDENTS` filtered `group_id=none`) → groups by period: name, Boys or Girls badge, dates, status chip (Not created, Creating, Ready, Failed, Link pasted), "{n} members · {i} invited", with " · {m} waiting" added when it is above 0. Detail (D-100): when {m} is above 0, for a Ready or Link-pasted group the line "{m} students could not be sent the link (not on WhatsApp, or marked Do not message). Add them in WhatsApp by hand, then press Mark as added.", for any other status "{m} students are waiting for this group. They are sent the link as soon as it is ready." → buttons "Save contacts" and "Share link" → two segments, "To add ({m})" (it also holds the members who have the link and have not yet joined) and "In the group ({n})" → member rows (60 high) with a checkbox, name, phone and a badge ("In the group", "Link sent 14 Dec", "Waiting for the group" for a group that is not ready, "To add"); ticking rows shows a bar at the bottom: "Mark as added" (primary) and "Send link" for To-add rows, "Mark as not added" for rows in the group.
 - **Actions**
 
 | Action | Endpoint | Feedback |
 |---|---|---|
-| New batch period | `EP-GRP-02` `{ start_date, end_date }` (key) | Sheet with two dates. Toast "2 groups created, 3 students placed". `GROUP_PERIOD_OVERLAP` → message |
+| New batch period | `EP-GRP-02` `{ start_date, end_date, male_invite_link?, female_invite_link? }` (key) | Sheet with two dates and, for the Boys group and for the Girls group, the choice "Create on WhatsApp" or "Use an existing group" with a field for its invite link (D-100). Toast "2 groups created, 3 students placed". `GROUP_PERIOD_OVERLAP` → message |
 | Save contacts | none: the file is built on the phone by `contacts-file.ts` from `GroupMember[]` and `vcardFor` of `packages/shared`, written to the cache folder with `expo-file-system` and offered to the share sheet with `expo-sharing` as `{group name} contacts.vcf` (BR-GRP-11, D-098) | Toast "{n} contacts ready. Open the file on this phone to save them." If sharing is unavailable: "This phone cannot open the file. Use the web app." |
 | Mark as added / not added | `EP-GRP-09` `{ student_ids, added }` | Rows move between the segments; toast "{n} marked as added" |
 | Send link | `EP-GRP-08` with `{ student_ids, dry_run: true }`, then with `dry_run: false` | Sheet with count and time estimate, then toast "{queued} links queued". `GROUP_NOT_READY` → message |
@@ -382,10 +380,10 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ## 7. Camera and photos
 
-1. Ask for camera permission the first time "Take photo" is pressed, with the reason "To photograph bills and documents". If refused, offer "Choose photo" and a link to the phone's settings.
+1. Ask for camera permission the first time "Take photo" is pressed, with the reason "To photograph bills". If refused, offer "Choose photo" and a link to the phone's settings.
 2. Resize with `expo-image-manipulator` so the longer side is at most 1600, save as JPEG quality 80 (`12`, section 8).
 3. Upload as `multipart/form-data` to `EP-FILE-01` with `purpose`. A file over 5 MB (5,242,880 bytes, the limit of `EP-FILE-01` in `05` section 17) after compression is refused before upload.
-4. Use the returned `key` in `EP-TXN-02` (`bill_key`) or `EP-STU-12`.
+4. Use the returned `key` in `EP-TXN-02` (`bill_key`).
 
 ## 8. No internet
 

@@ -28,8 +28,9 @@ describe('SCR-ADMIN-OVERVIEW (F13-S04)', () => {
           },
           now: {
             students_active: 10,
+            students_learning_licence: 8,
             students_licence_only: 2,
-            students_learning: 8,
+            students_learning: 0,
             outstanding_paise: 300000,
             collection_ratio: 0.7,
             classes_this_month: 20,
@@ -61,8 +62,9 @@ describe('SCR-ADMIN-OVERVIEW (F13-S04)', () => {
           },
           now: {
             students_active: 15,
+            students_learning_licence: 10,
             students_licence_only: 5,
-            students_learning: 10,
+            students_learning: 0,
             outstanding_paise: 500000,
             collection_ratio: 0.5,
             classes_this_month: 35,
@@ -87,8 +89,9 @@ describe('SCR-ADMIN-OVERVIEW (F13-S04)', () => {
         },
         now: {
           students_active: 25,
+          students_learning_licence: 18,
           students_licence_only: 7,
-          students_learning: 18,
+          students_learning: 0,
           outstanding_paise: 800000,
           collection_ratio: 0.6,
           classes_this_month: 55,

@@ -43,3 +43,17 @@ export function previewGroupName(
     .replaceAll('{year}', year)
     .trim();
 }
+
+/** "14 Dec, 10:32 am" in IST, for the time a link was sent (docs/09 SCR-GROUP-DETAIL). */
+export function formatInstant(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return formatDate(iso.slice(0, 10));
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+}

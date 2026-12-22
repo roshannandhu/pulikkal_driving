@@ -10,6 +10,13 @@ export const groupWaStatusSchema = z.enum(['pending', 'creating', 'ready', 'fail
 
 export const groupMemberSourceSchema = z.enum(['learners_passed', 'manual']);
 
+// An invite link of a WhatsApp group (BR-WA-53): it starts with https://chat.whatsapp.com/.
+export const inviteLinkSchema = z
+  .string()
+  .trim()
+  .max(300)
+  .regex(/^https:\/\/chat\.whatsapp\.com\/\S+$/, 'Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/');
+
 export const groupSchema = z
   .object({
     id: positiveIntIdSchema,
@@ -23,7 +30,7 @@ export const groupSchema = z
     archived: z.boolean(),
     member_count: z.number().int().min(0),
     invited_count: z.number().int().min(0),
-    // Members still "To add" in WhatsApp (BR-GRP-04, D-096).
+    // Members who need a person: not added and no link sent (BR-GRP-04, D-100).
     waiting_count: z.number().int().min(0),
   })
   .strict();
@@ -55,10 +62,13 @@ export const epGrp01ResponseSchema = z
   .strict();
 
 // EP-GRP-02: POST /api/groups/batch
+// D-100: a link makes that group `manual` at once; a group without one is created on WhatsApp.
 export const epGrp02RequestSchema = z
   .object({
     start_date: isoDateSchema,
     end_date: isoDateSchema,
+    male_invite_link: inviteLinkSchema.optional(),
+    female_invite_link: inviteLinkSchema.optional(),
   })
   .strict();
 
@@ -83,19 +93,21 @@ export const epGrp04RequestSchema = z
     name: z.string().trim().min(1).max(120).optional(),
     start_date: isoDateSchema.optional(),
     end_date: isoDateSchema.optional(),
-    invite_link: z.string().trim().min(1).max(300).nullable().optional(),
+    invite_link: inviteLinkSchema.nullable().optional(),
     archived: z.boolean().optional(),
   })
   .strict();
 
+// `links_queued`: the members sent the link because of the new link (BR-GRP-04, D-100); 0 otherwise.
 export const epGrp04ResponseSchema = z
   .object({
     group: groupSchema,
+    links_queued: z.number().int().min(0),
   })
   .strict();
 
 // EP-GRP-05: POST /api/groups/:id/members
-// D-096: adding members queues nothing; they are "To add".
+// D-100: a new member is sent the link by itself when the group has one (BR-GRP-04).
 export const epGrp05RequestSchema = z
   .object({
     student_ids: z.array(positiveIntIdSchema).min(1).max(200),

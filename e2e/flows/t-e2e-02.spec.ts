@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { watchErrors } from '../support';
 import { startFlow } from './start';
 
-test('T-E2E-02: add Learning student with first payment and check profile and Messages tab', async ({
+test('T-E2E-02: add a Learning + Licence student with first payment and check profile and Messages tab', async ({
   page,
 }) => {
   const errors = watchErrors(page);
@@ -10,7 +10,9 @@ test('T-E2E-02: add Learning student with first payment and check profile and Me
 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: /Learning/i }).click();
+  // D-090: the form opens on Learning + Licence, the usual type; the fee is the standard fee (D-095).
+  await expect(dialog.getByRole('radio', { name: 'Learning + Licence' })).toBeChecked();
+  await expect(dialog.getByTestId('standard-fee')).toContainText('₹');
 
   await dialog.getByLabel(/^Name/i).fill('Kiran Das');
   await dialog.getByLabel(/WhatsApp/i).fill('9847999111');

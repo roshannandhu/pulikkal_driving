@@ -157,7 +157,7 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `payment_cancelled` | A payment is cancelled (BR-WA-42) | 1 | 48 hours |
 | `refund_issued` | A refund is recorded (BR-WA-43) | 1 | 48 hours |
 | `fee_reminder` | Before the test date, or by hand (BR-WA-44, 45) | 4 | 36 hours |
-| `group_invite` | A student is placed in a group (BR-WA-46) | 2 | 72 hours |
+| `group_invite` | A member is placed in a group that has a link, the group becomes usable, or staff send the link (BR-WA-46) | 2 | 72 hours |
 | `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
 | `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
 | `safety_class_cancelled` | The class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
@@ -369,7 +369,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-43 | **Refund issued.** Queued for every refund |
 | BR-WA-44 | **Automatic balance reminder.** The scheduler, once the IST time has reached `settings.fee_reminder.send_time`, selects active students with `test_date` = today + d for each d in `days_before`, a balance above 0, `stage` not `test_passed` or `licence_issued`, not blocked or invalid, and queues `fee_reminder` for each. Off when `enabled` is false |
 | BR-WA-45 | **Manual and bulk balance reminder** use the same template and the same per-day key, so a student already reminded today is reported as `already_today` and not queued again |
-| BR-WA-46 | **Group invite.** Queued only when staff send the link to chosen members (BR-GRP-06, D-096), with the group's name and link. `group_members.invite_sent_at` is set when the row is queued |
+| BR-WA-46 | **Group invite.** Queued by itself when a member is placed, added or moved into a `ready` or `manual` group, and for the waiting members when a group becomes `ready` or `manual` (BR-GRP-04, D-100); and when staff press "Send link" (BR-GRP-06). The text has the group's name and link. `group_members.invite_sent_at` is set when the row is queued. The key `invite:{group_id}:{student_id}:{YYYY-MM-DD}` gives a student one link a day |
 | BR-WA-47 | **Road Safety Class reminder.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it for every invitee still `invited` who is active and not blocked or invalid. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
 | BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
 | BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group whose `wa_status` is `ready`, one message is posted in the group chat instead of personal messages (a `manual` group has no chat ID, so `GROUP_NOT_READY`). A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
@@ -379,10 +379,10 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 
 | ID | Rule |
 |---|---|
-| BR-WA-50 | A `create_group` job carries the group name as `body` and the first member's phone as `target`. The gateway creates the group from the sender's number, reads its invite code, and acks with `group: { jid, invite_link }` where the link is `https://chat.whatsapp.com/{code}`. The API sets `wa_status` = `ready`, stores both values, and queues nothing: the members stay To add (BR-GRP-04, D-096). A failed ack sets `wa_status` = `failed` with the error |
+| BR-WA-50 | A `create_group` job carries the group name as `body` and the first member's phone as `target`. The gateway creates the group from the sender's number, reads its invite code, and acks with `group: { jid, invite_link }` where the link is `https://chat.whatsapp.com/{code}`. The API sets `wa_status` = `ready`, stores both values, and queues the invite message for every member of the group who has none and is not marked added (BR-GRP-04, D-100). A failed ack sets `wa_status` = `failed` with the error |
 | BR-WA-51 | **First member.** `settings.groups.first_member_phone`, usually a staff number. When it is empty the group is created with no other member (V-1). If WhatsApp refuses, the error shown is "Add a first member number in WhatsApp settings, or paste an invite link" |
-| BR-WA-52 | The software never adds a student to a group directly: a program that adds people is what WhatsApp bans. Staff add the To-add members themselves in WhatsApp on the school's phone, from the contacts file (BR-GRP-11). A student WhatsApp refuses joins by tapping the link that staff send (BR-GRP-06). Whether the gateway may read a group's member list, to mark members without staff, is open (V-21) |
-| BR-WA-53 | **Pasted link.** Staff may create the group on the phone and paste its invite link, which must start with `https://chat.whatsapp.com/`. The group becomes `manual`, and the link can be sent as for a `ready` group (BR-GRP-06) |
+| BR-WA-52 | The software never adds a student to a group directly: a program that adds people is what WhatsApp bans. A student reaches the group by tapping the link that the software sends (BR-GRP-04, D-100); staff may also add them in WhatsApp themselves, from the contacts file (BR-GRP-11). Whether the gateway may read a group's member list, to mark members without staff, is open (V-21); whether it may add members itself in a group it created is open (V-22) |
+| BR-WA-53 | **Pasted link.** Staff may create the group on the phone and paste its invite link, when they create the batch period or later; it must start with `https://chat.whatsapp.com/`. The group becomes `manual`, the members waiting for it are sent the link (BR-GRP-04), and the link can be sent again as for a `ready` group (BR-GRP-06) |
 
 ## 10. Scheduler
 

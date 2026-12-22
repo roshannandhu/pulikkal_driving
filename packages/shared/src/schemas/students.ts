@@ -37,15 +37,6 @@ export const messageResultSchema = z.enum([
   'blocked',
   'invalid_number',
 ]);
-export const documentKindSchema = z.enum([
-  'photo',
-  'id_proof',
-  'address_proof',
-  'learners_licence',
-  'driving_licence',
-  'medical',
-  'other',
-]);
 // Driving licence number (D-091): free text, up to 30 characters.
 export const licenceNoSchema = z.string().trim().min(1).max(30);
 export const studentMoneySchema = z
@@ -485,34 +476,6 @@ export const bulkCommitResponseSchema = z
         .strict(),
     ),
     queued: z.number().int().min(0),
-  })
-  .strict();
-
-// EP-STU-11..13: Documents
-export const studentDocumentSchema = z
-  .object({
-    id: positiveIntIdSchema,
-    kind: documentKindSchema,
-    file_name: z.string().min(1),
-    mime: z.string().min(1),
-    size_bytes: z.number().int().min(0),
-    key: z.string().min(1),
-    created_at: z.string().min(1),
-    created_by_name: z.string().min(1),
-  })
-  .strict();
-
-export const studentDocumentsListResponseSchema = z
-  .object({
-    items: z.array(studentDocumentSchema),
-  })
-  .strict();
-
-export const createStudentDocumentRequestSchema = z
-  .object({
-    kind: documentKindSchema,
-    key: z.string().min(1).max(300),
-    file_name: z.string().trim().min(1).max(200),
   })
   .strict();
 

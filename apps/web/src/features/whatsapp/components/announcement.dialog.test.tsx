@@ -63,6 +63,7 @@ describe('AnnouncementDialog (F11-S14)', () => {
                 archived: false,
                 member_count: 1,
                 invited_count: 0,
+                waiting_count: 0,
               },
             ],
             unplaced: 0,

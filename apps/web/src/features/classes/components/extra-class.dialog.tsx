@@ -75,12 +75,13 @@ export function ExtraClassDialog({ open, onOpenChange, slug, student, keys }: Ex
       );
       onOpenChange(false);
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.code === 'FORBIDDEN') {
+        setRuleError('You are not allowed to do this. Ask the office.');
+      } else if (err instanceof ApiError) {
         handleApiError(err, {
           ruleMessages: {
             CLASS_COUNT_OUT_OF_RANGE: 'The total cannot go above 100 classes.',
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
-            FORBIDDEN: 'This student is not assigned to you.',
           },
           onRuleError: (msg) => setRuleError(msg),
           onFieldErrors: (fields) => setFieldError(fields.count ?? Object.values(fields)[0]),

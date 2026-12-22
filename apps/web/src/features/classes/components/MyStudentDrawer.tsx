@@ -1,12 +1,15 @@
 import {
+  categoryHasLicence,
   formatDate,
   formatINR,
   formatPhoneDisplay,
+  studentMarkVariant,
   type ClassEntry,
   type LicenceClassItem,
   type StudentLite,
 } from '@pulikkal/shared';
 import { CalendarCheck, MessageCircle, Phone } from 'lucide-react';
+import { useState } from 'react';
 import { Badge } from '../../../components/ui/Badge';
 import { STAGE_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
@@ -15,8 +18,10 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { LPlate } from '../../../components/ui/LPlate';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
+import type { IdempotencyKeys } from '../../../lib/idempotency';
 import { licenceClassLabel } from '../../students/labels';
 import { useClassLog } from '../api';
+import { ProgressDialog } from './progress.dialog';
 
 export interface MyStudentDrawerProps {
   slug: string;
@@ -24,8 +29,12 @@ export interface MyStudentDrawerProps {
   onOpenChange: (open: boolean) => void;
   licenceClasses?: LicenceClassItem[];
   isOffline?: boolean;
+  /** Passed only while the instructor's `collect_fees` switch is on (D-093). */
   onCollect?: (student: StudentLite) => void;
+  /** Passed only while `add_extra_classes` is on. */
   onAddExtraClass?: (student: StudentLite) => void;
+  /** The key map of the host page, for the Progress dialog (D-084). */
+  keys: IdempotencyKeys;
 }
 
 export function formatClassEntryTitle(entry: ClassEntry): string {
@@ -72,8 +81,10 @@ export function MyStudentDrawer({
   isOffline = false,
   onCollect,
   onAddExtraClass,
+  keys,
 }: MyStudentDrawerProps) {
   const classLogQuery = useClassLog(slug, student?.id ?? null, Boolean(student));
+  const [progressOpen, setProgressOpen] = useState(false);
 
   return (
     <Drawer
@@ -82,7 +93,7 @@ export function MyStudentDrawer({
       title={
         student ? (
           <span className="inline-flex min-w-0 items-center gap-2">
-            <LPlate size={16} variant="learning" />
+            <LPlate size={16} variant={studentMarkVariant(student.category)} />
             <span className="truncate">{student.name}</span>
           </span>
         ) : (
@@ -133,27 +144,39 @@ export function MyStudentDrawer({
                 {licenceClassLabel(student.licence_class, licenceClasses)}
               </dd>
             </div>
-            <div>
-              <dt className="font-semibold text-text-muted">Stage</dt>
-              <dd className="mt-0.5">
-                <Badge tone={STAGE_BADGE[student.stage].tone}>
-                  {STAGE_BADGE[student.stage].label}
-                </Badge>
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-text-muted">Test date</dt>
-              <dd className="tabular mt-0.5 text-text">
-                {student.test_date ? formatDate(student.test_date) : '—'}
-              </dd>
-            </div>
+            {categoryHasLicence(student.category) && (
+              <div>
+                <dt className="font-semibold text-text-muted">Stage</dt>
+                <dd className="mt-0.5 flex flex-wrap items-center gap-2">
+                  <Badge tone={STAGE_BADGE[student.stage].tone}>
+                    {STAGE_BADGE[student.stage].label}
+                  </Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isOffline}
+                    onClick={() => setProgressOpen(true)}
+                  >
+                    Update
+                  </Button>
+                </dd>
+              </div>
+            )}
+            {categoryHasLicence(student.category) && (
+              <div>
+                <dt className="font-semibold text-text-muted">Test date</dt>
+                <dd className="tabular mt-0.5 text-text">
+                  {student.test_date ? formatDate(student.test_date) : '—'}
+                </dd>
+              </div>
+            )}
           </dl>
 
-          {(onCollect || onAddExtraClass) && (
-            <div className="space-y-3 rounded-md border border-border bg-surface p-4">
-              <p className="tabular text-[14px] font-semibold text-text">
-                Balance {formatINR(student.balance_paise)}
-              </p>
+          <div className="space-y-3 rounded-md border border-border bg-surface p-4">
+            <p className="tabular text-[14px] font-semibold text-text">
+              Balance {formatINR(student.balance_paise)}
+            </p>
+            {(onCollect || onAddExtraClass) && (
               <div className="flex flex-wrap gap-2">
                 {onCollect && student.balance_paise > 0 && (
                   <Button
@@ -176,8 +199,8 @@ export function MyStudentDrawer({
                   </Button>
                 )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="space-y-3">
             <h3 className="text-[14px] font-bold text-text">Class history</h3>
@@ -187,7 +210,10 @@ export function MyStudentDrawer({
               <EmptyState
                 icon={<CalendarCheck className="h-6 w-6" />}
                 message="Could not load class history."
-                primaryAction={{ label: 'Try again', onClick: () => void classLogQuery.refetch() }}
+                primaryAction={{
+                  label: 'Try again',
+                  onClick: () => void classLogQuery.refetch(),
+                }}
               />
             ) : classLogQuery.data && classLogQuery.data.items.length > 0 ? (
               <Timeline items={toClassTimelineItems(classLogQuery.data.items)} />
@@ -195,6 +221,16 @@ export function MyStudentDrawer({
               <p className="text-[13px] text-text-muted">No classes marked yet.</p>
             )}
           </div>
+          <ProgressDialog
+            slug={slug}
+            student={student}
+            open={progressOpen}
+            onOpenChange={setProgressOpen}
+            keys={keys}
+            onSaved={(past) => {
+              if (past) onOpenChange(false);
+            }}
+          />
         </div>
       )}
     </Drawer>

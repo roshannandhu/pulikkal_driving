@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { formatPhoneDisplay, type Role } from '@pulikkal/shared';
+import { formatPhoneDisplay, type Role, studentMarkVariant } from '@pulikkal/shared';
 import { Command } from 'cmdk';
 import { IndianRupee, Plus, Search, Wallet, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -169,10 +169,7 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
                             className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-sm px-2.5 py-2 text-left outline-none data-[selected=true]:bg-muted"
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
-                              <LPlate
-                                size={20}
-                                variant={item.category === 'licence_only' ? 'licence' : 'learning'}
-                              />
+                              <LPlate size={20} variant={studentMarkVariant(item.category)} />
                               <div className="min-w-0">
                                 <p className="truncate text-[14px] font-semibold text-text">
                                   {item.name}
@@ -184,6 +181,11 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <Badge tone={catBadge.tone}>{catBadge.label}</Badge>
+                              {item.past && (
+                                <Badge tone={STUDENT_FLAG_BADGE.past.tone}>
+                                  {STUDENT_FLAG_BADGE.past.label}
+                                </Badge>
+                              )}
                               {item.status === 'archived' && (
                                 <Badge tone={STUDENT_FLAG_BADGE.archived.tone}>
                                   {STUDENT_FLAG_BADGE.archived.label}

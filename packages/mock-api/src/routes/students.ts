@@ -8,7 +8,6 @@ import {
   categoryHasClasses,
   categoryHasLicence,
   cleanIndianPhone,
-  createStudentDocumentRequestSchema,
   createStudentRequestSchema,
   createStudentResponseSchema,
   discountRequestSchema,
@@ -29,8 +28,6 @@ import {
   searchQuerySchema,
   searchResponseSchema,
   studentDetailResponseSchema,
-  studentDocumentSchema,
-  studentDocumentsListResponseSchema,
   studentHistoryListResponseSchema,
   studentMessagesListResponseSchema,
   studentStaffResponseSchema,
@@ -44,7 +41,6 @@ import {
   type BulkCommitRequest,
   type BulkValidateRequest,
   type ClassStatus,
-  type CreateStudentDocumentRequest,
   type CreateStudentRequest,
   type DiscountRequest,
   type EnrolRequest,
@@ -630,7 +626,7 @@ export const studentRoutes: RouteEntry[] = [
     branchScoped: true,
     request: learnersPassedRequestSchema,
     response: learnersPassedResponseSchema,
-    run({ body, branch, user, now, client }) {
+    run({ body, branch, store, user, now, client }) {
       const b = branch!;
       const req = body as LearnersPassedRequest;
       const actorName = user?.name ?? 'Staff';
@@ -661,8 +657,9 @@ export const studentRoutes: RouteEntry[] = [
         }
         updated += 1;
 
-        // BR-GRP-03: into the group of the same gender whose period holds the date. Nothing is queued (D-096).
-        const placement = placeStudentInGroup(b, student, req.passed_on, now, actorName);
+        // BR-GRP-03: into the group of the same gender whose period holds the date; the group's link
+        // is queued for them by itself when it has one (BR-GRP-04, D-100).
+        const placement = placeStudentInGroup(b, store, student, req.passed_on, now, actorName);
         if (placement.group) {
           placed.push({ student: toStudentRef(student), group: placement.group });
         } else if (placement.reason) {
@@ -953,97 +950,6 @@ export const studentRoutes: RouteEntry[] = [
     },
   },
   {
-    ep: 'EP-STU-11',
-    method: 'GET',
-    path: '/api/students/:id/documents',
-    branchScoped: true,
-    response: studentDocumentsListResponseSchema,
-    run({ params, branch }) {
-      const id = parsePositiveId(params.id);
-      findStudentOrThrow(branch!, id);
-      const items = branch!.documents
-        .filter((d) => d.student_id === id && d.deleted_at === null)
-        .map(({ student_id: _s, deleted_at: _d, ...doc }) => doc);
-      return { items };
-    },
-  },
-  {
-    ep: 'EP-STU-12',
-    method: 'POST',
-    path: '/api/students/:id/documents',
-    branchScoped: true,
-    request: createStudentDocumentRequestSchema,
-    response: studentDocumentSchema,
-    run({ params, body, branch, user, now, client }) {
-      const id = parsePositiveId(params.id);
-      const student = findStudentOrThrow(branch!, id);
-      const req = body as CreateStudentDocumentRequest;
-      const storedBlob = branch!.files.get(req.key);
-      const doc = {
-        id: branch!.nextDocumentId++,
-        student_id: id,
-        kind: req.kind,
-        file_name: req.file_name,
-        mime: storedBlob?.type || 'application/octet-stream',
-        size_bytes: storedBlob?.size ?? 0,
-        key: req.key,
-        created_at: now.toISOString(),
-        created_by_name: user?.name ?? 'Staff',
-        deleted_at: null,
-      };
-      branch!.documents.unshift(doc);
-
-      appendBranchActivity(branch!, {
-        actor: user,
-        action: 'student.document_add',
-        entity: 'student_documents',
-        entity_id: doc.id,
-        student: toStudentRef(student),
-        summary: `Added document ${req.file_name} (${req.kind})`,
-        after: { kind: req.kind, file_name: req.file_name },
-        client,
-      });
-
-      const { student_id: _s, deleted_at: _d, ...publicDoc } = doc;
-      return publicDoc;
-    },
-  },
-  {
-    ep: 'EP-STU-13',
-    method: 'DELETE',
-    path: '/api/students/:id/documents/:docId',
-    branchScoped: true,
-    status: 204,
-    run({ params, branch, user, now, client }) {
-      const id = parsePositiveId(params.id);
-      const docId = parsePositiveId(params.docId, 'docId');
-      const student = findStudentOrThrow(branch!, id);
-      const doc = branch!.documents.find(
-        (d) => d.id === docId && d.student_id === id && d.deleted_at === null,
-      );
-      if (!doc) {
-        throw new MockHttpError({
-          status: errorStatus('NOT_FOUND'),
-          code: 'NOT_FOUND',
-          message: errorMessage('NOT_FOUND'),
-        });
-      }
-      doc.deleted_at = now.toISOString();
-
-      appendBranchActivity(branch!, {
-        actor: user,
-        action: 'student.document_delete',
-        entity: 'student_documents',
-        entity_id: doc.id,
-        student: toStudentRef(student),
-        summary: `Deleted document ${doc.file_name}`,
-        client,
-      });
-
-      return null;
-    },
-  },
-  {
     ep: 'EP-STU-14',
     method: 'GET',
     path: '/api/students/:id/history',
@@ -1180,7 +1086,7 @@ export const studentRoutes: RouteEntry[] = [
     branchScoped: true,
     request: instructorStageRequestSchema,
     response: instructorStageResponseSchema,
-    run({ params, body, branch, user, now, client }) {
+    run({ params, body, branch, store, user, now, client }) {
       const b = branch!;
       const student = findStudentOrThrow(b, parsePositiveId(params.id));
       const req = body as InstructorStageRequest;
@@ -1203,7 +1109,8 @@ export const studentRoutes: RouteEntry[] = [
           throw validation({ passed_on: 'Choose the date the student passed (not after today).' });
         }
         student.learners_passed_on = req.passed_on;
-        groupName = placeStudentInGroup(b, student, req.passed_on, now, actorName).group?.name ?? null;
+        groupName =
+          placeStudentInGroup(b, store, student, req.passed_on, now, actorName).group?.name ?? null;
       }
       if (req.stage === 'test_scheduled' && req.test_date) student.test_date = req.test_date;
       if (req.stage === 'licence_issued') {

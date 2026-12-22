@@ -59,7 +59,7 @@ The interface is built first, on sample data: the web app at every screen size, 
 |---|---|
 | 0 | Repository, tooling, shared package |
 | 1 | Sign-in, three databases, branch separation, Super Admin screens, design system |
-| 2 | Students, bulk import, documents, settings |
+| 2 | Students, bulk import, settings |
 | 3 | Classes, payments, receipts, dues |
 | 4 | WhatsApp gateway, templates, limits, welcome and payment messages |
 | 5 | Groups, Road Safety Class, reminders, announcements |

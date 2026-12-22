@@ -1,6 +1,7 @@
 import { type BranchRef, type Role } from '@pulikkal/shared';
 import {
   Activity,
+  Archive,
   ArrowLeft,
   Award,
   BarChart3,
@@ -149,6 +150,12 @@ export function getSidebarSections(args: {
       label: 'Students',
       items: [
         { id: 'students', label: 'Students', path: `${base}/students`, icon: Users },
+        {
+          id: 'past-students',
+          label: 'Past students',
+          path: `${base}/past-students`,
+          icon: Archive,
+        },
         { id: 'import', label: 'Import', path: `${base}/students/import`, icon: UploadCloud },
         { id: 'groups', label: 'Groups', path: `${base}/groups`, icon: MessagesSquare },
         {

@@ -118,11 +118,16 @@ export function GroupsPage() {
     }
     setLinkError(undefined);
     try {
-      await updateGroupMutation.mutateAsync({
+      const res = await updateGroupMutation.mutateAsync({
         id: pasteTarget.id,
         body: { invite_link: trimmed },
       });
-      toast.success('Link saved. Waiting invites were queued.');
+      // BR-GRP-04, D-100: the members waiting for this group are sent the link now.
+      toast.success(
+        res.links_queued > 0
+          ? `Link saved. ${res.links_queued} ${res.links_queued === 1 ? 'student was' : 'students were'} sent the link.`
+          : 'Link saved.',
+      );
       setPasteTarget(null);
     } catch {
       toast.error('Could not save the link. Try again.');
@@ -207,7 +212,7 @@ export function GroupsPage() {
           <CardBody>
             <EmptyState
               icon={<Users className="h-6 w-6" />}
-              message="No batch period yet. Create one and the software makes a Boys group and a Girls group on WhatsApp."
+              message="No batch period yet. Create one: for the Boys group and for the Girls group the software makes the group on WhatsApp, or you paste the link of an existing one."
               primaryAction={{
                 label: 'New batch period',
                 onClick: () => setNewBatchOpen(true),
@@ -283,16 +288,21 @@ export function GroupsPage() {
           </>
         }
       >
-        <Input
-          label="WhatsApp invite link"
-          placeholder="https://chat.whatsapp.com/..."
-          value={inviteLink}
-          onChange={(e) => {
-            setInviteLink(e.target.value);
-            if (linkError) setLinkError(undefined);
-          }}
-          error={linkError}
-        />
+        <div className="space-y-3">
+          <Input
+            label="WhatsApp invite link"
+            placeholder="https://chat.whatsapp.com/..."
+            value={inviteLink}
+            onChange={(e) => {
+              setInviteLink(e.target.value);
+              if (linkError) setLinkError(undefined);
+            }}
+            error={linkError}
+          />
+          <p className="text-[13px] text-text-secondary">
+            Students waiting for this group are sent the link now.
+          </p>
+        </div>
       </Dialog>
 
       <ConfirmDialog

@@ -29,7 +29,6 @@ import {
   type Staff,
   type Student,
   type StudentCategory,
-  type StudentDocument,
   type StudentGender,
   type StudentSafety,
   type StudentStage,
@@ -128,7 +127,6 @@ export interface BranchSeed {
   transactions: Transaction[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
-  documents: StoredDocument[];
   activity: AuditEntry[];
   templates: WaTemplate[];
   outbox: StoredOutboxItem[];
@@ -147,14 +145,8 @@ export interface BranchSeed {
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
-  nextDocumentId: number;
   nextActivityId: number;
   nextOutboxId: number;
-}
-
-export interface StoredDocument extends StudentDocument {
-  student_id: number;
-  deleted_at: string | null;
 }
 
 export interface MockSeedData {
@@ -1144,6 +1136,18 @@ export function buildSeedData(
             invite_sent_at: SEED_TIMESTAMP,
             wa_added_at: null,
           },
+          {
+            // Marked Do not message, so the link was not sent by itself (BR-GRP-04, D-100): staff
+            // add this student by hand. This is the member that raises the alert GROUP_TO_ADD.
+            id: 4,
+            group_id: 2,
+            student_id: 10,
+            source: 'manual',
+            added_at: SEED_TIMESTAMP,
+            added_by_name: 'Priya',
+            invite_sent_at: null,
+            wa_added_at: null,
+          },
         ];
 
   function buildLedgerSeeds(
@@ -1813,7 +1817,6 @@ export function buildSeedData(
         transactions: pulikkalTransactions,
         salaryOverrides: new Map(),
         classLog: pulikkalLedger.classLog,
-        documents: [],
         activity: pulikkalLedger.activity,
         templates: makeDefaultTemplates(),
         outbox: pulikkalOutbox,
@@ -1832,7 +1835,6 @@ export function buildSeedData(
         nextCategoryId: pulikkalCategories.length + 1,
         nextTransactionId: pulikkalTransactions.length + 1,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
-        nextDocumentId: 1,
         nextActivityId: pulikkalLedger.nextActivityId,
         nextOutboxId: pulikkalOutbox.length + 1,
       },
@@ -1854,7 +1856,6 @@ export function buildSeedData(
         transactions: branch2Transactions,
         salaryOverrides: new Map(),
         classLog: branch2Ledger.classLog,
-        documents: [],
         activity: branch2Ledger.activity,
         templates: makeDefaultTemplates(),
         outbox: branch2Outbox,
@@ -1873,7 +1874,6 @@ export function buildSeedData(
         nextCategoryId: branch2Categories.length + 1,
         nextTransactionId: branch2Transactions.length + 1,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
-        nextDocumentId: 1,
         nextActivityId: branch2Ledger.nextActivityId,
         nextOutboxId: branch2Outbox.length + 1,
       },
@@ -1906,7 +1906,6 @@ export function createEmptyBranchStore(branch: {
     transactions: [],
     salaryOverrides: new Map(),
     classLog: [],
-    documents: [],
     activity: [],
     templates: TEMPLATE_KINDS.map((kind) => ({
       kind,
@@ -1932,7 +1931,6 @@ export function createEmptyBranchStore(branch: {
     nextCategoryId: categories.length + 1,
     nextTransactionId: 1,
     nextClassEntryId: 1,
-    nextDocumentId: 1,
     nextActivityId: 1,
     nextOutboxId: 1,
   };

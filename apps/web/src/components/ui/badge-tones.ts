@@ -2,6 +2,8 @@
  * Shared value-to-tone and label maps from docs/07 §8.
  * Every screen imports these instead of picking badge tones inline.
  */
+import { GROUP_MEMBER_STATE_LABELS, type GroupMemberState } from '@pulikkal/shared';
+
 export type BadgeTone =
   | 'neutral'
   | 'success'
@@ -36,7 +38,8 @@ export const CLASS_STATUS_BADGE: Record<
   completed: { label: 'Completed', tone: 'success' },
 };
 
-export const CATEGORY_BADGE: Record<'learning' | 'licence_only', BadgeDescriptor> = {
+export const CATEGORY_BADGE: Record<'learning_licence' | 'learning' | 'licence_only', BadgeDescriptor> = {
+  learning_licence: { label: 'Learning + Licence', tone: 'neutral' },
   learning: { label: 'Learning', tone: 'neutral' },
   licence_only: { label: 'Licence Only', tone: 'dark' },
 };
@@ -84,12 +87,24 @@ export function formatDuesFlagBadge(
   return DUES_FLAG_BADGE[flag];
 }
 
-export const STUDENT_FLAG_BADGE: Record<'wa_invalid' | 'wa_blocked' | 'archived', BadgeDescriptor> =
-  {
-    wa_invalid: { label: 'Not on WhatsApp', tone: 'warning' },
-    wa_blocked: { label: 'Do not message', tone: 'neutral' },
-    archived: { label: 'Archived', tone: 'neutral' },
-  };
+export const STUDENT_FLAG_BADGE: Record<
+  'wa_invalid' | 'wa_blocked' | 'archived' | 'past',
+  BadgeDescriptor
+> = {
+  wa_invalid: { label: 'Not on WhatsApp', tone: 'warning' },
+  wa_blocked: { label: 'Do not message', tone: 'neutral' },
+  archived: { label: 'Archived', tone: 'neutral' },
+  past: { label: 'Past', tone: 'neutral' },
+};
+
+// A group member's state in WhatsApp (docs/07 section 8, BR-GRP-04, D-096).
+// The state of a group member (BR-GRP-04, D-100); the words come from `packages/shared`.
+export const GROUP_MEMBER_BADGE: Record<GroupMemberState, BadgeDescriptor> = {
+  to_add: { label: GROUP_MEMBER_STATE_LABELS.to_add, tone: 'warning' },
+  link_sent: { label: GROUP_MEMBER_STATE_LABELS.link_sent, tone: 'info' },
+  waiting_for_group: { label: GROUP_MEMBER_STATE_LABELS.waiting_for_group, tone: 'neutral' },
+  in_group: { label: GROUP_MEMBER_STATE_LABELS.in_group, tone: 'whatsapp' },
+};
 
 export const OUTBOX_STATUS_BADGE: Record<
   'pending' | 'leased' | 'sent' | 'sent_manual' | 'failed' | 'expired' | 'cancelled' | 'skipped',

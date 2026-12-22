@@ -116,41 +116,6 @@ describe('F08-S05 & F08-S06 student routes', () => {
       expect(restored.status).toBe(200);
       expect((restored.body as { student: { status: string } }).student.status).toBe('active');
 
-      const docAdded = await handle({
-        method: 'POST',
-        path: `/api/students/${sid}/documents`,
-        query: {},
-        headers: STAFF_HEADERS,
-        body: { kind: 'id_proof', key: 'document/2026/12/test.jpg', file_name: 'aadhaar.jpg' },
-      });
-      expect(docAdded.status).toBe(200);
-      const docId = (docAdded.body as { id: number }).id;
-
-      const docList = await handle({
-        method: 'GET',
-        path: `/api/students/${sid}/documents`,
-        query: {},
-        headers: STAFF_HEADERS,
-      });
-      expect(docList.status).toBe(200);
-      expect((docList.body as { items: unknown[] }).items).toHaveLength(1);
-
-      const docDel = await handle({
-        method: 'DELETE',
-        path: `/api/students/${sid}/documents/${docId}`,
-        query: {},
-        headers: STAFF_HEADERS,
-      });
-      expect(docDel.status).toBe(204);
-
-      const docListAfter = await handle({
-        method: 'GET',
-        path: `/api/students/${sid}/documents`,
-        query: {},
-        headers: STAFF_HEADERS,
-      });
-      expect((docListAfter.body as { items: unknown[] }).items).toHaveLength(0);
-
       const history = await handle({
         method: 'GET',
         path: `/api/students/${sid}/history`,

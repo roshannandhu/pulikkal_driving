@@ -125,7 +125,9 @@ export function DashInstructorPage() {
                   licenceClasses={settingsQuery.data?.licence_classes}
                   onPlusOne={(s) => void actions.runPlusOne(s)}
                   onReduce={(s) => actions.setReduceStudent(s)}
-                  onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+                  onAddExtraClass={
+                    actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
+                  }
                   onOpenDrawer={(s) => setDrawerStudentId(s.id)}
                   onCourseCompleteToast={actions.handleCourseCompleteToast}
                 />
@@ -209,8 +211,11 @@ export function DashInstructorPage() {
         }}
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
-        onCollect={(s) => actions.setCollectStudent(s)}
-        onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+        keys={actions.keys}
+        onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
+        onAddExtraClass={
+          actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
+        }
       />
     </div>
   );

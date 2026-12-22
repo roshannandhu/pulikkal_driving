@@ -3,7 +3,6 @@ import { apiErrorBodySchema } from './common';
 import {
   bulkCommitRequestSchema,
   bulkValidateRequestSchema,
-  createStudentDocumentRequestSchema,
   createStudentRequestSchema,
   discountRequestSchema,
   duplicatePhoneConfirmItemSchema,
@@ -138,7 +137,7 @@ describe('student schemas (P2-T01)', () => {
     expect(searchQuerySchema.safeParse({ q: 'ab' }).success).toBe(true);
   });
 
-  it('enforces row limits on EP-STU-07, EP-STU-08, EP-STU-09, EP-STU-10, and documents', () => {
+  it('enforces row limits on EP-STU-07, EP-STU-08, EP-STU-09, and EP-STU-10', () => {
     expect(
       learnersPassedRequestSchema.safeParse({ student_ids: [], passed_on: '2026-12-20' }).success,
     ).toBe(false);
@@ -172,20 +171,6 @@ describe('student schemas (P2-T01)', () => {
       }).success,
     ).toBe(false);
 
-    expect(
-      createStudentDocumentRequestSchema.safeParse({
-        kind: 'photo',
-        key: 'document/2026/12/abc.jpg',
-        file_name: 'photo.jpg',
-      }).success,
-    ).toBe(true);
-    expect(
-      createStudentDocumentRequestSchema.safeParse({
-        kind: 'passport',
-        key: 'document/2026/12/abc.jpg',
-        file_name: 'photo.jpg',
-      }).success,
-    ).toBe(false);
   });
 });
 

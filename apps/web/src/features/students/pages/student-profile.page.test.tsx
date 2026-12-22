@@ -1,5 +1,5 @@
 import { controls } from '@pulikkal/mock-api';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
@@ -17,9 +17,9 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
   });
 
-  it('switches to Documents and History tabs from ?tab= query param', async () => {
-    renderAt('/b/pulikkal/students/2?tab=documents', 'staff.a@test');
-    expect(await screen.findByText('No documents yet.')).toBeInTheDocument();
+  it('switches to Payments and History tabs from ?tab= query param', async () => {
+    renderAt('/b/pulikkal/students/2?tab=payments', 'staff.a@test');
+    expect(await screen.findByRole('button', { name: 'Refund' })).toBeInTheDocument();
 
     renderAt('/b/pulikkal/students/2?tab=history', 'staff.a@test');
     expect(await screen.findByText('Nothing recorded yet.')).toBeInTheDocument();
@@ -41,41 +41,6 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     expect(
       await screen.findByText('Enter a reason between 5 and 200 characters.'),
     ).toBeInTheDocument();
-  });
-
-  it('shows FILE_TOO_LARGE on document upload, confirms document delete, and expands history details', async () => {
-    renderAt('/b/pulikkal/students/2?tab=documents', 'staff.a@test');
-    expect(await screen.findByText('No documents yet.')).toBeInTheDocument();
-
-    // Open Add document dialog and trigger FILE_TOO_LARGE
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add document' })[0]);
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    const pdf = new File(['%PDF-1.4 sample'], 'licence.pdf', { type: 'application/pdf' });
-    fireEvent.change(fileInput, { target: { files: [pdf] } });
-
-    controls.set({ failNext: { on: 'save', code: 'FILE_TOO_LARGE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    expect(await screen.findByText('The file is larger than 5 MB.')).toBeInTheDocument();
-
-    // Wait for ButtonGroup's busy effect to clear, then Upload succeeds
-    const uploadBtn = screen.getByRole('button', { name: 'Upload' });
-    await waitFor(() => expect(uploadBtn).not.toBeDisabled());
-    await waitFor(() => expect(uploadBtn).not.toHaveAttribute('aria-busy', 'true'));
-    fireEvent.click(uploadBtn);
-    const deleteBtn = await screen.findByRole('button', { name: 'Delete' }, { timeout: 2500 });
-    fireEvent.click(deleteBtn);
-    expect(await screen.findByText('Remove this document from the student?')).toBeInTheDocument();
-    const confirmDelBtns = screen.getAllByRole('button', { name: 'Delete' });
-    fireEvent.click(confirmDelBtns[confirmDelBtns.length - 1]);
-    expect(await screen.findByText('No documents yet.', {}, { timeout: 2500 })).toBeInTheDocument();
-
-    // Switch to History tab (Radix Tabs activates on mouseDown in jsdom) and expand entry
-    const historyTab = await screen.findByRole('tab', { name: 'History' }, { timeout: 2500 });
-    fireEvent.mouseDown(historyTab, { button: 0 });
-    fireEvent.click(historyTab);
-    const detailsBtns = await screen.findAllByRole('button', { name: 'Details' });
-    fireEvent.click(detailsBtns[0]);
-    expect(await screen.findAllByText(/licence\.pdf/)).not.toHaveLength(0);
   });
 
   it('reminds twice showing queued then already reminded today, and blocked text for A10', async () => {

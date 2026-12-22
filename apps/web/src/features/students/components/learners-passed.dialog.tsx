@@ -7,7 +7,6 @@ import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
-import { formatEstimateLine } from '../../whatsapp/labels';
 import { useMarkLearnersPassed } from '../api';
 
 export interface LearnersPassedDialogProps {
@@ -142,7 +141,11 @@ export function LearnersPassedDialog({
                       {s.student.name} ({s.student.code})
                     </span>
                     <span>
-                      {s.reason === 'already_passed' ? 'Already marked as passed' : 'Archived'}
+                      {s.reason === 'already_passed'
+                        ? 'Already marked as passed'
+                        : s.reason === 'no_licence'
+                          ? 'Learning only: no licence'
+                          : 'Archived'}
                     </span>
                   </li>
                 ))}
@@ -150,14 +153,11 @@ export function LearnersPassedDialog({
             </div>
           )}
 
-          <div className="rounded-md border border-border bg-surface p-3">
-            <p className="font-semibold text-text">{result.invites.queued} invite links queued</p>
-            {result.invites.queued > 0 && (
-              <p className="mt-0.5 text-[13px] text-text-secondary">
-                {formatEstimateLine(result.invites.estimate)}
-              </p>
-            )}
-          </div>
+          {result.placed.length > 0 && (
+            <p className="text-[13px] text-text-secondary">
+              Each is sent the link of their group by itself.
+            </p>
+          )}
         </div>
       </Dialog>
     );

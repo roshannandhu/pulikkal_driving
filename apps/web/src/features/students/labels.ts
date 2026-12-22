@@ -1,15 +1,17 @@
 import type {
-  DocumentKind,
+  ConfirmItem,
   LicenceClassItem,
   Method,
   StudentCategory,
   StudentGender,
   StudentStage,
 } from '@pulikkal/shared';
+import { studentCategoryLabel } from '@pulikkal/shared';
 
 export const CATEGORY_LABELS: Record<StudentCategory, string> = {
-  licence_only: 'Licence Only',
-  learning: 'Learning',
+  learning_licence: studentCategoryLabel('learning_licence'),
+  learning: studentCategoryLabel('learning'),
+  licence_only: studentCategoryLabel('licence_only'),
 };
 
 export const GENDER_LABELS: Record<StudentGender, string> = {
@@ -44,38 +46,41 @@ export const STAGE_LABELS: Record<StudentStage, string> = {
   licence_issued: 'Licence issued',
 };
 
-export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
-  photo: 'Photo',
-  id_proof: 'ID proof',
-  address_proof: 'Address proof',
-  learners_licence: "Learner's licence",
-  medical: 'Medical certificate',
-  other: 'Other',
-};
-
-export const DOCUMENT_KIND_OPTIONS: { value: DocumentKind; label: string }[] = [
-  { value: 'photo', label: DOCUMENT_KIND_LABELS.photo },
-  { value: 'id_proof', label: DOCUMENT_KIND_LABELS.id_proof },
-  { value: 'address_proof', label: DOCUMENT_KIND_LABELS.address_proof },
-  { value: 'learners_licence', label: DOCUMENT_KIND_LABELS.learners_licence },
-  { value: 'medical', label: DOCUMENT_KIND_LABELS.medical },
-  { value: 'other', label: DOCUMENT_KIND_LABELS.other },
-];
-
 export const STUDENT_FORM_RULE_MESSAGES: Record<string, string> = {
   FEE_BELOW_PAID: 'The fee cannot be lower than the amount already paid. Record a refund first.',
-  HAS_CLASSES: 'This student has completed classes, so the category cannot be changed to Licence Only.',
+  HAS_CLASSES: 'This student has completed classes, so the type cannot be changed to Licence Only.',
   CLASS_COUNT_OUT_OF_RANGE:
     'Total classes cannot be lower than the classes already completed, or more than 100.',
   STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
 };
 
-export const DOCUMENT_RULE_MESSAGES: Record<string, string> = {
-  FILE_TOO_LARGE: 'The file is larger than 5 MB.',
-  FILE_TYPE: 'Use a photo (JPG, PNG, WebP) or a PDF.',
-};
-
 export function licenceClassLabel(code: string, classes?: LicenceClassItem[]): string {
   const match = classes?.find((c) => c.code === code);
   return match?.label ?? code;
+}
+
+/** The note of a DUPLICATE_PHONE confirm: who already uses the number (BR-STU-03, D-088). */
+export function duplicatePhoneMessages(items: ConfirmItem[]): { code: string; message: string }[] {
+  return items.map((item) => {
+    const data = item.data as
+      | { students?: { code?: string; name?: string; category?: StudentCategory }[] }
+      | undefined;
+    const matches = data?.students;
+    if (Array.isArray(matches) && matches.length > 0) {
+      const list = matches
+        .map(
+          (m) =>
+            `${m.code ?? ''} ${m.name ?? ''} (${m.category ? studentCategoryLabel(m.category) : ''})`,
+        )
+        .join(', ');
+      return {
+        code: item.code,
+        message: `This number is already used by ${list}. Save anyway?`,
+      };
+    }
+    return {
+      code: item.code,
+      message: item.message || 'This WhatsApp number is already used by another student. Save anyway?',
+    };
+  });
 }

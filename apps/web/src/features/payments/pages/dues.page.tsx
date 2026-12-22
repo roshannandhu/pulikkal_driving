@@ -6,6 +6,9 @@ import {
   type DuesItem,
   type DuesQuery,
   type StudentCategory,
+  STUDENT_CATEGORIES,
+  studentCategoryLabel,
+  studentMarkVariant,
 } from '@pulikkal/shared';
 import { CheckCircle2, IndianRupee, MessageSquare } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -23,6 +26,7 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
@@ -45,6 +49,7 @@ function daysUntil(fromIso: string, toIso: string): number {
 export function DuesPage() {
   const { slug = '' } = useParams<{ slug: string }>();
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [remindManyOpen, setRemindManyOpen] = useState(false);
@@ -55,7 +60,9 @@ export function DuesPage() {
     const search = searchParams.get('q');
     if (search) q.q = search;
     const cat = searchParams.get('category');
-    if (cat === 'licence_only' || cat === 'learning') q.category = cat as StudentCategory;
+    if (cat === 'learning_licence' || cat === 'licence_only' || cat === 'learning') {
+      q.category = cat as StudentCategory;
+    }
     const grp = searchParams.get('group_id');
     if (grp) q.group_id = grp;
     const within = searchParams.get('test_within_days');
@@ -155,10 +162,7 @@ export function DuesPage() {
           <Avatar name={row.name} size={32} className="shrink-0" />
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
-              <LPlate
-                size={16}
-                variant={row.category === 'licence_only' ? 'licence' : 'learning'}
-              />
+              <LPlate size={16} variant={studentMarkVariant(row.category)} />
               <Link
                 to={`/b/${slug}/students/${row.id}`}
                 onClick={(e) => e.stopPropagation()}
@@ -215,8 +219,10 @@ export function DuesPage() {
       header: 'Paid of total',
       align: 'right',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[13px] text-text-secondary">
+          {isPhone ? 'Paid ' : ''}
           {formatINR(row.money.paid_paise)} of {formatINR(row.money.total_fee_paise)}
         </span>
       ),
@@ -225,23 +231,38 @@ export function DuesPage() {
       id: 'last_reminded',
       header: 'Last reminded',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[13px] text-text-muted">
-          {row.last_reminded_on ? formatDate(row.last_reminded_on) : 'Never'}
+          {row.last_reminded_on
+            ? `${isPhone ? 'Reminded ' : ''}${formatDate(row.last_reminded_on)}`
+            : isPhone
+              ? 'Not reminded yet'
+              : 'Never'}
         </span>
       ),
     },
   ];
 
-  const categoryControl = (
+  // D-090: three types, Learning + Licence first. Four choices do not fit a phone, so it is a select there.
+  const categoryControl = isPhone ? (
+    <Select
+      label="Type"
+      value={filters.category ?? ''}
+      onChange={(v) => updateFilter('category', v)}
+      options={[
+        { value: '', label: 'All types' },
+        ...STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) })),
+      ]}
+    />
+  ) : (
     <SegmentedControl
-      aria-label="Category"
+      aria-label="Type"
       value={filters.category ?? 'all'}
       onChange={(v) => updateFilter('category', v === 'all' ? '' : v)}
       options={[
         { value: 'all', label: 'All' },
-        { value: 'licence_only', label: 'Licence Only' },
-        { value: 'learning', label: 'Learning' },
+        ...STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) })),
       ]}
     />
   );

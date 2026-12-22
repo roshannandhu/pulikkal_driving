@@ -55,7 +55,6 @@ describe('SCR-STUDENTS (F08-S09, F08-S10)', () => {
         gender: 'male',
         licence_class: 'LMV',
         enrol_date: '2026-12-20',
-        total_fee_paise: 350000,
       }),
     });
 
@@ -81,7 +80,7 @@ describe('SCR-STUDENTS (F08-S09, F08-S10)', () => {
 
     // Select all loaded
     fireEvent.click(screen.getByRole('checkbox', { name: /Select all loaded/i }));
-    expect(await screen.findByText('11 selected')).toBeInTheDocument();
+    expect(await screen.findByText('12 selected')).toBeInTheDocument();
 
     // Changing filter clears selection
     fireEvent.click(screen.getByRole('radio', { name: 'Learning' }));

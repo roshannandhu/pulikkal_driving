@@ -1,7 +1,6 @@
 import { ApiError } from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
-import { Checkbox } from '../../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Select } from '../../../components/ui/Select';
@@ -31,14 +30,12 @@ export function AddToGroupDialog({
   const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [groupId, setGroupId] = useState('');
-  const [sendInvites, setSendInvites] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
   const [confirmMismatchOpen, setConfirmMismatchOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setGroupId('');
-      setSendInvites(true);
       setError(undefined);
       setConfirmMismatchOpen(false);
     }
@@ -57,7 +54,6 @@ export function AddToGroupDialog({
     try {
       const body = {
         student_ids: studentIds,
-        send_invites: sendInvites,
         ...(confirmed ? { confirm: confirmed } : {}),
       };
       const res = await sendWithKey(idemKeys.current, 'addToGroup:' + id, body, (key) =>
@@ -68,10 +64,12 @@ export function AddToGroupDialog({
         }),
       );
       if (studentIds.length === 1) {
-        toast.success(`Added to ${chosenGroup?.name ?? 'group'}.`);
+        toast.success(
+          `Added to ${chosenGroup?.name ?? 'group'}. The link is sent by itself.`,
+        );
       } else {
         toast.success(
-          `${res.added} added, ${res.moved} moved. ${res.invites.queued} invites queued.`,
+          `${res.added} added, ${res.moved} moved. The link is sent by itself.`,
         );
       }
       setConfirmMismatchOpen(false);
@@ -130,11 +128,6 @@ export function AddToGroupDialog({
               ...groups.map((g) => ({ value: String(g.id), label: g.name })),
             ]}
             error={error}
-          />
-          <Checkbox
-            label="Send the invite link now"
-            checked={sendInvites}
-            onCheckedChange={setSendInvites}
           />
         </div>
       </Dialog>

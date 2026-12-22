@@ -1,5 +1,5 @@
 import { formatPhoneDisplay, type EpWa06Query, type OutboxStatus } from '@pulikkal/shared';
-import { FileText, MessageSquare, Settings2 } from 'lucide-react';
+import { FileText, MessageSquare, Settings2, Smartphone } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
@@ -14,7 +14,9 @@ import { LoadMore } from '../../../components/ui/LoadMore';
 import { ProgressBar } from '../../../components/ui/ProgressBar';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { toast } from '../../../components/ui/Toast';
 import '../../../styles/malayalam-font.css';
+import { LinkSenderDialog } from '../../admin/components/link-sender.dialog';
 import { formatPausedReason } from '../../admin/components/SenderCard';
 import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
@@ -39,6 +41,7 @@ export function WaLogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [announceOpen, setAnnounceOpen] = useState(false);
   const [announceGroupId, setAnnounceGroupId] = useState<number | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
   const meQuery = useMe();
 
   useEffect(() => {
@@ -114,6 +117,11 @@ export function WaLogPage() {
   }
 
   const sender = statusQuery.data?.sender ?? null;
+  // BR-WA-13, D-097: staff connect the branch's number only when there is none, or it is not linked
+  // or logged out. A connected or disconnected number is changed after the owner logs it out.
+  const canConnect =
+    Boolean(statusQuery.data) &&
+    (sender === null || sender.status === 'unlinked' || sender.status === 'logged_out');
   const senderBadge = sender
     ? (SENDER_STATUS_BADGE[sender.status as keyof typeof SENDER_STATUS_BADGE] ??
       SENDER_STATUS_BADGE.unlinked)
@@ -167,6 +175,15 @@ export function WaLogPage() {
           >
             Templates
           </Button>
+          {canConnect && (
+            <Button
+              variant="secondary"
+              icon={<Smartphone className="h-4 w-4" />}
+              onClick={() => setConnectOpen(true)}
+            >
+              Connect WhatsApp
+            </Button>
+          )}
           {isOwner && (
             <Button
               variant="ghost"
@@ -192,12 +209,13 @@ export function WaLogPage() {
           <CardBody>
             <EmptyState
               icon={<MessageSquare className="h-6 w-6" />}
-              message={
-                isOwner
-                  ? 'No WhatsApp number is linked to this branch. Messages are not being sent.'
-                  : 'No WhatsApp number is linked to this branch. Messages are not being sent. Ask the owner to link a number.'
-              }
-              primaryAction={
+              message="No WhatsApp number is linked to this branch. Messages are not being sent."
+              primaryAction={{
+                label: 'Connect WhatsApp',
+                icon: <Smartphone className="h-4 w-4" />,
+                onClick: () => setConnectOpen(true),
+              }}
+              secondaryAction={
                 isOwner
                   ? {
                       label: 'Link a number',
@@ -224,6 +242,11 @@ export function WaLogPage() {
                     {senderBadge.label}
                   </Badge>
                 )}
+                {sender.status === 'logged_out' && (
+                  <Button variant="secondary" size="sm" onClick={() => setConnectOpen(true)}>
+                    Connect again
+                  </Button>
+                )}
                 {sender.paused && (
                   <Badge tone={SENDER_STATUS_BADGE.paused.tone}>
                     {formatPausedReason(sender.paused_reason)}
@@ -239,6 +262,11 @@ export function WaLogPage() {
                 Sends between {minutesToClockTime(sender.send_from_min)} and{' '}
                 {minutesToClockTime(sender.send_to_min)}
               </p>
+              {!isOwner && (sender.status === 'connected' || sender.status === 'disconnected') && (
+                <p className="text-[12px] text-text-muted">
+                  To change the number, ask the owner to log it out.
+                </p>
+              )}
               <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                 <div className="rounded-sm bg-subtle p-2">
                   <p className="tabular font-display text-[22px] font-bold text-text">
@@ -250,13 +278,13 @@ export function WaLogPage() {
                   <p className="tabular font-display text-[22px] font-bold text-danger-text">
                     {statusQuery.data?.queue.failed_24h ?? 0}
                   </p>
-                  <p className="text-[11px] font-semibold text-text-muted">Failed in 24 h</p>
+                  <p className="text-[11px] font-semibold text-text-muted">Failed in 24&nbsp;h</p>
                 </div>
                 <div className="rounded-sm bg-subtle p-2">
                   <p className="tabular font-display text-[22px] font-bold text-warning-text">
                     {statusQuery.data?.queue.expired_24h ?? 0}
                   </p>
-                  <p className="text-[11px] font-semibold text-text-muted">Expired in 24 h</p>
+                  <p className="text-[11px] font-semibold text-text-muted">Expired in 24&nbsp;h</p>
                 </div>
               </div>
             </div>
@@ -273,17 +301,14 @@ export function WaLogPage() {
               />
             </div>
 
-            <div className="space-y-3 md:col-span-4">
+            <div className="space-y-1.5 md:col-span-4">
+              <p className="tabular text-[13px] font-semibold text-text-secondary">
+                {`This hour ${sender.sent_this_hour} of ${sender.per_hour}`}
+              </p>
               <ProgressBar
                 label={`This hour ${sender.sent_this_hour} of ${sender.per_hour}`}
                 value={sender.sent_this_hour}
                 max={sender.per_hour}
-                variant="usage"
-              />
-              <ProgressBar
-                label={`Today ${sender.sent_today} of ${sender.per_day}`}
-                value={sender.sent_today}
-                max={sender.per_day}
                 variant="usage"
               />
             </div>
@@ -350,6 +375,18 @@ export function WaLogPage() {
           />
         </>
       )}
+
+      <LinkSenderDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        sender={null}
+        gatewayOnline={Boolean(statusQuery.data?.gateway_online)}
+        branchSlug={slug}
+        onConnected={() => {
+          toast.success('WhatsApp is connected.');
+          void statusQuery.refetch();
+        }}
+      />
 
       <AnnouncementDialog
         slug={slug}

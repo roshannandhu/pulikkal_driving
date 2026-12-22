@@ -26,10 +26,10 @@ Exact permissions: `12-security-and-permissions.md`.
 | # | Module | Summary |
 |---|---|---|
 | M1 | Sign-in and branches | Google sign-in button; a login page per branch; Super Admin switches between branches |
-| M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; documents; licence stages; learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
+| M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; licence stages; learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
-| M5 | Groups | Batch periods that create a male and a female WhatsApp group; placement after the learner's test; members added by hand from a contacts file, the invite link only on request (D-096) |
+| M5 | Groups | Batch periods that make a male and a female WhatsApp group, each either created by the software or an existing group whose link staff paste; placement by gender after the learner's test; the link sent to each member by itself; a contacts file and "Mark as added" for the exceptions (D-100, D-096) |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |

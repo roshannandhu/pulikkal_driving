@@ -16,8 +16,8 @@ beforeEach(() => {
 
 describe('F08-S06 file routes and wildcard matchPath', () => {
   it('matches trailing *key wildcard paths', () => {
-    expect(matchPath('/api/files/*key', '/api/files/document/2026/12/a.jpg')).toEqual({
-      key: 'document/2026/12/a.jpg',
+    expect(matchPath('/api/files/*key', '/api/files/bill/2026/12/a.jpg')).toEqual({
+      key: 'bill/2026/12/a.jpg',
     });
     expect(matchPath('/api/files/*key', '/api/other/a.jpg')).toBeNull();
   });
@@ -27,7 +27,7 @@ describe('F08-S06 file routes and wildcard matchPath', () => {
     try {
       const content = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
       const fd = new FormData();
-      fd.append('purpose', 'document');
+      fd.append('purpose', 'bill');
       fd.append('file', new File([content], 'test.jpg', { type: 'image/jpeg' }));
 
       const uploadRes = await globalThis.fetch('/api/files', {
@@ -37,7 +37,7 @@ describe('F08-S06 file routes and wildcard matchPath', () => {
       });
       expect(uploadRes.status).toBe(200);
       const uploaded = (await uploadRes.json()) as { key: string; mime: string; size_bytes: number };
-      expect(uploaded.key.startsWith('document/2026/12/')).toBe(true);
+      expect(uploaded.key.startsWith('bill/2026/12/')).toBe(true);
       expect(uploaded.size_bytes).toBe(8);
 
       const getRes = await globalThis.fetch(`/api/files/${uploaded.key}`, {
@@ -55,7 +55,7 @@ describe('F08-S06 file routes and wildcard matchPath', () => {
   it('returns 404 NOT_FOUND for an unknown file key', async () => {
     const missing = await handle({
       method: 'GET',
-      path: '/api/files/document/2026/12/missing.jpg',
+      path: '/api/files/bill/2026/12/missing.jpg',
       query: {},
       headers: STAFF_HEADERS,
     });

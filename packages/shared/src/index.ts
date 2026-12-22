@@ -1,6 +1,7 @@
 export * from './errors';
 export * from './money';
 export * from './phone';
+export * from './group-rules';
 export * from './student-rules';
 export * from './vcard';
 export * from './dates';

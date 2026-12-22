@@ -21,24 +21,24 @@ test('T-E2E-14: owner edits a template and sees the preview; staff changes the c
   await page.getByRole('button', { name: 'Save', exact: true }).first().click();
   await expect(page.getByText(/Saved/i).first()).toBeVisible();
 
-  // Staff changes the number of classes for new Learning students.
+  // Staff changes the number of classes for new students who take classes.
   await switchUser(page, 'staff.a@test');
   await goInApp(page, '/b/pulikkal/settings');
   await page.getByLabel('Number of classes').fill('30');
   // The card's own Save: the nearest box around its heading that holds a Save button.
   await page
-    .getByRole('heading', { name: 'Classes for new Learning students' })
+    .getByRole('heading', { name: 'Classes for new students who take classes' })
     .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')
     .getByRole('button', { name: 'Save', exact: true })
     .click();
   await expect(page.getByText(/Saved/i).first()).toBeVisible();
 
-  // A Learning student added afterwards starts with the new count.
+  // A student of a type with classes added afterwards starts with the new count. The form opens on
+  // Learning + Licence (D-090).
   await goInApp(page, '/b/pulikkal/students?new=1');
-  await page
-    .getByRole('button', { name: /^Learning/ })
-    .first()
-    .click();
+  await expect(
+    page.getByRole('dialog').getByRole('radio', { name: 'Learning + Licence' }),
+  ).toBeChecked();
   await page.getByLabel(/^Name/).fill('Flow Fourteen');
   await page.getByLabel(/WhatsApp number/i).fill('9847077777');
   await page.getByRole('dialog').getByRole('radio', { name: 'Male' }).first().click();

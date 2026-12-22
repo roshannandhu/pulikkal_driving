@@ -5,6 +5,7 @@ import {
   monthOf,
   percentChange,
   todayIST,
+  studentMarkVariant,
 } from '@pulikkal/shared';
 import {
   Banknote,
@@ -199,7 +200,7 @@ export function DashPage() {
       ) : data ? (
         <>
           {/* Row B: four monthly financial StatCards */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <StatCard
               label="Fee income"
               value={data.month.fee_income_paise}
@@ -255,10 +256,10 @@ export function DashPage() {
           </div>
 
           {/* Row C: Collection dark card + operational KPIs */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <Card
               variant="dark"
-              className="flex flex-col items-center justify-center p-5 text-center lg:col-span-4"
+              className="flex flex-col items-center justify-center p-5 text-center xl:col-span-4"
             >
               <Gauge
                 key={runKey}
@@ -277,18 +278,19 @@ export function DashPage() {
               </Link>
             </Card>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-8">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 xl:col-span-8">
               <Card variant="interactive" to={`/b/${slug}/students`} className="p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[12px] font-semibold text-text-muted">Active students</p>
+                    <p className="text-[12px] font-semibold text-text-muted">Current students</p>
                     <p className="tabular mt-2 font-display text-[32px] font-bold leading-none text-text">
                       {data.now.students_active}
                     </p>
-                    <p className="tabular mt-2 text-[12px] text-text-secondary">
-                      {data.now.students_licence_only} Licence Only · {data.now.students_learning}{' '}
-                      Learning
-                    </p>
+                    <ul className="tabular mt-2 space-y-0.5 text-[12px] text-text-secondary">
+                      <li>Learning + Licence {data.now.students_learning_licence}</li>
+                      <li>Learning {data.now.students_learning}</li>
+                      <li>Licence Only {data.now.students_licence_only}</li>
+                    </ul>
                   </div>
                   <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-text">
                     <Users className="h-4 w-4" aria-hidden="true" />
@@ -358,10 +360,7 @@ export function DashPage() {
                         className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <LPlate
-                            size={16}
-                            variant={s.category === 'licence_only' ? 'licence' : 'learning'}
-                          />
+                          <LPlate size={16} variant={studentMarkVariant(s.category)} />
                           <div className="min-w-0">
                             <Link
                               to={`/b/${slug}/students/${s.id}`}

@@ -4,7 +4,7 @@
 
 1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
 2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
-3. **Least data.** An instructor's responses contain no notes, documents or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number.
+3. **Least data.** An instructor's responses contain no notes or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number.
 4. **Nothing disappears.** Money rows, class rows and audit rows cannot be edited or deleted, by constraint.
 5. **No passwords.** Google sign-in only; only listed, active emails get in.
 6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session.
@@ -25,7 +25,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
 | Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`) | yes | yes | no |
 | See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes |
-| Students: list, add, edit, archive, import, documents | yes | yes | own students, read only, limited fields |
+| Students: list, add, edit, archive, import | yes | yes | own students, read only, limited fields |
 | Add a student (BR-STU-19, D-094) | through the student form | through the student form | for each type the Super Admin has switched on for them; the standard fee, no discount |
 | Give or change a discount (BR-FEE-18, D-095) | yes | yes | no |
 | Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no |
@@ -104,7 +104,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Area | Actions |
 |---|---|
-| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` `document.add` `document.delete` |
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` |
 | Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
 | Fees | `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` |
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
@@ -153,7 +153,6 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Types | JPEG, PNG, WebP, PDF, checked from the first bytes, not the name |
 | Storage key | `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch's own bucket |
 | Download | Only through `EP-FILE-02`, and the branch's UPI QR picture through `EP-SET-03` (D-073); both read only the resolved branch's bucket. No public links |
-| Deleting | Documents are marked deleted; the object stays for backup purposes |
 
 ## 9. Secrets and configuration
 
@@ -188,10 +187,10 @@ The Google lines are checked against Google's current Identity Services guidance
 
 ## 11. Personal data
 
-The system stores names, phone numbers, addresses, dates of birth and identity documents of students and staff.
+The system stores names, phone numbers, addresses, dates of birth of students and staff, and photos of expense bills. No identity paper of a student is stored (D-101).
 
 - Collected only for running the school; not shared with anyone else.
-- A student who leaves is archived, not deleted, because fee history must be kept. Their documents can be removed on request with `EP-STU-13`.
+- A student who leaves is archived, not deleted, because fee history must be kept.
 - "Do not message" stops all WhatsApp to a student.
 - Backups contain personal data and are kept in a private bucket.
 - The owner is responsible for telling students that their number will receive WhatsApp messages from the school.
@@ -202,7 +201,7 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 
 1. Is `middleware/branch.ts` still the only file that reads a branch binding?
 2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
-3. Can an instructor obtain any fee, payment, note, document or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise`, the answer of `EP-PAY-09` (D-073) and the standard fees of `enrol_options` (D-094), or any past student, discount or licence number?
+3. Can an instructor obtain any fee, payment, note or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise`, the answer of `EP-PAY-09` (D-073) and the standard fees of `enrol_options` (D-094), or any past student, discount or licence number?
 4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items` or `audit_log` other than the void update?
 5. Does any code write `students.paid_paise` or `students.completed_classes`?
 6. Can a business action fail because WhatsApp is unavailable?

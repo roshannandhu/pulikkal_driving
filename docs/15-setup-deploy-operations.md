@@ -466,7 +466,7 @@ A new build is needed only when a native library is added or the Expo SDK is upg
 | Weekly export (below) | All three production databases as SQL files in `pulikkal-backups` | 12 weeks |
 | Gateway session copy (7.8) | WhatsApp link files | 7 days |
 
-Files in R2 (bill photos, documents) are **not** exported. Reasons: R2 already stores objects durably, the photos are supporting copies of paper the school keeps, and exporting several GB every week would be slow. This is an accepted risk; a copy job can be added later.
+Files in R2 (bill photos, the UPI QR pictures) are **not** exported. Reasons: R2 already stores objects durably, the photos are supporting copies of paper the school keeps, and exporting several GB every week would be slow. This is an accepted risk; a copy job can be added later.
 
 ### 9.2 Weekly export
 

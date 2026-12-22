@@ -1,9 +1,24 @@
-import { ApiError, formatDate, type GroupMember } from '@pulikkal/shared';
-import { ArrowLeft, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
+import {
+  ApiError,
+  formatDate,
+  formatPhoneDisplay,
+  groupCountsLine,
+  groupMemberState,
+  groupWaitingNotice,
+  isGroupUsable,
+  vcardFileName,
+  vcardFor,
+  type GroupMember,
+} from '@pulikkal/shared';
+import { ArrowLeft, Contact, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
-import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
+import {
+  GROUP_MEMBER_BADGE,
+  GROUP_STATUS_BADGE,
+  OTHER_LABEL_BADGE,
+} from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -14,25 +29,28 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { Tabs } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
+import { downloadVcard } from '../../../lib/csv-export';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import {
   useAddGroupMembers,
   useGroupDetail,
   useGroups,
+  useMarkGroupMembersAdded,
   useRemoveGroupMember,
-  useSendGroupInvites,
   useUpdateGroup,
 } from '../api';
 import { AddStudentsDialog } from '../components/add-students.dialog';
-import { SendInvitesDialog } from '../components/send-invites.dialog';
-import { formatPeriodRange } from '../labels';
+import { SendLinkDialog } from '../components/send-link.dialog';
+import { formatInstant, formatPeriodRange } from '../labels';
 
 /**
- * SCR-GROUP-DETAIL (docs/09 §5, P5-T10): Members of one batch group, invites, move, remove, edit.
- * "Post in group" is added in step F11-S14.
+ * SCR-GROUP-DETAIL (docs/09 §5, BR-GRP-04 to 06, BR-GRP-11, D-100): who has the link and has still to join
+ * ("To add"), who is in the group, who needs a person, the contacts file, "Mark as added" and "Send link".
  */
 export function GroupDetailPage() {
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -43,13 +61,16 @@ export function GroupDetailPage() {
 
   const detailQuery = useGroupDetail(slug, groupId);
   const groupsQuery = useGroups(slug, false);
-  const sendInvitesMutation = useSendGroupInvites(slug);
+  const markAddedMutation = useMarkGroupMembersAdded(slug);
   const updateGroupMutation = useUpdateGroup(slug);
   const addMembersMutation = useAddGroupMembers(slug);
   const removeMemberMutation = useRemoveGroupMember(slug);
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [sendOpen, setSendOpen] = useState(false);
+  const isPhone = useIsPhone();
+  const [tab, setTab] = useState('to_add');
+  const [toAddSel, setToAddSel] = useState<Set<string>>(() => new Set());
+  const [inGroupSel, setInGroupSel] = useState<Set<string>>(() => new Set());
+  const [sendTarget, setSendTarget] = useState<{ id: number; name: string }[] | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -108,7 +129,13 @@ export function GroupDetailPage() {
   const genderBadge = OTHER_LABEL_BADGE[group.gender === 'male' ? 'boys' : 'girls'];
   const nameEditable = group.wa_status === 'pending' || group.wa_status === 'failed';
   const otherGroups = (groupsQuery.data?.items ?? []).filter((g) => g.id !== group.id);
-  const tickedIds = [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  const toAdd = members.filter((m) => m.wa_added_at === null);
+  const inGroup = members.filter((m) => m.wa_added_at !== null);
+  const tickedToAdd = toAdd.filter((m) => toAddSel.has(String(m.student.id)));
+  const tickedInGroup = inGroup.filter((m) => inGroupSel.has(String(m.student.id)));
+  // The link can be sent only from a group that has an invite link (BR-GRP-06, D-100).
+  const linkAllowed = isGroupUsable(group.wa_status);
+  const waitingNotice = groupWaitingNotice(group);
 
   async function handleCopyLink() {
     if (!group?.invite_link) return;
@@ -120,28 +147,31 @@ export function GroupDetailPage() {
     }
   }
 
-  async function handleResend(member: GroupMember) {
+  function handleSaveContacts() {
     if (!group) return;
+    const rows = tickedToAdd.length > 0 ? tickedToAdd : toAdd;
+    if (rows.length === 0) return;
+    const text = vcardFor(
+      group.name,
+      rows.map((r) => ({ name: r.student.name, whatsapp: r.student.whatsapp })),
+    );
+    downloadVcard(vcardFileName(group.name), text);
+    toast.success(
+      `${rows.length} contacts saved. Open the file on the school's phone, add them in WhatsApp, then press Mark as added.`,
+    );
+  }
+
+  async function handleMark(rows: GroupMember[], added: boolean) {
+    if (!group || rows.length === 0) return;
     try {
-      const body = { student_ids: [member.student.id], resend: true, dry_run: false };
-      const res = await sendWithKey(
-        idemKeys.current,
-        'resend:' + group.id + ':' + member.student.id,
-        body,
-        (key) =>
-          sendInvitesMutation.mutateAsync({
-            id: group.id,
-            body,
-            idempotencyKey: key,
-          }),
-      );
-      if (res.queued > 0) {
-        toast.success(`Invite queued for ${member.student.name}.`);
-      } else {
-        toast.info(`${member.student.name} was already sent an invite today.`);
-      }
+      await markAddedMutation.mutateAsync({
+        id: group.id,
+        body: { student_ids: rows.map((r) => r.student.id), added },
+      });
+      toast.success(`${rows.length} marked as ${added ? 'added' : 'not added'}.`);
+      (added ? setToAddSel : setInGroupSel)(new Set());
     } catch {
-      toast.error('Could not resend invite. Try again.');
+      toast.error('Could not save. Try again.');
     }
   }
 
@@ -154,7 +184,7 @@ export function GroupDetailPage() {
     const targetId = Number(moveGroupId);
     const targetName = otherGroups.find((g) => g.id === targetId)?.name ?? 'group';
     try {
-      const body = { student_ids: [moveTarget.student.id], send_invites: true };
+      const body = { student_ids: [moveTarget.student.id] };
       await sendWithKey(
         idemKeys.current,
         'move:' + targetId + ':' + moveTarget.student.id,
@@ -249,16 +279,19 @@ export function GroupDetailPage() {
       header: 'WhatsApp',
       cardRole: 'subtitle',
       cell: (row) => (
-        <span className="tabular text-[13px] text-text-secondary">{row.student.whatsapp}</span>
+        <span className="tabular whitespace-nowrap text-[13px] text-text-secondary">
+          {formatPhoneDisplay(row.student.whatsapp)}
+        </span>
       ),
     },
     {
       id: 'added',
       header: 'Added',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => (
         <div className="text-[12px] text-text-secondary">
-          <p className="tabular">{formatDate(row.added_at.slice(0, 10))}</p>
+          <p className="tabular whitespace-nowrap">{formatDate(row.added_at.slice(0, 10))}</p>
           <p className="text-text-muted">
             {row.source === 'learners_passed' ? "Passed learner's test" : 'Added by staff'}
           </p>
@@ -266,17 +299,125 @@ export function GroupDetailPage() {
       ),
     },
     {
-      id: 'invite',
-      header: 'Invite',
+      id: 'status',
+      header: 'Status',
       cardRole: 'badge',
-      cell: (row) =>
-        row.invite_sent_at ? (
-          <Badge tone="whatsapp">Queued {formatDate(row.invite_sent_at.slice(0, 10))}</Badge>
-        ) : (
-          <Badge tone="neutral">Not sent</Badge>
-        ),
+      cell: (row) => {
+        const state = groupMemberState(row, group);
+        const b = GROUP_MEMBER_BADGE[state];
+        const text =
+          state === 'link_sent' && row.invite_sent_at
+            ? `${b.label} ${formatInstant(row.invite_sent_at)}`
+            : b.label;
+        return <Badge tone={b.tone}>{text}</Badge>;
+      },
     },
   ];
+
+  const rowActions = (row: GroupMember) => [
+    ...(linkAllowed && row.wa_added_at === null
+      ? [
+          {
+            id: 'link',
+            label: 'Send link',
+            variant: 'ghost' as const,
+            disabled: isOffline,
+            onClick: () => setSendTarget([{ id: row.student.id, name: row.student.name }]),
+          },
+        ]
+      : []),
+    {
+      id: 'move',
+      label: 'Move',
+      variant: 'ghost' as const,
+      disabled: isOffline || otherGroups.length === 0,
+      onClick: () => {
+        setMoveTarget(row);
+        setMoveGroupId(otherGroups[0] ? String(otherGroups[0].id) : '');
+        setMoveError(undefined);
+      },
+    },
+    {
+      id: 'remove',
+      label: 'Remove',
+      variant: 'danger-outline' as const,
+      disabled: isOffline,
+      onClick: () => setRemoveTarget(row),
+    },
+  ];
+
+  const toAddSection =
+    toAdd.length === 0 ? (
+      <p className="rounded-md border border-border bg-surface px-4 py-6 text-center text-[14px] text-text-muted">
+        Everyone is in the group.
+      </p>
+    ) : (
+      <DataTable
+        columns={columns}
+        rows={toAdd}
+        getRowId={(r) => String(r.student.id)}
+        selectable
+        selectedIds={toAddSel}
+        onSelectionChange={setToAddSel}
+        bulkActions={
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={markAddedMutation.isPending}
+              disabled={isOffline || tickedToAdd.length === 0}
+              onClick={() => void handleMark(tickedToAdd, true)}
+            >
+              {`Mark ${tickedToAdd.length} as added`}
+            </Button>
+            {linkAllowed && (
+              <Button
+                variant="whatsapp"
+                size="sm"
+                icon={<MessageSquare className="h-3.5 w-3.5" />}
+                disabled={isOffline || tickedToAdd.length === 0}
+                onClick={() =>
+                  setSendTarget(tickedToAdd.map((m) => ({ id: m.student.id, name: m.student.name })))
+                }
+              >
+                {`Send link to ${tickedToAdd.length}`}
+              </Button>
+            )}
+          </>
+        }
+        rowActions={rowActions}
+        aria-label="Students to add"
+      />
+    );
+
+  const inGroupSection =
+    inGroup.length === 0 ? (
+      <p className="rounded-md border border-border bg-surface px-4 py-6 text-center text-[14px] text-text-muted">
+        Nobody is marked as added yet.
+      </p>
+    ) : (
+      <DataTable
+        columns={columns}
+        rows={inGroup}
+        getRowId={(r) => String(r.student.id)}
+        selectable
+        selectedIds={inGroupSel}
+        onSelectionChange={setInGroupSel}
+        bulkActions={
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={markAddedMutation.isPending}
+            disabled={isOffline || tickedInGroup.length === 0}
+            onClick={() => void handleMark(tickedInGroup, false)}
+          >
+            {`Mark ${tickedInGroup.length} as not added`}
+          </Button>
+        }
+        rowActions={rowActions}
+        aria-label="Students in the group"
+      />
+    );
 
   return (
     <div className="space-y-5">
@@ -291,7 +432,7 @@ export function GroupDetailPage() {
       </div>
 
       <Card>
-        <CardBody className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <CardBody className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={genderBadge.tone}>{genderBadge.label}</Badge>
@@ -303,9 +444,13 @@ export function GroupDetailPage() {
               {group.name}
             </h1>
             <p className="text-[13px] text-text-secondary">
-              {formatPeriodRange(group.start_date, group.end_date)} · {group.member_count}{' '}
-              {group.member_count === 1 ? 'member' : 'members'} · {group.invited_count} invited
+              {formatPeriodRange(group.start_date, group.end_date)} · {groupCountsLine(group)}
             </p>
+            {waitingNotice && (
+              <p className="rounded-sm bg-warning-soft px-2.5 py-1.5 text-[13px] font-medium text-warning-text">
+                {waitingNotice}
+              </p>
+            )}
             {group.invite_link && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="max-w-[320px] truncate rounded-sm bg-subtle px-2.5 py-1 font-mono text-[12px] text-text-secondary">
@@ -330,12 +475,12 @@ export function GroupDetailPage() {
 
           <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <Button
-              variant="whatsapp"
-              icon={<MessageSquare className="h-4 w-4" />}
-              disabled={isOffline}
-              onClick={() => setSendOpen(true)}
+              variant="secondary"
+              icon={<Contact className="h-4 w-4" />}
+              disabled={toAdd.length === 0}
+              onClick={handleSaveContacts}
             >
-              Send invites
+              Save contacts
             </Button>
             <Button
               variant="secondary"
@@ -378,51 +523,42 @@ export function GroupDetailPage() {
             />
           </CardBody>
         </Card>
-      ) : (
-        <DataTable
-          columns={columns}
-          rows={members}
-          getRowId={(r) => String(r.student.id)}
-          selectable
-          selectedIds={selectedIds}
-          onSelectionChange={setSelectedIds}
-          rowActions={(row) => [
-            {
-              id: 'resend',
-              label: 'Resend',
-              variant: 'ghost',
-              disabled: isOffline || sendInvitesMutation.isPending,
-              onClick: () => void handleResend(row),
-            },
-            {
-              id: 'move',
-              label: 'Move',
-              variant: 'ghost',
-              disabled: isOffline || otherGroups.length === 0,
-              onClick: () => {
-                setMoveTarget(row);
-                setMoveGroupId(otherGroups[0] ? String(otherGroups[0].id) : '');
-                setMoveError(undefined);
-              },
-            },
-            {
-              id: 'remove',
-              label: 'Remove',
-              variant: 'danger-outline',
-              disabled: isOffline,
-              onClick: () => setRemoveTarget(row),
-            },
-          ]}
+      ) : isPhone ? (
+        <Tabs
           aria-label="Group members"
+          value={tab}
+          onValueChange={setTab}
+          items={[
+            { value: 'to_add', label: 'To add', count: toAdd.length, content: toAddSection },
+            { value: 'in_group', label: 'In the group', count: inGroup.length, content: inGroupSection },
+          ]}
         />
+      ) : (
+        <div className="space-y-6">
+          <section className="space-y-3" aria-label="To add">
+            <h2 className="font-display text-[20px] font-bold uppercase tracking-[0.02em] text-text">
+              {`To add (${toAdd.length})`}
+            </h2>
+            {toAddSection}
+          </section>
+          <section className="space-y-3" aria-label="In the group">
+            <h2 className="font-display text-[20px] font-bold uppercase tracking-[0.02em] text-text">
+              {`In the group (${inGroup.length})`}
+            </h2>
+            {inGroupSection}
+          </section>
+        </div>
       )}
 
-      <SendInvitesDialog
+      <SendLinkDialog
         slug={slug}
         group={group}
-        studentIds={tickedIds.length > 0 ? tickedIds : undefined}
-        open={sendOpen}
-        onOpenChange={setSendOpen}
+        students={sendTarget ?? []}
+        open={sendTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setSendTarget(null);
+        }}
+        onSent={() => setToAddSel(new Set())}
       />
 
       <AddStudentsDialog slug={slug} group={group} open={addOpen} onOpenChange={setAddOpen} />

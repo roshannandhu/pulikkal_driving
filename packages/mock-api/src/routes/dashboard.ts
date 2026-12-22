@@ -182,16 +182,20 @@ export function computeBranchAlerts(
     });
   }
 
-  // BR-GRP-04, D-096: members of groups that are not archived who are still "To add".
+  // BR-GRP-04, D-100: members of groups that are not archived who need a person: not added and no
+  // link sent.
   const waiting = branch.groupMembers.filter(
-    (m) => m.wa_added_at === null && branch.groups.some((g) => g.id === m.group_id && !g.archived),
+    (m) =>
+      m.wa_added_at === null &&
+      m.invite_sent_at === null &&
+      branch.groups.some((g) => g.id === m.group_id && !g.archived),
   ).length;
   if (waiting > 0) {
     alerts.push({
       code: 'GROUP_TO_ADD',
       level: 'info',
       count: waiting,
-      message: `${waiting} ${waiting === 1 ? 'student is' : 'students are'} waiting to be added to a WhatsApp group.`,
+      message: `${waiting} ${waiting === 1 ? 'student needs' : 'students need'} adding to a WhatsApp group.`,
       link: `/b/${branch.slug}/groups`,
     });
   }

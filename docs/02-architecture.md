@@ -322,7 +322,7 @@ Mock mode (`17`) is not an environment. The web or Android app answers its own r
 | Worker requests | 100,000 a day | About 15,000 a day (staff use + gateway polling every 15 s) | Raise the gateway poll interval to 30 s; upgrade |
 | Worker CPU per request | 10 ms | Typical request under 5 ms of CPU | Reports paginate; imports are chunked |
 | Cron triggers | 5 | 1 | — |
-| R2 storage | 10 GB | Under 1 GB a year with compressed images | Delete documents of students archived over 2 years, or upgrade |
+| R2 storage | 10 GB | Under 1 GB a year with compressed images | Delete bill photos older than the school must keep them, or upgrade |
 
 When D1's daily limit is exceeded, queries fail until 00:00 UTC. The web app shows a full-page message ("The system has reached today's free usage limit. Contact the owner.") for error code `SERVICE_LIMIT`.
 

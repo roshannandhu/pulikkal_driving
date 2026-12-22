@@ -183,7 +183,7 @@ export function AdminOverviewPage() {
       ) : data ? (
         <>
           {/* Row 1: Combined figures straight from EP-ADM-07 */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <StatCard
               label="Fee income"
               value={data.combined.month.fee_income_paise}
@@ -324,29 +324,30 @@ export function AdminOverviewPage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="flex flex-col items-center justify-center rounded-md bg-black p-4 text-center text-white sm:col-span-5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 lg:grid-cols-1 xl:grid-cols-12">
+                      <div className="flex flex-col items-center justify-center rounded-md bg-black p-4 text-center text-white sm:col-span-5 lg:col-span-1 xl:col-span-5">
                         <Gauge
                           key={`${entry.branch.id}-${runKey}`}
                           value={Math.round(entry.now.collection_ratio * 100)}
                           label="Collection"
                           size="sm"
                         />
-                        <p className="tabular mt-2 whitespace-nowrap text-[13px] font-semibold text-white">
+                        <p className="tabular mt-2 text-[13px] font-semibold text-white">
                           Outstanding {formatINR(entry.now.outstanding_paise)}
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2.5 sm:col-span-7">
+                      <div className="grid grid-cols-1 gap-2.5 sm:col-span-7 lg:col-span-1 xl:col-span-7">
                         <div className="rounded-sm border border-border bg-subtle px-3 py-2">
-                          <p className="text-[12px] text-text-muted">Active students</p>
+                          <p className="text-[12px] text-text-muted">Current students</p>
                           <p className="tabular text-[18px] font-bold text-text">
                             {entry.now.students_active}
                           </p>
-                          <p className="tabular text-[12px] text-text-secondary">
-                            {entry.now.students_licence_only} Licence Only ·{' '}
-                            {entry.now.students_learning} Learning
-                          </p>
+                          <ul className="tabular space-y-0.5 text-[12px] text-text-secondary">
+                            <li>Learning + Licence {entry.now.students_learning_licence}</li>
+                            <li>Learning {entry.now.students_learning}</li>
+                            <li>Licence Only {entry.now.students_licence_only}</li>
+                          </ul>
                         </div>
                         <div className="grid grid-cols-2 gap-2.5">
                           <div className="rounded-sm border border-border bg-subtle px-3 py-2">

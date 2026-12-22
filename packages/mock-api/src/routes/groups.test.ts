@@ -125,9 +125,10 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
     expect(body.items[0].member_count).toBe(1);
     expect(body.items[0].invited_count).toBe(1);
     expect(body.items[0].waiting_count).toBe(0);
-    expect(body.items[1].member_count).toBe(2);
+    expect(body.items[1].member_count).toBe(3);
     expect(body.items[1].invited_count).toBe(1);
-    // docs/13 §2: A03 is in the group; A04 is still To add, with a link sent.
+    // docs/13 §2: A03 is in the group; A04 has the link and has not joined; A10 is marked Do not
+    // message, so no link was sent by itself and someone must look at them (BR-GRP-04, D-100).
     expect(body.items[1].waiting_count).toBe(1);
     // A05 only: A14 and A15 passed long ago but are past students, who need no group (BR-GRP-03).
     expect(body.unplaced).toBe(1);
@@ -142,10 +143,12 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
     expect(girls.members.map((m) => ({ id: m.student.id, source: m.source }))).toEqual([
       { id: 3, source: 'learners_passed' },
       { id: 4, source: 'manual' },
+      { id: 10, source: 'manual' },
     ]);
     expect(girls.members.map((m) => ({ id: m.student.id, added: m.wa_added_at !== null, link: m.invite_sent_at !== null }))).toEqual([
       { id: 3, added: true, link: false },
       { id: 4, added: false, link: true },
+      { id: 10, added: false, link: false },
     ]);
 
     const a02 = (await call('GET', '/api/students/2')).body as {
@@ -166,7 +169,7 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
     expect(branch2Body.unplaced).toBe(4);
   });
 
-  it('EP-STU-07 places A01 in Boys as To add, answers no_gender for A08, queues nothing, and skips passed, archived or Learning-only students (D-096)', async () => {
+  it('EP-STU-07 places A01 in Boys and queues the link by itself, answers no_gender for A08, and skips passed, archived or Learning-only students (D-100)', async () => {
     const res = await call('POST', '/api/students/learners-passed', {
       body: { student_ids: [1, 8], passed_on: '2026-12-15' },
     });
@@ -204,8 +207,10 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
 
     const boys = (await call('GET', '/api/groups/1')).body as EpGrp03Response;
     expect(boys.group.member_count).toBe(2);
-    expect(boys.group.invited_count).toBe(1);
-    expect(boys.group.waiting_count).toBe(1);
+    expect(boys.group.invited_count).toBe(2);
+    // A01 was sent the link at once, so nobody needs a person (BR-GRP-04).
+    expect(boys.group.waiting_count).toBe(0);
+    expect(boys.members.find((m) => m.student.id === 1)?.wa_added_at).toBeNull();
 
     const outbox = (await call('GET', '/api/wa/outbox')).body as {
       items: Array<{
@@ -215,8 +220,10 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
         student: { id: number } | null;
       }>;
     };
-    // D-096: placing a student queues nothing.
-    expect(outbox.items.filter((i) => i.template_kind === 'group_invite')).toHaveLength(0);
+    // D-100: the Boys group is ready, so placing A01 queued the link of that group, once.
+    const invites = outbox.items.filter((i) => i.template_kind === 'group_invite');
+    expect(invites).toHaveLength(1);
+    expect(invites[0].target).toBe('9847011201');
 
     const repeat = await call('POST', '/api/students/learners-passed', {
       body: { student_ids: [2, 1, 9], passed_on: '2026-12-16' },
@@ -281,8 +288,24 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
 
     const list = (await call('GET', '/api/groups')).body as { items: unknown[]; unplaced: number };
     expect(list.unplaced).toBe(0);
+    // The November groups are still being created, so A05 waits and nothing is queued yet.
     const outbox = (await call('GET', '/api/wa/outbox')).body as { items: unknown[] };
     expect(outbox.items).toHaveLength(0);
+    expect(novemberBoys.group.waiting_count).toBe(1);
+
+    // The group becomes ready 5 seconds later and the member waiting for it is sent its link (BR-WA-50).
+    setStoreClock(() => new Date('2026-12-20T04:30:12Z'));
+    const ready = (await call('GET', `/api/groups/${novemberBody.groups[0].id}`)).body as EpGrp03Response;
+    expect(ready.group.wa_status).toBe('ready');
+    expect(ready.group.waiting_count).toBe(0);
+    expect(ready.group.invited_count).toBe(1);
+    const afterOutbox = (await call('GET', '/api/wa/outbox')).body as {
+      items: Array<{ template_kind: string; body: string; target: string }>;
+    };
+    const links = afterOutbox.items.filter((i) => i.template_kind === 'group_invite');
+    expect(links).toHaveLength(1);
+    expect(links[0].target).toBe('9847011205');
+    expect(links[0].body).toContain(ready.group.invite_link);
   });
 
   it('EP-GRP-08 sends the link only to the chosen members: a dry run reports flags, a student sent a link today is skipped, the real run queues one', async () => {
@@ -290,7 +313,8 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
       body: { student_ids: [10, 11, 9] },
     });
     expect(add.status).toBe(200);
-    expect(add.body).toEqual({ added: 3, moved: 0 });
+    // A10 is already a member of this group.
+    expect(add.body).toEqual({ added: 2, moved: 0 });
 
     const dry = await call('POST', '/api/groups/2/send-invites', {
       body: { student_ids: [3, 4, 10, 11, 9], dry_run: true },
@@ -363,7 +387,8 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
       body: { student_ids: [1], passed_on: '2026-12-15' },
     });
     const before = (await call('GET', '/api/groups/1')).body as EpGrp03Response;
-    expect(before.group.waiting_count).toBe(1);
+    // A01 was sent the link at once (D-100); marking is about who has joined.
+    expect(before.group.waiting_count).toBe(0);
     expect(before.members.find((m) => m.student.id === 1)?.wa_added_at).toBeNull();
 
     const marked = await call('POST', '/api/groups/1/members/mark-added', {
@@ -386,7 +411,7 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
       body: { student_ids: [1], added: false },
     });
     const unmarkedBody = unmarked.body as EpGrp03Response;
-    expect(unmarkedBody.group.waiting_count).toBe(1);
+    expect(unmarkedBody.group.waiting_count).toBe(0);
     expect(unmarkedBody.members.find((m) => m.student.id === 1)?.wa_added_at).toBeNull();
 
     const stranger = await call('POST', '/api/groups/1/members/mark-added', {
@@ -398,7 +423,7 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
     expect(activity).toBeDefined();
   });
 
-  it('shows the alert GROUP_TO_ADD for members still To add, and drops it when all are marked (BR-DSH-07)', async () => {
+  it('shows the alert GROUP_TO_ADD for members who need a person, and drops it when they are marked (BR-DSH-07)', async () => {
     const alerts = (await call('GET', '/api/alerts')).body as {
       items: Array<{ code: string; count: number | null; link: string | null }>;
     };
@@ -406,54 +431,179 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
     expect(toAdd?.count).toBe(1);
     expect(toAdd?.link).toBe('/b/pulikkal/groups');
 
-    await call('POST', '/api/groups/2/members/mark-added', { body: { student_ids: [4], added: true } });
+    // A04 has the link; the member who needs a person is A10, who is marked Do not message.
+    await call('POST', '/api/groups/2/members/mark-added', { body: { student_ids: [10], added: true } });
     const after = (await call('GET', '/api/alerts')).body as { items: Array<{ code: string }> };
     expect(after.items.some((a) => a.code === 'GROUP_TO_ADD')).toBe(false);
   });
 
-  it('EP-GRP-04 pasted link switches to manual and queues nothing; EP-GRP-05 adds and moves members as To add and EP-GRP-06 removes', async () => {
-    const patched = await call('PATCH', '/api/groups/2', {
-      body: { invite_link: 'https://chat.whatsapp.com/pasted-girls' },
-    });
-    expect(patched.status).toBe(200);
-    const patchedBody = patched.body as {
-      group: { wa_status: string; invite_link: string; invited_count: number };
-    };
-    expect(patchedBody.group.wa_status).toBe('manual');
-    expect(patchedBody.group.invite_link).toBe('https://chat.whatsapp.com/pasted-girls');
-    expect(patchedBody.group.invited_count).toBe(1);
-
-    const outbox = (await call('GET', '/api/wa/outbox')).body as {
-      items: Array<{ template_kind: string; status: string }>;
-    };
-    // D-096: pasting a link queues nothing; staff send it to the members they choose.
-    expect(outbox.items.filter((i) => i.template_kind === 'group_invite')).toHaveLength(0);
-
+  it('EP-GRP-04 pasted link switches to manual and sends the link to the members who have none; EP-GRP-05 adds and moves members; EP-GRP-06 removes', async () => {
+    // A02 and A01 are placed in the January groups, which are still being created: they wait.
     await call('POST', '/api/groups/batch', {
       body: { start_date: '2027-01-01', end_date: '2027-01-31' },
     });
-    const moved = await call('POST', '/api/groups/3/members', {
-      body: { student_ids: [2, 1] },
+    const first = await call('POST', '/api/groups/3/members', { body: { student_ids: [1] } });
+    expect(first.body).toEqual({ added: 1, moved: 0 });
+    const waitingBefore = (await call('GET', '/api/groups/3')).body as EpGrp03Response;
+    expect(waitingBefore.group.wa_status).toBe('creating');
+    expect(waitingBefore.group.waiting_count).toBe(1);
+    expect(waitingBefore.group.invited_count).toBe(0);
+
+    // BR-GRP-04, D-100: a pasted link makes the group manual and the waiting member is sent it now.
+    const patched = await call('PATCH', '/api/groups/3', {
+      body: { invite_link: 'https://chat.whatsapp.com/pasted-boys' },
     });
+    expect(patched.status).toBe(200);
+    const patchedBody = patched.body as {
+      group: { wa_status: string; invite_link: string; invited_count: number; waiting_count: number };
+      links_queued: number;
+    };
+    expect(patchedBody.group.wa_status).toBe('manual');
+    expect(patchedBody.group.invite_link).toBe('https://chat.whatsapp.com/pasted-boys');
+    expect(patchedBody.links_queued).toBe(1);
+    expect(patchedBody.group.invited_count).toBe(1);
+    expect(patchedBody.group.waiting_count).toBe(0);
+
+    const outbox = (await call('GET', '/api/wa/outbox')).body as {
+      items: Array<{ template_kind: string; body: string }>;
+    };
+    const links = outbox.items.filter((i) => i.template_kind === 'group_invite');
+    expect(links).toHaveLength(1);
+    expect(links[0].body).toContain('https://chat.whatsapp.com/pasted-boys');
+
+    // A link pasted again sends nothing new: the member already has a link (BR-GRP-04).
+    const again = await call('PATCH', '/api/groups/3', {
+      body: { invite_link: 'https://chat.whatsapp.com/pasted-boys-2' },
+    });
+    expect((again.body as { links_queued: number }).links_queued).toBe(0);
+
+    // A02 is in the December Boys group, marked added; moving them gives To add again in the new
+    // group, where the link of that group is sent by itself (BR-GRP-05, D-100).
+    await call('POST', '/api/groups/1/members/mark-added', { body: { student_ids: [2], added: true } });
+    const moved = await call('POST', '/api/groups/3/members', { body: { student_ids: [2, 1] } });
     expect(moved.status).toBe(200);
-    expect(moved.body).toEqual({ added: 1, moved: 1 });
+    expect(moved.body).toEqual({ added: 0, moved: 1 });
 
     const oldBoys = (await call('GET', '/api/groups/1')).body as EpGrp03Response;
     expect(oldBoys.members).toEqual([]);
     const newBoys = (await call('GET', '/api/groups/3')).body as EpGrp03Response;
     expect(newBoys.group.member_count).toBe(2);
     expect(newBoys.members.map((m) => ({ id: m.student.id, source: m.source }))).toEqual([
-      { id: 2, source: 'manual' },
       { id: 1, source: 'manual' },
+      { id: 2, source: 'manual' },
     ]);
-    // A moved member is To add again in the new group, with no link sent (BR-GRP-05).
-    expect(newBoys.members.every((m) => m.wa_added_at === null && m.invite_sent_at === null)).toBe(true);
-    expect(newBoys.group.waiting_count).toBe(2);
+    expect(newBoys.members.every((m) => m.wa_added_at === null && m.invite_sent_at !== null)).toBe(true);
+    expect(newBoys.group.waiting_count).toBe(0);
 
     const removed = await call('DELETE', '/api/groups/3/members/2');
     expect(removed.status).toBe(204);
     const afterRemove = (await call('GET', '/api/groups/3')).body as EpGrp03Response;
     expect(afterRemove.members.map((m) => m.student.id)).toEqual([1]);
     expect((await call('DELETE', '/api/groups/3/members/2')).status).toBe(404);
+  });
+
+  it('T-GRP-19 a link given for one group at creation makes that group manual; the other is created', async () => {
+    const batch = await call('POST', '/api/groups/batch', {
+      body: {
+        start_date: '2027-01-01',
+        end_date: '2027-01-31',
+        male_invite_link: 'https://chat.whatsapp.com/boys-existing',
+      },
+    });
+    expect(batch.status).toBe(200);
+    const [boys, girls] = (batch.body as EpGrp02Response).groups;
+    expect(boys.wa_status).toBe('manual');
+    expect(boys.invite_link).toBe('https://chat.whatsapp.com/boys-existing');
+    expect(girls.wa_status).toBe('creating');
+    expect(girls.invite_link).toBeNull();
+
+    const bad = await call('POST', '/api/groups/batch', {
+      body: { start_date: '2027-03-01', end_date: '2027-03-31', female_invite_link: 'https://example.com/x' },
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('T-GRP-01 a group to be created is creating with a connected sender and pending without one (BR-GRP-01)', async () => {
+    const withSender = await call('POST', '/api/groups/batch', {
+      body: { start_date: '2027-01-01', end_date: '2027-01-31' },
+    });
+    expect((withSender.body as EpGrp02Response).groups.map((g) => g.wa_status)).toEqual(['creating', 'creating']);
+
+    const branch2 = await call('POST', '/api/groups/batch', {
+      headers: { Authorization: 'Bearer mock.staff.b@test', 'X-Branch': 'branch2' },
+      body: { start_date: '2027-01-01', end_date: '2027-01-31' },
+    });
+    expect(branch2.status).toBe(200);
+    expect((branch2.body as EpGrp02Response).groups.map((g) => g.wa_status)).toEqual(['pending', 'pending']);
+  });
+
+  it('T-GRP-20 the link is not sent for a student who is archived, not on WhatsApp or marked Do not message', async () => {
+    // Girls group, ready: A09 is archived, A11 is not on WhatsApp, A10 is marked Do not message and is
+    // already a member, A06 is a normal student.
+    const added = await call('POST', '/api/groups/2/members', {
+      body: { student_ids: [9, 11, 6] },
+    });
+    expect(added.body).toEqual({ added: 3, moved: 0 });
+    const girls = (await call('GET', '/api/groups/2')).body as EpGrp03Response;
+    const flags = Object.fromEntries(girls.members.map((m) => [m.student.id, m.invite_sent_at !== null]));
+    expect(flags[6]).toBe(true);
+    expect(flags[9]).toBe(false);
+    expect(flags[10]).toBe(false);
+    expect(flags[11]).toBe(false);
+    expect(girls.group.waiting_count).toBe(3);
+
+    const outbox = (await call('GET', '/api/wa/outbox')).body as {
+      items: Array<{ template_kind: string; target: string }>;
+    };
+    const links = outbox.items.filter((i) => i.template_kind === 'group_invite');
+    expect(links.map((i) => i.target)).toEqual(['9847011206']);
+
+    const alerts = (await call('GET', '/api/alerts')).body as {
+      items: Array<{ code: string; count: number | null }>;
+    };
+    expect(alerts.items.find((a) => a.code === 'GROUP_TO_ADD')?.count).toBe(3);
+  });
+
+  it('T-GRP-22 a boy and a girl go to their own group and each is sent the link of that group', async () => {
+    const batch = await call('POST', '/api/groups/batch', {
+      body: {
+        start_date: '2027-01-01',
+        end_date: '2027-01-31',
+        male_invite_link: 'https://chat.whatsapp.com/boys-existing',
+      },
+    });
+    const [boys, girls] = (batch.body as EpGrp02Response).groups;
+
+    // December: A01 is a boy and A06 a girl; each goes to their own group and is sent that group's link.
+    const passed = await call('POST', '/api/students/learners-passed', {
+      body: { student_ids: [1, 6], passed_on: '2026-12-15' },
+    });
+    expect((passed.body as LearnersPassedResponse).placed.map((p) => p.group.id)).toEqual([1, 2]);
+    const decOutbox = (await call('GET', '/api/wa/outbox')).body as {
+      items: Array<{ template_kind: string; body: string; target: string }>;
+    };
+    const decLinks = Object.fromEntries(
+      decOutbox.items.filter((i) => i.template_kind === 'group_invite').map((i) => [i.target, i.body]),
+    );
+    expect(decLinks['9847011201']).toContain('pulikkal-boys-dec-2026');
+    expect(decLinks['9847011206']).toContain('pulikkal-girls-dec-2026');
+
+    const january = await call('POST', '/api/students/learners-passed', {
+      body: { student_ids: [7, 12], passed_on: '2027-01-10' },
+    });
+    expect(january.status).toBe(200);
+    // A07 and A12 are boys: both go to the January Boys group, which has a link, and are sent it at once.
+    const boysAfter = (await call('GET', `/api/groups/${boys.id}`)).body as EpGrp03Response;
+    expect(boysAfter.members.map((m) => m.student.id).sort()).toEqual([12, 7]);
+    expect(boysAfter.members.every((m) => m.invite_sent_at !== null)).toBe(true);
+    const girlsAfter = (await call('GET', `/api/groups/${girls.id}`)).body as EpGrp03Response;
+    expect(girlsAfter.members).toEqual([]);
+    const outbox = (await call('GET', '/api/wa/outbox')).body as {
+      items: Array<{ template_kind: string; body: string; target: string }>;
+    };
+    const jan = outbox.items.filter(
+      (i) => i.template_kind === 'group_invite' && i.body.includes('boys-existing'),
+    );
+    expect(jan.map((i) => i.target).sort()).toEqual(['9847011207', '9847011212']);
   });
 });

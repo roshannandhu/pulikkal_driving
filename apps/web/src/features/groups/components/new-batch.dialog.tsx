@@ -1,9 +1,18 @@
-import { addDays, ApiError, todayIST, type Group } from '@pulikkal/shared';
+import {
+  addDays,
+  ApiError,
+  inviteLinkSchema,
+  todayIST,
+  type EpGrp02Request,
+  type Group,
+} from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { Button } from '../../../components/ui/Button';
+import { cn } from '../../../components/ui/cn';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
+import { Input } from '../../../components/ui/Input';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { useCreateBatchPeriod } from '../api';
@@ -16,6 +25,66 @@ export interface NewBatchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenGroup: (group: Group) => void;
+}
+
+type Source = 'create' | 'link';
+const LINK_TEXT = 'Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/';
+
+interface SourceChoiceProps {
+  title: string;
+  source: Source;
+  link: string;
+  error: string | undefined;
+  onSource: (next: Source) => void;
+  onLink: (next: string) => void;
+}
+
+/**
+ * The source of one group (docs/09 SCR-GROUPS, D-100): the software creates it on WhatsApp, or staff
+ * use an existing group and paste its invite link. Two native radio rows keep it readable at 360 px.
+ */
+function SourceChoice({ title, source, link, error, onSource, onLink }: SourceChoiceProps) {
+  const name = `source-${title}`;
+  const options: { value: Source; label: string }[] = [
+    { value: 'create', label: 'Create on WhatsApp' },
+    { value: 'link', label: 'Use an existing group' },
+  ];
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-[13px] font-semibold text-text">{title}</legend>
+      <div className="grid grid-cols-1 gap-2">
+        {options.map((option) => (
+          <label
+            key={option.value}
+            className={cn(
+              'flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-sm border border-border bg-surface px-3 py-2 text-[14px] font-medium text-text transition-colors',
+              'has-[:checked]:border-black has-[:checked]:bg-subtle has-[:checked]:ring-2 has-[:checked]:ring-black',
+              'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              className="h-4 w-4 shrink-0 accent-black"
+              aria-label={`${title}: ${option.label}`}
+              checked={source === option.value}
+              onChange={() => onSource(option.value)}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+      {source === 'link' && (
+        <Input
+          label="Invite link"
+          placeholder="https://chat.whatsapp.com/..."
+          value={link}
+          onChange={(e) => onLink(e.target.value)}
+          error={error}
+        />
+      )}
+    </fieldset>
+  );
 }
 
 function diffDaysInclusive(start: string, end: string): number {
@@ -39,6 +108,12 @@ export function NewBatchDialog({
   const [startDate, setStartDate] = useState(() => todayIST());
   const [endDate, setEndDate] = useState(() => addDays(todayIST(), 29));
   const [error, setError] = useState<string | null>(null);
+  const [boysSource, setBoysSource] = useState<Source>('create');
+  const [girlsSource, setGirlsSource] = useState<Source>('create');
+  const [boysLink, setBoysLink] = useState('');
+  const [girlsLink, setGirlsLink] = useState('');
+  const [boysLinkError, setBoysLinkError] = useState<string | undefined>(undefined);
+  const [girlsLinkError, setGirlsLinkError] = useState<string | undefined>(undefined);
   const [createdResult, setCreatedResult] = useState<{
     groups: Group[];
     placed: number;
@@ -49,6 +124,12 @@ export function NewBatchDialog({
       setStartDate(todayIST());
       setEndDate(addDays(todayIST(), 29));
       setError(null);
+      setBoysSource('create');
+      setGirlsSource('create');
+      setBoysLink('');
+      setGirlsLink('');
+      setBoysLinkError(undefined);
+      setGirlsLinkError(undefined);
       setCreatedResult(null);
     }
   }, [open]);
@@ -66,8 +147,19 @@ export function NewBatchDialog({
       setError('A batch period can be at most 120 days.');
       return;
     }
+    // D-100: a group that uses an existing WhatsApp group needs its invite link.
+    const boysOk = boysSource === 'create' || inviteLinkSchema.safeParse(boysLink).success;
+    const girlsOk = girlsSource === 'create' || inviteLinkSchema.safeParse(girlsLink).success;
+    setBoysLinkError(boysOk ? undefined : LINK_TEXT);
+    setGirlsLinkError(girlsOk ? undefined : LINK_TEXT);
+    if (!boysOk || !girlsOk) return;
     try {
-      const body = { start_date: startDate, end_date: endDate };
+      const body: EpGrp02Request = {
+        start_date: startDate,
+        end_date: endDate,
+        ...(boysSource === 'link' ? { male_invite_link: boysLink.trim() } : {}),
+        ...(girlsSource === 'link' ? { female_invite_link: girlsLink.trim() } : {}),
+      };
       const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         createMutation.mutateAsync({
           body,
@@ -104,10 +196,9 @@ export function NewBatchDialog({
             {boysGroup && (
               <Button
                 variant="secondary"
-                onClick={() => {
-                  onOpenChange(false);
-                  onOpenGroup(boysGroup);
-                }}
+                // The route change closes the dialog. Closing it first would run the phone dialog's
+                // history.back() (Back-button support of CMP-Dialog) and cancel this navigation.
+                onClick={() => onOpenGroup(boysGroup)}
               >
                 Open Boys group
               </Button>
@@ -115,10 +206,7 @@ export function NewBatchDialog({
             {girlsGroup && (
               <Button
                 variant="primary"
-                onClick={() => {
-                  onOpenChange(false);
-                  onOpenGroup(girlsGroup);
-                }}
+                onClick={() => onOpenGroup(girlsGroup)}
               >
                 Open Girls group
               </Button>
@@ -127,8 +215,8 @@ export function NewBatchDialog({
         }
       >
         <p className="text-[14px] leading-[1.5] text-text-secondary">
-          {createdResult.placed} students who already passed were placed in these groups. Open a
-          group and press Send invites.
+          {createdResult.placed} students who already passed were placed in these groups. Each is
+          sent the link of their group by itself.
         </p>
       </Dialog>
     );
@@ -171,6 +259,28 @@ export function NewBatchDialog({
         )}
         <DateField label="Start date" required value={startDate} onChange={setStartDate} />
         <DateField label="End date" required value={endDate} onChange={setEndDate} />
+        <SourceChoice
+          title="Boys group"
+          source={boysSource}
+          link={boysLink}
+          error={boysLinkError}
+          onSource={setBoysSource}
+          onLink={(v) => {
+            setBoysLink(v);
+            if (boysLinkError) setBoysLinkError(undefined);
+          }}
+        />
+        <SourceChoice
+          title="Girls group"
+          source={girlsSource}
+          link={girlsLink}
+          error={girlsLinkError}
+          onSource={setGirlsSource}
+          onLink={(v) => {
+            setGirlsLink(v);
+            if (girlsLinkError) setGirlsLinkError(undefined);
+          }}
+        />
         <div className="space-y-1.5 rounded-md border border-border bg-subtle p-3">
           <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-muted">
             Group names preview

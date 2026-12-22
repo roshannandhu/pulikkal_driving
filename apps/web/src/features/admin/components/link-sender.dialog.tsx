@@ -1,4 +1,9 @@
-import { formatPhoneDisplay, type Sender } from '@pulikkal/shared';
+import {
+  ApiError,
+  formatPhoneDisplay,
+  type EpAdm14Request,
+  type Sender,
+} from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
@@ -6,13 +11,30 @@ import { Input } from '../../../components/ui/Input';
 import { QrCode, type QrCodeState } from '../../../components/ui/QrCode';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
+import { useBranchLink, useStartBranchLink } from '../../whatsapp/api';
 import { useAdminSender, useLinkSender } from '../api';
+
+/** The text of a failed start: a number that is already connected needs the owner (D-097). */
+function startFailureText(err: unknown): string {
+  return err instanceof ApiError && err.code === 'WRONG_STATUS'
+    ? 'A number is already connected. To change it, ask the owner to log it out.'
+    : 'Could not start linking. Try again.';
+}
+
+/** What the dialog needs of a number: a `Sender` (owner) or the `LinkState` of a branch (D-097). */
+type LinkView = Pick<Sender, 'qr_payload' | 'pairing_code' | 'link_expires_at' | 'phone'> & {
+  status: Sender['status'] | 'none';
+};
 
 export interface LinkSenderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sender: Sender | null;
   gatewayOnline: boolean;
+  /** Set for branch staff: the dialog then uses EP-WA-13 and EP-WA-14 of that branch (D-097). */
+  branchSlug?: string;
+  /** Called once when the phone has linked. */
+  onConnected?: () => void;
 }
 
 /**
@@ -24,8 +46,14 @@ export function LinkSenderDialog({
   onOpenChange,
   sender,
   gatewayOnline,
+  branchSlug,
+  onConnected,
 }: LinkSenderDialogProps) {
+  const branchMode = branchSlug !== undefined;
+  // The owner links a chosen number; branch staff link the branch's own number, even before it exists.
+  const canLink = branchMode || sender !== null;
   const linkMutation = useLinkSender();
+  const branchLink = useStartBranchLink(branchSlug ?? '');
   const [tab, setTab] = useState<'qr' | 'code'>('qr');
   const [phone, setPhone] = useState('91');
   const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
@@ -33,19 +61,32 @@ export function LinkSenderDialog({
   const [pollFailures, setPollFailures] = useState(0);
   const [startedQr, setStartedQr] = useState(false);
   const [startedCode, setStartedCode] = useState(false);
-  const [latestSender, setLatestSender] = useState<Sender | null>(sender);
+  const [latestSender, setLatestSender] = useState<LinkView | null>(sender);
   const closeTimerRef = useRef<number | null>(null);
   const lastPayloadRef = useRef<string | null>(null);
 
   const shouldPoll =
     open &&
     gatewayOnline &&
-    sender !== null &&
+    canLink &&
     pollFailures < 5 &&
     (startedQr || startedCode) &&
     latestSender?.status !== 'connected';
 
-  const senderPoll = useAdminSender(sender?.id ?? null, shouldPoll, shouldPoll ? 2000 : false);
+  const adminPoll = useAdminSender(
+    sender?.id ?? null,
+    shouldPoll && !branchMode,
+    shouldPoll ? 2000 : false,
+  );
+  const branchPoll = useBranchLink(branchSlug ?? '', shouldPoll && branchMode, shouldPoll ? 2000 : false);
+  const senderPoll = branchMode ? branchPoll : adminPoll;
+
+  function start(body: EpAdm14Request): Promise<LinkView> {
+    return branchMode
+      ? branchLink.mutateAsync(body)
+      : linkMutation.mutateAsync({ id: sender!.id, body });
+  }
+  const linking = branchMode ? branchLink.isPending : linkMutation.isPending;
 
   useEffect(() => {
     if (!open) {
@@ -68,16 +109,15 @@ export function LinkSenderDialog({
     setPollFailures(0);
     setStartError(null);
     // Start QR linking immediately when opened and gateway is online (docs/09 SCR-ADMIN-WA)
-    if (sender && gatewayOnline && !startedQr) {
+    if (canLink && gatewayOnline && !startedQr) {
       setStartedQr(true);
-      void linkMutation
-        .mutateAsync({ id: sender.id, body: { method: 'qr' } })
+      void start({ method: 'qr' })
         .then((res) => {
           setLatestSender(res);
           lastPayloadRef.current = res.qr_payload;
         })
-        .catch(() => {
-          setStartError('Could not start linking. Try again.');
+        .catch((err: unknown) => {
+          setStartError(startFailureText(err));
         });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,12 +128,13 @@ export function LinkSenderDialog({
       setPollFailures(0);
       setLatestSender(senderPoll.data);
       if (senderPoll.data.status === 'connected' && closeTimerRef.current === null) {
+        onConnected?.();
         closeTimerRef.current = window.setTimeout(() => {
           onOpenChange(false);
         }, 1500);
       }
     }
-  }, [senderPoll.data, onOpenChange]);
+  }, [senderPoll.data, onOpenChange, onConnected]);
 
   useEffect(() => {
     if (senderPoll.isError) {
@@ -102,20 +143,20 @@ export function LinkSenderDialog({
   }, [senderPoll.errorUpdatedAt, senderPoll.isError]);
 
   async function retryQr() {
-    if (!sender || !gatewayOnline) return;
+    if (!canLink || !gatewayOnline) return;
     setStartError(null);
     setPollFailures(0);
     try {
-      const res = await linkMutation.mutateAsync({ id: sender.id, body: { method: 'qr' } });
+      const res = await start({ method: 'qr' });
       setLatestSender(res);
       setStartedQr(true);
-    } catch {
-      setStartError('Could not start linking. Try again.');
+    } catch (err) {
+      setStartError(startFailureText(err));
     }
   }
 
   async function requestCode() {
-    if (!sender || !gatewayOnline) return;
+    if (!canLink || !gatewayOnline) return;
     const digits = phone.replace(/\s+/g, '');
     if (!/^\d{10,15}$/.test(digits)) {
       setPhoneError('Enter the number with country code, digits only, for example 919847012345.');
@@ -125,14 +166,11 @@ export function LinkSenderDialog({
     setStartError(null);
     setPollFailures(0);
     try {
-      const res = await linkMutation.mutateAsync({
-        id: sender.id,
-        body: { method: 'code', phone: digits },
-      });
+      const res = await start({ method: 'code', phone: digits });
       setLatestSender(res);
       setStartedCode(true);
-    } catch {
-      setStartError('Could not start linking. Try again.');
+    } catch (err) {
+      setStartError(startFailureText(err));
     }
   }
 
@@ -234,7 +272,7 @@ export function LinkSenderDialog({
             />
             <Button
               variant="primary"
-              loading={linkMutation.isPending}
+              loading={linking}
               onClick={() => void requestCode()}
             >
               Get code
@@ -273,7 +311,7 @@ export function LinkSenderDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="md"
-      title={sender ? `Link ${sender.label}` : 'Link WhatsApp number'}
+      title={branchMode ? 'Connect WhatsApp' : sender ? `Link ${sender.label}` : 'Link WhatsApp number'}
       footer={
         <Button variant="secondary" onClick={() => onOpenChange(false)}>
           {current?.status === 'connected' ? 'Done' : 'Close'}

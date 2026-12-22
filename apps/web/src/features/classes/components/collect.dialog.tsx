@@ -90,13 +90,14 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
       );
       onOpenChange(false);
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.code === 'FORBIDDEN') {
+        setRuleError('You are not allowed to do this. Ask the office.');
+      } else if (err instanceof ApiError) {
         const balanceText = formatINR(student.balance_paise);
         handleApiError(err, {
           ruleMessages: {
             AMOUNT_EXCEEDS_BALANCE: `The amount is more than the balance of ${balanceText}. Enter ${balanceText} or less.`,
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
-            FORBIDDEN: 'This student is not assigned to you.',
           },
           onRuleError: (msg) => setRuleError(msg),
           onFieldErrors: (fields) => setFieldError(fields.amount_paise ?? Object.values(fields)[0]),

@@ -1,6 +1,6 @@
 import { installMockApi } from '@pulikkal/mock-api';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { createAppQueryClient } from '../../../app/providers';
@@ -44,7 +44,9 @@ describe('LearnersPassedDialog (F11-S07)', () => {
     const postCall = fetchSpy.mock.calls.find(([u]) => String(u).includes('/learners-passed'));
     expect(postCall).toBeTruthy();
     expect(JSON.parse(String(postCall![1]?.body)).student_ids).toEqual([1, 8]);
-    await waitFor(() => expect(screen.getByText(/invite links queued/i)).toBeInTheDocument());
+    // D-100: the placed students are sent the link of their group by themselves.
+    expect(screen.getByText(/Each is sent the link of their group by itself/i)).toBeInTheDocument();
+    expect(JSON.parse(String(postCall![1]?.body))).not.toHaveProperty('send_invites');
     fetchSpy.mockRestore();
   });
 });

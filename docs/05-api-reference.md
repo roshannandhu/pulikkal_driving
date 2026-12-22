@@ -133,7 +133,7 @@ type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'openi
 type Group = { id: number; name: string; gender: 'male' | 'female'; start_date: string; end_date: string;
                wa_status: 'pending' | 'creating' | 'ready' | 'failed' | 'manual'; invite_link: string | null;
                wa_error: string | null; archived: boolean; member_count: number; invited_count: number;
-               waiting_count: number }             // members still "To add" (BR-GRP-04)
+               waiting_count: number }             // members who need a person: not added, no link sent (BR-GRP-04)
 type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual'; added_at: string;
                      added_by_name: string; invite_sent_at: string | null;
                      wa_added_at: string | null }  // null = "To add" (BR-GRP-11)
@@ -324,13 +324,10 @@ The response lists every sender in the central database, including ones the gate
 |---|---|---|---|---|---|
 | EP-STU-05 | `POST /api/students/:id/archive` | SA ST | `{ reason }` | `{ student }` | BR-STU-10 |
 | EP-STU-06 | `POST /api/students/:id/restore` | SA ST | — | `{ student }` | BR-STU-10 |
-| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" \| "no_licence" }[] }` | BR-STU-11, BR-GRP-03, BR-GRP-04. Nothing is queued (D-096) |
+| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" \| "no_licence" }[] }` | BR-STU-11, BR-GRP-03, BR-GRP-04. Each placed student is sent the link of their group by itself, or waits until the group is ready (D-100) |
 | EP-STU-08 | `POST /api/students/test-date` · Idem | SA ST | `{ student_ids: number[] (1 to 200), test_date: string \| null, confirm? }` | `{ updated: number, skipped: { student: StudentRef, reason: string }[] }` | BR-STU-12 |
 | EP-STU-09 | `POST /api/students/bulk/validate` | SA ST | `{ category, opening: boolean, rows: ImportRow[] (max 200 per call) }` | `{ rows: { row_no, status: "valid"\|"warning"\|"duplicate"\|"invalid", messages: string[], normalised: ImportRow }[], summary: { valid, warning, duplicate, invalid } }` | BR-IMP-03..05. The time estimate for the welcome messages (BR-IMP-08) comes from EP-WA-12 |
 | EP-STU-10 | `POST /api/students/bulk/commit` | SA ST | `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows: ImportRow[] (max 50 per call) }` | `{ imported: number, skipped: { row_no, reason }[], queued: number }` | BR-IMP-06..09. Safe to repeat for the same `import_uid` and rows |
-| EP-STU-11 | `GET /api/students/:id/documents` | SA ST | — | `{ items: { id, kind, file_name, mime, size_bytes, key, created_at, created_by_name }[] }` | |
-| EP-STU-12 | `POST /api/students/:id/documents` | SA ST | `{ kind, key, file_name }` (`key` from EP-FILE-01) | the document | A repeat after a lost answer may add a second document row, which SA or ST delete with EP-STU-13; this endpoint is not Idem (D-086). |
-| EP-STU-13 | `DELETE /api/students/:id/documents/:docId` | SA ST | — | 204 | Sets `deleted_at`; the file stays in storage |
 | EP-STU-14 | `GET /api/students/:id/history` | SA ST | `?cursor=` | list of `AuditEntry` | Rows with this `student_id` |
 | EP-STU-15 | `GET /api/students/:id/messages` | SA ST | `?cursor=` | list of `OutboxItem` | |
 | EP-STU-16 | `GET /api/students/past/folders` | SA ST | — | `{ items: { instructor: Ref \| null, count: number }[], total: number }` | BR-STU-16. Past students that are not archived, counted by instructor; `instructor: null` is the folder of students without one. The students of a folder come from EP-STU-01 with `past=yes` and `instructor_id` |
@@ -391,10 +388,10 @@ All **Roles** SA ST.
 | ID | Method and path | Body / query | 200 | Rules |
 |---|---|---|---|---|
 | EP-GRP-01 | `GET /api/groups` | `?archived=yes\|no (default no)` | `{ items: Group[], unplaced: number }` | Newest period first |
-| EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-50 |
+| EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date, male_invite_link?, female_invite_link? }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-50, BR-WA-53 (D-100). A link makes that group `manual` at once; a group without one is created. A link must start with `https://chat.whatsapp.com/` |
 | EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | |
-| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual`; nothing is queued (D-096). `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
-| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add; nothing is queued (D-096) |
+| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group, links_queued: number }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual` and queues the link for the members who have none and are not added (BR-GRP-04, D-100); `links_queued` is their number, 0 otherwise. `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
+| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add and are sent the link by themselves when the group has one (D-100) |
 | EP-GRP-06 | `DELETE /api/groups/:id/members/:studentId` | — | 204 | BR-GRP-05 |
 | EP-GRP-07 | `POST /api/groups/:id/wa-group` | — | `{ group }` | BR-GRP-02. Queues a new `create_group` job. `WA_NO_SENDER` |
 | EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids: number[] (1 to 200), dry_run: boolean }` | `Queued` | BR-GRP-06, BR-WA-46 ("Send link", D-096). Only the members named; one who was sent a link today is skipped (`already_today`). `GROUP_NOT_READY` |
@@ -491,12 +488,12 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 | ID | Method and path | Roles | Body / query | 200 | Notes |
 |---|---|---|---|---|---|
-| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`document` \| `bill` \| `payment_qr`) | `{ key, mime, size_bytes }` | Max 5 MB, which is exactly 5 × 1024 × 1024 = 5,242,880 bytes (shown on the screens as "5 MB"; D-086). Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`; `payment_qr` takes pictures only (BR-FEE-16). Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. Not Idem (D-086): a repeat may store a second file that no row uses. `FILE_TOO_LARGE` `FILE_TYPE` |
+| EP-FILE-01 | `POST /api/files` | SA ST | `multipart/form-data`: `file`, `purpose` (`bill` \| `payment_qr`) | `{ key, mime, size_bytes }` | Max 5 MB, which is exactly 5 × 1024 × 1024 = 5,242,880 bytes (shown on the screens as "5 MB"; D-086). Types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`; `payment_qr` takes pictures only (BR-FEE-16). Key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>` in the branch bucket. Not Idem (D-086): a repeat may store a second file that no row uses. `FILE_TOO_LARGE` `FILE_TYPE` |
 | EP-FILE-02 | `GET /api/files/*key` | SA ST | — | the file, `Cache-Control: private, max-age=300` | Served only from the resolved branch's bucket. `NOT_FOUND` |
 | EP-AUD-01 | `GET /api/audit` | SA | `from, to, action, entity, actor_id, q` | list of `AuditEntry` | The branch's full audit log |
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 19 students, 3 classes, 12 payments, 9 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **117 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14).
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 16 students, 3 classes, 12 payments, 9 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **114 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

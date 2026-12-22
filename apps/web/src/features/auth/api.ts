@@ -20,6 +20,14 @@ export function useMe() {
   });
 }
 
+/**
+ * The signed-in instructor's five switches (BR-STU-18, D-093) from EP-AUTH-04; null for every other
+ * role and while the session loads. A control that is off is not drawn (docs/09 SCR-MY-STUDENTS).
+ */
+export function useInstructorPermissions() {
+  return useMe().data?.instructor ?? null;
+}
+
 export function usePublicBranch(slug: string | null | undefined) {
   return useQuery({
     queryKey: queryKeys.publicBranch(slug ?? ''),

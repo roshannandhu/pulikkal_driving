@@ -167,8 +167,9 @@ export function SettingsPage() {
       {
         code: '',
         label: '',
-        fee_licence_only_paise: 0,
+        fee_learning_licence_paise: 0,
         fee_learning_paise: 0,
+        fee_licence_only_paise: 0,
         extra_class_fee_paise: 0,
         active: true,
       },
@@ -331,7 +332,7 @@ export function SettingsPage() {
       {/* 2. Class defaults */}
       <Card>
         <CardHeader>
-          <CardTitle as="h2">Classes for new Learning students</CardTitle>
+          <CardTitle as="h2">Classes for new students who take classes</CardTitle>
         </CardHeader>
         <CardBody className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -400,8 +401,9 @@ export function SettingsPage() {
         </CardHeader>
         <CardBody className="space-y-4">
           <p className="text-[13px] text-text-muted">
-            0 means Learning is not offered for this class. Extra class fee is for one extra class
-            of a Learning student. Rows are never deleted, only switched off.
+            The three fees are the standard fees of a new student (a discount is given on the student).
+            0 means that type is not offered for this class. Extra class fee is for one extra class
+            of a student who takes classes. Rows are never deleted, only switched off.
           </p>
 
           {classesError && (
@@ -435,10 +437,10 @@ export function SettingsPage() {
                       onChange={(e) => updateClassRow(idx, { label: e.target.value })}
                     />
                     <MoneyField
-                      label="Licence Only fee"
-                      value={row.fee_licence_only_paise}
+                      label="Learning + Licence fee"
+                      value={row.fee_learning_licence_paise}
                       disabled={!canEditClasses}
-                      onChange={(p) => updateClassRow(idx, { fee_licence_only_paise: p ?? 0 })}
+                      onChange={(p) => updateClassRow(idx, { fee_learning_licence_paise: p ?? 0 })}
                     />
                     <MoneyField
                       label="Learning fee"
@@ -447,8 +449,14 @@ export function SettingsPage() {
                       onChange={(p) => updateClassRow(idx, { fee_learning_paise: p ?? 0 })}
                     />
                     <MoneyField
+                      label="Licence Only fee"
+                      value={row.fee_licence_only_paise}
+                      disabled={!canEditClasses}
+                      onChange={(p) => updateClassRow(idx, { fee_licence_only_paise: p ?? 0 })}
+                    />
+                    <MoneyField
                       label="Extra class fee"
-                      help="For one extra class of a Learning student"
+                      help="For one extra class of a student who takes classes"
                       value={row.extra_class_fee_paise}
                       disabled={!canEditClasses}
                       onChange={(p) => updateClassRow(idx, { extra_class_fee_paise: p ?? 0 })}
@@ -467,19 +475,21 @@ export function SettingsPage() {
             <div className="min-w-0 max-w-full">
               <table className="w-full table-fixed border-collapse">
                 <colgroup>
+                  <col className="w-[14%]" />
+                  <col className="w-[26%]" />
                   <col className="w-[13%]" />
-                  <col className="w-[21%]" />
-                  <col className="w-[19%]" />
-                  <col className="w-[19%]" />
-                  <col className="w-[19%]" />
-                  <col className="w-[9%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[8%]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left text-[12px] font-bold uppercase tracking-[0.04em] text-text-secondary">
                     <th className="py-2 pr-2">Code</th>
                     <th className="py-2 pr-2">Label</th>
-                    <th className="py-2 pr-2">Licence Only</th>
+                    <th className="py-2 pr-2">Learning + Licence</th>
                     <th className="py-2 pr-2">Learning</th>
+                    <th className="py-2 pr-2">Licence Only</th>
                     <th className="py-2 pr-2">Extra class fee</th>
                     <th className="py-2 text-center">Active</th>
                   </tr>
@@ -511,12 +521,12 @@ export function SettingsPage() {
                         </td>
                         <td className="py-3 pr-2 align-top">
                           <MoneyField
-                            aria-label={`Licence Only fee row ${idx + 1}`}
+                            aria-label={`Learning + Licence fee row ${idx + 1}`}
                             wrapperClassName="w-full min-w-0"
-                            value={row.fee_licence_only_paise}
+                            value={row.fee_learning_licence_paise}
                             disabled={!canEditClasses}
                             onChange={(p) =>
-                              updateClassRow(idx, { fee_licence_only_paise: p ?? 0 })
+                              updateClassRow(idx, { fee_learning_licence_paise: p ?? 0 })
                             }
                           />
                         </td>
@@ -527,6 +537,17 @@ export function SettingsPage() {
                             value={row.fee_learning_paise}
                             disabled={!canEditClasses}
                             onChange={(p) => updateClassRow(idx, { fee_learning_paise: p ?? 0 })}
+                          />
+                        </td>
+                        <td className="py-3 pr-2 align-top">
+                          <MoneyField
+                            aria-label={`Licence Only fee row ${idx + 1}`}
+                            wrapperClassName="w-full min-w-0"
+                            value={row.fee_licence_only_paise}
+                            disabled={!canEditClasses}
+                            onChange={(p) =>
+                              updateClassRow(idx, { fee_licence_only_paise: p ?? 0 })
+                            }
                           />
                         </td>
                         <td className="py-3 pr-2 align-top">

@@ -4,6 +4,7 @@ import type {
   EpWa06Query,
   EpWa10Request,
   EpWa11Request,
+  EpWa13Request,
   WaTemplateKind,
 } from '@pulikkal/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +18,33 @@ export function useWaStatus(slug: string, refetchIntervalMs: number | false = 30
     queryFn: () => api.epWa01(),
     enabled: Boolean(slug),
     refetchInterval: refetchIntervalMs,
+  });
+}
+
+/** EP-WA-14 (D-097): the link state of the branch's number, read while a link dialog is open. */
+export function useBranchLink(
+  slug: string,
+  enabled: boolean,
+  refetchIntervalMs: number | false = 2_000,
+) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).waLink,
+    queryFn: () => api.epWa14(),
+    enabled: Boolean(slug) && enabled,
+    refetchInterval: refetchIntervalMs,
+    retry: false,
+  });
+}
+
+/** EP-WA-13 (D-097): branch staff start linking their own branch's number. */
+export function useStartBranchLink(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: EpWa13Request) => api.epWa13(body),
+    onSuccess: (state) => {
+      queryClient.setQueryData(queryKeys.branch(slug).waLink, state);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).waStatus });
+    },
   });
 }
 

@@ -30,14 +30,12 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
 
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
-  const [sendInvites, setSendInvites] = useState(true);
   const [confirmMismatchOpen, setConfirmMismatchOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setSearch('');
       setSelected(new Set());
-      setSendInvites(true);
       setConfirmMismatchOpen(false);
     }
   }, [open]);
@@ -76,7 +74,6 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
     try {
       const body = {
         student_ids: [...selected],
-        send_invites: sendInvites,
         ...(confirmed ? { confirm: confirmed } : {}),
       };
       const res = await sendWithKey(idemKeys.current, 'addStudents:' + group.id, body, (key) =>
@@ -162,12 +159,6 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
           </div>
 
           <p className="tabular text-[12px] text-text-muted">{selected.size} selected (max 200)</p>
-
-          <Checkbox
-            label="Send the invite link now"
-            checked={sendInvites}
-            onCheckedChange={setSendInvites}
-          />
         </div>
       </Dialog>
 

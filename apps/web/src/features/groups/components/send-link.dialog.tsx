@@ -10,25 +10,32 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { formatEstimateLine, formatSkipReason } from '../../whatsapp/labels';
 import { useSendGroupInvites } from '../api';
 
-export interface SendInvitesDialogProps {
+export interface SendLinkDialogProps {
   slug: string;
   group: Group;
-  studentIds?: number[];
+  /** The students chosen by hand; the link goes to nobody else (BR-GRP-04, D-096). */
+  students: { id: number; name: string }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSent?: () => void;
 }
 
+const NOT_READY_TEXT =
+  'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.';
+
 /**
- * Two-step group invite dialog (docs/09 SCR-GROUP-DETAIL, EP-GRP-08):
- * step 1 dry run showing count, skipped list and estimate; step 2 send with one idempotency key.
+ * "Send link" (docs/09 SCR-GROUP-DETAIL, EP-GRP-08): the group's invite link goes only to the students
+ * staff chose, never automatically. Step 1 is a dry run with the count, the skipped ones and the
+ * estimate; step 2 sends with one idempotency key.
  */
-export function SendInvitesDialog({
+export function SendLinkDialog({
   slug,
   group,
-  studentIds,
+  students,
   open,
   onOpenChange,
-}: SendInvitesDialogProps) {
+  onSent,
+}: SendLinkDialogProps) {
   const isOffline = useIsOffline();
   const sendMutation = useSendGroupInvites(slug);
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -39,6 +46,9 @@ export function SendInvitesDialog({
   const [loadingDryRun, setLoadingDryRun] = useState(false);
   const [showSkipped, setShowSkipped] = useState(false);
 
+  const studentIds = students.map((s) => s.id);
+  const idsKey = studentIds.join(',');
+
   useEffect(() => {
     if (!open) {
       dryRunStartedRef.current = false;
@@ -47,65 +57,50 @@ export function SendInvitesDialog({
       setShowSkipped(false);
       return;
     }
-    if (dryRunStartedRef.current) return;
+    if (dryRunStartedRef.current || studentIds.length === 0) return;
     dryRunStartedRef.current = true;
 
     setLoadingDryRun(true);
     setDryRunError(null);
-    const body = {
-      ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
-      resend: false,
-      dry_run: true,
-    };
+    const body = { student_ids: studentIds, dry_run: true };
     sendWithKey(idemKeys.current, 'dryRun:' + group.id, body, (key) =>
-      sendMutation.mutateAsync({
-        id: group.id,
-        body,
-        idempotencyKey: key,
-      }),
+      sendMutation.mutateAsync({ id: group.id, body, idempotencyKey: key }),
     )
-      .then((res) => {
-        setDryRunResult(res);
-      })
+      .then((res) => setDryRunResult(res))
       .catch((err) => {
-        if (err instanceof ApiError && err.code === 'GROUP_NOT_READY') {
-          setDryRunError(
-            'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
-          );
-        } else {
-          setDryRunError('Could not check invite recipients. Try again.');
-        }
+        setDryRunError(
+          err instanceof ApiError && err.code === 'GROUP_NOT_READY'
+            ? NOT_READY_TEXT
+            : 'Could not check who will get the link. Try again.',
+        );
       })
-      .finally(() => {
-        setLoadingDryRun(false);
-      });
+      .finally(() => setLoadingDryRun(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, group.id]);
+  }, [open, group.id, idsKey]);
 
   async function handleConfirmSend() {
     if (!dryRunResult) return;
     try {
-      const body = {
-        ...(studentIds && studentIds.length > 0 ? { student_ids: studentIds } : {}),
-        resend: false,
-        dry_run: false,
-      };
+      const body = { student_ids: studentIds, dry_run: false };
       const res = await sendWithKey(idemKeys.current, 'send:' + group.id, body, (key) =>
-        sendMutation.mutateAsync({
-          id: group.id,
-          body,
-          idempotencyKey: key,
-        }),
+        sendMutation.mutateAsync({ id: group.id, body, idempotencyKey: key }),
       );
-      toast.success(`${res.queued} invite links queued.`);
+      if (students.length === 1) {
+        toast.success(
+          res.queued > 0
+            ? `Link queued for ${students[0]!.name}.`
+            : `${students[0]!.name} was already sent a link today.`,
+        );
+      } else {
+        toast.success(`${res.queued} ${res.queued === 1 ? 'link' : 'links'} queued.`);
+      }
+      onSent?.();
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'GROUP_NOT_READY') {
-        setDryRunError(
-          'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
-        );
+        setDryRunError(NOT_READY_TEXT);
       } else {
-        toast.error('Could not queue invites. Try again.');
+        toast.error('Could not queue the links. Try again.');
       }
     }
   }
@@ -117,7 +112,7 @@ export function SendInvitesDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
-      title={`Send invites · ${group.name}`}
+      title={`Send link · ${group.name}`}
       footer={
         <>
           <Button
@@ -134,7 +129,7 @@ export function SendInvitesDialog({
             disabled={isOffline || loadingDryRun || !dryRunResult || count === 0}
             onClick={() => void handleConfirmSend()}
           >
-            {`Send ${count} invites`}
+            {`Send ${count} ${count === 1 ? 'link' : 'links'}`}
           </Button>
         </>
       }
@@ -152,7 +147,7 @@ export function SendInvitesDialog({
         ) : dryRunResult ? (
           <>
             <p className="text-[15px] font-semibold text-text">
-              {count} {count === 1 ? 'invite' : 'invites'} will be sent.
+              {count} {count === 1 ? 'link' : 'links'} will be sent.
             </p>
             <p className="text-[13px] text-text-secondary">
               {formatEstimateLine(dryRunResult.estimate)}
@@ -180,7 +175,9 @@ export function SendInvitesDialog({
                           {item.student.name} ({item.student.code})
                         </span>
                         <span className="shrink-0 text-text-muted">
-                          {formatSkipReason(item.reason)}
+                          {item.reason === 'already_today'
+                            ? 'Already sent a link today'
+                            : formatSkipReason(item.reason)}
                         </span>
                       </li>
                     ))}

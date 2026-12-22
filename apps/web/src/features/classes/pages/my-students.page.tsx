@@ -1,7 +1,8 @@
 import { addDays, ApiError, todayIST, type StudentLite } from '@pulikkal/shared';
-import { Search, Users } from 'lucide-react';
+import { Plus, Search, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
+import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Input } from '../../../components/ui/Input';
@@ -11,8 +12,10 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { useInstructorPermissions } from '../../auth/api';
 import { useSettings } from '../../settings/api';
 import { useMarkClass, useMyStudents } from '../api';
+import { AddStudentDialog } from '../components/add-student.dialog';
 import { CollectDialog } from '../components/collect.dialog';
 import { ExtraClassDialog } from '../components/extra-class.dialog';
 import { MyStudentCard } from '../components/MyStudentCard';
@@ -26,6 +29,8 @@ import { ReduceClassDialog } from '../components/reduce-class.dialog';
 export function useInstructorClassActions(slug: string) {
   const isOffline = useIsOffline();
   const markMutation = useMarkClass(slug);
+  // The five switches of BR-STU-18 (D-093): a control that is off is not drawn at all.
+  const permissions = useInstructorPermissions();
   const [dateChoice, setDateChoice] = useState<'today' | 'yesterday'>('today');
   const [busyStudentId, setBusyStudentId] = useState<number | null>(null);
   const [directionMap, setDirectionMap] = useState<Record<number, 'up' | 'down'>>({});
@@ -116,6 +121,9 @@ export function useInstructorClassActions(slug: string) {
 
   return {
     isOffline,
+    canCollect: permissions?.collect_fees ?? false,
+    canAddExtraClasses: permissions?.add_extra_classes ?? false,
+    addStudentTypes: permissions?.add_students ?? [],
     keys: idemKeys.current,
     dateChoice,
     setDateChoice,
@@ -147,6 +155,7 @@ export function MyStudentsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [drawerStudentId, setDrawerStudentId] = useState<number | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   const studentsQuery = useMyStudents(slug, search.trim() || undefined);
   const settingsQuery = useSettings(slug);
@@ -188,15 +197,27 @@ export function MyStudentsPage() {
         <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
           My students
         </h1>
-        <SegmentedControl
-          aria-label="Class date"
-          value={actions.dateChoice}
-          onChange={(v) => actions.setDateChoice(v as 'today' | 'yesterday')}
-          options={[
-            { value: 'today', label: 'Today' },
-            { value: 'yesterday', label: 'Yesterday' },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            aria-label="Class date"
+            value={actions.dateChoice}
+            onChange={(v) => actions.setDateChoice(v as 'today' | 'yesterday')}
+            options={[
+              { value: 'today', label: 'Today' },
+              { value: 'yesterday', label: 'Yesterday' },
+            ]}
+          />
+          {actions.addStudentTypes.length > 0 && (
+            <Button
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              disabled={actions.isOffline}
+              onClick={() => setAddOpen(true)}
+            >
+              Add student
+            </Button>
+          )}
+        </div>
       </div>
 
       <Input
@@ -247,7 +268,9 @@ export function MyStudentsPage() {
               licenceClasses={settingsQuery.data?.licence_classes}
               onPlusOne={(s) => void actions.runPlusOne(s)}
               onReduce={(s) => actions.setReduceStudent(s)}
-              onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+              onAddExtraClass={
+                actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
+              }
               onOpenDrawer={(s) => setDrawerStudentId(s.id)}
               onCourseCompleteToast={actions.handleCourseCompleteToast}
             />
@@ -326,9 +349,24 @@ export function MyStudentsPage() {
         onOpenChange={handleDrawerOpenChange}
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
-        onCollect={(s) => actions.setCollectStudent(s)}
-        onAddExtraClass={(s) => actions.setExtraClassStudent(s)}
+        keys={actions.keys}
+        onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
+        onAddExtraClass={
+          actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
+        }
       />
+
+      {actions.addStudentTypes.length > 0 && (
+        <AddStudentDialog
+          slug={slug}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          options={(settingsQuery.data?.enrol_options ?? []).filter((o) =>
+            actions.addStudentTypes.includes(o.category),
+          )}
+          keys={actions.keys}
+        />
+      )}
     </div>
   );
 }

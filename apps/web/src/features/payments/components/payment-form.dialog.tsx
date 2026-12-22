@@ -8,6 +8,7 @@ import {
   type Method,
   type RecordPaymentResponse,
   type Student,
+  studentMarkVariant,
 } from '@pulikkal/shared';
 import { Printer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -255,10 +256,7 @@ export function PaymentFormDialog({
         <>
           <div className="rounded-md border border-border bg-subtle p-4">
             <div className="mb-3 flex items-center gap-2">
-              <LPlate
-                size={16}
-                variant={student.category === 'licence_only' ? 'licence' : 'learning'}
-              />
+              <LPlate size={16} variant={studentMarkVariant(student.category)} />
               <span className="truncate text-[15px] font-bold text-text">{student.name}</span>
               <span className="tabular text-[12px] text-text-muted">{student.code}</span>
             </div>

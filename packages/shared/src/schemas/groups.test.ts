@@ -125,11 +125,12 @@ describe('group schemas', () => {
     expect(epGrp04RequestSchema.safeParse({}).success).toBe(true);
     expect(epGrp04RequestSchema.safeParse({ start_date: '2026-13-40' }).success).toBe(false);
     expect(epGrp04RequestSchema.safeParse({ extra: true }).success).toBe(false);
-    expect(epGrp04ResponseSchema.safeParse({ group }).success).toBe(true);
-    expect(epGrp04ResponseSchema.safeParse({ group, extra: true }).success).toBe(false);
+    expect(epGrp04ResponseSchema.safeParse({ group, links_queued: 2 }).success).toBe(true);
+    expect(epGrp04ResponseSchema.safeParse({ group }).success).toBe(false);
+    expect(epGrp04ResponseSchema.safeParse({ group, links_queued: 0, extra: true }).success).toBe(false);
   });
 
-  it('validates EP-GRP-05 and refuses 201 student IDs; nothing is queued (D-096)', () => {
+  it('validates EP-GRP-05 and refuses 201 student IDs', () => {
     const ids = Array.from({ length: 200 }, (_, i) => i + 1);
     expect(epGrp05RequestSchema.safeParse({ student_ids: ids }).success).toBe(true);
     expect(

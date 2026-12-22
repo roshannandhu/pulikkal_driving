@@ -89,8 +89,6 @@ import {
   learnersPassedResponseSchema,
   searchResponseSchema,
   studentDetailResponseSchema,
-  studentDocumentSchema,
-  studentDocumentsListResponseSchema,
   studentHistoryListResponseSchema,
   studentMessagesListResponseSchema,
   studentStaffResponseSchema,
@@ -137,7 +135,6 @@ import type {
   ClientKind,
   ConfirmItem,
   CreateStaffRequest,
-  CreateStudentDocumentRequest,
   CreateStudentRequest,
   CreateStudentResponse,
   DuesListResponse,
@@ -262,8 +259,6 @@ import type {
   StaffListResponse,
   StaffQuery,
   StudentDetailResponse,
-  StudentDocument,
-  StudentDocumentsListResponse,
   StudentHistoryListResponse,
   StudentMessagesListResponse,
   StudentsListResponse,
@@ -834,38 +829,6 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/students/bulk/commit',
         body,
         schema: bulkCommitResponseSchema,
-        requestOptions,
-      });
-    },
-    epStu11(
-      id: number,
-      requestOptions?: RequestOptions,
-    ): Promise<StudentDocumentsListResponse> {
-      return request({
-        method: 'GET',
-        path: `/api/students/${id}/documents`,
-        schema: studentDocumentsListResponseSchema,
-        requestOptions,
-      });
-    },
-    epStu12(
-      id: number,
-      body: CreateStudentDocumentRequest,
-      requestOptions?: RequestOptions,
-    ): Promise<StudentDocument> {
-      return request({
-        method: 'POST',
-        path: `/api/students/${id}/documents`,
-        body,
-        schema: studentDocumentSchema,
-        requestOptions,
-      });
-    },
-    epStu13(id: number, docId: number, requestOptions?: RequestOptions): Promise<void> {
-      return request({
-        method: 'DELETE',
-        path: `/api/students/${id}/documents/${docId}`,
-        allowNoContent: true,
         requestOptions,
       });
     },

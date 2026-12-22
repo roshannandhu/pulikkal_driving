@@ -166,10 +166,8 @@ import type {
   bulkValidateResponseSchema,
   classProgressSchema,
   classStatusSchema,
-  createStudentDocumentRequestSchema,
   createStudentRequestSchema,
   createStudentResponseSchema,
-  documentKindSchema,
   duplicatePhoneConfirmItemSchema,
   estimateSchema,
   importRowSchema,
@@ -186,8 +184,6 @@ import type {
   skipReasonSchema,
   studentCategorySchema,
   studentDetailResponseSchema,
-  studentDocumentSchema,
-  studentDocumentsListResponseSchema,
   studentGenderSchema,
   studentHistoryListResponseSchema,
   studentMessagesListResponseSchema,
@@ -273,7 +269,6 @@ export type StudentStatus = z.infer<typeof studentStatusSchema>;
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 export type ClassStatus = z.infer<typeof classStatusSchema>;
 export type MessageResult = z.infer<typeof messageResultSchema>;
-export type DocumentKind = z.infer<typeof documentKindSchema>;
 export type SkipReason = z.infer<typeof skipReasonSchema>;
 export type StudentMoney = z.infer<typeof studentMoneySchema>;
 export type ClassProgress = z.infer<typeof classProgressSchema>;
@@ -306,9 +301,6 @@ export type BulkValidateRequest = z.infer<typeof bulkValidateRequestSchema>;
 export type BulkValidateResponse = z.infer<typeof bulkValidateResponseSchema>;
 export type BulkCommitRequest = z.infer<typeof bulkCommitRequestSchema>;
 export type BulkCommitResponse = z.infer<typeof bulkCommitResponseSchema>;
-export type StudentDocument = z.infer<typeof studentDocumentSchema>;
-export type StudentDocumentsListResponse = z.infer<typeof studentDocumentsListResponseSchema>;
-export type CreateStudentDocumentRequest = z.infer<typeof createStudentDocumentRequestSchema>;
 export type StudentHistoryListResponse = z.infer<typeof studentHistoryListResponseSchema>;
 export type StudentMessagesListResponse = z.infer<typeof studentMessagesListResponseSchema>;
 

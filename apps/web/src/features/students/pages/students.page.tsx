@@ -6,8 +6,20 @@ import {
   type StudentRow,
   type StudentStage,
   type StudentsQuery,
+  categoryHasLicence,
+  STUDENT_CATEGORIES,
+  studentCategoryLabel,
+  studentMarkVariant,
 } from '@pulikkal/shared';
-import { BellOff, IndianRupee, Plus, TriangleAlert, UploadCloud, Users } from 'lucide-react';
+import {
+  Archive,
+  BellOff,
+  IndianRupee,
+  Plus,
+  TriangleAlert,
+  UploadCloud,
+  Users,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
@@ -29,6 +41,7 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
@@ -77,13 +90,14 @@ export function StudentsPage() {
   const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
 
   const filters = useMemo<Omit<StudentsQuery, 'cursor'>>(() => {
     const q: Omit<StudentsQuery, 'cursor'> = {};
     const search = searchParams.get('q');
     if (search) q.q = search;
     const cat = searchParams.get('category');
-    if (cat === 'licence_only' || cat === 'learning') q.category = cat;
+    if (cat === 'learning_licence' || cat === 'learning' || cat === 'licence_only') q.category = cat;
     const payment = searchParams.get('payment');
     if (payment === 'due' || payment === 'paid' || payment === 'pending' || payment === 'partial') {
       q.payment = payment;
@@ -213,10 +227,7 @@ export function StudentsPage() {
           <Avatar name={row.name} size={32} className="shrink-0 md:hidden 2xl:inline-flex" />
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1">
-              <LPlate
-                size={16}
-                variant={row.category === 'licence_only' ? 'licence' : 'learning'}
-              />
+              <LPlate size={16} variant={studentMarkVariant(row.category)} />
               <span className="truncate text-[13px] font-semibold text-text">{row.name}</span>
               {row.status === 'archived' && (
                 <Badge tone={STUDENT_FLAG_BADGE.archived.tone}>
@@ -233,6 +244,7 @@ export function StudentsPage() {
       id: 'whatsapp',
       header: 'WhatsApp',
       cardRole: 'subtitle',
+      hideBelow: 'xl',
       cell: (row) => (
         <div className="flex items-center gap-1">
           <span className="tabular whitespace-nowrap text-[12px] text-text">
@@ -272,7 +284,8 @@ export function StudentsPage() {
             <span className="text-[12px] font-medium leading-[1.25] text-text">
               {licenceClassLabel(row.licence_class, licenceClasses)}
             </span>
-            <Badge tone={sb.tone}>{sb.label}</Badge>
+            {/* A Learning student has no licence stages (D-090). */}
+            {categoryHasLicence(row.category) && <Badge tone={sb.tone}>{sb.label}</Badge>}
           </div>
         );
       },
@@ -281,6 +294,7 @@ export function StudentsPage() {
       id: 'progress',
       header: 'Progress',
       cardRole: 'meta',
+      hideBelow: '2xl',
       cell: (row) =>
         row.classes ? (
           <div className="flex flex-col items-center gap-0.5 md:w-fit">
@@ -302,9 +316,16 @@ export function StudentsPage() {
       id: 'test_date',
       header: 'Test date',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[12px] text-text">
-          {row.test_date ? formatDate(row.test_date) : '—'}
+          {isPhone
+            ? row.test_date
+              ? `Test ${formatDate(row.test_date)}`
+              : 'No test date'
+            : row.test_date
+              ? formatDate(row.test_date)
+              : '—'}
         </span>
       ),
     },
@@ -470,15 +491,25 @@ export function StudentsPage() {
     </div>
   );
 
-  const categoryControl = (
+  // D-090: three types, Learning + Licence first. Four choices do not fit a phone, so it is a select there.
+  const categoryControl = isPhone ? (
+    <Select
+      label="Type"
+      value={filters.category ?? ''}
+      onChange={(v) => updateFilter('category', v as StudentCategory | '')}
+      options={[
+        { value: '', label: 'All types' },
+        ...STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) })),
+      ]}
+    />
+  ) : (
     <SegmentedControl
-      aria-label="Category"
+      aria-label="Type"
       value={filters.category ?? 'all'}
       onChange={(v) => updateFilter('category', v === 'all' ? '' : (v as StudentCategory))}
       options={[
         { value: 'all', label: 'All' },
-        { value: 'licence_only', label: 'Licence Only' },
-        { value: 'learning', label: 'Learning' },
+        ...STUDENT_CATEGORIES.map((c) => ({ value: c, label: studentCategoryLabel(c) })),
       ]}
     />
   );
@@ -497,6 +528,13 @@ export function StudentsPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            icon={<Archive className="h-4 w-4" />}
+            onClick={() => navigate(`/b/${slug}/past-students`)}
+          >
+            Past students
+          </Button>
           <Button
             variant="secondary"
             icon={<UploadCloud className="h-4 w-4" />}

@@ -24,6 +24,15 @@ export interface DataTableColumn<T> {
   width?: string;
   sortable?: boolean;
   cardRole: DataTableCardRole;
+  /** Table only: the column is left out below this width so the actions stay in view (phone cards are not affected). */
+  hideBelow?: 'lg' | 'xl' | '2xl';
+}
+
+function hideBelowClass(col: { hideBelow?: 'lg' | 'xl' | '2xl' }): string | undefined {
+  if (col.hideBelow === '2xl') return 'hidden 2xl:table-cell';
+  if (col.hideBelow === 'xl') return 'hidden xl:table-cell';
+  if (col.hideBelow === 'lg') return 'hidden lg:table-cell';
+  return undefined;
 }
 
 export interface DataTableRowAction {
@@ -238,7 +247,7 @@ export function DataTable<T>({
     const actionCols = columns.filter((c) => c.cardRole === 'actions');
 
     return (
-      <div className={cn(selectedCount > 0 && 'pb-20', className)}>
+      <div className={cn(selectedCount > 0 && 'pb-56', className)}>
         {hasSelection && rows.length > 0 && (
           <div className="mb-2 flex items-center justify-between px-1">
             <Checkbox
@@ -293,7 +302,7 @@ export function DataTable<T>({
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
-                      <div className="min-w-[175px] flex-1">
+                      <div className="min-w-[120px] flex-1">
                         {titleCols.map((c) => (
                           <div
                             key={c.id}
@@ -404,6 +413,7 @@ export function DataTable<T>({
                       col.align === 'right' && 'text-right',
                       col.align === 'center' && 'text-center',
                       isStickyFirst && 'sticky left-0 z-30 bg-subtle',
+                      hideBelowClass(col),
                     )}
                   >
                     {col.sortable && onSortChange ? (
@@ -490,6 +500,7 @@ export function DataTable<T>({
                           col.align === 'right' && 'tabular text-right',
                           col.align === 'center' && 'text-center',
                           isStickyFirst && 'sticky left-0 z-10 bg-inherit font-medium',
+                          hideBelowClass(col),
                         )}
                       >
                         {col.cell(row)}

@@ -3,6 +3,7 @@ import type {
   EpGrp04Request,
   EpGrp05Request,
   EpGrp08Request,
+  EpGrp09Request,
 } from '@pulikkal/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
@@ -98,5 +99,14 @@ export function useSendGroupInvites(slug: string) {
         invalidateGroups(queryClient, slug);
       }
     },
+  });
+}
+
+/** BR-GRP-11, D-096: staff say who is in the WhatsApp group now (or not). */
+export function useMarkGroupMembersAdded(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: EpGrp09Request }) => api.epGrp09(vars.id, vars.body),
+    onSuccess: () => invalidateGroups(queryClient, slug),
   });
 }

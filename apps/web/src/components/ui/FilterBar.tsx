@@ -17,6 +17,8 @@ export interface FilterBarProps {
   filters?: ReactNode;
   /** Controls kept visible on phones alongside the search field (e.g. category control). */
   pinnedControls?: ReactNode;
+  /** Classes for the search field on desktop and tablet (it is at most 300 px wide unless this says otherwise). */
+  searchClassName?: string;
   /** Debounce delay in ms before calling onSearchChange (defaults to 300 ms per docs/07 §5.4). */
   debounceMs?: number;
   className?: string;
@@ -34,6 +36,7 @@ export function FilterBar({
   onClearAll,
   filters,
   pinnedControls,
+  searchClassName,
   debounceMs = 300,
   className,
 }: FilterBarProps) {
@@ -155,7 +158,7 @@ export function FilterBar({
         className,
       )}
     >
-      <div className="min-w-[210px] flex-1 md:max-w-[300px]">
+      <div className={cn('min-w-[210px] flex-1 md:max-w-[300px]', searchClassName)}>
         <Input
           aria-label={searchPlaceholder}
           placeholder={searchPlaceholder}

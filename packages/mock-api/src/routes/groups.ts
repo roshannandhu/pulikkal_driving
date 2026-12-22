@@ -26,8 +26,10 @@ import {
 } from '@pulikkal/shared';
 import {
   addGroupMember,
+  branchHasConnectedSender,
   hydrateStudent,
   queueGroupInvites,
+  queueWaitingInvites,
   resolveGroupView,
   toGroupMember,
 } from '../derive';
@@ -94,14 +96,14 @@ export const groupRoutes: RouteEntry[] = [
     branchScoped: true,
     query: epGrp01QuerySchema,
     response: epGrp01ResponseSchema,
-    run({ query, branch, now }) {
+    run({ query, branch, store, now }) {
       const b = branch!;
       const q = query as EpGrp01Query;
       const showArchived = q.archived === 'yes';
       const items = b.groups
         .filter((g) => showArchived || !g.archived)
         .sort((a, c) => c.start_date.localeCompare(a.start_date) || a.id - c.id)
-        .map((g) => resolveGroupView(b, g, now));
+        .map((g) => resolveGroupView(b, g, now, store));
       const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
       // BR-GRP-03, BR-STU-15: a past student has no need of a group any more.
       const unplaced = b.students.filter(
@@ -121,13 +123,15 @@ export const groupRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epGrp02RequestSchema,
     response: epGrp02ResponseSchema,
-    run({ body, branch, user, now, client }) {
+    run({ body, branch, store, user, now, client }) {
       const b = branch!;
       const req = body as EpGrp02Request;
       const pattern = b.settings.groups.name_pattern;
       const shortName = b.settings.profile.short_name;
       const actorName = user?.name ?? 'System';
       const createdAt = now.toISOString();
+      // BR-GRP-01: a group to be created is `creating` when the branch has a connected sender, else `pending`.
+      const toCreate = branchHasConnectedSender(b, store) ? 'creating' : 'pending';
 
       const male: StoredGroup = {
         id: b.nextGroupId++,
@@ -135,8 +139,9 @@ export const groupRoutes: RouteEntry[] = [
         gender: 'male',
         start_date: req.start_date,
         end_date: req.end_date,
-        wa_status: 'creating',
-        invite_link: null,
+        // D-100: a pasted link makes the group `manual` at once; otherwise the software creates it.
+        wa_status: req.male_invite_link ? 'manual' : toCreate,
+        invite_link: req.male_invite_link ?? null,
         wa_error: null,
         archived: false,
         created_at: createdAt,
@@ -147,8 +152,8 @@ export const groupRoutes: RouteEntry[] = [
         gender: 'female',
         start_date: req.start_date,
         end_date: req.end_date,
-        wa_status: 'creating',
-        invite_link: null,
+        wa_status: req.female_invite_link ? 'manual' : toCreate,
+        invite_link: req.female_invite_link ?? null,
         wa_error: null,
         archived: false,
         created_at: createdAt,
@@ -167,7 +172,7 @@ export const groupRoutes: RouteEntry[] = [
         const passedOn = student.learners_passed_on;
         if (passedOn < req.start_date || passedOn > req.end_date) continue;
         const target = student.gender === 'male' ? male : female;
-        addGroupMember(b, target.id, student.id, 'learners_passed', now, actorName);
+        addGroupMember(b, store, target.id, student.id, 'learners_passed', now, actorName);
         memberIds.add(student.id);
         placed += 1;
       }
@@ -183,7 +188,7 @@ export const groupRoutes: RouteEntry[] = [
       });
 
       return {
-        groups: [resolveGroupView(b, male, now), resolveGroupView(b, female, now)],
+        groups: [resolveGroupView(b, male, now, store), resolveGroupView(b, female, now, store)],
         placed,
       };
     },
@@ -194,15 +199,16 @@ export const groupRoutes: RouteEntry[] = [
     path: '/api/groups/:id',
     branchScoped: true,
     response: epGrp03ResponseSchema,
-    run({ params, branch, now }) {
+    run({ params, branch, store, now }) {
       const b = branch!;
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const view = resolveGroupView(b, group, now, store);
       const members = b.groupMembers
         .filter((m) => m.group_id === group.id)
         .sort((a, c) => a.id - c.id)
         .map((m) => toGroupMember(b, m))
         .filter((m): m is GroupMember => m !== null);
-      return { group: resolveGroupView(b, group, now), members };
+      return { group: view, members };
     },
   },
   {
@@ -212,11 +218,12 @@ export const groupRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epGrp04RequestSchema,
     response: epGrp04ResponseSchema,
-    run({ params, body, branch, user, now, client }) {
+    run({ params, body, branch, store, user, now, client }) {
       const b = branch!;
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
       const req = body as EpGrp04Request;
       const before: Record<string, unknown> = {};
+      let linksQueued = 0;
       const after: Record<string, unknown> = {};
 
       if (req.name !== undefined) {
@@ -247,7 +254,9 @@ export const groupRoutes: RouteEntry[] = [
           group.wa_status = 'manual';
           group.wa_error = null;
           after.wa_status = 'manual';
-          // D-096: pasting a link queues nothing; staff send it to the members they choose.
+          // BR-GRP-04, D-100: the members who have no link and are not added are sent this one now.
+          linksQueued = queueWaitingInvites(b, store, group, user?.name ?? null);
+          after.links_queued = linksQueued;
         }
       }
 
@@ -262,7 +271,7 @@ export const groupRoutes: RouteEntry[] = [
         client,
       });
 
-      return { group: resolveGroupView(b, group, now) };
+      return { group: resolveGroupView(b, group, now, store), links_queued: linksQueued };
     },
   },
   {
@@ -272,7 +281,7 @@ export const groupRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epGrp05RequestSchema,
     response: epGrp05ResponseSchema,
-    run({ params, body, branch, user, now, client }) {
+    run({ params, body, branch, store, user, now, client }) {
       const b = branch!;
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
       const req = body as EpGrp05Request;
@@ -288,15 +297,15 @@ export const groupRoutes: RouteEntry[] = [
         if (existing) {
           // A moved member is "To add" again in the new group (BR-GRP-05).
           b.groupMembers = b.groupMembers.filter((m) => m !== existing);
-          addGroupMember(b, group.id, studentId, 'manual', now, actorName);
+          addGroupMember(b, store, group.id, studentId, 'manual', now, actorName);
           moved += 1;
         } else {
-          addGroupMember(b, group.id, studentId, 'manual', now, actorName);
+          addGroupMember(b, store, group.id, studentId, 'manual', now, actorName);
           added += 1;
         }
       }
 
-      const view = resolveGroupView(b, group, now);
+      const view = resolveGroupView(b, group, now, store);
       appendBranchActivity(b, {
         actor: user,
         action: 'group.members_add',
@@ -343,7 +352,7 @@ export const groupRoutes: RouteEntry[] = [
     path: '/api/groups/:id/wa-group',
     branchScoped: true,
     response: epGrp07ResponseSchema,
-    run({ params, branch, user, now, client }) {
+    run({ params, branch, store, user, now, client }) {
       const b = branch!;
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
       group.wa_status = 'creating';
@@ -357,7 +366,7 @@ export const groupRoutes: RouteEntry[] = [
         summary: `Queued WhatsApp group creation for ${group.name}`,
         client,
       });
-      return { group: resolveGroupView(b, group, now) };
+      return { group: resolveGroupView(b, group, now, store) };
     },
   },
   {
@@ -398,7 +407,7 @@ export const groupRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epGrp09RequestSchema,
     response: epGrp09ResponseSchema,
-    run({ params, body, branch, user, now, client }) {
+    run({ params, body, branch, store, user, now, client }) {
       const b = branch!;
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
       const req = body as EpGrp09Request;
@@ -441,7 +450,7 @@ export const groupRoutes: RouteEntry[] = [
         .sort((a, c) => a.id - c.id)
         .map((m) => toGroupMember(b, m))
         .filter((m): m is GroupMember => m !== null);
-      return { group: resolveGroupView(b, group, now), members: list };
+      return { group: resolveGroupView(b, group, now, store), members: list };
     },
   },
 ];
