@@ -9,9 +9,9 @@ Items marked **(check)** rest on an outside product's naming and are confirmed w
 | Topic | Rule |
 |---|---|
 | Name | **Pulikkal Motor Driving School**, "Since 2011". The demo's "Pural Kerala Motor" is wrong and must not appear anywhere |
-| Logo | A roundel: red outer ring, black band with the name in white condensed capitals, white centre with a black "P" holding a red steering wheel. Source file: `driving-school-demo/assets/logo.jpg` (1024 × 1024) |
-| Derived files | Made once from the source into `apps/web/public/brand/`: `logo-64.webp`, `logo-128.webp`, `logo-256.webp`, `logo-512.png`. No other version is drawn |
-| How it is shown | Always inside a circular mask (`border-radius: 50%`), because the source has dark corners. Clear space around it: one quarter of its diameter. Smallest size: 28 px |
+| Logo | The owner's roundel: a black outer ring with thin cream lines inside it; a cream centre with a large black "P" whose bowl holds a black steering wheel with two hands, and "Since 2011" under the "P"; "PULIKKAL MOTOR" on an arc along the top in black display capitals, the "L" in red; "DRIVING SCHOOL" in cream on a black banner along the bottom. Source file: `pulikkalmotor.pdf` at the repository root (one page, 375 × 375 pt, vector artwork; D-089) |
+| Derived files | Made once from the source into `apps/web/public/brand/`: `logo-64.webp`, `logo-128.webp`, `logo-256.webp`, `logo-512.png`. The PDF is rendered at 3000 px, trimmed to the roundel (the artboard has about 10% empty margin around it) and scaled down; every file is transparent outside the circle. The Android app uses a copy of `logo-512.png` as `apps/mobile/assets/logo.png`. No other version is drawn |
+| How it is shown | Always inside a circular mask (`border-radius: 50%`), which keeps the edge of the roundel clean; the files are transparent outside the circle, so the mask hides nothing. Clear space around it: one quarter of its diameter. Smallest size: 28 px |
 | Never | Recoloured, stretched, cropped, outlined, given a shadow or glow, or covered by text. It rotates only in the login intro (`08`, M-login-intro) |
 | Sizes in use | Sidebar 40 px · phone top bar 32 px · login 112 px · receipt 56 px · WhatsApp preview header 28 px · favicon 32 px |
 | Three colours | Red, black, white. Green, amber and blue appear only as small status signals and always with a word beside them |

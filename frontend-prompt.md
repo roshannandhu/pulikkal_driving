@@ -203,7 +203,7 @@ P0-T10 (web-builder)
 - apps/web: Vite, React 19, TypeScript, Tailwind CSS 4, React Router 7, TanStack Query 5, with
   src/app/router.tsx, src/app/providers.tsx and one placeholder page.
 - public/brand/: the four logo files of docs/07 section 1, made once from
-  driving-school-demo/assets/logo.jpg with a one-off tool run. Nothing is added to package.json for it.
+  pulikkalmotor.pdf (repository root) with a one-off tool run. Nothing is added to package.json for it.
 - A dev proxy for /api in vite.config.ts (configuration only; no API runs in this track).
 - The placeholder page shows the logo inside a circle and the name "Pulikkal Motor Driving School".
 

@@ -152,7 +152,7 @@ A capability file names its windows, the remote addresses it applies to, and its
 | Install type | Per user (`currentUser`): no administrator rights needed |
 | WebView2 | `downloadBootstrapper`. Windows 10 (April 2018 or later) and Windows 11 already include WebView2, so normally nothing is downloaded |
 | Shortcuts | Start menu and desktop |
-| Icon | Generated from a square 1024 px PNG of the logo (`driving-school-demo/assets/logo.jpg` is the source image) |
+| Icon | Generated from a square 1024 px PNG of the logo, rendered from the owner's artwork `pulikkalmotor.pdf` (`07` section 1) when `P8-T01` builds the icons |
 | Size | A few MB; no web app code is inside |
 | Uninstall | Windows Settings → Apps |
 
