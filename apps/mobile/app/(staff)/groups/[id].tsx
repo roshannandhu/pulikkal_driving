@@ -1,7 +1,14 @@
 import {
   ApiError,
   formatDate,
+  groupCountsLine,
+  groupMemberState,
+  groupWaitingNotice,
+  GROUP_MEMBER_STATE_LABELS,
+  isGroupUsable,
   type Estimate,
+  type GroupMember,
+  type GroupMemberState,
   type GroupWaStatus,
   type Queued,
   type SkipReason,
@@ -20,6 +27,13 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import {
+  buildContactsFile,
+  CONTACTS_UNAVAILABLE_TEXT,
+  contactsReadyText,
+  contactsToSave,
+} from '../../../src/lib/contacts';
+import { shareContactsFile } from '../../../src/lib/contacts-file';
 import { useIsOffline } from '../../../src/lib/online';
 import { hapticError, hapticSuccess } from '../../../src/motion/haptics';
 import { PressScale } from '../../../src/motion/PressScale';
@@ -33,6 +47,8 @@ import { Sheet } from '../../../src/ui/Sheet';
 import { Skeleton } from '../../../src/ui/Skeleton';
 import { toast } from '../../../src/ui/Toast';
 
+type Segment = 'to_add' | 'in_group';
+
 const STATUS_META: Record<GroupWaStatus, { label: string; tone: BadgeTone }> = {
   pending: { label: 'Not created', tone: 'neutral' },
   creating: { label: 'Creating', tone: 'info' },
@@ -41,8 +57,16 @@ const STATUS_META: Record<GroupWaStatus, { label: string; tone: BadgeTone }> = {
   manual: { label: 'Link pasted', tone: 'success' },
 };
 
+// docs/07 section 8 tones of the member states (D-100).
+const MEMBER_TONE: Record<GroupMemberState, BadgeTone> = {
+  in_group: 'success',
+  link_sent: 'info',
+  waiting_for_group: 'neutral',
+  to_add: 'warning',
+};
+
 const SKIP_REASON_LABEL: Record<SkipReason, string> = {
-  already_today: 'Already invited today',
+  already_today: 'Already sent a link today',
   blocked: 'Do not message',
   invalid_number: 'Not on WhatsApp',
   archived: 'Archived',
@@ -80,7 +104,31 @@ function formatEstimateLine(est: Estimate): string {
   return `About ${formatDurationMinutes(est.minutes)}, finishing ${timeText}.`;
 }
 
-// MOB-GROUPS detail: group members, invite state, dry-run Send invites, Share link, Try again (docs/10 §6).
+// "Link sent 14 Dec" for a member whose link was queued, in the words of the shared state labels.
+function memberBadge(member: GroupMember, wa_status: GroupWaStatus): { label: string; tone: BadgeTone } {
+  const state = groupMemberState(member, { wa_status });
+  const base = GROUP_MEMBER_STATE_LABELS[state];
+  const label =
+    state === 'link_sent' && member.invite_sent_at
+      ? `${base} ${formatDate(member.invite_sent_at.slice(0, 10)).replace(/ \d{4}$/, '')}`
+      : base;
+  return { label, tone: MEMBER_TONE[state] };
+}
+
+function RowCheck({ checked }: { checked: boolean }) {
+  return (
+    <View style={[styles.check, checked && styles.checkOn]} importantForAccessibility="no">
+      {checked ? (
+        <Text style={styles.checkMark} maxFontSizeMultiplier={1.3}>
+          ✓
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+// MOB-GROUPS detail (docs/10 §6, BR-GRP-04 to 06, BR-GRP-11, D-100): who has the link and has still to join
+// ("To add"), who is in the group, "Save contacts", "Mark as added", "Send link" and "Share link".
 export default function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = Number(id);
@@ -89,9 +137,13 @@ export default function GroupDetailScreen() {
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
 
-  const [previewing, setPreviewing] = useState(false);
+  const [segment, setSegment] = useState<Segment>('to_add');
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set());
+  const [sendIds, setSendIds] = useState<number[] | null>(null);
   const [dryRun, setDryRun] = useState<Queued | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
   const inFlight = useRef(false);
@@ -107,23 +159,84 @@ export default function GroupDetailScreen() {
 
   const group = detailQuery.data?.group ?? null;
   const members = detailQuery.data?.members ?? [];
+  const toAdd = members.filter((member) => member.wa_added_at === null);
+  const inGroup = members.filter((member) => member.wa_added_at !== null);
+  const shown = segment === 'to_add' ? toAdd : inGroup;
+  const tickedIds = shown.filter((member) => ticked.has(member.student.id)).map((member) => member.student.id);
+  const linkAllowed = group ? isGroupUsable(group.wa_status) : false;
 
-  async function handleOpenSendInvites() {
-    if (!group || inFlight.current || previewing || offline) return;
-    const body = { resend: false, dry_run: true } as const;
+  function refreshGroup() {
+    void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
+    void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
+  }
+
+  function toggle(studentId: number) {
+    setTicked((current) => {
+      const next = new Set(current);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
+  }
+
+  function changeSegment(next: Segment) {
+    setSegment(next);
+    setTicked(new Set());
+  }
+
+  // BR-GRP-11: no endpoint; the file is built on the phone and offered to the share sheet (D-098).
+  async function handleSaveContacts() {
+    if (!group || toAdd.length === 0) return;
+    const file = buildContactsFile(group.name, contactsToSave(toAdd, ticked));
+    try {
+      const result = await shareContactsFile(file);
+      if (result === 'shared') toast.success(contactsReadyText(file.count));
+      else toast.error(CONTACTS_UNAVAILABLE_TEXT);
+    } catch {
+      toast.error(CONTACTS_UNAVAILABLE_TEXT);
+    }
+  }
+
+  // EP-GRP-09 (not Idem): the ticked members are marked as in the group, or as not.
+  async function handleMark(added: boolean) {
+    if (!group || inFlight.current || marking || offline || tickedIds.length === 0) return;
+    inFlight.current = true;
+    setMarking(true);
+    try {
+      await api.epGrp09(group.id, { student_ids: tickedIds, added });
+      hapticSuccess();
+      toast.success(`${tickedIds.length} marked as ${added ? 'added' : 'not added'}`);
+      setTicked(new Set());
+      refreshGroup();
+    } catch (err) {
+      hapticError();
+      handleMobileApiError(err, { onForbidden: () => router.back() });
+    } finally {
+      inFlight.current = false;
+      setMarking(false);
+    }
+  }
+
+  // EP-GRP-08 (Idem): a dry run first, then the real send, only for the members named (BR-GRP-06).
+  async function handleOpenSendLink(studentIds: number[]) {
+    if (!group || inFlight.current || previewing || offline || studentIds.length === 0) return;
+    const body = { student_ids: studentIds, dry_run: true };
     inFlight.current = true;
     setPreviewing(true);
     try {
-      const answer = await sendWithActionKey(
-        keys.current,
-        `invite-check-${group.id}`,
-        body,
-        (key) => api.epGrp08(group.id, body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, `link-check-${group.id}`, body, (key) =>
+        api.epGrp08(group.id, body, { idempotencyKey: key }),
       );
+      setSendIds(studentIds);
       setDryRun(answer);
     } catch (err) {
       hapticError();
       handleMobileApiError(err, {
+        ruleMessages: {
+          GROUP_NOT_READY:
+            'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
+        },
+        onRuleError: (message) => toast.error(message),
         onForbidden: () => router.back(),
       });
     } finally {
@@ -132,26 +245,24 @@ export default function GroupDetailScreen() {
     }
   }
 
-  async function handleConfirmSendInvites() {
-    if (!group || inFlight.current || sending || offline) return;
-    const body = { resend: false, dry_run: false } as const;
+  async function handleConfirmSendLink() {
+    if (!group || !sendIds || inFlight.current || sending || offline) return;
+    const body = { student_ids: sendIds, dry_run: false };
     inFlight.current = true;
     setSending(true);
     try {
-      const answer = await sendWithActionKey(keys.current, `invite-${group.id}`, body, (key) =>
+      const answer = await sendWithActionKey(keys.current, `link-${group.id}`, body, (key) =>
         api.epGrp08(group.id, body, { idempotencyKey: key }),
       );
       hapticSuccess();
       setDryRun(null);
-      toast.success(
-        `${answer.queued} ${answer.queued === 1 ? 'invite' : 'invites'} queued`,
-      );
-      void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
+      setSendIds(null);
+      setTicked(new Set());
+      toast.success(`${answer.queued} ${answer.queued === 1 ? 'link' : 'links'} queued`);
+      refreshGroup();
     } catch (err) {
       hapticError();
-      handleMobileApiError(err, {
-        onForbidden: () => router.back(),
-      });
+      handleMobileApiError(err, { onForbidden: () => router.back() });
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -225,12 +336,13 @@ export default function GroupDetailScreen() {
   }
 
   const status = STATUS_META[group.wa_status];
+  const waitingNotice = groupWaitingNotice(group);
 
   return (
     <View style={styles.screen}>
       {stackTitle}
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tickedIds.length > 0 && styles.contentWithBar]}
         refreshControl={
           <RefreshControl
             refreshing={detailQuery.isRefetching}
@@ -246,7 +358,7 @@ export default function GroupDetailScreen() {
             </Text>
             <Badge
               label={group.gender === 'male' ? 'Boys' : 'Girls'}
-              tone={group.gender === 'male' ? 'info' : 'warning'}
+              tone="neutral"
             />
           </View>
           <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
@@ -255,8 +367,7 @@ export default function GroupDetailScreen() {
           <View style={styles.statusRow}>
             <Badge label={status.label} tone={status.tone} />
             <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
-              {group.member_count} {group.member_count === 1 ? 'member' : 'members'} ·{' '}
-              {group.invited_count} invited
+              {groupCountsLine(group)}
             </Text>
           </View>
 
@@ -274,6 +385,14 @@ export default function GroupDetailScreen() {
             </Card>
           ) : null}
 
+          {waitingNotice ? (
+            <Card style={styles.noticeCard}>
+              <Text style={styles.noticeText} maxFontSizeMultiplier={1.3}>
+                {waitingNotice}
+              </Text>
+            </Card>
+          ) : null}
+
           <View style={styles.actions}>
             {group.wa_status === 'failed' ? (
               <Button
@@ -284,16 +403,14 @@ export default function GroupDetailScreen() {
                 disabled={offline || retrying}
                 onPress={() => void handleRetryCreate()}
               />
-            ) : (
-              <Button
-                label="Send invites"
-                variant="primary"
-                fullWidth
-                loading={previewing}
-                disabled={offline || previewing}
-                onPress={() => void handleOpenSendInvites()}
-              />
-            )}
+            ) : null}
+            <Button
+              label="Save contacts"
+              variant="secondary"
+              fullWidth
+              disabled={toAdd.length === 0}
+              onPress={() => void handleSaveContacts()}
+            />
             {group.invite_link ? (
               <Button
                 label="Share link"
@@ -305,64 +422,141 @@ export default function GroupDetailScreen() {
           </View>
         </Card>
 
-        <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-          Members ({members.length})
-        </Text>
+        <View style={styles.segments} accessibilityRole="tablist">
+          {(
+            [
+              { key: 'to_add' as const, label: `To add (${toAdd.length})` },
+              { key: 'in_group' as const, label: `In the group (${inGroup.length})` },
+            ] as const
+          ).map((item) => {
+            const selected = segment === item.key;
+            return (
+              <PressScale
+                key={item.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => changeSegment(item.key)}
+                style={[styles.segment, selected && styles.segmentOn]}
+              >
+                <Text
+                  style={[styles.segmentText, selected && styles.segmentTextOn]}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {item.label}
+                </Text>
+              </PressScale>
+            );
+          })}
+        </View>
 
         {members.length === 0 ? (
           <EmptyState message="No students in this group yet" />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            message={segment === 'to_add' ? 'Everyone is in the group.' : 'Nobody is marked as added yet.'}
+          />
         ) : (
-          members.map((member) => (
-            <PressScale
-              key={member.student.id}
-              accessibilityRole="button"
-              onPress={() => router.push(`/(staff)/students/${member.student.id}`)}
-              style={styles.memberRow}
-            >
-              <View style={styles.memberInfo}>
-                <Text style={styles.memberName} maxFontSizeMultiplier={1.3}>
-                  {member.student.name}
-                </Text>
-                <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
-                  {member.student.code}
-                </Text>
+          shown.map((member) => {
+            const badge = memberBadge(member, group.wa_status);
+            const checked = ticked.has(member.student.id);
+            return (
+              <View key={member.student.id} style={styles.memberRow}>
+                <PressScale
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`Select ${member.student.name}`}
+                  accessibilityState={{ checked }}
+                  onPress={() => toggle(member.student.id)}
+                  style={styles.checkHit}
+                >
+                  <RowCheck checked={checked} />
+                </PressScale>
+                <PressScale
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/(staff)/students/${member.student.id}`)}
+                  style={styles.memberInfo}
+                >
+                  <Text style={styles.memberName} maxFontSizeMultiplier={1.3}>
+                    {member.student.name}
+                  </Text>
+                  <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
+                    {member.student.code} · {member.student.whatsapp}
+                  </Text>
+                </PressScale>
+                <Badge label={badge.label} tone={badge.tone} />
               </View>
-              <Badge
-                label={
-                  member.invite_sent_at
-                    ? `Invited ${formatDate(member.invite_sent_at)}`
-                    : 'Not invited'
-                }
-                tone={member.invite_sent_at ? 'success' : 'neutral'}
-              />
-            </PressScale>
-          ))
+            );
+          })
         )}
       </ScrollView>
+
+      {tickedIds.length > 0 ? (
+        <View style={styles.bar}>
+          <Text style={styles.barCount} maxFontSizeMultiplier={1.3}>
+            {tickedIds.length} selected
+          </Text>
+          {segment === 'to_add' ? (
+            <>
+              <Button
+                label="Mark as added"
+                variant="primary"
+                fullWidth
+                loading={marking}
+                disabled={offline || marking}
+                onPress={() => void handleMark(true)}
+              />
+              {linkAllowed ? (
+                <Button
+                  label="Send link"
+                  variant="whatsapp"
+                  fullWidth
+                  loading={previewing}
+                  disabled={offline || previewing}
+                  onPress={() => void handleOpenSendLink(tickedIds)}
+                />
+              ) : null}
+            </>
+          ) : (
+            <Button
+              label="Mark as not added"
+              variant="secondary"
+              fullWidth
+              loading={marking}
+              disabled={offline || marking}
+              onPress={() => void handleMark(false)}
+            />
+          )}
+        </View>
+      ) : null}
 
       <Sheet
         visible={dryRun !== null}
         onClose={() => {
-          if (!sending) setDryRun(null);
+          if (!sending) {
+            setDryRun(null);
+            setSendIds(null);
+          }
         }}
-        title="Send invites"
+        title="Send link"
         footer={
           dryRun ? (
             <>
               <Button
-                label={`Send ${dryRun.estimate.count} ${dryRun.estimate.count === 1 ? 'invite' : 'invites'}`}
+                label={`Send ${dryRun.estimate.count} ${dryRun.estimate.count === 1 ? 'link' : 'links'}`}
                 variant="primary"
                 fullWidth
                 loading={sending}
                 disabled={offline || sending || dryRun.estimate.count === 0}
-                onPress={() => void handleConfirmSendInvites()}
+                onPress={() => void handleConfirmSendLink()}
               />
               <Button
                 label="Go back"
                 variant="secondary"
                 fullWidth
                 disabled={sending}
-                onPress={() => setDryRun(null)}
+                onPress={() => {
+                  setDryRun(null);
+                  setSendIds(null);
+                }}
               />
             </>
           ) : null
@@ -371,18 +565,13 @@ export default function GroupDetailScreen() {
         {dryRun ? (
           <View style={styles.sheetStack}>
             <Text style={styles.sheetSummary} maxFontSizeMultiplier={1.3}>
-              {dryRun.estimate.count} {dryRun.estimate.count === 1 ? 'student' : 'students'} will
-              receive the invite.
+              {dryRun.estimate.count} {dryRun.estimate.count === 1 ? 'link' : 'links'} will be sent.
             </Text>
             {dryRun.estimate.count > 0 ? (
               <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
                 {formatEstimateLine(dryRun.estimate)}
               </Text>
-            ) : (
-              <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-                Every eligible member has already been invited.
-              </Text>
-            )}
+            ) : null}
             {dryRun.skipped.length > 0 ? (
               <View style={styles.skippedBox}>
                 <Text style={styles.skippedTitle} maxFontSizeMultiplier={1.3}>
@@ -415,6 +604,9 @@ const styles = StyleSheet.create({
     padding: space[4],
     gap: space[3],
     paddingBottom: space[8],
+  },
+  contentWithBar: {
+    paddingBottom: 200,
   },
   headerCard: {
     gap: space[2],
@@ -458,31 +650,89 @@ const styles = StyleSheet.create({
     fontSize: typeScale.caption.sizePhone,
     color: colors.dangerText,
   },
+  noticeCard: {
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
+  },
+  noticeText: {
+    fontFamily: fontFamily.sansMedium,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '500',
+    color: colors.warningText,
+  },
   actions: {
     gap: space[2],
     marginTop: space[2],
   },
-  sectionTitle: {
-    fontFamily: fontFamily.display,
-    fontSize: typeScale.sectionTitle.sizePhone,
-    fontWeight: '700',
+  segments: {
+    flexDirection: 'row',
+    gap: space[2],
+  },
+  segment: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space[2],
+  },
+  segmentOn: {
+    backgroundColor: colors.black,
+    borderColor: colors.black,
+  },
+  segmentText: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '600',
     color: colors.text,
+    textAlign: 'center',
+  },
+  segmentTextOn: {
+    color: colors.white,
   },
   memberRow: {
     minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space[3],
+    gap: space[2],
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    paddingHorizontal: space[3],
-    paddingVertical: space[3],
+    paddingRight: space[3],
+  },
+  checkHit: {
+    width: 52,
+    minHeight: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  check: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+  },
+  checkOn: {
+    backgroundColor: colors.black,
+    borderColor: colors.black,
+  },
+  checkMark: {
+    fontFamily: fontFamily.sansBold,
+    fontSize: 14,
+    color: colors.white,
   },
   memberInfo: {
     flex: 1,
+    minHeight: 60,
+    justifyContent: 'center',
     gap: 2,
   },
   memberName: {
@@ -490,6 +740,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
+  },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    gap: space[2],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: space[4],
+  },
+  barCount: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.label.sizePhone,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   sheetStack: {
     gap: space[3],

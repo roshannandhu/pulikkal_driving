@@ -746,8 +746,8 @@ export default function NewTransactionScreen() {
           {cameraDenied ? (
             <Card style={styles.deniedCard}>
               <Text style={styles.deniedText} maxFontSizeMultiplier={1.3}>
-                Camera access is needed to photograph bills and documents. You can choose a photo
-                from your gallery or allow camera access in Settings.
+                Camera access is needed to photograph bills. You can choose a photo from your
+                gallery or allow camera access in Settings.
               </Text>
               <Button
                 label="Open settings"

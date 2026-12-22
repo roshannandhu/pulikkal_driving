@@ -1,4 +1,4 @@
-import type { BranchRef, User } from '@pulikkal/shared';
+import type { BranchRef, InstructorPermissions, User } from '@pulikkal/shared';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 
@@ -11,6 +11,8 @@ export interface SessionSnapshot {
   user: User | null;
   branches: BranchRef[];
   selectedBranchSlug: string | null;
+  // BR-STU-18, D-093: the signed-in instructor's five switches from EP-AUTH-04; null for other roles.
+  instructor: InstructorPermissions | null;
   expiredNotice: boolean;
 }
 
@@ -20,6 +22,7 @@ let session: SessionSnapshot = {
   user: null,
   branches: [],
   selectedBranchSlug: null,
+  instructor: null,
   expiredNotice: false,
 };
 
@@ -79,6 +82,7 @@ export function setBootstrappedSignedOut(expiredNotice = false): void {
     user: null,
     branches: [],
     selectedBranchSlug: null,
+    instructor: null,
     expiredNotice,
   };
   emit();
@@ -94,6 +98,7 @@ export function setSignedInSession(params: {
   token: string;
   user: User;
   branches: BranchRef[];
+  instructor?: InstructorPermissions | null;
   preferredBranchSlug?: string | null;
 }): void {
   const validPreferred =
@@ -110,8 +115,15 @@ export function setSignedInSession(params: {
     branches: params.branches,
     selectedBranchSlug:
       params.user.role === 'super_admin' ? validPreferred : params.user.branch_slug,
+    instructor: params.instructor ?? null,
     expiredNotice: false,
   };
+  emit();
+}
+
+/** The switches were read again (after a FORBIDDEN, or by the owner's change): the screens follow. */
+export function setInstructorPermissions(instructor: InstructorPermissions | null): void {
+  session = { ...session, instructor };
   emit();
 }
 
@@ -132,6 +144,7 @@ export async function clearSession(expired = false): Promise<void> {
     user: null,
     branches: [],
     selectedBranchSlug: null,
+    instructor: null,
     expiredNotice: expired,
   };
   await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});

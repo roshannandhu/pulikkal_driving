@@ -2,8 +2,15 @@ import {
   ApiError,
   addDays,
   balanceAfterNotBelowZero,
+  categoryHasClasses,
+  categoryHasLicence,
+  DEFAULT_STUDENT_CATEGORY,
   formatDate,
   formatINR,
+  isCategoryOffered,
+  standardFeePaise,
+  STUDENT_CATEGORIES,
+  studentCategoryLabel,
   todayIST,
   type ConfirmItem,
   type CreateStudentRequest,
@@ -72,8 +79,6 @@ const GENDER_LABEL: Record<Gender, string> = { male: 'Male', female: 'Female' };
 const METHOD_LABEL: Record<Method, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank', other: 'Other' };
 const METHODS: Method[] = ['cash', 'upi', 'bank', 'other'];
 const GENDERS: Gender[] = ['male', 'female'];
-// docs/07 section 8: the category words beside the L-plate.
-const CATEGORY_LABEL: Record<Category, string> = { learning: 'Learning', licence_only: 'Licence Only' };
 // docs/07 section 8 stage labels, in the order of the stage diagram in docs/04.
 const STAGES: Stage[] = [
   'enrolled',
@@ -240,8 +245,9 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
 
   const [initial] = useState(() => initialValues(student, today));
   const [values, setValues] = useState<FormValues>(initial);
-  const [category, setCategory] = useState<Category | null>(student?.category ?? null);
-  const [feeTouched, setFeeTouched] = useState(false);
+  // A new student starts as Learning + Licence, the usual choice (D-090, docs/10 MOB-STUDENT-FORM).
+  const [initialCategory] = useState<Category>(student?.category ?? DEFAULT_STUDENT_CATEGORY);
+  const [category, setCategory] = useState<Category>(initialCategory);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmItem[] | null>(null);
@@ -251,17 +257,12 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
   const contentRef = useRef<HostInstance>(null);
   const fieldRefs = useRef<Partial<Record<FieldKey, HostInstance | null>>>({});
 
-  const dirty = !sameValues(values, initial);
-  const stepTwo = !editing && category !== null;
+  const dirty = !sameValues(values, initial) || category !== initialCategory;
   const saveDisabled = offline || busy;
 
   // Back leaves the screen only when nothing is unsaved and nothing is being saved (docs/10 section 9).
-  const allowLeave = usePreventRemove(busy || dirty || stepTwo, ({ repeat }) => {
+  const allowLeave = usePreventRemove(busy || dirty, ({ repeat }) => {
     if (busy) return;
-    if (stepTwo) {
-      requestCategories();
-      return;
-    }
     confirmDiscard(() => {
       allowLeave();
       repeat();
@@ -277,46 +278,30 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
     });
   }
 
-  // Classes offered for a category: active, and for Learning only those with a Learning fee (docs/10).
-  // In edit, the student's own class stays selectable even when it is no longer offered.
+  // Classes offered for a type: active, and with a fee for that type, because a class whose fee for the
+  // type is 0 is not offered (D-090, docs/10). In edit, the student's own class stays selectable even
+  // when it is no longer offered.
   function offeredClasses(cat: Category): LicenceClassItem[] {
     return licenceClasses.filter(
       (item) =>
-        (item.active && (cat === 'licence_only' || item.fee_learning_paise > 0)) ||
-        (editing && item.code === student?.licence_class),
+        (item.active && isCategoryOffered(item, cat)) || (editing && item.code === student?.licence_class),
     );
   }
 
-  function defaultFee(cat: Category, code: string | null): string {
+  // The standard fee of a class for the chosen type (BR-STU-05); null while no class is chosen.
+  function standardFeeOf(code: string | null): number | null {
     const item = licenceClasses.find((candidate) => candidate.code === code);
-    if (!item) return '';
-    return formatINR(cat === 'learning' ? item.fee_learning_paise : item.fee_licence_only_paise, {
-      showSymbol: false,
-    });
+    return item ? standardFeePaise(item, category) : null;
   }
 
   function chooseCategory(next: Category) {
     const kept = values.licenceClass !== null && offeredClasses(next).some((c) => c.code === values.licenceClass);
-    const code = kept ? values.licenceClass : null;
     setCategory(next);
-    patch({ licenceClass: code, ...(feeTouched ? {} : { fee: defaultFee(next, code) }) });
+    patch({ licenceClass: kept ? values.licenceClass : null, ...(categoryHasClasses(next) ? {} : { instructorId: null }) });
   }
 
-  function chooseLicenceClass(cat: Category, code: string) {
-    patch({ licenceClass: code, ...(feeTouched ? {} : { fee: defaultFee(cat, code) }) });
-  }
-
-  function resetToCategories() {
-    setValues(initial);
-    setFeeTouched(false);
-    setErrors({});
-    setCategory(null);
-  }
-
-  function requestCategories() {
-    if (busy) return;
-    if (dirty) confirmDiscard(resetToCategories);
-    else setCategory(null);
+  function chooseLicenceClass(code: string) {
+    patch({ licenceClass: code });
   }
 
   function focusField(key: FieldKey) {
@@ -410,7 +395,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
   function save(confirm?: string[]) {
     if (inFlight.current || saveDisabled) return;
     if (student) {
-      const built = buildEditBody(values, student);
+      const built = buildEditBody(values, student, today);
       if ('errors' in built) {
         showErrors(built);
         return;
@@ -423,8 +408,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       void saveEdit(student.id, confirm ? { ...built.body, confirm } : built.body);
       return;
     }
-    if (category === null) return;
-    const built = buildAddBody(values, category, today, minEnrol);
+    const built = buildAddBody(values, category, today, minEnrol, standardFeeOf(values.licenceClass));
     if ('errors' in built) {
       showErrors(built);
       return;
@@ -438,25 +422,15 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
     save(codes);
   }
 
-  // Step 1: the two large cards (docs/10). Shown only when adding and no category is chosen yet.
-  if (category === null) {
-    return (
-      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.categoryList}>
-          <CategoryCard label="Licence Only" onPress={() => chooseCategory('licence_only')} />
-          <CategoryCard label="Learning" onPress={() => chooseCategory('learning')} />
-        </View>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  const learning = category === 'learning';
+  const withClasses = categoryHasClasses(category);
+  const withLicence = categoryHasLicence(category);
   const offered = offeredClasses(category);
-  const { feePaise, paidPaise } = amountsOf(values);
+  const standardFee = standardFeeOf(values.licenceClass);
+  const { discountPaise, paidPaise, feeToPay } = amountsOf(values, standardFee);
   const paidPresent = values.paid.trim() !== '';
   const preview =
-    paidPresent && feePaise !== null && paidPaise !== null
-      ? formatINR(balanceAfterNotBelowZero(feePaise, paidPaise))
+    paidPresent && feeToPay !== null && paidPaise !== null
+      ? formatINR(balanceAfterNotBelowZero(feeToPay, paidPaise))
       : null;
   const options = instructorChoices(
     instructors,
@@ -555,7 +529,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
               key={item.code}
               label={item.label}
               selected={values.licenceClass === item.code}
-              onPress={() => chooseLicenceClass(category, item.code)}
+              onPress={() => chooseLicenceClass(item.code)}
             />
           ))}
         </View>
@@ -574,23 +548,55 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       onFocus={() => focusField('appNo')}
     />,
   );
-  const stageBlock = wrap(
-    'stage',
-    <View style={styles.group}>
-      <GroupLabel label="Stage" />
-      <View style={styles.chipRow}>
-        {STAGES.map((stage) => (
-          <Chip
-            key={stage}
-            label={stageLabel(stage, student?.test_date ?? null)}
-            selected={values.stage === stage}
-            onPress={() => patch({ stage })}
-          />
-        ))}
-      </View>
-    </View>,
-  );
-  const instructorBlock = learning
+  const stageBlock = withLicence
+    ? wrap(
+        'stage',
+        <View style={styles.group}>
+          <GroupLabel label="Stage" />
+          <View style={styles.chipRow}>
+            {STAGES.map((stage) => (
+              <Chip
+                key={stage}
+                label={stageLabel(stage, student?.test_date ?? null)}
+                selected={values.stage === stage}
+                onPress={() => patch({ stage })}
+              />
+            ))}
+          </View>
+        </View>,
+      )
+    : null;
+  // D-091: with the stage Licence issued, the licence number (optional) and the date it was issued.
+  const licenceBlock =
+    withLicence && values.stage === 'licence_issued' ? (
+      <>
+        {wrap(
+          'licenceNo',
+          <Field
+            label="Licence number"
+            value={values.licenceNo}
+            onChangeText={(text) => patch({ licenceNo: text })}
+            error={errors.licenceNo}
+            maxLength={30}
+            autoCapitalize="characters"
+            onFocus={() => focusField('licenceNo')}
+          />,
+        )}
+        {wrap(
+          'licenceIssuedOn',
+          <DateField
+            label="Licence issued on"
+            required
+            value={values.licenceIssuedOn}
+            onChange={(iso) => patch({ licenceIssuedOn: iso })}
+            minimumDate={student?.enrol_date}
+            maximumDate={today}
+            error={errors.licenceIssuedOn}
+          />,
+        )}
+      </>
+    ) : null;
+  const instructorBlock = withClasses
     ? wrap(
         'instructorId',
         <View style={styles.group}>
@@ -638,21 +644,45 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       error={errors.enrolDate}
     />,
   );
-  const feeBlock = wrap(
-    'fee',
-    <Field
-      label="Total fee"
-      required
-      prefix="₹"
-      value={values.fee}
-      onChangeText={(text) => {
-        setFeeTouched(true);
-        patch({ fee: text });
-      }}
-      error={errors.fee}
-      keyboardType="decimal-pad"
-      onFocus={() => focusField('fee')}
-    />,
+  // BR-STU-05, BR-FEE-18, D-095: the fee is the standard fee of the class for the type, never typed; the
+  // discount is optional and needs a reason.
+  const feeLines = (
+    <View style={styles.group}>
+      <Text style={styles.feeLine} maxFontSizeMultiplier={1.3}>
+        {standardFee === null ? 'Standard fee: choose a licence class' : `Standard fee ${formatINR(standardFee)}`}
+      </Text>
+      {wrap(
+        'discount',
+        <Field
+          label="Discount"
+          prefix="₹"
+          value={values.discount}
+          onChangeText={(text) => patch({ discount: text })}
+          error={errors.discount}
+          keyboardType="decimal-pad"
+          onFocus={() => focusField('discount')}
+        />,
+      )}
+      {discountPaise !== null && discountPaise > 0
+        ? wrap(
+            'discountReason',
+            <Field
+              label="Reason for the discount"
+              required
+              value={values.discountReason}
+              onChangeText={(text) => patch({ discountReason: text })}
+              error={errors.discountReason}
+              maxLength={200}
+              onFocus={() => focusField('discountReason')}
+            />,
+          )
+        : null}
+      {feeToPay !== null ? (
+        <Text style={styles.feeToPay} maxFontSizeMultiplier={1.3}>
+          {`Fee to pay ${formatINR(feeToPay)}`}
+        </Text>
+      ) : null}
+    </View>
   );
   const paidBlock = wrap(
     'paid',
@@ -707,20 +737,6 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
         keyboardShouldPersistTaps="handled"
       >
         <View ref={contentRef} collapsable={false} style={styles.stack}>
-          {editing ? null : (
-            <View style={styles.headingRow}>
-              <Text style={styles.heading} maxFontSizeMultiplier={1.3}>
-                {learning ? 'Learning' : 'Licence Only'}
-              </Text>
-              <Button
-                label="Change"
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onPress={requestCategories}
-              />
-            </View>
-          )}
           {editing ? (
             <>
               {nameBlock}
@@ -732,17 +748,31 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
               {classBlock}
               {appNoBlock}
               {stageBlock}
+              {licenceBlock}
               {instructorBlock}
               {notesBlock}
             </>
           ) : (
             <>
+              <View style={styles.group} accessibilityRole="radiogroup">
+                <GroupLabel label="Type" />
+                {STUDENT_CATEGORIES.map((cat) => (
+                  <TypeCard
+                    key={cat}
+                    label={studentCategoryLabel(cat)}
+                    hint={typeHint(cat, offeredClasses(cat).length > 0)}
+                    selected={category === cat}
+                    disabled={offeredClasses(cat).length === 0}
+                    onPress={() => chooseCategory(cat)}
+                  />
+                ))}
+              </View>
               {nameBlock}
               {whatsappBlock}
               {genderBlock}
               {classBlock}
               {enrolBlock}
-              {feeBlock}
+              {feeLines}
               {instructorBlock}
               {paidBlock}
               <Text style={styles.sectionHeading} maxFontSizeMultiplier={1.3}>
@@ -793,7 +823,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
             </Text>
             {duplicateStudentsOf(item).map((entry) => (
               <Text key={entry.code} style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-                {`${entry.code} ${entry.name} (${CATEGORY_LABEL[entry.category]})`}
+                {`${entry.code} ${entry.name} (${studentCategoryLabel(entry.category)})`}
               </Text>
             ))}
           </View>
@@ -803,17 +833,47 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
   );
 }
 
-function CategoryCard({ label, onPress }: { label: string; onPress: () => void }) {
+// D-090: the words under a type; a type no active class offers is disabled and says where to set its fee.
+export function typeHint(category: Category, available: boolean): string {
+  if (!available) return 'Set its fee in Settings';
+  if (category === 'licence_only') return 'Test and licence only, no classes';
+  return category === 'learning_licence' ? 'Classes and the licence' : 'Classes only';
+}
+
+export function TypeCard({
+  label,
+  hint,
+  selected,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  hint: string;
+  selected: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
   return (
-    <PressScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.categoryCard}>
-      <Text style={styles.categoryLabel} maxFontSizeMultiplier={1.3}>
+    <PressScale
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ checked: selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.typeCard, selected && styles.typeCardOn, disabled && styles.typeCardOff]}
+    >
+      <Text style={styles.typeLabel} maxFontSizeMultiplier={1.3}>
         {label}
+      </Text>
+      <Text style={styles.typeHint} maxFontSizeMultiplier={1.3}>
+        {hint}
       </Text>
     </PressScale>
   );
 }
 
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return (
     <PressScale
       accessibilityRole="radio"
@@ -829,7 +889,7 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
   );
 }
 
-function GroupLabel({ label, required = false }: { label: string; required?: boolean }) {
+export function GroupLabel({ label, required = false }: { label: string; required?: boolean }) {
   return (
     <Text style={styles.label} maxFontSizeMultiplier={1.3}>
       {label}
@@ -838,7 +898,7 @@ function GroupLabel({ label, required = false }: { label: string; required?: boo
   );
 }
 
-function ErrorText({ message }: { message: string }) {
+export function ErrorText({ message }: { message: string }) {
   return (
     <Text style={styles.error} accessibilityRole="alert" maxFontSizeMultiplier={1.3}>
       {message}
@@ -867,35 +927,43 @@ const styles = StyleSheet.create({
   stack: {
     gap: space[4],
   },
-  categoryList: {
-    flex: 1,
-    padding: space[4],
-    gap: space[4],
-  },
-  categoryCard: {
-    minHeight: 112,
+  typeCard: {
+    minHeight: 64,
     justifyContent: 'center',
+    gap: space[1],
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    padding: space[5],
+    padding: space[4],
   },
-  categoryLabel: {
+  typeCardOn: {
+    borderColor: colors.black,
+    borderWidth: 2,
+  },
+  typeCardOff: {
+    opacity: 0.55,
+  },
+  typeLabel: {
     fontFamily: fontFamily.display,
-    fontSize: typeScale.pageTitle.sizePhone,
+    fontSize: typeScale.sectionTitle.sizePhone,
     fontWeight: '700',
     color: colors.text,
   },
-  headingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space[3],
+  typeHint: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.caption.sizePhone,
+    color: colors.textSecondary,
   },
-  heading: {
-    fontFamily: fontFamily.display,
-    fontSize: typeScale.sectionTitle.sizePhone,
+  feeLine: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  feeToPay: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
     fontWeight: '700',
     color: colors.text,
   },

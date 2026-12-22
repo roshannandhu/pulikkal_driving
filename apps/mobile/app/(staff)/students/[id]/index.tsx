@@ -1,8 +1,14 @@
 import {
   ApiError,
+  categoryHasClasses,
+  categoryHasLicence,
   cleanIndianPhone,
+  feeAfterDiscount,
+  feeBeforeDiscount,
   formatDate,
   formatINR,
+  studentCategoryLabel,
+  toPaise,
   todayIST,
   type ConfirmItem,
   type EpPay07Response,
@@ -11,21 +17,26 @@ import {
   type Payment,
   type Student,
   type StudentDetailResponse,
-  type StudentDocument,
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { Alert, Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
 import { useIsOffline } from '../../../../src/lib/online';
-import { choosePhoto, isTooLarge, takePhoto, toUploadBlob, type PickResult } from '../../../../src/lib/image';
+import {
+  buildDiscountBody,
+  buildStageBody,
+  type DiscountErrors,
+  type Stage,
+  type StageErrors,
+} from '../../../../src/lib/student-form';
 import { CountUpText } from '../../../../src/motion/CountUpText';
 import { hapticError } from '../../../../src/motion/haptics';
 import { PressScale } from '../../../../src/motion/PressScale';
-import { HistoryRow, PROGRESS_LABEL, blobToDataUri } from '../../../../src/screens/ClassTapScreen';
+import { HistoryRow, PROGRESS_LABEL } from '../../../../src/screens/ClassTapScreen';
 import { getCurrentBranchSlug } from '../../../../src/session';
 import { ActionIconButton } from '../../../../src/ui/ActionIcons';
 import { Badge, type BadgeTone } from '../../../../src/ui/Badge';
@@ -34,35 +45,26 @@ import { Button } from '../../../../src/ui/Button';
 import { Card } from '../../../../src/ui/Card';
 import { DateField } from '../../../../src/ui/DateField';
 import { EmptyState } from '../../../../src/ui/EmptyState';
+import { Field } from '../../../../src/ui/Field';
 import { fontFamily } from '../../../../src/ui/fonts';
 import { Ring } from '../../../../src/ui/Ring';
 import { Sheet } from '../../../../src/ui/Sheet';
 import { Skeleton } from '../../../../src/ui/Skeleton';
 import { toast } from '../../../../src/ui/Toast';
 
-type Tab = 'payments' | 'classes' | 'documents';
-type SaveKind = 'remind' | 'passed' | 'testDate' | 'document';
+type Tab = 'payments' | 'classes';
+type SaveKind = 'remind' | 'passed' | 'testDate' | 'discount' | 'stage';
 
 // Texts of docs/09 (SCR-STUDENT-PROFILE, SCR-DUES, SCR-STUDENTS) where docs/10 names none; docs/10 texts otherwise.
 const TEST_BEFORE_30_TEXT =
   "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?";
 const NO_PAYMENTS = 'No payments yet.';
 const NO_CLASSES = 'No classes marked yet. Press +1 class after the first class.';
-const NO_DOCUMENTS = 'No documents yet.';
 const NO_CONNECTION = 'No internet connection';
-// docs/09 SCR-STUDENT-PROFILE: the file texts and the toast; docs/10 section 7: the reason.
-const TOO_LARGE_TEXT = 'The file is larger than 5 MB.';
-const FILE_TYPE_TEXT = 'Use a photo (JPG, PNG, WebP) or a PDF.';
-const DOCUMENT_ADDED = 'Document added.';
-// docs/10 MOB-TXN-FORM (photo failure text), used when the camera or the resize fails.
-const PHOTO_FAILED = 'Photo could not be uploaded';
-const PERMISSION_REASON = 'To photograph bills and documents';
-const DOC_KINDS: StudentDocument['kind'][] = ['photo', 'id_proof', 'address_proof', 'learners_licence', 'medical', 'other'];
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'payments', label: 'Payments' },
   { key: 'classes', label: 'Classes' },
-  { key: 'documents', label: 'Documents' },
 ];
 
 // BR-FEE-08 labels; the API sends the status, the app only names it (docs/07 section 8 tones).
@@ -73,11 +75,21 @@ const PAYMENT_STATUS: Record<Student['money']['payment_status'], { label: string
   pending: { label: 'Pending', tone: 'danger' },
 };
 
-// docs/07 section 8: the category word beside the L-plate.
-const CATEGORY_BADGE: Record<Student['category'], { label: string; tone: BadgeTone }> = {
-  learning: { label: 'Learning', tone: 'neutral' },
-  licence_only: { label: 'Licence Only', tone: 'dark' },
+// docs/07 section 8: the type word beside the L-plate (D-090); the words come from `packages/shared`.
+const CATEGORY_TONE: Record<Student['category'], BadgeTone> = {
+  learning_licence: 'neutral',
+  learning: 'neutral',
+  licence_only: 'dark',
 };
+const STAGE_PICK: Stage[] = [
+  'enrolled',
+  'learners_applied',
+  'learners_passed',
+  'test_scheduled',
+  'test_failed',
+  'test_passed',
+  'licence_issued',
+];
 
 // docs/07 section 8: stage labels and tones; "Test on 27 Dec" is built from the test date.
 const STAGE_TONE: Record<Student['stage'], BadgeTone> = {
@@ -98,16 +110,8 @@ const STAGE_LABEL: Record<Exclude<Student['stage'], 'test_scheduled'>, string> =
   licence_issued: 'Licence issued',
 };
 
-// docs/10 MOB-PAYMENT-FORM methods; docs/09 SCR-STUDENT-PROFILE document kinds.
+// docs/10 MOB-PAYMENT-FORM methods.
 const METHOD_LABEL: Record<Method, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank', other: 'Other' };
-const DOC_KIND_LABEL: Record<StudentDocument['kind'], string> = {
-  photo: 'Photo',
-  id_proof: 'ID proof',
-  address_proof: 'Address proof',
-  learners_licence: "Learner's licence",
-  medical: 'Medical certificate',
-  other: 'Other',
-};
 
 function fullStudent(data: StudentDetailResponse | undefined): Student | null {
   return data && 'money' in data.student ? data.student : null;
@@ -150,7 +154,7 @@ function reminderText(message: EpPay07Response['message'], name: string): string
 // docs/10 MOB-STUDENT-PROFILE toasts. A missing gender uses the docs/09 sentence (see the step report).
 function passedText(answer: LearnersPassedResponse): string | null {
   const placed = answer.placed[0];
-  if (placed) return `Added to ${placed.group.name}, invite queued`;
+  if (placed) return `Added to ${placed.group.name}. The link is sent by itself`;
   const unplaced = answer.unplaced[0];
   if (unplaced?.reason === 'no_gender') return 'Passed. Gender is missing, so no group was chosen.';
   if (unplaced) return 'Passed. No group covers this date';
@@ -214,39 +218,6 @@ function PaymentRow({ payment, onPress }: { payment: Payment; onPress: () => voi
   );
 }
 
-// docs/10: image documents load from EP-FILE-02 with the bearer header; a PDF shows "Open on the web app".
-function DocumentRow({ studentId, doc }: { studentId: number; doc: StudentDocument }) {
-  const branchSlug = getCurrentBranchSlug() ?? '';
-  const isImage = doc.mime.startsWith('image/');
-  const picture = useQuery({
-    queryKey: ['b', branchSlug, 'student', studentId, 'document', doc.key],
-    queryFn: async () => blobToDataUri(await api.epFile02(doc.key)),
-    enabled: isImage,
-  });
-  return (
-    <View style={styles.listRow}>
-      {isImage && picture.data ? (
-        <Image source={{ uri: picture.data }} style={styles.thumb} accessibilityLabel={doc.file_name} />
-      ) : isImage && picture.isPending ? (
-        <Skeleton width={64} height={64} />
-      ) : null}
-      <View style={styles.listText}>
-        <Text style={styles.rowTitle} maxFontSizeMultiplier={1.3}>
-          {DOC_KIND_LABEL[doc.kind]}
-        </Text>
-        <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
-          {doc.file_name} · {formatDate(doc.created_at)} · {doc.created_by_name}
-        </Text>
-        {isImage ? null : (
-          <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
-            Open on the web app
-          </Text>
-        )}
-      </View>
-    </View>
-  );
-}
-
 function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return <EmptyState message={errorText(error)} actionLabel="Retry" onAction={onRetry} />;
 }
@@ -271,9 +242,15 @@ export default function StaffStudentProfileScreen() {
   const [testDate, setTestDate] = useState(today);
   const [testError, setTestError] = useState<string>();
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmItem[] | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
-  const [addKind, setAddKind] = useState<StudentDocument['kind']>('photo');
-  const [cameraDenied, setCameraDenied] = useState(false);
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [discountText, setDiscountText] = useState('');
+  const [reasonText, setReasonText] = useState('');
+  const [discountErrors, setDiscountErrors] = useState<DiscountErrors>({});
+  const [stageOpen, setStageOpen] = useState(false);
+  const [stageValue, setStageValue] = useState<Stage>('enrolled');
+  const [licenceNoText, setLicenceNoText] = useState('');
+  const [issuedOnText, setIssuedOnText] = useState(today);
+  const [stageErrors, setStageErrors] = useState<StageErrors>({});
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -285,22 +262,20 @@ export default function StaffStudentProfileScreen() {
     enabled: Boolean(branchSlug),
   });
   const student = fullStudent(studentQuery.data);
-  const isLearning = student?.category === 'learning';
+  // D-090: classes belong to Learning + Licence and Learning; stages, the licence and groups to the two
+  // types with a licence.
+  const hasClasses = student ? categoryHasClasses(student.category) : false;
+  const hasLicence = student ? categoryHasLicence(student.category) : false;
 
   const classesQuery = useQuery({
     queryKey: [...studentKey, 'classes'],
     queryFn: () => api.epCls01(studentId),
-    enabled: Boolean(branchSlug) && isLearning === true,
+    enabled: Boolean(branchSlug) && hasClasses,
   });
   const paymentsQuery = useQuery({
     queryKey: [...studentKey, 'payments'],
     queryFn: () => api.epPay01({ student_id: String(studentId), opening: 'yes' }),
     enabled: Boolean(branchSlug) && tab === 'payments',
-  });
-  const documentsQuery = useQuery({
-    queryKey: [...studentKey, 'documents'],
-    queryFn: () => api.epStu11(studentId),
-    enabled: Boolean(branchSlug) && tab === 'documents',
   });
 
   const stackTitle = <Stack.Screen options={{ headerTitle: 'Student' }} />;
@@ -335,13 +310,32 @@ export default function StaffStudentProfileScreen() {
 
   const archived = archivedNow || student.status === 'archived';
   const saveDisabled = offline || busy !== null;
+  // A sheet with changed fields asks before it closes (docs/10 section 9).
+  const discountStart =
+    student.discount_paise > 0 ? formatINR(student.discount_paise, { showSymbol: false }) : '';
+  const discountDirty = discountText !== discountStart || reasonText !== (student.discount_reason ?? '');
+  // The last line of the discount sheet: the fee to pay for the discount typed so far (docs/10). While the
+  // field is empty or not a valid amount, it is the present fee to pay.
+  const typedDiscount = toPaise(discountText);
+  const discountFeeToPay =
+    typedDiscount !== null &&
+    typedDiscount <= feeBeforeDiscount(student.money.total_fee_paise, student.discount_paise)
+      ? feeAfterDiscount(
+          feeBeforeDiscount(student.money.total_fee_paise, student.discount_paise),
+          typedDiscount,
+        )
+      : student.money.total_fee_paise;
+  const stageDirty =
+    stageValue !== student.stage ||
+    licenceNoText !== (student.licence_no ?? '') ||
+    issuedOnText !== (student.licence_issued_on ?? today);
   const digits = cleanIndianPhone(student.whatsapp);
   const balance = student.money.balance_paise;
   const stage = stageBadge(student);
-  const category = CATEGORY_BADGE[student.category];
+  const category = { label: studentCategoryLabel(student.category), tone: CATEGORY_TONE[student.category] };
   const paymentStatus = PAYMENT_STATUS[student.money.payment_status];
   const progress = classesQuery.data?.progress;
-  const visibleTabs = isLearning ? TABS : TABS.filter((item) => item.key !== 'classes');
+  const visibleTabs = hasClasses ? TABS : TABS.filter((item) => item.key !== 'classes');
 
   function studentRefresh() {
     void queryClient.invalidateQueries({ queryKey: studentKey });
@@ -379,8 +373,6 @@ export default function StaffStudentProfileScreen() {
     handleMobileApiError(err, {
       ruleMessages: {
         NO_BALANCE: 'There is no balance to remind about.',
-        FILE_TOO_LARGE: TOO_LARGE_TEXT,
-        FILE_TYPE: FILE_TYPE_TEXT,
       },
       onFieldErrors: handlers.fields,
       onConfirmRequired: handlers.confirm,
@@ -476,46 +468,84 @@ export default function StaffStudentProfileScreen() {
     setTestOpen(true);
   }
 
-  function openAddDocument() {
-    setCameraDenied(false);
-    setAddOpen(true);
+  // EP-STU-17, Idem (BR-FEE-18, D-095): the whole discount of the student; 0 removes it.
+  function openDiscount() {
+    setDiscountText(student && student.discount_paise > 0 ? formatINR(student.discount_paise, { showSymbol: false }) : '');
+    setReasonText(student?.discount_reason ?? '');
+    setDiscountErrors({});
+    setDiscountOpen(true);
   }
 
-  // EP-FILE-01, then EP-STU-12. docs/05 marks neither as Idem, so neither sends an Idempotency-Key.
-  function addPicture(source: 'camera' | 'gallery') {
-    const kind = addKind;
-    const fileName = `${kind}-${today}.jpg`;
+  function saveDiscount() {
+    if (!student) return;
+    const built = buildDiscountBody(
+      { discount: discountText, reason: reasonText },
+      student.money,
+      student.discount_paise,
+    );
+    if ('errors' in built) {
+      setDiscountErrors(built.errors);
+      return;
+    }
+    setDiscountErrors({});
+    const body = built.body;
     void run(
-      'document',
-      async () => {
-        let picked: PickResult;
-        let blob: Blob;
-        try {
-          picked = source === 'camera' ? await takePhoto() : await choosePhoto();
-          if (picked.kind === 'denied') {
-            setCameraDenied(true);
-            return null;
-          }
-          if (picked.kind === 'cancelled') return null;
-          blob = await toUploadBlob(picked);
-        } catch {
-          toast.error(PHOTO_FAILED);
-          return null;
-        }
-        if (isTooLarge(blob.size)) {
-          toast.error(TOO_LARGE_TEXT);
-          return null;
-        }
-        const uploaded = await api.epFile01(blob, 'document', fileName);
-        return api.epStu12(studentId, { kind, key: uploaded.key, file_name: fileName });
+      'discount',
+      () => sendWithActionKey(keys.current, 'discount', body, (key) => api.epStu17(studentId, body, { idempotencyKey: key })),
+      () => {
+        setDiscountOpen(false);
+        toast.success(body.discount_paise > 0 ? 'Discount saved' : 'Discount removed');
+        studentRefresh();
       },
-      (doc) => {
-        if (!doc) return;
-        setAddOpen(false);
-        toast.success(DOCUMENT_ADDED);
-        void queryClient.invalidateQueries({ queryKey: [...studentKey, 'documents'] });
+      (err) =>
+        onSaveFailure(err, {
+          fields: (f) =>
+            setDiscountErrors({
+              discount: f.discount_paise,
+              discountReason: f.reason,
+            }),
+        }),
+    );
+  }
+
+  // EP-STU-04 (not Idem): the stage, and with Licence issued the licence number and date (D-091).
+  function openStage() {
+    setStageValue(student?.stage ?? 'enrolled');
+    setLicenceNoText(student?.licence_no ?? '');
+    setIssuedOnText(student?.licence_issued_on ?? today);
+    setStageErrors({});
+    setStageOpen(true);
+  }
+
+  function saveStage() {
+    if (!student) return;
+    const built = buildStageBody(
+      { stage: stageValue, licenceNo: licenceNoText, licenceIssuedOn: issuedOnText },
+      student,
+      today,
+    );
+    if ('errors' in built) {
+      setStageErrors(built.errors);
+      return;
+    }
+    setStageErrors({});
+    if (Object.keys(built.body).length === 0) {
+      setStageOpen(false);
+      return;
+    }
+    const body = built.body;
+    void run(
+      'stage',
+      () => api.epStu04(studentId, body),
+      () => {
+        setStageOpen(false);
+        toast.success('Stage changed');
+        studentRefresh();
       },
-      (err) => onSaveFailure(err),
+      (err) =>
+        onSaveFailure(err, {
+          fields: (f) => setStageErrors({ licenceNo: f.licence_no, licenceIssuedOn: f.licence_issued_on }),
+        }),
     );
   }
 
@@ -533,20 +563,13 @@ export default function StaffStudentProfileScreen() {
         />
       ));
     }
-    if (tab === 'classes') {
-      if (classesQuery.isError) return <LoadError error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />;
-      const data = classesQuery.data;
-      if (!data) return <TabSkeleton />;
-      if (data.items.length === 0) return <EmptyState message={NO_CLASSES} />;
-      return data.items.map((entry) => (
-        <HistoryRow key={entry.id} entry={entry} total={data.progress.total_classes} />
-      ));
-    }
-    if (documentsQuery.isError) return <LoadError error={documentsQuery.error} onRetry={() => void documentsQuery.refetch()} />;
-    const data = documentsQuery.data;
+    const data = classesQuery.data;
+    if (classesQuery.isError) return <LoadError error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />;
     if (!data) return <TabSkeleton />;
-    if (data.items.length === 0) return <EmptyState message={NO_DOCUMENTS} />;
-    return data.items.map((doc) => <DocumentRow key={doc.id} studentId={studentId} doc={doc} />);
+    if (data.items.length === 0) return <EmptyState message={NO_CLASSES} />;
+    return data.items.map((entry) => (
+      <HistoryRow key={entry.id} entry={entry} total={data.progress.total_classes} />
+    ));
   }
 
   return (
@@ -563,7 +586,8 @@ export default function StaffStudentProfileScreen() {
           </Text>
           <View style={styles.badgeRow}>
             <Badge label={category.label} tone={category.tone} />
-            <Badge label={stage.label} tone={stage.tone} />
+            {hasLicence ? <Badge label={stage.label} tone={stage.tone} /> : null}
+            {student.past ? <Badge label="Past" tone="dark" /> : null}
           </View>
           <View style={styles.contactRow}>
             <ActionIconButton
@@ -583,7 +607,19 @@ export default function StaffStudentProfileScreen() {
       {archived ? <Banner message="Archived" tone="neutral" /> : null}
 
       <Card>
-        <Detail label="Total fee" value={formatINR(student.money.total_fee_paise)} />
+        {student.discount_paise > 0 ? (
+          <>
+            <Detail
+              label="Standard fee"
+              value={formatINR(feeBeforeDiscount(student.money.total_fee_paise, student.discount_paise))}
+            />
+            <Detail
+              label="Discount"
+              value={`${formatINR(student.discount_paise)}${student.discount_reason ? ` · ${student.discount_reason}` : ''}`}
+            />
+          </>
+        ) : null}
+        <Detail label="Fee to pay" value={formatINR(student.money.total_fee_paise)} />
         <Detail label="Paid" value={formatINR(student.money.paid_paise)} />
         <View style={styles.row}>
           <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
@@ -598,7 +634,7 @@ export default function StaffStudentProfileScreen() {
         <Badge label={paymentStatus.label} tone={paymentStatus.tone} />
       </Card>
 
-      {isLearning ? (
+      {hasClasses ? (
         <Card>
           <View style={styles.classRow}>
             {progress ? (
@@ -625,9 +661,19 @@ export default function StaffStudentProfileScreen() {
       <Card>
         <Detail label="Licence class" value={student.licence_class} />
         <Detail label="Enrolled" value={formatDate(student.enrol_date)} />
-        <Detail label="Learner's test passed on" value={formatDate(student.learners_passed_on)} />
-        <Detail label="Test date" value={formatDate(student.test_date)} />
-        <Detail label="Group" value={student.group?.name ?? 'Not in a group'} />
+        {hasLicence ? (
+          <>
+            <Detail label="Learner's test passed on" value={formatDate(student.learners_passed_on)} />
+            <Detail label="Test date" value={formatDate(student.test_date)} />
+            {student.stage === 'licence_issued' ? (
+              <>
+                <Detail label="Licence number" value={student.licence_no ?? '—'} />
+                <Detail label="Licence issued on" value={formatDate(student.licence_issued_on)} />
+              </>
+            ) : null}
+            <Detail label="Group" value={student.group?.name ?? 'Not in a group'} />
+          </>
+        ) : null}
         <Detail label="Road Safety" value={safetyText(student.safety)} />
         <Detail label="Instructor" value={student.instructor?.name ?? '—'} />
       </Card>
@@ -655,7 +701,15 @@ export default function StaffStudentProfileScreen() {
               onPress={sendReminder}
             />
           ) : null}
-          {student.learners_passed_on === null ? (
+          <Button
+            label="Give discount"
+            variant="secondary"
+            size="md"
+            fullWidth
+            disabled={saveDisabled}
+            onPress={openDiscount}
+          />
+          {hasLicence && student.learners_passed_on === null ? (
             <Button
               label="Mark learner's test passed"
               variant="secondary"
@@ -665,14 +719,26 @@ export default function StaffStudentProfileScreen() {
               onPress={openPassed}
             />
           ) : null}
-          <Button
-            label="Set test date"
-            variant="secondary"
-            size="md"
-            fullWidth
-            disabled={saveDisabled}
-            onPress={openTestDate}
-          />
+          {hasLicence ? (
+            <Button
+              label="Set test date"
+              variant="secondary"
+              size="md"
+              fullWidth
+              disabled={saveDisabled}
+              onPress={openTestDate}
+            />
+          ) : null}
+          {hasLicence ? (
+            <Button
+              label="Change stage"
+              variant="secondary"
+              size="md"
+              fullWidth
+              disabled={saveDisabled}
+              onPress={openStage}
+            />
+          ) : null}
           <Button
             label="Edit details"
             variant="secondary"
@@ -702,16 +768,6 @@ export default function StaffStudentProfileScreen() {
         })}
       </View>
 
-      {tab === 'documents' && !archived ? (
-        <Button
-          label="Add document"
-          variant="primary"
-          size="md"
-          fullWidth
-          disabled={saveDisabled}
-          onPress={openAddDocument}
-        />
-      ) : null}
       <View style={styles.tabBody}>{renderTab()}</View>
 
       <Sheet
@@ -758,6 +814,112 @@ export default function StaffStudentProfileScreen() {
       </Sheet>
 
       <Sheet
+        visible={discountOpen}
+        onClose={() => closeSheet(discountDirty, () => setDiscountOpen(false), busy !== null)}
+        title={`Discount for ${student.name}`}
+        footer={
+          <Button
+            label="Save"
+            fullWidth
+            disabled={saveDisabled}
+            loading={busy === 'discount'}
+            onPress={saveDiscount}
+          />
+        }
+      >
+        <Detail
+          label="Fee before discount"
+          value={formatINR(feeBeforeDiscount(student.money.total_fee_paise, student.discount_paise))}
+        />
+        <Detail label="Paid" value={formatINR(student.money.paid_paise)} />
+        <Field
+          label="Discount"
+          prefix="₹"
+          value={discountText}
+          onChangeText={(text) => {
+            setDiscountText(text);
+            setDiscountErrors((current) => ({ ...current, discount: undefined }));
+          }}
+          error={discountErrors.discount}
+          keyboardType="decimal-pad"
+        />
+        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+          Enter 0 to remove the discount.
+        </Text>
+        {discountText.trim() !== '' && discountText.trim() !== '0' ? (
+          <Field
+            label="Reason for the discount"
+            required
+            value={reasonText}
+            onChangeText={(text) => {
+              setReasonText(text);
+              setDiscountErrors((current) => ({ ...current, discountReason: undefined }));
+            }}
+            error={discountErrors.discountReason}
+            maxLength={200}
+          />
+        ) : null}
+        <Detail label="Fee to pay" value={formatINR(discountFeeToPay)} />
+      </Sheet>
+
+      <Sheet
+        visible={stageOpen}
+        onClose={() => closeSheet(stageDirty, () => setStageOpen(false), busy !== null)}
+        title="Change stage"
+        footer={
+          <Button
+            label="Save"
+            fullWidth
+            disabled={saveDisabled}
+            loading={busy === 'stage'}
+            onPress={saveStage}
+          />
+        }
+      >
+        <View style={styles.chipRow} accessibilityRole="radiogroup">
+          {STAGE_PICK.map((value) => (
+            <KindChip
+              key={value}
+              label={
+                value === 'test_scheduled'
+                  ? stageBadge({ ...student, stage: value }).label
+                  : STAGE_LABEL[value]
+              }
+              selected={stageValue === value}
+              onPress={() => setStageValue(value)}
+            />
+          ))}
+        </View>
+        {stageValue === 'licence_issued' ? (
+          <>
+            <Field
+              label="Licence number"
+              value={licenceNoText}
+              onChangeText={(text) => {
+                setLicenceNoText(text);
+                setStageErrors((current) => ({ ...current, licenceNo: undefined }));
+              }}
+              error={stageErrors.licenceNo}
+              maxLength={30}
+              autoCapitalize="characters"
+            />
+            <DateField
+              label="Licence issued on"
+              required
+              value={issuedOnText}
+              onChange={setIssuedOnText}
+              minimumDate={student.enrol_date}
+              maximumDate={today}
+              error={stageErrors.licenceIssuedOn}
+            />
+            <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+              {`${student.name} will move to Past students.`}
+            </Text>
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet
         visible={pendingConfirm !== null}
         onClose={goBackToTestDate}
         title="Please confirm"
@@ -781,50 +943,6 @@ export default function StaffStudentProfileScreen() {
         ))}
       </Sheet>
 
-      <Sheet
-        visible={addOpen}
-        onClose={() => closeSheet(false, () => setAddOpen(false), busy !== null)}
-        title="Add document"
-      >
-        <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>
-          Type
-        </Text>
-        <View style={styles.chipRow}>
-          {DOC_KINDS.map((kind) => (
-            <KindChip
-              key={kind}
-              label={DOC_KIND_LABEL[kind]}
-              selected={addKind === kind}
-              onPress={() => setAddKind(kind)}
-            />
-          ))}
-        </View>
-        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-          {PERMISSION_REASON}
-        </Text>
-        <Button
-          label="Take photo"
-          fullWidth
-          disabled={saveDisabled}
-          loading={busy === 'document'}
-          onPress={() => addPicture('camera')}
-        />
-        <Button
-          label="Choose photo"
-          variant="secondary"
-          fullWidth
-          disabled={saveDisabled}
-          onPress={() => addPicture('gallery')}
-        />
-        {cameraDenied ? (
-          <Button
-            label="Open phone settings"
-            variant="ghost"
-            fullWidth
-            onPress={() => void Linking.openSettings().catch(() => undefined)}
-          />
-        ) : null}
-      </Sheet>
     </ScrollView>
   );
 }
@@ -995,17 +1113,6 @@ const styles = StyleSheet.create({
   struck: {
     textDecorationLine: 'line-through',
     color: colors.textMuted,
-  },
-  thumb: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.sm,
-  },
-  fieldLabel: {
-    fontFamily: fontFamily.sansSemiBold,
-    fontSize: typeScale.label.sizePhone,
-    fontWeight: '600',
-    color: colors.text,
   },
   chipRow: {
     flexDirection: 'row',

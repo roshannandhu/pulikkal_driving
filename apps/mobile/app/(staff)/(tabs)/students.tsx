@@ -1,4 +1,11 @@
-import { formatINR, type StudentLite, type StudentRow } from '@pulikkal/shared';
+import {
+  categoryHasClasses,
+  formatINR,
+  studentMarkVariant,
+  type StudentCategory,
+  type StudentLite,
+  type StudentRow,
+} from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,14 +37,16 @@ const SEARCH_DELAY_MS = 300;
 // M-list-stagger runs on the first 8 rows only (docs/10 section 10).
 const NO_FADE_INDEX = 8;
 
-type StudentFilter = { category?: 'licence_only' | 'learning'; payment?: 'due' };
-type ChipKey = 'all' | 'licence_only' | 'learning' | 'balance_due';
+type StudentFilter = { category?: StudentCategory; payment?: 'due' };
+type ChipKey = 'all' | StudentCategory | 'balance_due';
 
-// docs/10 MOB-STUDENTS chips. The query values come from docs/05 EP-STU-01 (category, payment).
+// docs/10 MOB-STUDENTS chips, in the order of docs/07 section 8 (D-090). The query values come from docs/05
+// EP-STU-01 (category, payment).
 const CHIPS: { key: ChipKey; label: string; filter: StudentFilter }[] = [
   { key: 'all', label: 'All', filter: {} },
-  { key: 'licence_only', label: 'Licence Only', filter: { category: 'licence_only' } },
+  { key: 'learning_licence', label: 'Learning + Licence', filter: { category: 'learning_licence' } },
   { key: 'learning', label: 'Learning', filter: { category: 'learning' } },
+  { key: 'licence_only', label: 'Licence Only', filter: { category: 'licence_only' } },
   { key: 'balance_due', label: 'Balance due', filter: { payment: 'due' } },
 ];
 
@@ -88,7 +97,8 @@ function StudentRowItem({
 }) {
   // Decided once, at mount, as in the instructor list: a later search must not replay the fade-in.
   const [staggerIndex] = useState(() => (fadeIn ? index : NO_FADE_INDEX));
-  const isLearning = student.category === 'learning';
+  // D-090: the L-plate and the ring belong to the two types with classes, the licence card to Licence Only.
+  const hasClasses = categoryHasClasses(student.category);
   const balance = student.money.balance_paise;
   return (
     <ListStagger index={staggerIndex}>
@@ -103,7 +113,7 @@ function StudentRowItem({
             <Text style={styles.name} maxFontSizeMultiplier={1.3}>
               {student.name}
             </Text>
-            {isLearning ? <LPlate /> : <LicenceBadge />}
+            {studentMarkVariant(student.category) === 'learning' ? <LPlate /> : <LicenceBadge />}
             {student.wa_invalid ? <WarningDot /> : null}
           </View>
           <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
@@ -111,7 +121,7 @@ function StudentRowItem({
           </Text>
         </View>
         <View style={styles.rowEnd}>
-          {isLearning && student.classes ? (
+          {hasClasses && student.classes ? (
             <Ring
               completed={student.classes.completed_classes}
               total={student.classes.total_classes}
@@ -185,6 +195,7 @@ export default function StaffStudentsScreen() {
     queryFn: ({ pageParam }) =>
       api.epStu01({
         ...filter,
+        past: 'no',
         group_id: groupFilter,
         instructor_id: instructorFilter,
         wa: waFilter,

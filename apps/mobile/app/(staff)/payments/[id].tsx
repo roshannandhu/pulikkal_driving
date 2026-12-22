@@ -2,6 +2,7 @@ import {
   ApiError,
   formatDate,
   formatINR,
+  studentCategoryLabel,
   type MessageResult,
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
@@ -245,7 +246,7 @@ export default function ReceiptScreen() {
           </Text>
           <Text style={styles.muted} maxFontSizeMultiplier={1.3}>
             {student.code} · {student.licence_class} ·{' '}
-            {student.category === 'learning' ? 'Learning' : 'Licence Only'}
+            {studentCategoryLabel(student.category)}
           </Text>
         </View>
 

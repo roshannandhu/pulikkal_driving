@@ -9,7 +9,7 @@ import {
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Linking,
@@ -23,6 +23,13 @@ import {
 import { api, handleMobileApiError } from '../../src/api';
 import { formatMinutesAsClock } from '../../src/lib/month';
 import { useIsOffline } from '../../src/lib/online';
+import {
+  ALREADY_CONNECTED_TEXT,
+  CODE_EXPIRED_TEXT,
+  buildCodeLinkBody,
+  canConnectWithCode,
+  codeStepOf,
+} from '../../src/lib/wa-link';
 import { hapticError, hapticSuccess } from '../../src/motion/haptics';
 import { PressScale } from '../../src/motion/PressScale';
 import { getCurrentBranchSlug } from '../../src/session';
@@ -30,6 +37,7 @@ import { Badge, type BadgeTone } from '../../src/ui/Badge';
 import { Button } from '../../src/ui/Button';
 import { Card } from '../../src/ui/Card';
 import { EmptyState } from '../../src/ui/EmptyState';
+import { Field } from '../../src/ui/Field';
 import { fontFamily } from '../../src/ui/fonts';
 import { Sheet } from '../../src/ui/Sheet';
 import { Skeleton } from '../../src/ui/Skeleton';
@@ -101,12 +109,74 @@ export default function WhatsAppStatusScreen() {
   const [selected, setSelected] = useState<OutboxItem | null>(null);
   const [acting, setActing] = useState<'retry' | 'cancel' | 'mark' | null>(null);
   const inFlight = useRef(false);
+  // "Connect with a code" (docs/10 MOB-WA-STATUS, D-097).
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [linkPhone, setLinkPhone] = useState('91');
+  const [linkError, setLinkError] = useState<string>();
+  const [linkStarting, setLinkStarting] = useState(false);
+  const [linkStarted, setLinkStarted] = useState(false);
 
   const statusQuery = useQuery({
     queryKey: ['b', branchSlug, 'wa', 'status'],
     queryFn: () => api.epWa01(),
     enabled: Boolean(branchSlug),
   });
+
+  // EP-WA-14: read every 2 seconds while the sheet is open and a code was asked for.
+  const linkQuery = useQuery({
+    queryKey: ['b', branchSlug, 'wa', 'link'],
+    queryFn: () => api.epWa14(),
+    enabled: Boolean(branchSlug) && connectOpen && linkStarted,
+    refetchInterval: (query) => (query.state.data?.status === 'connected' ? false : 2000),
+  });
+  const codeStep = linkStarted ? codeStepOf(linkQuery.data) : 'waiting';
+
+  // When the phone has linked, the sheet says so, then closes and the status card is read again.
+  useEffect(() => {
+    if (codeStep !== 'connected' || !connectOpen) return;
+    hapticSuccess();
+    toast.success('WhatsApp is connected');
+    void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'wa', 'status'] });
+    const timer = setTimeout(() => setConnectOpen(false), 2000);
+    return () => clearTimeout(timer);
+  }, [codeStep, connectOpen, queryClient, branchSlug]);
+
+  function openConnect() {
+    setLinkPhone('91');
+    setLinkError(undefined);
+    setLinkStarted(false);
+    queryClient.removeQueries({ queryKey: ['b', branchSlug, 'wa', 'link'] });
+    setConnectOpen(true);
+  }
+
+  // EP-WA-13 (not Idem): asks WhatsApp for an 8-character code for this number.
+  async function requestCode() {
+    if (linkStarting || offline) return;
+    const built = buildCodeLinkBody(linkPhone);
+    if ('error' in built) {
+      setLinkError(built.error);
+      return;
+    }
+    setLinkError(undefined);
+    setLinkStarting(true);
+    try {
+      const state = await api.epWa13(built.body);
+      queryClient.setQueryData(['b', branchSlug, 'wa', 'link'], state);
+      setLinkStarted(true);
+    } catch (err) {
+      hapticError();
+      if (err instanceof ApiError && err.code === 'WRONG_STATUS') {
+        setLinkError(ALREADY_CONNECTED_TEXT);
+      } else {
+        handleMobileApiError(err, {
+          onFieldErrors: (fields) => setLinkError(fields.phone ?? Object.values(fields)[0]),
+          onRuleError: (message) => setLinkError(message),
+        });
+      }
+    } finally {
+      setLinkStarting(false);
+    }
+  }
 
   const outboxQuery = useInfiniteQuery({
     queryKey: ['b', branchSlug, 'wa', 'outbox', segment],
@@ -186,8 +256,15 @@ export default function WhatsAppStatusScreen() {
       ) : sender === null ? (
         <Card style={styles.noticeCard}>
           <Text style={styles.noticeText} maxFontSizeMultiplier={1.3}>
-            No WhatsApp number is linked for this branch. The owner links it on the web app.
+            No WhatsApp number is linked for this branch.
           </Text>
+          <Button
+            label="Connect with a code"
+            variant="secondary"
+            fullWidth
+            disabled={offline}
+            onPress={openConnect}
+          />
         </Card>
       ) : (
         <Card style={styles.statusCard}>
@@ -232,6 +309,15 @@ export default function WhatsAppStatusScreen() {
               {formatMinutesAsClock(sender.send_to_min)}
             </Text>
           </View>
+          {canConnectWithCode(sender.status) ? (
+            <Button
+              label="Connect with a code"
+              variant="secondary"
+              fullWidth
+              disabled={offline}
+              onPress={openConnect}
+            />
+          ) : null}
         </Card>
       )}
 
@@ -388,6 +474,74 @@ export default function WhatsAppStatusScreen() {
       />
 
       <Sheet
+        visible={connectOpen}
+        onClose={() => {
+          if (!linkStarting) setConnectOpen(false);
+        }}
+        title="Connect with a code"
+        footer={
+          codeStep === 'connected' ? null : (
+            <Button
+              label={linkStarted ? 'Get a new code' : 'Get code'}
+              fullWidth
+              loading={linkStarting}
+              disabled={offline || linkStarting}
+              onPress={() => void requestCode()}
+            />
+          )
+        }
+      >
+        {codeStep === 'connected' ? (
+          <Text style={styles.connected} maxFontSizeMultiplier={1.3}>
+            Connected
+          </Text>
+        ) : (
+          <>
+            <Field
+              label="Number with country code"
+              value={linkPhone}
+              onChangeText={(text) => {
+                setLinkPhone(text);
+                setLinkError(undefined);
+              }}
+              error={linkError}
+              keyboardType="number-pad"
+              maxLength={16}
+              help="Digits only, with 91 in front."
+            />
+            {codeStep === 'code' && linkQuery.data?.pairing_code ? (
+              <View style={styles.codeBox}>
+                <Text
+                  style={styles.code}
+                  accessibilityLabel={`Code ${linkQuery.data.pairing_code.split('').join(' ')}`}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {linkQuery.data.pairing_code}
+                </Text>
+                <Text style={styles.codeSteps} maxFontSizeMultiplier={1.3}>
+                  Open WhatsApp on this phone → Linked devices → Link with phone number, and type the
+                  code.
+                </Text>
+              </View>
+            ) : null}
+            {linkStarted && codeStep === 'waiting' ? (
+              <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
+                Waiting for the WhatsApp server…
+              </Text>
+            ) : null}
+            {linkStarted && codeStep === 'expired' ? (
+              <Text style={styles.errorText} accessibilityRole="alert" maxFontSizeMultiplier={1.3}>
+                {CODE_EXPIRED_TEXT}
+              </Text>
+            ) : null}
+            <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
+              The QR code is on the web app: a phone cannot scan its own screen.
+            </Text>
+          </>
+        )}
+      </Sheet>
+
+      <Sheet
         visible={selected !== null}
         onClose={() => {
           if (acting === null) setSelected(null);
@@ -501,8 +655,32 @@ const styles = StyleSheet.create({
     marginBottom: space[1],
   },
   noticeCard: {
+    gap: space[3],
     backgroundColor: colors.warningSoft,
     borderColor: colors.warningBorder,
+  },
+  codeBox: {
+    alignItems: 'center',
+    gap: space[2],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.subtle,
+    padding: space[4],
+  },
+  code: {
+    fontFamily: fontFamily.display,
+    fontSize: 36,
+    fontWeight: '700',
+    letterSpacing: 4,
+    color: colors.text,
+  },
+  connected: {
+    fontFamily: fontFamily.display,
+    fontSize: typeScale.pageTitle.sizePhone,
+    fontWeight: '700',
+    color: colors.successText,
+    textAlign: 'center',
   },
   noticeText: {
     fontFamily: fontFamily.sansMedium,
@@ -556,6 +734,12 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.sans,
     fontSize: typeScale.caption.sizePhone,
     color: colors.textMuted,
+  },
+  // The steps of the connect code are read once, alone, on a phone: body size, not the caption.
+  codeSteps: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.body.sizePhone,
+    color: colors.textSecondary,
   },
   queueRow: {
     flexDirection: 'row',

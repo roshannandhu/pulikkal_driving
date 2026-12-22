@@ -3,6 +3,7 @@ import {
   addDays,
   epGrp02RequestSchema,
   formatDate,
+  groupCountsLine,
   todayIST,
   type Group,
   type GroupWaStatus,
@@ -31,6 +32,7 @@ import { Button } from '../../../src/ui/Button';
 import { Card } from '../../../src/ui/Card';
 import { DateField } from '../../../src/ui/DateField';
 import { EmptyState } from '../../../src/ui/EmptyState';
+import { Field } from '../../../src/ui/Field';
 import { fontFamily } from '../../../src/ui/fonts';
 import { Sheet } from '../../../src/ui/Sheet';
 import { Skeleton } from '../../../src/ui/Skeleton';
@@ -45,6 +47,62 @@ const STATUS_META: Record<GroupWaStatus, { label: string; tone: BadgeTone }> = {
   failed: { label: 'Failed', tone: 'danger' },
   manual: { label: 'Link pasted', tone: 'success' },
 };
+
+type Source = 'create' | 'link';
+const LINK_TEXT = 'Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/';
+
+// The source of one group (docs/10 MOB-GROUPS, D-100): created on WhatsApp, or an existing group's link.
+function SourceChoice({
+  title,
+  source,
+  link,
+  error,
+  onSource,
+  onLink,
+}: {
+  title: string;
+  source: Source;
+  link: string;
+  error?: string;
+  onSource: (next: Source) => void;
+  onLink: (next: string) => void;
+}) {
+  const options: { value: Source; label: string }[] = [
+    { value: 'create', label: 'Create on WhatsApp' },
+    { value: 'link', label: 'Use an existing group' },
+  ];
+  return (
+    <View style={styles.sourceBlock} accessibilityRole="radiogroup">
+      <Text style={styles.sourceTitle} maxFontSizeMultiplier={1.3}>
+        {title}
+      </Text>
+      {options.map((option) => (
+        <PressScale
+          key={option.value}
+          accessibilityRole="radio"
+          accessibilityLabel={`${title}: ${option.label}`}
+          accessibilityState={{ checked: source === option.value }}
+          onPress={() => onSource(option.value)}
+          style={[styles.sourceRow, source === option.value && styles.sourceRowOn]}
+        >
+          <Text style={styles.sourceText} maxFontSizeMultiplier={1.3}>
+            {option.label}
+          </Text>
+        </PressScale>
+      ))}
+      {source === 'link' ? (
+        <Field
+          label="Invite link"
+          value={link}
+          onChangeText={onLink}
+          error={error}
+          autoCapitalize="none"
+          maxLength={300}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 function diffDaysInclusive(startIso: string, endIso: string): number {
   const start = Date.parse(`${startIso}T00:00:00Z`);
@@ -76,6 +134,13 @@ export default function GroupsListScreen() {
   const [endError, setEndError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [creating, setCreating] = useState(false);
+  // D-100: for each group, the software creates it on WhatsApp, or staff use an existing group's link.
+  const [maleSource, setMaleSource] = useState<Source>('create');
+  const [femaleSource, setFemaleSource] = useState<Source>('create');
+  const [maleLink, setMaleLink] = useState('');
+  const [femaleLink, setFemaleLink] = useState('');
+  const [maleLinkError, setMaleLinkError] = useState<string>();
+  const [femaleLinkError, setFemaleLinkError] = useState<string>();
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -122,12 +187,23 @@ export default function GroupsListScreen() {
     setStartError(undefined);
     setEndError(undefined);
     setFormError(undefined);
+    setMaleSource('create');
+    setFemaleSource('create');
+    setMaleLink('');
+    setFemaleLink('');
+    setMaleLinkError(undefined);
+    setFemaleLinkError(undefined);
     setNewOpen(true);
   }
 
   function closeNewPeriod() {
     if (creating) return;
-    if (startDate !== today || endDate !== defaultEnd) {
+    if (
+      startDate !== today ||
+      endDate !== defaultEnd ||
+      maleSource !== 'create' ||
+      femaleSource !== 'create'
+    ) {
       Alert.alert('Discard changes?', undefined, [
         { text: 'Go back', style: 'cancel' },
         { text: 'Discard', style: 'destructive', onPress: () => setNewOpen(false) },
@@ -142,15 +218,21 @@ export default function GroupsListScreen() {
     setStartError(undefined);
     setEndError(undefined);
     setFormError(undefined);
+    setMaleLinkError(undefined);
+    setFemaleLinkError(undefined);
 
     const parsed = epGrp02RequestSchema.safeParse({
       start_date: startDate,
       end_date: endDate,
+      ...(maleSource === 'link' ? { male_invite_link: maleLink.trim() } : {}),
+      ...(femaleSource === 'link' ? { female_invite_link: femaleLink.trim() } : {}),
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         if (issue.path[0] === 'start_date') setStartError(issue.message);
         else if (issue.path[0] === 'end_date') setEndError(issue.message);
+        else if (issue.path[0] === 'male_invite_link') setMaleLinkError(LINK_TEXT);
+        else if (issue.path[0] === 'female_invite_link') setFemaleLinkError(LINK_TEXT);
       }
       hapticError();
       return;
@@ -188,6 +270,8 @@ export default function GroupsListScreen() {
         onFieldErrors: (fields) => {
           setStartError(fields.start_date);
           setEndError(fields.end_date);
+          setMaleLinkError(fields.male_invite_link);
+          setFemaleLinkError(fields.female_invite_link);
         },
         onRuleError: (message) => {
           setFormError(message);
@@ -286,14 +370,13 @@ export default function GroupsListScreen() {
                         </Text>
                         <Badge
                           label={group.gender === 'male' ? 'Boys' : 'Girls'}
-                          tone={group.gender === 'male' ? 'info' : 'warning'}
+                          tone="neutral"
                         />
                       </View>
                       <View style={styles.groupBottom}>
                         <Badge label={status.label} tone={status.tone} />
                         <Text style={styles.groupCounts} maxFontSizeMultiplier={1.3}>
-                          {group.member_count} {group.member_count === 1 ? 'member' : 'members'} ·{' '}
-                          {group.invited_count} invited
+                          {groupCountsLine(group)}
                         </Text>
                       </View>
                     </PressScale>
@@ -331,8 +414,9 @@ export default function GroupsListScreen() {
       >
         <View style={styles.sheetStack}>
           <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-            Creates one Boys group and one Girls group for students who pass their learner&apos;s
-            test within these dates (1 to 120 days).
+            One Boys group and one Girls group for students who pass their learner&apos;s test within
+            these dates (1 to 120 days). Each student goes to the group of their gender and is sent
+            its link by itself.
           </Text>
           <DateField
             label="Start date"
@@ -356,6 +440,28 @@ export default function GroupsListScreen() {
               setFormError(undefined);
             }}
             error={endError}
+          />
+          <SourceChoice
+            title="Boys group"
+            source={maleSource}
+            link={maleLink}
+            error={maleLinkError}
+            onSource={setMaleSource}
+            onLink={(text) => {
+              setMaleLink(text);
+              setMaleLinkError(undefined);
+            }}
+          />
+          <SourceChoice
+            title="Girls group"
+            source={femaleSource}
+            link={femaleLink}
+            error={femaleLinkError}
+            onSource={setFemaleSource}
+            onLink={(text) => {
+              setFemaleLink(text);
+              setFemaleLinkError(undefined);
+            }}
           />
           {formError ? (
             <Card style={styles.errorCard}>
@@ -460,6 +566,34 @@ const styles = StyleSheet.create({
   },
   sheetStack: {
     gap: space[3],
+  },
+  sourceBlock: {
+    gap: space[2],
+  },
+  sourceTitle: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.label.sizePhone,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  sourceRow: {
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space[3],
+  },
+  sourceRowOn: {
+    borderColor: colors.black,
+    borderWidth: 2,
+  },
+  sourceText: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '600',
+    color: colors.text,
   },
   sheetText: {
     fontFamily: fontFamily.sans,

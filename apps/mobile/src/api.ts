@@ -7,6 +7,7 @@ import {
   loadStoredSessionToken,
   setBootstrappedSignedOut,
   setPendingToken,
+  setInstructorPermissions,
   setSignedInSession,
 } from './session';
 import { toast } from './ui/Toast';
@@ -111,6 +112,7 @@ export async function bootstrapSession(): Promise<void> {
       token,
       user: me.user,
       branches: me.branches,
+      instructor: me.instructor,
       preferredBranchSlug: lastBranch,
     });
   } catch (err) {
@@ -129,9 +131,23 @@ export async function completeTokenSignIn(token: string) {
     token,
     user: me.user,
     branches: me.branches,
+    instructor: me.instructor,
     preferredBranchSlug: null,
   });
   return me;
+}
+
+/**
+ * docs/10 MOB-CLASS-TAP, MOB-ENROL: after a FORBIDDEN on Collect, Add extra class, Update progress or
+ * Add student (a switch was turned off), EP-AUTH-04 is read again so the control disappears (D-093).
+ */
+export async function refreshInstructorPermissions(): Promise<void> {
+  try {
+    const me = await api.epAuth04();
+    setInstructorPermissions(me.instructor);
+  } catch {
+    // The next sign-in or refresh reads it again; the screen keeps what it has.
+  }
 }
 
 export interface HandleMobileErrorOptions {

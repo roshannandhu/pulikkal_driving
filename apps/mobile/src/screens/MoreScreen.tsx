@@ -49,12 +49,18 @@ const COMMON_ERROR_CODES: ErrorCode[] = [
 
 interface MoreLink {
   label: string;
-  route: '/(staff)/staff' | '/(staff)/groups' | '/(staff)/safety' | '/(staff)/whatsapp';
+  route:
+    | '/(staff)/staff'
+    | '/(staff)/groups'
+    | '/(staff)/past-students'
+    | '/(staff)/safety'
+    | '/(staff)/whatsapp';
 }
 
 const OFFICE_LINKS: MoreLink[] = [
   { label: 'Staff and salary', route: '/(staff)/staff' },
   { label: 'Groups', route: '/(staff)/groups' },
+  { label: 'Past students', route: '/(staff)/past-students' },
   { label: 'Road Safety Class', route: '/(staff)/safety' },
   { label: 'WhatsApp', route: '/(staff)/whatsapp' },
 ];
@@ -488,7 +494,7 @@ const styles = StyleSheet.create({
   version: {
     fontFamily: fontFamily.sans,
     fontSize: typeScale.caption.sizePhone,
-    color: colors.textMuted,
+    color: colors.textSecondary,
     textAlign: 'center',
   },
 });

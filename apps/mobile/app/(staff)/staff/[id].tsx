@@ -5,10 +5,13 @@ import {
   formatINR,
   formatPhoneDisplay,
   monthOf,
+  STUDENT_CATEGORIES,
+  studentCategoryLabel,
   todayIST,
   toPaise,
   type ConfirmItem,
   type EpStf07Request,
+  type InstructorPermissions,
   type Method,
   type SalaryKind,
   type SalaryMonth,
@@ -23,6 +26,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -30,11 +34,12 @@ import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
 import { formatMonthLabel, shiftMonth } from '../../../src/lib/month';
 import { useIsOffline } from '../../../src/lib/online';
+import { permissionNotice, permissionPatch, type PermissionChange } from '../../../src/lib/permissions';
 import { METHOD_LABEL } from '../../../src/lib/receipt';
 import { hapticError, hapticSuccess } from '../../../src/motion/haptics';
 import { PressScale } from '../../../src/motion/PressScale';
 import { SuccessCheck } from '../../../src/motion/SuccessCheck';
-import { getCurrentBranchSlug } from '../../../src/session';
+import { getCurrentBranchSlug, useSession } from '../../../src/session';
 import { Badge } from '../../../src/ui/Badge';
 import { Button } from '../../../src/ui/Button';
 import { Card } from '../../../src/ui/Card';
@@ -93,6 +98,9 @@ export default function StaffSalaryDetailScreen() {
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmItem[] | null>(null);
+  const [savingSwitch, setSavingSwitch] = useState(false);
+  // Only the Super Admin changes the five switches (BR-STU-18); staff read them.
+  const isOwner = useSession().user?.role === 'super_admin';
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -254,6 +262,22 @@ export default function StaffSalaryDetailScreen() {
     }
   }
 
+  // EP-STF-04 (not Idem), permissions only: one switch at a time.
+  async function changePermission(change: PermissionChange) {
+    if (!staff || savingSwitch || offline) return;
+    setSavingSwitch(true);
+    try {
+      await api.epStf04(staff.id, { permissions: permissionPatch(staff.permissions, change) });
+      toast.success(permissionNotice(change, staff.name));
+      await queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'salary', 'staff', staffId] });
+    } catch (err) {
+      hapticError();
+      handleMobileApiError(err);
+    } finally {
+      setSavingSwitch(false);
+    }
+  }
+
   const stackTitle = <Stack.Screen options={{ headerTitle: staff?.name ?? 'Staff salary' }} />;
 
   if (detailQuery.isLoading) {
@@ -333,6 +357,16 @@ export default function StaffSalaryDetailScreen() {
             onPress={() => openPaySheet(currentMonth)}
           />
         </Card>
+
+        {staff.is_instructor ? (
+          <PermissionsCard
+            name={staff.name}
+            permissions={staff.permissions}
+            canEdit={isOwner}
+            disabled={offline || savingSwitch}
+            onChange={(change) => void changePermission(change)}
+          />
+        ) : null}
 
         <View style={styles.yearBar}>
           <Pressable
@@ -665,7 +699,174 @@ export default function StaffSalaryDetailScreen() {
   );
 }
 
+function SwitchRow({
+  label,
+  value,
+  disabled,
+  indent = false,
+  onValueChange,
+}: {
+  label: string;
+  value: boolean;
+  disabled: boolean;
+  indent?: boolean;
+  onValueChange: (next: boolean) => void;
+}) {
+  return (
+    <View style={[styles.switchRow, indent && styles.switchIndent]}>
+      <Text style={styles.switchLabel} maxFontSizeMultiplier={1.3}>
+        {label}
+      </Text>
+      <View style={styles.switchValue}>
+        <Text style={styles.onOff} maxFontSizeMultiplier={1.3}>
+          {value ? 'On' : 'Off'}
+        </Text>
+        <Switch
+          accessibilityLabel={label}
+          value={value}
+          disabled={disabled}
+          onValueChange={onValueChange}
+          trackColor={{ false: colors.borderStrong, true: colors.black }}
+          thumbColor={colors.white}
+        />
+      </View>
+    </View>
+  );
+}
+
+function OnOffRow({ label, on, indent = false }: { label: string; on: boolean; indent?: boolean }) {
+  return (
+    <View style={[styles.switchRow, indent && styles.switchIndent]}>
+      <Text style={styles.switchLabel} maxFontSizeMultiplier={1.3}>
+        {label}
+      </Text>
+      <Text style={styles.onOff} maxFontSizeMultiplier={1.3}>
+        {on ? 'On' : 'Off'}
+      </Text>
+    </View>
+  );
+}
+
+// "What {name} may do" (docs/10 MOB-STAFF, D-093): the owner changes five switches, staff read On or Off.
+function PermissionsCard({
+  name,
+  permissions,
+  canEdit,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  permissions: InstructorPermissions;
+  canEdit: boolean;
+  disabled: boolean;
+  onChange: (change: PermissionChange) => void;
+}) {
+  return (
+    <Card style={styles.permissionCard}>
+      <Text style={styles.permissionTitle} maxFontSizeMultiplier={1.3}>
+        {`What ${name} may do`}
+      </Text>
+      {canEdit ? (
+        <>
+          <SwitchRow
+            label="Take fees from own students"
+            value={permissions.collect_fees}
+            disabled={disabled}
+            onValueChange={(on) => onChange({ kind: 'collect_fees', on })}
+          />
+          <SwitchRow
+            label="Add extra classes"
+            value={permissions.add_extra_classes}
+            disabled={disabled}
+            onValueChange={(on) => onChange({ kind: 'add_extra_classes', on })}
+          />
+          <Text style={styles.permissionGroup} maxFontSizeMultiplier={1.3}>
+            Add students
+          </Text>
+          {STUDENT_CATEGORIES.map((category) => (
+            <SwitchRow
+              key={category}
+              indent
+              label={studentCategoryLabel(category)}
+              value={permissions.add_students.includes(category)}
+              disabled={disabled}
+              onValueChange={(on) => onChange({ kind: 'type', category, on })}
+            />
+          ))}
+        </>
+      ) : (
+        <>
+          <OnOffRow label="Take fees from own students" on={permissions.collect_fees} />
+          <OnOffRow label="Add extra classes" on={permissions.add_extra_classes} />
+          <Text style={styles.permissionGroup} maxFontSizeMultiplier={1.3}>
+            Add students
+          </Text>
+          {STUDENT_CATEGORIES.map((category) => (
+            <OnOffRow
+              key={category}
+              indent
+              label={studentCategoryLabel(category)}
+              on={permissions.add_students.includes(category)}
+            />
+          ))}
+          <Text style={styles.permissionNote} maxFontSizeMultiplier={1.3}>
+            Only the owner changes these.
+          </Text>
+        </>
+      )}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  permissionCard: {
+    gap: space[2],
+  },
+  permissionTitle: {
+    fontFamily: fontFamily.display,
+    fontSize: typeScale.sectionTitle.sizePhone,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  permissionGroup: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '600',
+    color: colors.text,
+    marginTop: space[1],
+  },
+  permissionNote: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.caption.sizePhone,
+    color: colors.textMuted,
+  },
+  switchRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space[3],
+  },
+  switchIndent: {
+    paddingLeft: space[3],
+  },
+  switchValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+  },
+  switchLabel: {
+    flex: 1,
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.body.sizePhone,
+    color: colors.text,
+  },
+  onOff: {
+    fontFamily: fontFamily.sansSemiBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '600',
+    color: colors.text,
+  },
   screen: {
     flex: 1,
     backgroundColor: colors.bg,

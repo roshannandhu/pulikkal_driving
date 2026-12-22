@@ -93,6 +93,18 @@ describe('receipt HTML (docs/10 MOB-RECEIPT, D-079)', () => {
     expect(escapeHtml("O'Reilly")).toBe('O&#39;Reilly');
   });
 
+  it('names the type of the student in the words of docs/07 (D-090)', () => {
+    for (const [category, words] of [
+      ['learning_licence', 'Learning + Licence'],
+      ['learning', 'Learning'],
+      ['licence_only', 'Licence Only'],
+    ] as const) {
+      const base = sampleReceipt();
+      const html = buildReceiptHtml({ ...base, student: { ...base.student, category } });
+      expect(html).toContain(`<div class="val">${words}</div>`);
+    }
+  });
+
   it('maps void message results to the documented toast strings', () => {
     expect(voidMessageToast('queued')).toBe('Cancelled. The student has been told.');
     expect(voidMessageToast('original_cancelled')).toBe(

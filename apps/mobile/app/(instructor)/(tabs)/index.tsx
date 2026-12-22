@@ -7,7 +7,8 @@ import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../../src/api';
 import { ListStagger } from '../../../src/motion/ListStagger';
 import { PressScale } from '../../../src/motion/PressScale';
-import { getCurrentBranchSlug } from '../../../src/session';
+import { getCurrentBranchSlug, useSession } from '../../../src/session';
+import { Button } from '../../../src/ui/Button';
 import { Card } from '../../../src/ui/Card';
 import { EmptyState } from '../../../src/ui/EmptyState';
 import { Field } from '../../../src/ui/Field';
@@ -108,6 +109,9 @@ function StudentRow({
 export default function InstructorStudentsScreen() {
   const router = useRouter();
   const branchSlug = getCurrentBranchSlug() ?? '';
+  // BR-STU-18, D-093: "Add student" is drawn only while the owner allows at least one type.
+  const { instructor } = useSession();
+  const canAddStudents = (instructor?.add_students.length ?? 0) > 0;
   const [search, setSearch] = useState('');
   // Rows fade in on the first load only (docs/10, MOB-MY-STUDENTS). Rows that mount later show at once.
   const [fadeInRows, setFadeInRows] = useState(true);
@@ -162,6 +166,15 @@ export default function InstructorStudentsScreen() {
       }
       ListHeaderComponent={
         <View style={styles.header}>
+          {canAddStudents ? (
+            <Button
+              label="Add student"
+              variant="primary"
+              size="md"
+              fullWidth
+              onPress={() => router.push('/(instructor)/students/new')}
+            />
+          ) : null}
           <View style={styles.figures}>
             <Figure label="Students" value={dash.students} />
             <Figure label="Marked today" value={dash.marked_today} />

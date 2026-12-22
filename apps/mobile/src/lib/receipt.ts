@@ -3,6 +3,7 @@
 import {
   formatDate,
   formatINR,
+  studentCategoryLabel,
   type MessageResult,
   type Method,
   type ReceiptResponse,
@@ -54,7 +55,7 @@ export function buildReceiptHtml(receipt: ReceiptResponse): string {
   const title = isRefund ? 'REFUND RECEIPT' : 'RECEIPT';
   const description = isRefund ? 'Refund' : 'Fee payment';
   const amountText = isRefund ? `−${formatINR(payment.amount_paise)}` : formatINR(payment.amount_paise);
-  const categoryText = student.category === 'learning' ? 'Learning' : 'Licence Only';
+  const categoryText = studentCategoryLabel(student.category);
   const branchSub = [branch.address, branch.phone].filter(Boolean).join(' · ');
   const methodLine = [METHOD_LABEL[payment.method], payment.reference].filter(Boolean).join(' · ');
 
@@ -155,7 +156,7 @@ export function buildReceiptHtml(receipt: ReceiptResponse): string {
           <div class="val">${escapeHtml(student.code)}</div>
         </div>
         <div>
-          <div class="label">Category</div>
+          <div class="label">Type</div>
           <div class="val">${escapeHtml(categoryText)}</div>
         </div>
         <div>
