@@ -91,7 +91,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S11 | Malicious upload | Type and size checked from the bytes, random key, private bucket, served with `Content-Disposition` and `X-Content-Type-Options: nosniff` | `T-FILE-*` |
 | S12 | Message sent twice or to the wrong student | Unique `dedupe_key`; lease token; gateway journal; target taken from the student row at queue time | `T-WA-*` |
 | S13 | Runaway sending gets the number banned | Safety limits, automatic pause, pause-all switch | `T-WA-LIM-*` |
-| S19 | Adding people to WhatsApp groups gets the number banned (D-103) | One student for each `add_member` job and only a member of that group; the limit `adds_per_day` for each number, with 0 as the switch; the hours, gap and caps of the outbox; an add that WhatsApp refused is never tried again by itself; proved on the spare number before any number of the school (V-22) | `T-GRP-24` to `T-GRP-30`, `T-WA-DEV-17` |
+| S19 | Adding people to WhatsApp groups gets the number banned (D-103) | One student for each `add_member` job and only a member of that group; the limit `adds_per_day` for each number, with 0 as the switch; the hours, gap and caps of the outbox; an add that WhatsApp refused is never tried again by itself; proved on the spare number before any number of the school (V-22) | `T-GRP-24` to `T-GRP-30`, `T-WA-DEV-17`, `T-WA-DEV-18` |
 | S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |

@@ -1,7 +1,7 @@
 ```text
 Stage:            F21
 Result:           done on the mock API and in the web app; the Android part is built, compiles and bundles but was not seen on a phone (partial for that part)
-Tasks:            F21-S01 to F21-S08 (docs/reports/frontend-steps.md). P5-T20 is marked [m]. The backend tasks for the new rules (P5-T04, P5-T17, P5-T19) are written into docs/14 and are not built
+Tasks:            F21-S01 to F21-S09 (docs/reports/frontend-steps.md). P5-T20 (web) and P7-T17 (Android) are marked [m]. The backend tasks for the new rules (P5-T04, P5-T17, P5-T19, P5-T21) are written into docs/14 and are not built
 Built:            The WhatsApp group is shown to the person who marks "Learner's passed", and the school's number adds the student to it; the link goes when WhatsApp does not allow the add; at the day's limit office staff take over and are told by the alert; "Add on WhatsApp" for office staff; "Direct adds a day" for the owner; a batch period has no longest length. Web and Android.
 Commands:         see "Checks run" below
 Seen in browser:  the three changed flows and the whole browser suite at 360, 768 and 1280 px; the changed dialogs photographed at the same widths with a script and looked at by the orchestrator
@@ -95,3 +95,24 @@ The scripted screen check ran inside the browser suite: no sideways scroll, 44 p
 - `EP-STU-18` is built in stage B04, before groups exist. Its answer must already carry `placement: null` and `unplaced: null`: the shared schema is strict and the apps read both fields.
 - The cases T-GRP-01 to 22 prove the link path and run with `adds_per_day` = 0. T-GRP-23 to 31 run with 20.
 - `backend-prompt.md` is still not in git. It was edited in place and left uncommitted, as it was.
+
+## Follow-up, 2026-12-23: the backend prompt checked against the documents (F21-S09)
+
+The owner asked whether `backend-prompt.md` is right. I had edited the parts that this stage touches and had not checked the whole file. It was then checked with a script against `05`, `13` and `14`.
+
+What the check covered: every task of `14` that is still open is named in a stage, and no stage names a task that does not exist; the agent named for a task is its owner in `14`; all 116 endpoints of `05` are named in a stage; every rule, decision, open check and test case the prompt names exists; all 151 section numbers it cites are real headings; and, for each stage, its list of test cases was compared with the "Acceptance" column of that stage's tasks.
+
+| Found | Corrected |
+|---|---|
+| **In the documents of this stage.** The Android screens had no step in the device script and no task in Phase 7. `P5-T20` covered both apps, but the Android app is first run on the real API in Phase 7, so the task could never have been ticked at the Phase 5 gate | Steps 26 to 28 in `13` §9; the new task `P7-T17`, as `P7-T16` is for stage F20; `P5-T20` is the web app |
+| **In the documents of this stage.** The seven days of direct adding on the spare number were part of T-WA-DEV-17 and so of the Phase 5 gate. Every later phase would have waited a week. And nothing said how the phase closes when WhatsApp does not allow the add: the plan would have stopped there | T-WA-DEV-17 is the first day. The seven days are the new case T-WA-DEV-18 and the new task `P5-T21`, which is outside the gate and is closed in whichever stage is open on the seventh day. `13` §7 says what is done when direct adding does not work: the fallback of V-22, recorded, and the work goes on with the link. Go-live items 4 and 12 follow |
+| **In the documents.** `14` §15 did not count `P5-T19` and `P5-T20`. T-CLS-15 and T-FEE-27 (stage F20) belonged to no task. `15` did not name "Direct adds a day" in the go-live order, nor the spare number in the owner's list. V-22 did not say that a new number must start at 0 once direct adding is found unsafe | Counts are 165 tasks; the two cases are in the acceptance of `P3-T20`; `15` §1 row 13 and §12 item 6; the fallback of V-22 |
+| **In the prompt.** Six check lists asked for cases before their endpoints exist: B03 for T-STU-11, 12, 16, 29, 30 and T-IMP-07; B04 for T-FEE-09 and 15 to 17; B05 for T-WA-24 to 26 and T-GW-09. An agent told to make them pass would have built endpoints of a later stage, or stopped | Each list now equals the acceptance of the stage's tasks in `14`, and says which cases are not run yet and where they are. A standing rule (section 5, rule 15) says that `14` decides, and that no endpoint is built early for a case |
+| **In the prompt.** Cases left out of the lists: B01 (T-AUTH-06, 11, 13, T-ISO-10, T-ROLE-09, T-VAL-05, T-OPS-07), B07 (T-STU-11, 12, T-GW-09, T-ISO-09, T-E2E-08), B08 (T-DSH-11), B10 (T-UI-01 to 17, T-OPS-08, 10 to 14) | Added |
+| **In the prompt.** B09 said "all 18 steps" three times; the device script has 28. `P7-T16` was in no task list | B09 runs steps 1 to 18, 19 to 25 and 26 to 28 under their three tasks |
+| **In the prompt.** B06 spoke of "the default (30)" for the daily limit. The default in `03` is 150; 30 is the warm-up value of `15` §12 | B06 sets the limit to 30 when a number is linked |
+| **In the prompt.** B04 re-checks the instructor's dialog, which reads `EP-STU-20`, an endpoint of B07 | A note in B04 and in B03: this is expected, what the dialog shows, and that nothing is built early. The dialog itself already saves when the groups cannot be read |
+| **In the prompt.** B05 ticked the Phase 4 test task `P4-T19`, which `14` makes wait for two tasks of B06 | B05 writes and runs the part that needs no real provider and leaves the mark open; B06 adds T-GW-06 and closes it |
+| **In the prompt.** Section 1 pointed to rule 12 for "never invent an account" (it is rule 6). The agents table named the wrong stages for three agents. The B07 row of the track table left out the reminder days | Corrected |
+
+Not verified: the prompt has not been run in Antigravity. The check proves that what the prompt names exists and agrees with the documents. It cannot prove that an agent will follow it, and it does not check the wording of the stages that this stage did not touch beyond their references.

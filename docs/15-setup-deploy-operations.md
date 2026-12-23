@@ -20,6 +20,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 10 | The existing student sheet (Excel) with fee paid and classes done | Opening import | Before go-live |
 | 11 | A private GitHub repository | Source code and the weekly backup job | Before Phase 1 |
 | 12 | Google Play developer account | Play Store release | Later; not needed for the APK |
+| 13 | A spare WhatsApp number and two test phones | The tests on real phones (`13` section 7). Direct adding to groups is proved on the spare number for seven days before any number of the school uses it (V-22); one test phone is set so that only its contacts can add it to groups | Before Phase 4, and again in Phase 5 |
 
 ## 2. Monthly cost
 
@@ -627,7 +628,7 @@ The first full check against the free limits is task `P8-T06`.
 3. Production deploy and smoke check (section 6).
 4. Super Admin sets each branch's profile (name, short name, address, phone), licence classes and fees, class defaults; adds staff records and their logins.
 5. `data-migration` imports the existing students in opening mode for each branch (BR-IMP-07) and compares totals with the school's sheet.
-6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone.
+6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
 7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.
 8. Weekly backup has run once; the restore drill is done (9.4).
 9. The `.exe` is installed on office PCs and the APK on staff phones; each person signs in.

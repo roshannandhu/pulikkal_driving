@@ -433,6 +433,8 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 
 Needs: staging, the VPS gateway, a spare SIM already on WhatsApp (the sender), two other phones (R1 as a male student, R2 as a female student). Run by `qa-tester` with the owner. Each result is recorded with the time.
 
+The second half of T-WA-DEV-07, and T-WA-DEV-17 and 18, prove direct adding (D-103). If WhatsApp does not allow it on the spare number, or the number is logged out, restricted or banned, the fallback of V-22 is taken: `adds_per_day` is set to 0 on every sender, the result is written into `00` section 7, the owner is told, and those cases are recorded as "not passed, fallback taken". The work then goes on with the link as the path; the first half of T-WA-DEV-07 must still pass. No add is tried again on another number without the owner.
+
 | ID | Do | Pass when |
 |---|---|---|
 | T-WA-DEV-01 | Link the sender by QR from `SCR-ADMIN-WA` | QR shown within 10 s; `connected` within 15 s of the scan; the number is shown |
@@ -451,7 +453,8 @@ Needs: staging, the VPS gateway, a spare SIM already on WhatsApp (the sender), t
 | T-WA-DEV-14 | While disconnected, use "Open in WhatsApp", send, "Mark as sent" | The chat opens with the text filled in; the row shows `sent_manual` |
 | T-WA-DEV-15 | Announce with "post in the group chat" | One message in the group |
 | T-WA-DEV-16 | Leave the sender linked for 24 hours with 20 messages spread over the day (V-8) | No logout; the result and the phone habits are written into the owner runbook (`P4-T10`) |
-| T-WA-DEV-17 | V-22, V-23, on the spare number only. Set one test phone's WhatsApp setting "Who can add me to groups" to "My contacts", without the spare number saved on it, and mark that student and two others as passed. Paste the link of a group in which the spare number is an admin, and of one in which it is only a member, and press "Add on WhatsApp" for a student of each. Then keep `adds_per_day` = 20 with real adds for seven days | The two other students are in the group. The first is not added, receives the link, and shows "WhatsApp did not allow adding.". The student of the admin group is added; the student of the other group receives the link and shows "The school's number is not an admin of this group.". After seven days: no logout, restriction or ban. The results are written into `00` section 7 (V-22, V-23). If any part fails, `adds_per_day` is set to 0 on every sender and the owner is told |
+| T-WA-DEV-17 | V-22, V-23, on the spare number only. Set one test phone's WhatsApp setting "Who can add me to groups" to "My contacts", without the spare number saved on it, and mark that student and two others as passed. Paste the link of a group in which the spare number is an admin, and of one in which it is only a member, and press "Add on WhatsApp" for a student of each | The two other students are in the group. The first is not added, receives the link, and shows "WhatsApp did not allow adding.". The student of the admin group is added; the student of the other group receives the link and shows "The school's number is not an admin of this group.". The result is written into `00` section 7 (V-23, and for V-22 that a refused add is told apart from other failures) |
+| T-WA-DEV-18 | V-22, on the spare number only, after T-WA-DEV-17 has passed. Keep `adds_per_day` = 20 with real adds for seven days | No logout, restriction or ban of the spare number in the seven days. The result is written into `00` section 7 (V-22). Only after this may a number of the school have `adds_per_day` above 0 |
 
 ## 8. Responsive and accessibility checklist
 
@@ -554,6 +557,9 @@ Two phones: one small (about 5 inches, 360 dp wide) and one large (about 6.7 inc
 | 23 | `MOB-STAFF` | As owner: open an instructor and switch the five permissions; as staff open the same card | The owner's switches save and show a toast; staff see On or Off and cannot change them |
 | 24 | `MOB-GROUPS` | Open a group with students waiting; press Save contacts and open the file; add the contacts in WhatsApp; press Mark as added; press Send link for one student | The share sheet offers the file and the phone saves the contacts with the group's name in front of each; the counts move from To add to In the group; one link is queued and a second press on the same day is skipped |
 | 25 | `MOB-WA-STATUS` | With the branch's number logged out, press Connect with a code and enter the code in WhatsApp | The sheet shows the 8-character code, then Connected; a connected number shows no Connect button |
+| 26 | `MOB-STUDENT-PROFILE` | As staff: press "Mark learner's test passed" for a student with no pass date and keep the date; for a second student choose another group of the same gender; for a third choose "Change stage" and Learner's passed | Before saving, "WhatsApp group" shows the group of the student's gender and pass date already chosen, with the line that says what will happen there; after saving, the sheet stays open with the outcome and "Done", and no chip or button is cut off; on the web app each student is a member of the group that was chosen; "Change stage" opens the same sheet (D-103) |
+| 27 | `MOB-CLASS-TAP` | As instructor with "Update progress" switched on: set a student to Learner's passed | The group is shown as text and cannot be changed; after saving, the sheet shows the outcome with "Done"; on the web app the student is a member of that group, shown as "Adding" and then "In the group" when direct adding is on, and as "Link sent" when it is off |
+| 28 | `MOB-GROUPS`, `MOB-WA-STATUS` | Create a batch period of 200 days; open a group with students under To add and tick two; with direct adding on, press "Add on WhatsApp"; open the WhatsApp status | The long period is accepted (D-102). With direct adding on: the bar shows "Add on WhatsApp", "Mark as added" and "Send link", all fully visible above the phone's navigation bar, and the last member can still be scrolled into view above the bar; each student shows "Adding" and then "In the group", or the reason with "Link sent"; the status shows "Added to groups today N of M". With direct adding off: "Add on WhatsApp" is not offered and the status shows "Direct adding to groups is off" |
 
 ## 10. End-to-end flows
 
@@ -621,7 +627,7 @@ One working day in the Pulikkal branch on staging, with a test phone as the stud
 1. All automated suites pass on the commit being released.
 2. The reviewer checklist in `12` section 12 is answered with evidence, with no open finding.
 3. `responsive-checker` report: no failure of T-UI-01 to T-UI-19.
-4. Real-phone plan T-WA-DEV-01 to T-WA-DEV-17 passed on staging.
+4. Real-phone plan T-WA-DEV-01 to T-WA-DEV-18 was run on staging: every case passed, or for the cases of direct adding the fallback of V-22 was taken and recorded (section 7).
 5. The owner completed section 11.
 6. The owner read and corrected every Malayalam template; the final wording is saved in both branches.
 7. Production databases migrated and seeded; the first Super Admin can sign in.
@@ -629,7 +635,7 @@ One working day in the Pulikkal branch on staging, with a test phone as the stud
 9. Both branches have their real name, address, phone, short name, licence classes and fees.
 10. Every staff member and instructor is added with the right role and branch; every instructor is linked to a staff record.
 11. The existing students are imported in opening mode; total fees, total paid and total classes done match the school's sheet for each branch, signed by the owner.
-12. The production WhatsApp number is linked; each branch points to its sender; limits are at the warm-up values (30 a day in the first week).
+12. The production WhatsApp number is linked; each branch points to its sender; limits are at the warm-up values (30 a day in the first week); "Direct adds a day" is 20 only when T-WA-DEV-18 passed, and 0 otherwise (D-103).
 13. A test payment in production produced one WhatsApp message, then was cancelled.
 14. The weekly backup ran once in production and its files are in `pulikkal-backups`.
 15. A restore into a scratch database was done and counted (`T-OPS-03`).
