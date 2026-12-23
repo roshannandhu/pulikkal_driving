@@ -65,11 +65,11 @@ export function AddToGroupDialog({
       );
       if (studentIds.length === 1) {
         toast.success(
-          `Added to ${chosenGroup?.name ?? 'group'}. The link is sent by itself.`,
+          `Added to ${chosenGroup?.name ?? 'group'}. The software brings them into the WhatsApp group.`,
         );
       } else {
         toast.success(
-          `${res.added} added, ${res.moved} moved. The link is sent by itself.`,
+          `${res.added} added, ${res.moved} moved. The software brings them into the WhatsApp group.`,
         );
       }
       setConfirmMismatchOpen(false);

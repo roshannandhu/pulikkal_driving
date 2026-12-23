@@ -2,7 +2,12 @@
  * Shared value-to-tone and label maps from docs/07 §8.
  * Every screen imports these instead of picking badge tones inline.
  */
-import { GROUP_MEMBER_STATE_LABELS, type GroupMemberState } from '@pulikkal/shared';
+import {
+  GROUP_MEMBER_STATE_LABELS,
+  GROUP_STEP_LABELS,
+  type GroupMemberState,
+  type GroupStep,
+} from '@pulikkal/shared';
 
 export type BadgeTone =
   | 'neutral'
@@ -97,13 +102,23 @@ export const STUDENT_FLAG_BADGE: Record<
   past: { label: 'Past', tone: 'neutral' },
 };
 
-// A group member's state in WhatsApp (docs/07 section 8, BR-GRP-04, D-096).
-// The state of a group member (BR-GRP-04, D-100); the words come from `packages/shared`.
+// The state of a group member (docs/07 section 8, BR-GRP-04, D-103); the words come from `packages/shared`.
 export const GROUP_MEMBER_BADGE: Record<GroupMemberState, BadgeDescriptor> = {
   to_add: { label: GROUP_MEMBER_STATE_LABELS.to_add, tone: 'warning' },
-  link_sent: { label: GROUP_MEMBER_STATE_LABELS.link_sent, tone: 'info' },
   waiting_for_group: { label: GROUP_MEMBER_STATE_LABELS.waiting_for_group, tone: 'neutral' },
+  adding: { label: GROUP_MEMBER_STATE_LABELS.adding, tone: 'info' },
+  link_sent: { label: GROUP_MEMBER_STATE_LABELS.link_sent, tone: 'info' },
   in_group: { label: GROUP_MEMBER_STATE_LABELS.in_group, tone: 'whatsapp' },
+};
+
+// The step taken for a student who was marked as passed (docs/07 section 8, BR-GRP-04, D-103).
+export const GROUP_STEP_BADGE: Record<GroupStep, BadgeDescriptor> = {
+  adding: { label: GROUP_STEP_LABELS.adding, tone: 'info' },
+  link_sent: { label: GROUP_STEP_LABELS.link_sent, tone: 'info' },
+  waiting_for_group: { label: GROUP_STEP_LABELS.waiting_for_group, tone: 'neutral' },
+  limit_reached: { label: GROUP_STEP_LABELS.limit_reached, tone: 'warning' },
+  needs_staff: { label: GROUP_STEP_LABELS.needs_staff, tone: 'warning' },
+  in_group: { label: GROUP_STEP_LABELS.in_group, tone: 'whatsapp' },
 };
 
 export const OUTBOX_STATUS_BADGE: Record<

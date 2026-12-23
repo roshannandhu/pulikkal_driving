@@ -4,6 +4,7 @@ import type {
   EpGrp05Request,
   EpGrp08Request,
   EpGrp09Request,
+  EpGrp10Request,
 } from '@pulikkal/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
@@ -28,8 +29,14 @@ export function useGroupDetail(slug: string, groupId: number | null) {
     queryFn: () => api.epGrp03(groupId!),
     enabled: Boolean(slug) && groupId !== null && groupId > 0,
     retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.group.wa_status === 'creating' ? 5000 : false,
+    // Read again while something is on its way: the group being created, or a member being added (D-103).
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      const moving =
+        data.group.wa_status === 'creating' || data.members.some((m) => m.add_queued_at !== null);
+      return moving ? 5000 : false;
+    },
   });
 }
 
@@ -98,6 +105,25 @@ export function useSendGroupInvites(slug: string) {
       if (!vars.body.dry_run) {
         invalidateGroups(queryClient, slug);
       }
+    },
+  });
+}
+
+/** "Add on WhatsApp" (BR-GRP-13, D-103): the school's number adds the chosen To-add members. */
+export function useAddOnWhatsApp(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: EpGrp10Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epGrp10(vars.id, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (data, vars) => {
+      // The answer is the group as it is now, so the rows show "Adding" at once.
+      queryClient.setQueryData(queryKeys.branch(slug).groupDetail(vars.id), {
+        group: data.group,
+        members: data.members,
+      });
+      invalidateGroups(queryClient, slug);
     },
   });
 }

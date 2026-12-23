@@ -109,6 +109,7 @@ type Student = {
 type StudentLite = { id: number; code: string; category: StudentCategory; name: string; whatsapp: string;
                      alt_phone: string | null;
                      gender: 'male' | 'female' | null; licence_class: string; stage: string;
+                     learners_passed_on: string | null;   // so the Progress dialog knows a pass is recorded now (BR-GRP-12)
                      test_date: string | null; classes: ClassProgress;
                      balance_paise: number; extra_class_fee_paise: number }
 

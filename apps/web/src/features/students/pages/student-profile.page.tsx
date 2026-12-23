@@ -224,6 +224,11 @@ export function StudentProfilePage() {
       setLicenceOpen(true);
       return;
     }
+    // Learner's passed goes through its dialog, so that the group step is not passed by (D-103).
+    if (nextStage === 'learners_passed' && !student.learners_passed_on) {
+      setLearnersOpen(true);
+      return;
+    }
     try {
       await updateMutation.mutateAsync({ stage: nextStage as StudentStage });
       toast.success(`Stage changed to ${STAGE_LABELS[nextStage as StudentStage]}.`);
@@ -1016,7 +1021,7 @@ export function StudentProfilePage() {
       />
       <LearnersPassedDialog
         slug={slug}
-        studentIds={[student.id]}
+        students={[{ id: student.id, gender: student.gender, group: student.group }]}
         open={learnersOpen}
         onOpenChange={setLearnersOpen}
       />

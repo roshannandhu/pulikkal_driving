@@ -36,6 +36,7 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
 
   const [perHour, setPerHour] = useState('30');
   const [perDay, setPerDay] = useState('150');
+  const [addsPerDay, setAddsPerDay] = useState('20');
   const [gapMin, setGapMin] = useState('10');
   const [gapMax, setGapMax] = useState('30');
   const [sendFrom, setSendFrom] = useState('08:00');
@@ -47,6 +48,7 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
     if (open && sender) {
       setPerHour(String(sender.per_hour));
       setPerDay(String(sender.per_day));
+      setAddsPerDay(String(sender.adds_per_day));
       setGapMin(String(sender.gap_min_s));
       setGapMax(String(sender.gap_max_s));
       setSendFrom(minutesToTime(sender.send_from_min));
@@ -73,6 +75,7 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
     const nextErrors: Record<string, string> = {};
     const h = Number(perHour);
     const d = Number(perDay);
+    const adds = Number(addsPerDay);
     const gmin = Number(gapMin);
     const gmax = Number(gapMax);
     const fromMin = timeToMinutes(sendFrom);
@@ -84,6 +87,10 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
     }
     if (!Number.isInteger(d) || d < 1 || d > 1000) {
       nextErrors.per_day = 'Enter a number from 1 to 1000.';
+    }
+    // BR-WA-52: 0 is a valid value and switches direct adding off. An empty field is not 0.
+    if (addsPerDay.trim() === '' || !Number.isInteger(adds) || adds < 0 || adds > 200) {
+      nextErrors.adds_per_day = 'Enter a number from 0 to 200.';
     }
     if (!Number.isInteger(gmin) || gmin < 3) {
       nextErrors.gap_min_s = 'Enter 3 seconds or more.';
@@ -110,6 +117,7 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
         body: {
           per_hour: h,
           per_day: d,
+          adds_per_day: adds,
           gap_min_s: gmin,
           gap_max_s: gmax,
           send_from_min: fromMin,
@@ -172,6 +180,18 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
               value={perDay}
               onChange={(e) => setPerDay(e.target.value)}
               error={errors.per_day}
+            />
+            <Input
+              label="Direct adds a day"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={200}
+              value={addsPerDay}
+              onChange={(e) => setAddsPerDay(e.target.value)}
+              error={errors.adds_per_day}
+              help="Students this number may add to WhatsApp groups in a day. 0 turns it off: students get the group link instead."
+              wrapperClassName="sm:col-span-2"
             />
             <Input
               label="Shortest gap in seconds"
@@ -239,6 +259,7 @@ export function SenderLimitsDialog({ open, onOpenChange, sender }: SenderLimitsD
               4. Open WhatsApp on the phone at least once a week, or WhatsApp will log this link
               out.
             </li>
+            <li>5. Keep direct adds to groups at 20 a day or fewer.</li>
           </ol>
         </aside>
       </div>

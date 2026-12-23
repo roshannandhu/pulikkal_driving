@@ -59,6 +59,23 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
   });
 }
 
+/**
+ * The owner sets "Direct adds a day" of the sample number (BR-WA-30, D-103). With 0 the software sends
+ * the link and adds nobody, as under D-100: the tests of the link path call this first.
+ */
+export async function setDirectAddsPerDay(value: number): Promise<void> {
+  const res = await globalThis.fetch('/api/admin/wa/senders/1', {
+    method: 'PATCH',
+    headers: {
+      Authorization: 'Bearer mock.owner@test',
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'pulikkal',
+    },
+    body: JSON.stringify({ adds_per_day: value }),
+  });
+  if (!res.ok) throw new Error(`Could not set adds_per_day: ${res.status}`);
+}
+
 export function renderAt(path: string, userEmail: string | null = null) {
   currentMockEmail = userEmail;
   installMockApi({

@@ -380,6 +380,12 @@ export function StudentsPage() {
     () => [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0),
     [selectedIds],
   );
+  // BR-GRP-12: the gender of each ticked student picks the group shown before a pass is saved. The
+  // selection is cleared whenever the list is filtered again, so every ticked student is a loaded row.
+  const tickedPassedStudents = useMemo(() => {
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return tickedStudentIds.map((id) => ({ id, gender: byId.get(id)?.gender ?? null }));
+  }, [rows, tickedStudentIds]);
 
   const filterControls = (
     <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
@@ -695,7 +701,7 @@ export function StudentsPage() {
 
       <LearnersPassedDialog
         slug={slug}
-        studentIds={tickedStudentIds}
+        students={tickedPassedStudents}
         open={learnersOpen}
         onOpenChange={setLearnersOpen}
         onDone={() => setSelectedIds(new Set())}

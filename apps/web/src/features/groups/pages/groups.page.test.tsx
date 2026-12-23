@@ -18,7 +18,9 @@ function makeGroup(overrides: Partial<Group>): Group {
     archived: false,
     member_count: 1,
     invited_count: 0,
+    added_count: 0,
     waiting_count: 0,
+    direct_add: false,
     ...overrides,
   };
 }
@@ -102,9 +104,9 @@ describe('SCR-GROUPS (F11-S05)', () => {
   it('lets staff pick, for the Boys and the Girls group, a created group or an existing link (D-100)', async () => {
     renderAt('/b/pulikkal/groups', 'staff.a@test');
     expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
-    // The tile line (D-100): members, invited, and waiting only when members need a person.
-    expect(screen.getByText('1 member · 1 invited')).toBeInTheDocument();
-    expect(screen.getByText('3 members · 1 invited · 1 waiting')).toBeInTheDocument();
+    // The tile line (D-103): members, those in the WhatsApp group, and waiting only when members need a person.
+    expect(screen.getByText('1 member · 1 in the group')).toBeInTheDocument();
+    expect(screen.getByText('3 members · 1 in the group · 1 waiting')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'New batch period' }));
     fireEvent.change(await screen.findByLabelText(/Start date/i), { target: { value: '2027-01-01' } });
@@ -145,7 +147,7 @@ describe('SCR-GROUPS (F11-S05)', () => {
     fetchSpy.mockRestore();
   });
 
-  it('tells staff that waiting students are sent the pasted link, and how many were (D-100)', async () => {
+  it('tells staff that waiting students are brought in when a link is pasted, and how many were (D-103)', async () => {
     renderAt('/b/pulikkal/groups', 'staff.a@test');
     expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
 
@@ -160,13 +162,13 @@ describe('SCR-GROUPS (F11-S05)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Pulikkal Boys Jan 2027')).toBeInTheDocument();
 
-    // The server answers with the number of students who were sent the new link.
+    // The server answers with the number of students for whom an add or the link was queued.
     const realFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).endsWith('/api/groups/3') && init?.method === 'PATCH') {
         const real = await realFetch(input, init);
         const answer = (await real.json()) as { group: unknown };
-        return new Response(JSON.stringify({ ...answer, links_queued: 3 }), {
+        return new Response(JSON.stringify({ ...answer, brought_in: 3 }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -177,12 +179,14 @@ describe('SCR-GROUPS (F11-S05)', () => {
     const pasteButtons = await screen.findAllByRole('button', { name: 'Paste link' });
     fireEvent.click(pasteButtons[0]!);
     expect(
-      await screen.findByText('Students waiting for this group are sent the link now.'),
+      await screen.findByText('Students waiting for this group are brought into it now.'),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('WhatsApp invite link'), {
       target: { value: 'https://chat.whatsapp.com/pasted-boys' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Link saved. 3 students were sent the link.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Link saved. 3 students are being brought into the group.'),
+    ).toBeInTheDocument();
   });
 });

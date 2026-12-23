@@ -937,6 +937,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     gender: 'male',
     licence_class: 'LMV',
     stage: 'licence_issued',
+    learners_passed_on: '2026-08-02',
     test_date: null,
     classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, class_status: 'completed' },
     balance_paise: 0,

@@ -1,4 +1,9 @@
-import { formatPhoneDisplay, type EpWa06Query, type OutboxStatus } from '@pulikkal/shared';
+import {
+  directAddsLine,
+  formatPhoneDisplay,
+  type EpWa06Query,
+  type OutboxStatus,
+} from '@pulikkal/shared';
 import { FileText, MessageSquare, Settings2, Smartphone } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -311,6 +316,10 @@ export function WaLogPage() {
                 max={sender.per_hour}
                 variant="usage"
               />
+              {/* Students this number added to groups itself today (BR-WA-52, D-103). */}
+              <p className="tabular pt-1 text-[13px] font-medium text-text-secondary">
+                {directAddsLine(sender)}
+              </p>
             </div>
           </CardBody>
         </Card>

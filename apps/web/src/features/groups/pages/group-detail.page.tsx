@@ -1,5 +1,7 @@
 import {
   ApiError,
+  GROUP_ADD_ERROR_TEXT,
+  GROUP_ADD_SKIP_TEXT,
   formatDate,
   formatPhoneDisplay,
   groupCountsLine,
@@ -8,6 +10,7 @@ import {
   isGroupUsable,
   vcardFileName,
   vcardFor,
+  type EpGrp10Response,
   type GroupMember,
 } from '@pulikkal/shared';
 import { ArrowLeft, Contact, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
@@ -38,6 +41,7 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import {
   useAddGroupMembers,
+  useAddOnWhatsApp,
   useGroupDetail,
   useGroups,
   useMarkGroupMembersAdded,
@@ -48,9 +52,29 @@ import { AddStudentsDialog } from '../components/add-students.dialog';
 import { SendLinkDialog } from '../components/send-link.dialog';
 import { formatInstant, formatPeriodRange } from '../labels';
 
+const ADD_ERROR_TEXT: Record<string, string> = {
+  WRONG_STATUS: "Direct adding is switched off for this branch's number. Send the link, or add them by hand.",
+  GROUP_NOT_READY: 'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
+  WA_NO_SENDER:
+    'No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone.',
+};
+
+/** The skipped members of "Add on WhatsApp", as "names: reason" for each reason (docs/09). */
+function skippedText(skipped: EpGrp10Response['skipped']): string {
+  const byReason = new Map<string, string[]>();
+  for (const item of skipped) {
+    const text = GROUP_ADD_SKIP_TEXT[item.reason];
+    byReason.set(text, [...(byReason.get(text) ?? []), item.student.name]);
+  }
+  return [...byReason.entries()]
+    .map(([text, names]) => `${names.join(', ')}: ${text}${text.endsWith('.') ? '' : '.'}`)
+    .join(' ');
+}
+
 /**
- * SCR-GROUP-DETAIL (docs/09 §5, BR-GRP-04 to 06, BR-GRP-11, D-100): who has the link and has still to join
- * ("To add"), who is in the group, who needs a person, the contacts file, "Mark as added" and "Send link".
+ * SCR-GROUP-DETAIL (docs/09, BR-GRP-04 to 06, BR-GRP-11, BR-GRP-13, D-100, D-103): who is being added, who
+ * has the link and has still to join ("To add"), who is in the group, who needs a person, "Add on
+ * WhatsApp", the contacts file, "Mark as added" and "Send link".
  */
 export function GroupDetailPage() {
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -62,6 +86,7 @@ export function GroupDetailPage() {
   const detailQuery = useGroupDetail(slug, groupId);
   const groupsQuery = useGroups(slug, false);
   const markAddedMutation = useMarkGroupMembersAdded(slug);
+  const addOnWaMutation = useAddOnWhatsApp(slug);
   const updateGroupMutation = useUpdateGroup(slug);
   const addMembersMutation = useAddGroupMembers(slug);
   const removeMemberMutation = useRemoveGroupMember(slug);
@@ -172,6 +197,35 @@ export function GroupDetailPage() {
       (added ? setToAddSel : setInGroupSel)(new Set());
     } catch {
       toast.error('Could not save. Try again.');
+    }
+  }
+
+  // "Add on WhatsApp" (BR-GRP-13, D-103): the school's number adds these members, within the day's limit.
+  async function handleAddOnWhatsApp(rows: GroupMember[]) {
+    if (!group || rows.length === 0) return;
+    const body = { student_ids: rows.map((r) => r.student.id) };
+    try {
+      const res = await sendWithKey(
+        idemKeys.current,
+        'wa-add:' + group.id + ':' + body.student_ids.join(','),
+        body,
+        (key) => addOnWaMutation.mutateAsync({ id: group.id, body, idempotencyKey: key }),
+      );
+      if (res.queued > 0) {
+        toast.success(
+          rows.length === 1
+            ? `${rows[0].student.name} is being added to the WhatsApp group.`
+            : `${res.queued} ${res.queued === 1 ? 'is' : 'are'} being added to the WhatsApp group.`,
+        );
+      }
+      // What was left out stays on the screen until it is read, with the reason for each.
+      if (res.skipped.length > 0) {
+        toast.error(`${res.skipped.length} not added on WhatsApp.`, skippedText(res.skipped));
+      }
+      setToAddSel(new Set());
+    } catch (err) {
+      const known = err instanceof ApiError ? ADD_ERROR_TEXT[err.code] : undefined;
+      toast.error(known ?? 'Could not add on WhatsApp. Try again.');
     }
   }
 
@@ -309,12 +363,30 @@ export function GroupDetailPage() {
           state === 'link_sent' && row.invite_sent_at
             ? `${b.label} ${formatInstant(row.invite_sent_at)}`
             : b.label;
-        return <Badge tone={b.tone}>{text}</Badge>;
+        // Why the last direct add did not add them, until they are in the group (BR-WA-54).
+        const reason = state !== 'in_group' && row.add_error ? GROUP_ADD_ERROR_TEXT[row.add_error] : null;
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <Badge tone={b.tone}>{text}</Badge>
+            {reason && <p className="text-[12px] leading-[1.3] text-text-secondary">{reason}</p>}
+          </div>
+        );
       },
     },
   ];
 
   const rowActions = (row: GroupMember) => [
+    ...(group.direct_add && row.wa_added_at === null && row.add_queued_at === null
+      ? [
+          {
+            id: 'wa-add',
+            label: 'Add on WhatsApp',
+            variant: 'ghost' as const,
+            disabled: isOffline || addOnWaMutation.isPending,
+            onClick: () => void handleAddOnWhatsApp([row]),
+          },
+        ]
+      : []),
     ...(linkAllowed && row.wa_added_at === null
       ? [
           {
@@ -361,8 +433,19 @@ export function GroupDetailPage() {
         onSelectionChange={setToAddSel}
         bulkActions={
           <>
+            {group.direct_add && (
+              <Button
+                variant="primary"
+                size="sm"
+                loading={addOnWaMutation.isPending}
+                disabled={isOffline || tickedToAdd.length === 0}
+                onClick={() => void handleAddOnWhatsApp(tickedToAdd)}
+              >
+                {`Add ${tickedToAdd.length} on WhatsApp`}
+              </Button>
+            )}
             <Button
-              variant="primary"
+              variant={group.direct_add ? 'secondary' : 'primary'}
               size="sm"
               loading={markAddedMutation.isPending}
               disabled={isOffline || tickedToAdd.length === 0}

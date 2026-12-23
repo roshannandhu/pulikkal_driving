@@ -1,10 +1,14 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderAt, setupMockApp } from '../../../test-utils';
+import { renderAt, setDirectAddsPerDay, setupMockApp } from '../../../test-utils';
 
 // The seed (docs/13 §2): Group 1 (Boys) holds Rahul Menon, who is in the WhatsApp group. Group 2 (Girls)
 // holds Ananya Krishnan (in the group), Meera Varma (has the link, has not joined) and Fathima Beevi, who is
-// marked Do not message, so no link was sent by itself and someone must look at them (D-100).
+// marked Do not message, so the software neither adds her nor sends the link, and someone must look at her
+// (BR-GRP-04). The sample number adds directly, 20 a day (D-103).
+
+// PLK-00012, the sample student whom WhatsApp does not let be added (docs/17 section 2.3).
+const REFUSED_NAME = 'Roshan Kumar';
 
 async function callApi(path: string, body: unknown) {
   await globalThis.fetch(path, {
@@ -19,7 +23,7 @@ async function callApi(path: string, body: unknown) {
   });
 }
 
-describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
+describe('SCR-GROUP-DETAIL (F11-S06, D-100; Add on WhatsApp, F21-S05, D-103)', () => {
   setupMockApp('seed');
 
   it('lists who is To add and who is In the group, with each state and the waiting line', async () => {
@@ -27,8 +31,11 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
     expect(await screen.findByText('Pulikkal Girls Dec 2026')).toBeInTheDocument();
 
     expect(
-      screen.getByText(/1 student could not be sent the link \(not on WhatsApp, or marked Do not message\)/i),
+      screen.getByText(
+        '1 student needs adding. Press Add on WhatsApp, or add them in WhatsApp by hand and press Mark as added.',
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/3 members · 1 in the group · 1 waiting/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'To add (2)' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'In the group (1)' })).toBeInTheDocument();
 
@@ -40,6 +47,83 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
     const inGroup = within(screen.getByRole('table', { name: 'Students in the group' }));
     expect(inGroup.getByText('Ananya Krishnan')).toBeInTheDocument();
     expect(inGroup.getByText('In the group')).toBeInTheDocument();
+  });
+
+  it('Add on WhatsApp queues the add for one member, who then shows Adding (BR-GRP-13)', async () => {
+    renderAt('/b/pulikkal/groups/2', 'staff.a@test');
+    expect(await screen.findByText('Meera Varma')).toBeInTheDocument();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const row = screen.getByText('Meera Varma').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Add on WhatsApp' }));
+
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find(([u]) => String(u).includes('/api/groups/2/wa-add'));
+      expect(call).toBeTruthy();
+      expect(call![1]?.method).toBe('POST');
+      expect(JSON.parse(String(call![1]?.body))).toEqual({ student_ids: [4] });
+      expect(new Headers(call![1]?.headers).get('Idempotency-Key')).toBeTruthy();
+    });
+    expect(
+      await screen.findByText('Meera Varma is being added to the WhatsApp group.'),
+    ).toBeInTheDocument();
+    // The answer is the group as it is now: the row shows "Adding" and offers no second add.
+    const after = screen.getByText('Meera Varma').closest('tr')!;
+    expect(within(after).getByText('Adding')).toBeInTheDocument();
+    expect(within(after).queryByRole('button', { name: 'Add on WhatsApp' })).not.toBeInTheDocument();
+  });
+
+  it('Add on WhatsApp for the ticked members says who was left out, and why', async () => {
+    renderAt('/b/pulikkal/groups/2', 'staff.a@test');
+    expect(await screen.findByText('Meera Varma')).toBeInTheDocument();
+
+    const toAdd = within(screen.getByRole('table', { name: 'Students to add' }));
+    const boxes = toAdd.getAllByRole('checkbox');
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(boxes[2]!);
+    // The add is the main action of the bar; marking by hand stays beside it.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 2 on WhatsApp' }));
+
+    expect(await screen.findByText('1 is being added to the WhatsApp group.')).toBeInTheDocument();
+    expect(await screen.findByText('1 not added on WhatsApp.')).toBeInTheDocument();
+    expect(screen.getByText('Fathima Beevi: marked Do not message.')).toBeInTheDocument();
+  });
+
+  it('at the day-s limit Add on WhatsApp adds nobody and says what staff can do', async () => {
+    await setDirectAddsPerDay(1);
+    renderAt('/b/pulikkal/groups/2', 'staff.a@test');
+    expect(await screen.findByText('Meera Varma')).toBeInTheDocument();
+    // The one add of the day goes to another student.
+    await callApi('/api/groups/2/members', { student_ids: [6] });
+
+    const row = screen.getByText('Meera Varma').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Add on WhatsApp' }));
+    expect(await screen.findByText('1 not added on WhatsApp.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Meera Varma: Today's limit for adding is reached. Send the link, add them by hand, or try tomorrow.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows why a direct add did not add a student: WhatsApp did not allow it, so the link was sent', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const first = renderAt('/b/pulikkal/groups/1', 'staff.a@test');
+      expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
+      await callApi('/api/students/learners-passed', { student_ids: [12], passed_on: '2026-12-15' });
+      first.unmount();
+
+      // The add is settled 5 seconds after it was queued.
+      vi.setSystemTime(new Date(Date.now() + 6000));
+      renderAt('/b/pulikkal/groups/1', 'staff.a@test');
+      const name = await screen.findByText(REFUSED_NAME);
+      const row = within(name.closest('tr')!);
+      expect(row.getByText(/Link sent/)).toBeInTheDocument();
+      expect(row.getByText('WhatsApp did not allow adding.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Save contacts downloads a contacts file of the To-add students only', async () => {
@@ -129,7 +213,21 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
     expect(await screen.findByText('Link queued for Meera Varma.')).toBeInTheDocument();
   });
 
-  it('a student added to a ready group is sent the link by itself, so a second link today is skipped', async () => {
+  it('a student added to a ready group is added on WhatsApp by itself, and nobody is asked to act', async () => {
+    const first = renderAt('/b/pulikkal/groups/1', 'staff.a@test');
+    expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
+    await callApi('/api/groups/1/members', { student_ids: [1] });
+    first.unmount();
+
+    renderAt('/b/pulikkal/groups/1', 'staff.a@test');
+    expect(await screen.findByText('Aarav Nair')).toBeInTheDocument();
+    const toAdd = within(screen.getByRole('table', { name: 'Students to add' }));
+    expect(toAdd.getByText('Adding')).toBeInTheDocument();
+    expect(screen.queryByText(/need adding|needs adding/i)).not.toBeInTheDocument();
+  });
+
+  it('with direct adding switched off a new member is sent the link by itself, and a second link today is skipped (D-100)', async () => {
+    await setDirectAddsPerDay(0);
     const first = renderAt('/b/pulikkal/groups/1', 'staff.a@test');
     expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
     await callApi('/api/groups/1/members', { student_ids: [1] });
@@ -139,8 +237,9 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
     expect(await screen.findByText('Aarav Nair')).toBeInTheDocument();
     const toAdd = within(screen.getByRole('table', { name: 'Students to add' }));
     expect(toAdd.getByText(/Link sent/)).toBeInTheDocument();
-    // Nobody needs a person: the group has no waiting line.
+    // Nobody needs a person: the group has no waiting line. No add is offered while it is switched off.
     expect(screen.queryByText(/could not be sent the link/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add on WhatsApp' })).not.toBeInTheDocument();
 
     const row = screen.getByText('Aarav Nair').closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Send link' }));
@@ -160,12 +259,13 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100)', () => {
     renderAt('/b/pulikkal/groups/3', 'staff.a@test');
     expect(await screen.findByText('Pulikkal Boys Jan 2027')).toBeInTheDocument();
     expect(
-      screen.getByText('1 student is waiting for this group. They are sent the link as soon as it is ready.'),
+      screen.getByText('1 student is waiting for this group. They are brought in as soon as it is ready.'),
     ).toBeInTheDocument();
     const toAdd = within(screen.getByRole('table', { name: 'Students to add' }));
     expect(toAdd.getByText('Waiting for the group')).toBeInTheDocument();
-    // No link can be sent from a group that has none yet.
+    // No link can be sent, and nobody can be added, in a group that has no link yet.
     expect(screen.queryByRole('button', { name: 'Send link' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add on WhatsApp' })).not.toBeInTheDocument();
   });
 
   it('keeps name read-only for a ready group and asks before removing a member', async () => {

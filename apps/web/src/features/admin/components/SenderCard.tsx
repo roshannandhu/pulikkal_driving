@@ -1,4 +1,4 @@
-import { ApiError, formatPhoneDisplay, type Sender } from '@pulikkal/shared';
+import { ApiError, directAddsLine, formatPhoneDisplay, type Sender } from '@pulikkal/shared';
 import { Link2, LogOut, Pause, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '../../../components/ui/Badge';
@@ -172,6 +172,8 @@ export function SenderCard({ sender, onOpenLink, onOpenLimits }: SenderCardProps
             max={sender.per_day}
             variant="usage"
           />
+          {/* Students this number added to groups itself today (BR-WA-52, D-103). */}
+          <p className="tabular text-[13px] font-medium text-text-secondary">{directAddsLine(sender)}</p>
         </div>
 
         {sender.last_error && (

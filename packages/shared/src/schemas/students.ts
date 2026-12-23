@@ -119,6 +119,8 @@ export const studentLiteSchema = z
     gender: studentGenderSchema.nullable(),
     licence_class: z.string().min(1),
     stage: studentStageSchema,
+    // Whether setting "Learner's passed" records a pass now, and so places the student (BR-GRP-12, D-103).
+    learners_passed_on: isoDateSchema.nullable(),
     test_date: isoDateSchema.nullable(),
     classes: classProgressSchema,
     balance_paise: z.number().int().min(0),

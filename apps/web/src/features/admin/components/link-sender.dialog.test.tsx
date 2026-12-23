@@ -32,6 +32,8 @@ const BASE_SENDER: Sender = {
   paused_reason: null,
   sent_this_hour: 0,
   sent_today: 0,
+  adds_per_day: 20,
+  added_today: 0,
   branches: [],
 };
 

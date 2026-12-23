@@ -81,6 +81,7 @@ const sampleStudentLite = {
   gender: 'male' as const,
   licence_class: 'LMV',
   stage: 'learners_passed' as const,
+  learners_passed_on: null,
   test_date: null,
   classes: {
     total_classes: 25,
@@ -377,7 +378,8 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
   it('answers the placement on EP-STU-18, or null when the call recorded no pass (D-103)', () => {
     const lite = studentLiteSchema.parse({
       id: 2, code: 'PLK-00002', category: 'learning_licence', name: 'Ameer Khan', whatsapp: '9847011002',
-      alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed', test_date: null,
+      alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed',
+      learners_passed_on: '2026-12-14', test_date: null,
       classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, class_status: 'in_progress' },
       balance_paise: 500000, extra_class_fee_paise: 50000,
     });

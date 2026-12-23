@@ -87,12 +87,6 @@ function SourceChoice({ title, source, link, error, onSource, onLink }: SourceCh
   );
 }
 
-function diffDaysInclusive(start: string, end: string): number {
-  const a = Date.parse(`${start}T00:00:00Z`);
-  const b = Date.parse(`${end}T00:00:00Z`);
-  return Math.round((b - a) / 86_400_000) + 1;
-}
-
 export function NewBatchDialog({
   slug,
   branchShortName,
@@ -143,10 +137,7 @@ export function NewBatchDialog({
       setError('The end date must be on or after the start date.');
       return;
     }
-    if (diffDaysInclusive(startDate, endDate) > 120) {
-      setError('A batch period can be at most 120 days.');
-      return;
-    }
+    // D-102: a batch period has no longest length.
     // D-100: a group that uses an existing WhatsApp group needs its invite link.
     const boysOk = boysSource === 'create' || inviteLinkSchema.safeParse(boysLink).success;
     const girlsOk = girlsSource === 'create' || inviteLinkSchema.safeParse(girlsLink).success;
@@ -215,8 +206,8 @@ export function NewBatchDialog({
         }
       >
         <p className="text-[14px] leading-[1.5] text-text-secondary">
-          {createdResult.placed} students who already passed were placed in these groups. Each is
-          sent the link of their group by itself.
+          {createdResult.placed} students who already passed were placed in these groups. The
+          software brings each of them into the WhatsApp group: added, or sent the link.
         </p>
       </Dialog>
     );

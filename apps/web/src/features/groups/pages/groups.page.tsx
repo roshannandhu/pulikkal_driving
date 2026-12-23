@@ -122,10 +122,10 @@ export function GroupsPage() {
         id: pasteTarget.id,
         body: { invite_link: trimmed },
       });
-      // BR-GRP-04, D-100: the members waiting for this group are sent the link now.
+      // BR-GRP-04, D-103: the members waiting for this group are brought into it now.
       toast.success(
-        res.links_queued > 0
-          ? `Link saved. ${res.links_queued} ${res.links_queued === 1 ? 'student was' : 'students were'} sent the link.`
+        res.brought_in > 0
+          ? `Link saved. ${res.brought_in} ${res.brought_in === 1 ? 'student is' : 'students are'} being brought into the group.`
           : 'Link saved.',
       );
       setPasteTarget(null);
@@ -300,7 +300,7 @@ export function GroupsPage() {
             error={linkError}
           />
           <p className="text-[13px] text-text-secondary">
-            Students waiting for this group are sent the link now.
+            Students waiting for this group are brought into it now.
           </p>
         </div>
       </Dialog>

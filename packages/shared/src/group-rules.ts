@@ -9,6 +9,9 @@ import type {
   GroupAddSkipReason,
   GroupMember,
   GroupStep,
+  InstructorStageResponse,
+  LearnersPassedResponse,
+  PassedGroupChoice,
   PassedGroupOption,
 } from './types';
 
@@ -133,6 +136,56 @@ export function groupStepLine(step: GroupStep, name: string, group: string): str
     case 'in_group':
       return `${name} is already in ${group}.`;
   }
+}
+
+/** The group of a field: the one chosen by hand, or else the suggested one (BR-GRP-12). */
+export function chosenGroupId(
+  choice: PassedGroupChoice | undefined,
+  picked: number | null | undefined,
+): number | null {
+  return picked !== undefined ? picked : (choice?.suggested_id ?? null);
+}
+
+export const NOT_PLACED_NO_GROUP_LINE = 'No batch period covers this date. Create one under Groups.';
+export const NOT_PLACED_NO_GENDER_LINE = 'Gender is missing, so no group was chosen.';
+
+/** What a person reads after a pass is saved: one sentence, and whether office staff must act. */
+export interface PassOutcome {
+  text: string;
+  warn: boolean;
+}
+
+/** After an instructor's stage change (EP-STU-18); null when the call recorded no pass. */
+export function stageOutcome(
+  res: Pick<InstructorStageResponse, 'placement' | 'unplaced'>,
+  name: string,
+): PassOutcome | null {
+  if (res.placement) {
+    return {
+      text: groupStepLine(res.placement.step, name, res.placement.group.name),
+      warn: stepNeedsStaff(res.placement.step),
+    };
+  }
+  if (res.unplaced === 'no_group') return { text: officeWillPlaceLine(name), warn: true };
+  if (res.unplaced === 'no_gender') return { text: officeWillChooseLine(name), warn: true };
+  return null;
+}
+
+/** After office staff mark one student as passed (EP-STU-07); null when the student was skipped. */
+export function passedOutcome(
+  res: Pick<LearnersPassedResponse, 'placed' | 'unplaced'>,
+  name: string,
+): PassOutcome | null {
+  const placed = res.placed[0];
+  if (placed) {
+    return { text: groupStepLine(placed.step, name, placed.group.name), warn: stepNeedsStaff(placed.step) };
+  }
+  const unplaced = res.unplaced[0];
+  if (!unplaced) return null;
+  return {
+    text: unplaced.reason === 'no_group' ? NOT_PLACED_NO_GROUP_LINE : NOT_PLACED_NO_GENDER_LINE,
+    warn: true,
+  };
 }
 
 /** "Add on WhatsApp": why a chosen member was not queued (docs/09 SCR-GROUP-DETAIL). */

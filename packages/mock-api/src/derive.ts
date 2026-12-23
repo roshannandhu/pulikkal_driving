@@ -446,6 +446,7 @@ export function toStudentLite(branch: BranchStore, s: Student): StudentLite {
     gender: s.gender,
     licence_class: s.licence_class,
     stage: s.stage,
+    learners_passed_on: s.learners_passed_on,
     test_date: s.test_date,
     classes: s.classes ?? {
       total_classes: 0,
