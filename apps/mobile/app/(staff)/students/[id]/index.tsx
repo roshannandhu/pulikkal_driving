@@ -14,7 +14,6 @@ import {
   toPaise,
   todayIST,
   type ConfirmItem,
-  type EpPay07Response,
   type Method,
   type PassOutcome,
   type Payment,
@@ -29,8 +28,10 @@ import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
 import { useIsOffline } from '../../../../src/lib/online';
-import { buildPassedBody } from '../../../../src/lib/passed';
+import { APP_NO_FIRST_TEXT, buildPassedBody, skippedForAppNo } from '../../../../src/lib/passed';
+import { reminderText } from '../../../../src/lib/reminder';
 import {
+  APP_NO_REQUIRED_TEXT,
   buildDiscountBody,
   buildStageBody,
   type DiscountErrors,
@@ -58,7 +59,7 @@ import { Skeleton } from '../../../../src/ui/Skeleton';
 import { toast } from '../../../../src/ui/Toast';
 
 type Tab = 'payments' | 'classes';
-type SaveKind = 'remind' | 'passed' | 'testDate' | 'discount' | 'stage';
+type SaveKind = 'remind' | 'passed' | 'learnersDate' | 'testDate' | 'discount' | 'stage';
 
 // Texts of docs/09 (SCR-STUDENT-PROFILE, SCR-DUES, SCR-STUDENTS) where docs/10 names none; docs/10 texts otherwise.
 const TEST_BEFORE_30_TEXT =
@@ -136,24 +137,6 @@ function safetyText(safety: Student['safety']): string {
   if (safety.state === 'attended' && safety.date) return `Attended on ${formatDate(safety.date)}`;
   if (safety.state === 'invited' && safety.date) return `Invited for ${formatDate(safety.date)}`;
   return 'Not attended';
-}
-
-// docs/09 SCR-DUES toast by result for the same EP-PAY-07 answer.
-function reminderText(message: EpPay07Response['message'], name: string): string {
-  switch (message) {
-    case 'queued':
-      return `Reminder queued for ${name}.`;
-    case 'already_today':
-      return `${name} was already reminded today.`;
-    case 'blocked':
-      return `${name} is marked Do not message.`;
-    case 'invalid_number':
-      return `${name}'s number is not on WhatsApp.`;
-    case 'off':
-      return 'Balance reminders are switched off.';
-    case 'no_sender':
-      return 'No WhatsApp number is linked to this branch.';
-  }
 }
 
 function errorText(error: unknown): string {
@@ -237,6 +220,11 @@ export default function StaffStudentProfileScreen() {
   const [passedPick, setPassedPick] = useState<number | null | undefined>(undefined);
   // What became of the group, read in the sheet after the pass is saved (D-103).
   const [passedResult, setPassedResult] = useState<PassOutcome | null>(null);
+  // The student was skipped for the application number: nothing was saved, and the sheet says so (D-105).
+  const [passedNoAppNo, setPassedNoAppNo] = useState(false);
+  const [learnersOpen, setLearnersOpen] = useState(false);
+  const [learnersDate, setLearnersDate] = useState(today);
+  const [learnersError, setLearnersError] = useState<string>();
   const [testOpen, setTestOpen] = useState(false);
   const [testDate, setTestDate] = useState(today);
   const [testError, setTestError] = useState<string>();
@@ -352,6 +340,8 @@ export default function StaffStudentProfileScreen() {
   function studentRefresh() {
     void queryClient.invalidateQueries({ queryKey: studentKey });
     void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'students'] });
+    // The two test lists of MOB-HOME follow the dates and the pass set here (BR-DSH-08).
+    void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'dashboard'] });
   }
 
   // One save at a time. The button is also disabled through `busy` until the answer arrives.
@@ -385,6 +375,8 @@ export default function StaffStudentProfileScreen() {
     handleMobileApiError(err, {
       ruleMessages: {
         NO_BALANCE: 'There is no balance to remind about.',
+        // "Change stage" to Learner's passed or later with no application number (BR-STU-20, D-105).
+        APP_NO_REQUIRED: APP_NO_REQUIRED_TEXT,
       },
       onFieldErrors: handlers.fields,
       onConfirmRequired: handlers.confirm,
@@ -418,6 +410,7 @@ export default function StaffStudentProfileScreen() {
     setPassedError(undefined);
     setPassedPick(undefined);
     setPassedResult(null);
+    setPassedNoAppNo(false);
     setPassedOpen(true);
   }
 
@@ -435,6 +428,10 @@ export default function StaffStudentProfileScreen() {
       'passed',
       () => sendWithActionKey(keys.current, 'passed', body, (key) => api.epStu07(body, { idempotencyKey: key })),
       (answer) => {
+        if (skippedForAppNo(answer)) {
+          setPassedNoAppNo(true);
+          return;
+        }
         // The sheet's title confirms the save when it shows the outcome; a toast would cover the sentence.
         const outcome = passedOutcome(answer, name);
         if (outcome) {
@@ -448,6 +445,31 @@ export default function StaffStudentProfileScreen() {
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
       },
       (err) => onSaveFailure(err, { fields: (f) => setPassedError(f.passed_on) }),
+    );
+  }
+
+  function openLearnersDate() {
+    setLearnersDate(student?.learners_test_date ?? today);
+    setLearnersError(undefined);
+    setLearnersOpen(true);
+  }
+
+  // EP-STU-21, Idem (BR-STU-21, D-106). No soft rule. Setting the date moves Enrolled to Learner's applied.
+  function saveLearnersDate() {
+    const body = { student_ids: [studentId], learners_test_date: learnersDate };
+    void run(
+      'learnersDate',
+      () =>
+        sendWithActionKey(keys.current, 'learnersDate', body, (key) =>
+          api.epStu21(body, { idempotencyKey: key }),
+        ),
+      (answer) => {
+        setLearnersOpen(false);
+        if (skippedForAppNo(answer)) toast.error(APP_NO_FIRST_TEXT);
+        else if (answer.updated > 0) toast.success("Learner's test date saved");
+        studentRefresh();
+      },
+      (err) => onSaveFailure(err, { fields: (f) => setLearnersError(f.learners_test_date) }),
     );
   }
 
@@ -466,7 +488,8 @@ export default function StaffStudentProfileScreen() {
       (answer) => {
         setTestOpen(false);
         setPendingConfirm(null);
-        if (answer.updated > 0) toast.success('Test date saved.');
+        if (skippedForAppNo(answer)) toast.error(APP_NO_FIRST_TEXT);
+        else if (answer.updated > 0) toast.success('Test date saved.');
         studentRefresh();
       },
       (err) => {
@@ -694,6 +717,7 @@ export default function StaffStudentProfileScreen() {
         <Detail label="Enrolled" value={formatDate(student.enrol_date)} />
         {hasLicence ? (
           <>
+            <Detail label="Learner's test date" value={formatDate(student.learners_test_date)} />
             <Detail label="Learner's test passed on" value={formatDate(student.learners_passed_on)} />
             <Detail label="Test date" value={formatDate(student.test_date)} />
             {student.stage === 'licence_issued' ? (
@@ -748,6 +772,16 @@ export default function StaffStudentProfileScreen() {
               fullWidth
               disabled={saveDisabled}
               onPress={openPassed}
+            />
+          ) : null}
+          {hasLicence && student.learners_passed_on === null ? (
+            <Button
+              label="Set learner's test date"
+              variant="secondary"
+              size="md"
+              fullWidth
+              disabled={saveDisabled}
+              onPress={openLearnersDate}
             />
           ) : null}
           {hasLicence ? (
@@ -836,6 +870,7 @@ export default function StaffStudentProfileScreen() {
           )
         ) : (
           <>
+            {passedNoAppNo ? <Banner tone="warning" message={APP_NO_FIRST_TEXT} /> : null}
             <DateField
               label="Learner's test passed on"
               required
@@ -867,6 +902,35 @@ export default function StaffStudentProfileScreen() {
             ) : null}
           </>
         )}
+      </Sheet>
+
+      <Sheet
+        visible={learnersOpen}
+        onClose={() =>
+          closeSheet(
+            learnersDate !== (student.learners_test_date ?? today),
+            () => setLearnersOpen(false),
+            busy !== null,
+          )
+        }
+        title="Set learner's test date"
+        footer={
+          <Button
+            label="Confirm"
+            fullWidth
+            disabled={saveDisabled}
+            loading={busy === 'learnersDate'}
+            onPress={saveLearnersDate}
+          />
+        }
+      >
+        <DateField
+          label="Learner's test date"
+          required
+          value={learnersDate}
+          onChange={setLearnersDate}
+          error={learnersError}
+        />
       </Sheet>
 
       <Sheet

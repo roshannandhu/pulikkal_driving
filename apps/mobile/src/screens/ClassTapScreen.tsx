@@ -28,7 +28,7 @@ import { Alert, FlatList, Image, Linking, StyleSheet, Text, View } from 'react-n
 import { api, handleMobileApiError, refreshInstructorPermissions } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
 import { useIsOffline } from '../lib/online';
-import { buildProgressBody, type ProgressErrors, type Stage } from '../lib/progress';
+import { buildProgressBody, progressBlockText, type ProgressErrors, type Stage } from '../lib/progress';
 import { ClassTick } from '../motion/ClassTick';
 import { CourseComplete } from '../motion/CourseComplete';
 import { hapticError, hapticSuccess } from '../motion/haptics';
@@ -226,6 +226,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
   const [progressConfirm, setProgressConfirm] = useState<ConfirmItem[] | null>(null);
   // What became of the group, read in the sheet after a pass is saved (D-103).
   const [progressResult, setProgressResult] = useState<PassOutcome | null>(null);
+  // A refusal that leaves the sheet open with a warning banner (APP_NO_REQUIRED, D-105).
+  const [progressBlock, setProgressBlock] = useState<string | null>(null);
 
   // BR-GRP-12, D-103: setting "Learner's passed" for a student with no pass date records the pass now, so
   // the student is placed in a group now. The instructor is shown that group and cannot change it.
@@ -474,6 +476,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     setProgressErrors({});
     setProgressConfirm(null);
     setProgressResult(null);
+    setProgressBlock(null);
     setProgressOpen(true);
   }
 
@@ -488,6 +491,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       return;
     }
     setProgressErrors({});
+    setProgressBlock(null);
     const body = built.body;
     void save(
       'progress',
@@ -513,6 +517,15 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       },
       (err) => {
         setProgressConfirm(null);
+        // docs/10 MOB-CLASS-TAP: no application number, so nothing is saved and the sheet stays open
+        // with the banner; an instructor cannot type the number (BR-STU-17, D-105).
+        const block = err instanceof ApiError ? progressBlockText(err.code) : null;
+        if (block) {
+          hapticError();
+          setProgressBlock(block);
+          setProgressOpen(true);
+          return;
+        }
         onSaveFailure(err, {
           kind: 'progress',
           confirm: (list) => {
@@ -889,6 +902,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
           />
         }
       >
+        {progressBlock ? <Banner tone="warning" message={progressBlock} /> : null}
         <View style={styles.chipRow} accessibilityRole="radiogroup">
           {STAGE_CHOICES.map((choice) => (
             <Chip

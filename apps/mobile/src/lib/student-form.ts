@@ -11,6 +11,7 @@ import {
   feeAfterDiscount,
   feeBeforeDiscount,
   isValidIndianPhone,
+  needsAppNo,
   STUDENT_CATEGORIES,
   toPaise,
   updateStudentRequestSchema,
@@ -26,6 +27,7 @@ import {
 export const NAME_TEXT = "Enter the student's name (2 to 80 characters).";
 export const PHONE_TEXT = 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9.';
 export const GENDER_TEXT = 'Choose Male or Female.';
+export const DOB_TEXT = 'Enter the date of birth.';
 export const CLASS_TEXT = 'Choose a licence class.';
 export const ENROL_FUTURE_TEXT = 'The enrolment date cannot be after today.';
 export const ENROL_PAST_TEXT = 'The enrolment date cannot be more than 365 days back.';
@@ -36,6 +38,9 @@ export const METHOD_TEXT = 'Choose how it was paid.';
 export const LICENCE_NO_TEXT = 'Use up to 30 characters.';
 export const LICENCE_DATE_TEXT = 'The date cannot be after today or before the enrolment date.';
 export const FEE_BELOW_PAID_TEXT = 'The fee cannot be lower than the amount already paid. Record a refund first.';
+// `APP_NO_REQUIRED` (BR-STU-20, D-105): under the application number, and the toast of "Change stage".
+export const APP_NO_REQUIRED_TEXT =
+  "Add the licence application number first. It is needed before the learner's test and the driving test.";
 
 export type Category = Student['category'];
 export type Gender = NonNullable<Student['gender']>;
@@ -242,6 +247,8 @@ export function buildAddBody(
   if (!isValidIndianPhone(v.whatsapp)) errors.whatsapp = PHONE_TEXT;
   if (v.altPhone.trim() && !isValidIndianPhone(v.altPhone)) errors.altPhone = PHONE_TEXT;
   if (!v.gender) errors.gender = GENDER_TEXT;
+  // D-105: the date of birth is taken when a student is added.
+  if (!v.dob) errors.dob = DOB_TEXT;
   if (!v.licenceClass) errors.licenceClass = CLASS_TEXT;
   if (v.enrolDate > today) errors.enrolDate = ENROL_FUTURE_TEXT;
   else if (v.enrolDate < minEnrol) errors.enrolDate = ENROL_PAST_TEXT;
@@ -281,8 +288,6 @@ export function buildAddBody(
     name,
     whatsapp: cleanIndianPhone(v.whatsapp),
     gender: v.gender,
-    // D-105: required. The form's own check and message are built in the Android screens step; until
-    // then an empty date does not pass the shared schema below.
     dob: v.dob,
     licence_class: v.licenceClass,
     enrol_date: v.enrolDate,
@@ -341,8 +346,8 @@ export function buildEditBody(
   const alt = v.altPhone.trim() ? cleanIndianPhone(v.altPhone) : null;
   if (alt !== (student.alt_phone ?? null)) body.alt_phone = alt;
   if (v.gender && v.gender !== student.gender) body.gender = v.gender;
-  const dob = v.dob || null;
-  if (dob !== (student.dob ?? null)) body.dob = dob;
+  // D-105: not asked for here, and a date of birth that is set is corrected, never removed.
+  if (v.dob && v.dob !== student.dob) body.dob = v.dob;
   const address = v.address.trim() || null;
   if (address !== (student.address ?? null)) body.address = address;
   if (v.licenceClass !== student.licence_class) body.licence_class = v.licenceClass;
@@ -361,6 +366,10 @@ export function buildEditBody(
   }
   const notes = v.notes.trim() || null;
   if (notes !== (student.notes ?? null)) body.notes = notes;
+
+  // BR-STU-20: a stage of Learner's passed or later needs the application number; typing it in the same
+  // save is enough. The server's APP_NO_REQUIRED stays the final check.
+  if (needsAppNo(student, body)) return { errors: { appNo: APP_NO_REQUIRED_TEXT } };
 
   const parsed = updateStudentRequestSchema.safeParse(body);
   if (!parsed.success) return issueResult(parsed.error.issues);

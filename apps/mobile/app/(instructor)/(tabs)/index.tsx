@@ -1,4 +1,4 @@
-import { ApiError, formatINR, type StudentLite } from '@pulikkal/shared';
+import { ApiError, formatINR, todayIST, upcomingTests, type StudentLite } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -7,6 +7,7 @@ import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../../src/api';
 import { ListStagger } from '../../../src/motion/ListStagger';
 import { PressScale } from '../../../src/motion/PressScale';
+import { TestListCard } from '../../../src/screens/TestListCard';
 import { getCurrentBranchSlug, useSession } from '../../../src/session';
 import { Button } from '../../../src/ui/Button';
 import { Card } from '../../../src/ui/Card';
@@ -149,6 +150,8 @@ export default function InstructorStudentsScreen() {
   }
 
   const visible = dash.items.filter((s) => matchesSearch(s, search)).sort(byNotCompletedThenName);
+  const today = todayIST();
+  const tests = upcomingTests(dash.items, today);
 
   return (
     <FlatList
@@ -181,6 +184,22 @@ export default function InstructorStudentsScreen() {
             <Figure label="Marked this month" value={dash.marked_this_month} />
             <Figure label="Almost done" value={dash.almost_done} />
           </View>
+          {/* BR-DSH-08, D-107: the two test lists of own students, built here from `items`. No amount and
+              no button; a list with no student is not shown. */}
+          <TestListCard
+            title="Learner's tests"
+            students={tests.learners}
+            dateOf={(s) => s.learners_test_date}
+            today={today}
+            onOpen={(s) => router.push(`/(instructor)/students/${s.id}`)}
+          />
+          <TestListCard
+            title="Driving tests"
+            students={tests.driving}
+            dateOf={(s) => s.test_date}
+            today={today}
+            onOpen={(s) => router.push(`/(instructor)/students/${s.id}`)}
+          />
           <Field
             placeholder="Type name, code or phone…"
             value={search}

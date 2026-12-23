@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ASK_OFFICE_APP_NO_TEXT,
   DATE_AFTER_TODAY_TEXT,
   LICENCE_NO_LENGTH_TEXT,
   buildProgressBody,
+  progressBlockText,
   type ProgressInput,
 } from './progress';
 
@@ -71,5 +73,14 @@ describe('buildProgressBody (docs/10 MOB-CLASS-TAP, D-092)', () => {
     ).toEqual({
       body: { stage: 'test_scheduled', test_date: '2026-12-30', confirm: ['TEST_BEFORE_30_DAYS'] },
     });
+  });
+});
+
+describe('progressBlockText (docs/10 MOB-CLASS-TAP, BR-STU-17, D-105)', () => {
+  it('keeps the sheet open with the office line when the application number is missing', () => {
+    expect(progressBlockText('APP_NO_REQUIRED')).toBe('Ask the office to add the application number.');
+    expect(progressBlockText('APP_NO_REQUIRED')).toBe(ASK_OFFICE_APP_NO_TEXT);
+    expect(progressBlockText('STUDENT_ARCHIVED')).toBeNull();
+    expect(progressBlockText('FORBIDDEN')).toBeNull();
   });
 });

@@ -39,6 +39,7 @@ import { api, handleMobileApiError } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
 import { useIsOffline } from '../lib/online';
 import {
+  APP_NO_REQUIRED_TEXT,
   amountsOf,
   buildAddBody,
   buildEditBody,
@@ -344,7 +345,11 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
         }
       },
       onConfirmRequired: (items) => setPendingConfirm(items),
-      onRuleError: (message) => toast.error(message),
+      onRuleError: (message, code) => {
+        // BR-STU-20, D-105: the text stands under the application number, where it is typed.
+        if (code === 'APP_NO_REQUIRED') showErrors({ errors: { appNo: APP_NO_REQUIRED_TEXT } });
+        else toast.error(message);
+      },
       onForbidden: () => {
         allowLeave();
         router.back();
@@ -494,8 +499,11 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
   );
   const dobBlock = wrap(
     'dob',
+    // D-105: asked when a student is added. Not in edit, where a date that is set cannot be emptied: the
+    // field has no way to clear it.
     <DateField
       label="Date of birth"
+      required={!editing}
       value={values.dob}
       onChange={(iso) => patch({ dob: iso })}
       error={errors.dob}
@@ -770,6 +778,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
               {nameBlock}
               {whatsappBlock}
               {genderBlock}
+              {dobBlock}
               {classBlock}
               {enrolBlock}
               {feeLines}
@@ -779,7 +788,6 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
                 More details
               </Text>
               {altBlock}
-              {dobBlock}
               {addressBlock}
               {appNoBlock}
               {notesBlock}

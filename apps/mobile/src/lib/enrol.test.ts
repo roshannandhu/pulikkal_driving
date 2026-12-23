@@ -7,7 +7,7 @@ import {
   enrolTypes,
   type EnrolInput,
 } from './enrol';
-import { CLASS_TEXT, GENDER_TEXT, NAME_TEXT, PHONE_TEXT } from './student-form';
+import { CLASS_TEXT, DOB_TEXT, GENDER_TEXT, NAME_TEXT, PHONE_TEXT } from './student-form';
 
 const options: EnrolOption[] = [
   { licence_class: 'LMV', label: 'LMV (Car)', category: 'learning', standard_fee_paise: 700000 },
@@ -22,6 +22,7 @@ function input(overrides: Partial<EnrolInput> = {}): EnrolInput {
     name: 'Kiran Nair',
     whatsapp: '98470 77777',
     gender: 'male',
+    dob: '2004-05-14',
     licenceClass: 'LMV',
     amount: '',
     method: 'cash',
@@ -51,6 +52,7 @@ describe('buildEnrolBody (EP-STU-19, BR-STU-19)', () => {
         name: 'Kiran Nair',
         whatsapp: '9847077777',
         gender: 'male',
+        dob: '2004-05-14',
         licence_class: 'LMV',
       },
     });
@@ -77,9 +79,19 @@ describe('buildEnrolBody (EP-STU-19, BR-STU-19)', () => {
 
   it('names every field that is missing', () => {
     expect(
-      buildEnrolBody(input({ name: 'A', whatsapp: '123', gender: null, licenceClass: null }), null),
+      buildEnrolBody(input({ name: 'A', whatsapp: '123', gender: null, dob: '', licenceClass: null }), null),
     ).toEqual({
-      errors: { name: NAME_TEXT, whatsapp: PHONE_TEXT, gender: GENDER_TEXT, licenceClass: CLASS_TEXT },
+      errors: {
+        name: NAME_TEXT,
+        whatsapp: PHONE_TEXT,
+        gender: GENDER_TEXT,
+        dob: DOB_TEXT,
+        licenceClass: CLASS_TEXT,
+      },
     });
+  });
+
+  it('asks the date of birth (D-105)', () => {
+    expect(buildEnrolBody(input({ dob: '' }), 950000)).toEqual({ errors: { dob: DOB_TEXT } });
   });
 });

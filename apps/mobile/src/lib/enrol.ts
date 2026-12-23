@@ -14,6 +14,7 @@ import {
 } from '@pulikkal/shared';
 import {
   CLASS_TEXT,
+  DOB_TEXT,
   GENDER_TEXT,
   NAME_TEXT,
   PHONE_TEXT,
@@ -28,13 +29,14 @@ export interface EnrolInput {
   name: string;
   whatsapp: string;
   gender: Gender | null;
+  dob: string;
   licenceClass: string | null;
   amount: string;
   method: Extract<Method, 'cash' | 'upi'>;
   reference: string;
 }
 export type EnrolErrors = Partial<
-  Record<'name' | 'whatsapp' | 'gender' | 'licenceClass' | 'amount', string>
+  Record<'name' | 'whatsapp' | 'gender' | 'dob' | 'licenceClass' | 'amount', string>
 >;
 
 // The types of `enrol_options`, each once, in the order of docs/07 section 8 (Learning + Licence first).
@@ -59,6 +61,7 @@ export function buildEnrolBody(
   if (name.length < 2 || name.length > 80) errors.name = NAME_TEXT;
   if (!isValidIndianPhone(input.whatsapp)) errors.whatsapp = PHONE_TEXT;
   if (!input.gender) errors.gender = GENDER_TEXT;
+  if (!input.dob) errors.dob = DOB_TEXT; // D-105
   if (!input.licenceClass || fee === null) errors.licenceClass = CLASS_TEXT;
 
   const amountPresent = input.amount.trim() !== '';
@@ -78,9 +81,7 @@ export function buildEnrolBody(
     name,
     whatsapp: cleanIndianPhone(input.whatsapp),
     gender: input.gender,
-    // D-105: required. The field is built in the Android screens step; until then this body does
-    // not pass the shared schema below.
-    dob: '',
+    dob: input.dob,
     licence_class: input.licenceClass,
   };
   if (amountPaise !== null) {

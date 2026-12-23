@@ -1,8 +1,8 @@
-import { formatDate, formatINR, monthOf, todayIST, type Alert } from '@pulikkal/shared';
+import { ApiError, formatDate, formatINR, monthOf, todayIST, type Alert } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -11,8 +11,14 @@ import {
   Text,
   View,
 } from 'react-native';
-import { api } from '../../../src/api';
+import { api, handleMobileApiError } from '../../../src/api';
+import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import { useIsOffline } from '../../../src/lib/online';
+import { reminderText } from '../../../src/lib/reminder';
+import { NO_DRIVING_TESTS_TEXT, NO_LEARNERS_TESTS_TEXT } from '../../../src/lib/test-lists';
 import { CountUpText } from '../../../src/motion/CountUpText';
+import { hapticError } from '../../../src/motion/haptics';
+import { TestListCard } from '../../../src/screens/TestListCard';
 import { getCurrentBranchSlug } from '../../../src/session';
 import { Badge } from '../../../src/ui/Badge';
 import { Button } from '../../../src/ui/Button';
@@ -34,6 +40,12 @@ export default function StaffHomeScreen() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [paySearchOpen, setPaySearchOpen] = useState(false);
   const [payQuery, setPayQuery] = useState('');
+  const offline = useIsOffline();
+  const today = todayIST();
+  // The student whose reminder is on its way; one at a time.
+  const [reminding, setReminding] = useState<number | null>(null);
+  const inFlight = useRef(false);
+  const keys = useRef<ActionKeyMap>(new Map());
 
   const dashQuery = useQuery({
     queryKey: ['b', branchSlug, 'dashboard', month],
@@ -68,6 +80,28 @@ export default function StaffHomeScreen() {
       router.push('/(staff)/groups');
     } else {
       toast.info(alert.message);
+    }
+  }
+
+  // "Remind" on a Driving tests row with a balance: EP-PAY-07, Idem, with the toasts of "Send balance
+  // reminder" on MOB-STUDENT-PROFILE (docs/10 MOB-HOME).
+  async function remind(student: { id: number; name: string }) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setReminding(student.id);
+    try {
+      const answer = await sendWithActionKey(keys.current, `remind:${student.id}`, {}, (key) =>
+        api.epPay07(student.id, { idempotencyKey: key }),
+      );
+      const text = reminderText(answer.message, student.name);
+      if (answer.message === 'queued') toast.success(text);
+      else toast.info(text);
+    } catch (err) {
+      if (err instanceof ApiError) hapticError();
+      handleMobileApiError(err, { ruleMessages: { NO_BALANCE: 'There is no balance to remind about.' } });
+    } finally {
+      inFlight.current = false;
+      setReminding(null);
     }
   }
 
@@ -108,9 +142,6 @@ export default function StaffHomeScreen() {
   }
 
   const dash = dashQuery.data;
-  // F22-S02/S03 compile fix only (`tests` replaces `tests_soon`, D-107): the two lists of BR-DSH-08
-  // are built in the Android screens step.
-  const testsSoon = dash.tests.driving.filter((s) => s.money.balance_paise > 0).slice(0, 5);
   const recentActivity = dash.activity.slice(0, 5);
 
   return (
@@ -238,46 +269,42 @@ export default function StaffHomeScreen() {
         />
       </View>
 
-      <Card>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-            Test soon, balance due
-          </Text>
-          <Pressable
-            onPress={() => router.push('/(staff)/(tabs)/payments')}
-            accessibilityRole="button"
-            style={styles.linkTouch}
-          >
-            <Text style={styles.linkText} maxFontSizeMultiplier={1.3}>
-              See all
-            </Text>
-          </Pressable>
-        </View>
-        {testsSoon.length === 0 ? (
-          <Text style={styles.mutedText} maxFontSizeMultiplier={1.3}>
-            No tests in the next 7 days with fees due.
-          </Text>
-        ) : (
-          <View style={styles.list}>
-            {testsSoon.map((s) => (
-              <View key={s.id} style={styles.listRow}>
-                <View style={styles.listInfo}>
-                  <Text style={styles.rowTitle} maxFontSizeMultiplier={1.3}>
-                    {s.name}
-                  </Text>
-                  <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
-                    {s.code}
-                    {s.test_date ? ` · Test ${formatDate(s.test_date)}` : ''}
-                  </Text>
-                </View>
-                <Text style={styles.balanceText} maxFontSizeMultiplier={1.3}>
-                  {formatINR(s.money.balance_paise)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </Card>
+      {/* BR-DSH-08, D-107: every student with that test from today to today + 7, with or without a balance. */}
+      <TestListCard
+        title="Learner's tests"
+        students={dash.tests.learners}
+        dateOf={(s) => s.learners_test_date}
+        today={today}
+        emptyText={NO_LEARNERS_TESTS_TEXT}
+        onOpen={(s) => router.push(`/(staff)/students/${s.id}`)}
+      />
+      <TestListCard
+        title="Driving tests"
+        students={dash.tests.driving}
+        dateOf={(s) => s.test_date}
+        today={today}
+        emptyText={NO_DRIVING_TESTS_TEXT}
+        onOpen={(s) => router.push(`/(staff)/students/${s.id}`)}
+        // The balance and "Remind" only where a fee is due (BR-FEE-11).
+        trailing={(s) =>
+          s.money.balance_paise > 0 ? (
+            <>
+              <Text style={styles.balanceText} maxFontSizeMultiplier={1.3}>
+                {formatINR(s.money.balance_paise)}
+              </Text>
+              <Button
+                label="Remind"
+                variant="secondary"
+                size="sm"
+                disabled={offline || reminding !== null}
+                loading={reminding === s.id}
+                accessibilityLabel={`Remind ${s.name}`}
+                onPress={() => void remind(s)}
+              />
+            </>
+          ) : null
+        }
+      />
 
       <Card>
         <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
@@ -513,7 +540,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.sansBold,
     fontSize: typeScale.body.sizePhone,
     fontWeight: '700',
-    color: colors.dangerText,
+    color: colors.red,
   },
   mutedText: {
     fontFamily: fontFamily.sans,

@@ -27,6 +27,7 @@ import { duplicateStudentsOf } from '../lib/student-form';
 import { hapticError, hapticSuccess } from '../motion/haptics';
 import { getCurrentBranchSlug, useSession } from '../session';
 import { Button } from '../ui/Button';
+import { DateField } from '../ui/DateField';
 import { EmptyState } from '../ui/EmptyState';
 import { Field } from '../ui/Field';
 import { fontFamily } from '../ui/fonts';
@@ -130,6 +131,7 @@ function EnrolForm({
   const [name, setName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [gender, setGender] = useState<Gender | null>(null);
+  const [dob, setDob] = useState('');
   const [licenceClass, setLicenceClass] = useState<string | null>(
     () => enrolClassesFor(options, types[0]!)[0]?.licence_class ?? null,
   );
@@ -148,7 +150,8 @@ function EnrolForm({
   const chosen = classOptions.find((option) => option.licence_class === licenceClass) ?? null;
   const fee = chosen?.standard_fee_paise ?? null;
   const amountPaise = amount.trim() ? toPaise(amount) : null;
-  const dirty = name !== '' || whatsapp !== '' || gender !== null || amount !== '' || reference !== '';
+  const dirty =
+    name !== '' || whatsapp !== '' || gender !== null || dob !== '' || amount !== '' || reference !== '';
   const saveDisabled = offline || busy;
 
   const qrQuery = useQuery({
@@ -186,7 +189,7 @@ function EnrolForm({
   async function save(confirm?: string[]) {
     if (inFlight.current || saveDisabled) return;
     const built = buildEnrolBody(
-      { category, name, whatsapp, gender, licenceClass, amount, method, reference },
+      { category, name, whatsapp, gender, dob, licenceClass, amount, method, reference },
       fee,
     );
     if ('errors' in built) {
@@ -224,6 +227,7 @@ function EnrolForm({
             name: fields.name,
             whatsapp: fields.whatsapp,
             gender: fields.gender,
+            dob: fields.dob,
             licenceClass: fields.licence_class,
             amount: fields.amount_paise,
           }),
@@ -316,6 +320,16 @@ function EnrolForm({
             </View>
             {errors.gender ? <ErrorText message={errors.gender} /> : null}
           </View>
+          <DateField
+            label="Date of birth"
+            required
+            value={dob}
+            onChange={(iso) => {
+              setDob(iso);
+              patchError('dob');
+            }}
+            error={errors.dob}
+          />
           <View style={styles.group}>
             <GroupLabel label="Licence class" required />
             <View style={styles.chipRow}>

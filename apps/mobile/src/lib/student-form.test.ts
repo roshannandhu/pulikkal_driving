@@ -1,7 +1,9 @@
 import type { ConfirmItem } from '@pulikkal/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  APP_NO_REQUIRED_TEXT,
   DISCOUNT_TEXT,
+  DOB_TEXT,
   LICENCE_DATE_TEXT,
   LICENCE_NO_TEXT,
   NAME_TEXT,
@@ -39,7 +41,7 @@ function addValues(overrides: Partial<FormValues> = {}): FormValues {
     method: null,
     reference: '',
     altPhone: '',
-    dob: '',
+    dob: '2004-05-14',
     address: '',
     appNo: '',
     notes: '',
@@ -79,10 +81,18 @@ describe('buildAddBody (docs/10 MOB-STUDENT-FORM, BR-STU-02 to BR-STU-06, BR-FEE
         name: 'Anu Kumar',
         whatsapp: '9847055000',
         gender: 'female',
+        dob: '2004-05-14',
         licence_class: 'LMV',
         enrol_date: '2026-12-20',
       },
     });
+  });
+
+  it('asks the date of birth, and not the application number (D-105)', () => {
+    expect(add(addValues({ dob: '' }))).toEqual({ errors: { dob: DOB_TEXT } });
+    const saved = add(addValues());
+    if (!('body' in saved)) throw new Error('expected a body');
+    expect(saved.body).not.toHaveProperty('licence_app_no');
   });
 
   it('refuses a name of 1 character or 81, and accepts 2 or 80', () => {
@@ -191,14 +201,55 @@ describe('buildEditBody (docs/05 EP-STU-04, BR-STU-07, D-091)', () => {
     });
   });
 
+  it('does not ask the date of birth, and never empties one that is set (D-105)', () => {
+    // A student added before D-105, or imported, has none and is saved without it.
+    expect(buildEditBody({ ...initialValues(student, TODAY), name: 'Anu Kumari' }, student, TODAY)).toEqual({
+      body: { name: 'Anu Kumari' },
+    });
+    expect(buildEditBody({ ...initialValues(student, TODAY), dob: '2005-01-02' }, student, TODAY)).toEqual({
+      body: { dob: '2005-01-02' },
+    });
+    const withDob: EditableStudent = { ...student, dob: '2004-05-14' };
+    expect(buildEditBody({ ...initialValues(withDob, TODAY), dob: '2004-05-15' }, withDob, TODAY)).toEqual({
+      body: { dob: '2004-05-15' },
+    });
+    expect(buildEditBody({ ...initialValues(withDob, TODAY), dob: '' }, withDob, TODAY)).toEqual({ body: {} });
+  });
+
+  it("refuses a stage of Learner's passed or later with no application number (BR-STU-20)", () => {
+    const start = initialValues(student, TODAY);
+    for (const stage of ['learners_passed', 'test_scheduled', 'test_failed', 'test_passed'] as const) {
+      expect(buildEditBody({ ...start, stage }, student, TODAY)).toEqual({
+        errors: { appNo: APP_NO_REQUIRED_TEXT },
+      });
+    }
+    // Typing the number in the same save is enough; Learner's applied needs none.
+    expect(buildEditBody({ ...start, stage: 'test_passed', appNo: ' KL10/123 ' }, student, TODAY)).toEqual({
+      body: { stage: 'test_passed', licence_app_no: 'KL10/123' },
+    });
+    expect(buildEditBody({ ...start, stage: 'learners_applied' }, student, TODAY)).toEqual({
+      body: { stage: 'learners_applied' },
+    });
+    // A student already past that stage is edited without the number being asked for.
+    const old: EditableStudent = { ...student, stage: 'test_passed' };
+    expect(buildEditBody({ ...initialValues(old, TODAY), name: 'Anu Kumari' }, old, TODAY)).toEqual({
+      body: { name: 'Anu Kumari' },
+    });
+  });
+
   it('asks the licence number and date when the stage becomes Licence issued', () => {
-    const issued = { ...initialValues(student, TODAY), stage: 'licence_issued' as const };
+    const issued = { ...initialValues(student, TODAY), stage: 'licence_issued' as const, appNo: 'KL10/123' };
     expect(buildEditBody({ ...issued, licenceNo: 'KL10 2026 1', licenceIssuedOn: '2026-12-21' }, student, TODAY)).toEqual({
-      body: { stage: 'licence_issued', licence_no: 'KL10 2026 1', licence_issued_on: '2026-12-21' },
+      body: {
+        stage: 'licence_issued',
+        licence_app_no: 'KL10/123',
+        licence_no: 'KL10 2026 1',
+        licence_issued_on: '2026-12-21',
+      },
     });
     // The number is optional; the date is not.
     expect(buildEditBody({ ...issued, licenceIssuedOn: '2026-12-21' }, student, TODAY)).toEqual({
-      body: { stage: 'licence_issued', licence_issued_on: '2026-12-21' },
+      body: { stage: 'licence_issued', licence_app_no: 'KL10/123', licence_issued_on: '2026-12-21' },
     });
     expect(buildEditBody(issued, student, TODAY)).toEqual({ errors: { licenceIssuedOn: LICENCE_DATE_TEXT } });
     expect(buildEditBody({ ...issued, licenceIssuedOn: '2026-12-22' }, student, TODAY)).toEqual({

@@ -10,6 +10,13 @@ export type Stage = Student['stage'];
 
 export const DATE_AFTER_TODAY_TEXT = 'Choose a date that is not after today.';
 export const LICENCE_NO_LENGTH_TEXT = 'Use up to 30 characters.';
+export const ASK_OFFICE_APP_NO_TEXT = 'Ask the office to add the application number.';
+
+// A refusal that keeps the Progress sheet open with a warning banner, and its text. APP_NO_REQUIRED
+// (BR-STU-17, BR-STU-20, D-105): an instructor cannot type the number, so the office is named.
+export function progressBlockText(code: string): string | null {
+  return code === 'APP_NO_REQUIRED' ? ASK_OFFICE_APP_NO_TEXT : null;
+}
 
 export interface ProgressInput {
   stage: Stage;
