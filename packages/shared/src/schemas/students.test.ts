@@ -9,8 +9,11 @@ import {
   enrolRequestSchema,
   enrolResponseSchema,
   instructorStageRequestSchema,
+  instructorStageResponseSchema,
   learnersPassedRequestSchema,
   learnersPassedResponseSchema,
+  passedGroupsQuerySchema,
+  passedGroupsResponseSchema,
   pastFoldersResponseSchema,
   searchQuerySchema,
   studentCategorySchema,
@@ -337,11 +340,75 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
     expect(learnersPassedResponseSchema.safeParse({ ...ok, invites: { queued: 0 } }).success).toBe(false);
   });
 
+  it('carries the chosen group and the step of each placed student on EP-STU-07 (BR-GRP-12, D-103)', () => {
+    const body = { student_ids: [1, 2], passed_on: '2026-12-14' };
+    expect(learnersPassedRequestSchema.safeParse({ ...body, male_group_id: 3 }).success).toBe(true);
+    expect(learnersPassedRequestSchema.safeParse({ ...body, male_group_id: 3, female_group_id: 4 }).success).toBe(true);
+    expect(learnersPassedRequestSchema.safeParse({ ...body, male_group_id: 0 }).success).toBe(false);
+    expect(learnersPassedRequestSchema.safeParse({ ...body, group_id: 3 }).success).toBe(false);
+
+    const student = { id: 1, code: 'PLK-00001', name: 'Rahul', whatsapp: '9847011001' };
+    const group = { id: 3, name: 'Pulikkal Boys Dec 2026' };
+    const answer = (step: string) => ({ updated: 1, placed: [{ student, group, step }], unplaced: [], skipped: [] });
+    for (const step of ['adding', 'link_sent', 'waiting_for_group', 'limit_reached', 'needs_staff', 'in_group']) {
+      expect(learnersPassedResponseSchema.safeParse(answer(step)).success).toBe(true);
+    }
+    expect(learnersPassedResponseSchema.safeParse(answer('added')).success).toBe(false);
+    // A placed student without its step is refused, so the screens can always say what happened.
+    expect(
+      learnersPassedResponseSchema.safeParse({ updated: 1, placed: [{ student, group }], unplaced: [], skipped: [] }).success,
+    ).toBe(false);
+  });
+
   it('validates the instructor stage update (EP-STU-18)', () => {
     expect(instructorStageRequestSchema.safeParse({ stage: 'learners_passed', passed_on: '2026-12-05' }).success).toBe(true);
     expect(instructorStageRequestSchema.safeParse({ stage: 'licence_issued', licence_no: 'KL1', licence_issued_on: '2026-12-05' }).success).toBe(true);
     expect(instructorStageRequestSchema.safeParse({ stage: 'done' }).success).toBe(false);
     expect(instructorStageRequestSchema.safeParse({ stage: 'enrolled', fee: 1 }).success).toBe(false);
+    // BR-GRP-12: an instructor cannot choose the group, so the body has no field for it.
+    expect(
+      instructorStageRequestSchema.safeParse({ stage: 'learners_passed', passed_on: '2026-12-05', group_id: 3 }).success,
+    ).toBe(false);
+    expect(
+      instructorStageRequestSchema.safeParse({ stage: 'learners_passed', passed_on: '2026-12-05', male_group_id: 3 }).success,
+    ).toBe(false);
+  });
+
+  it('answers the placement on EP-STU-18, or null when the call recorded no pass (D-103)', () => {
+    const lite = studentLiteSchema.parse({
+      id: 2, code: 'PLK-00002', category: 'learning_licence', name: 'Ameer Khan', whatsapp: '9847011002',
+      alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed', test_date: null,
+      classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, class_status: 'in_progress' },
+      balance_paise: 500000, extra_class_fee_paise: 50000,
+    });
+    const placement = { group: { id: 3, name: 'Pulikkal Boys Dec 2026' }, step: 'adding' };
+    expect(instructorStageResponseSchema.safeParse({ student: lite, past: false, placement, unplaced: null }).success).toBe(true);
+    expect(instructorStageResponseSchema.safeParse({ student: lite, past: false, placement: null, unplaced: 'no_group' }).success).toBe(true);
+    expect(instructorStageResponseSchema.safeParse({ student: lite, past: true, placement: null, unplaced: null }).success).toBe(true);
+    expect(instructorStageResponseSchema.safeParse({ student: lite, past: false }).success).toBe(false);
+    expect(instructorStageResponseSchema.safeParse({ student: lite, past: false, placement: null, unplaced: 'archived' }).success).toBe(false);
+  });
+
+  it('validates the groups shown before a pass is saved (EP-STU-20, BR-GRP-12)', () => {
+    expect(passedGroupsQuerySchema.safeParse({ passed_on: '2026-12-14' }).success).toBe(true);
+    expect(passedGroupsQuerySchema.safeParse({}).success).toBe(false);
+    expect(passedGroupsQuerySchema.safeParse({ passed_on: '14-12-2026' }).success).toBe(false);
+    expect(passedGroupsQuerySchema.safeParse({ passed_on: '2026-12-14', student_id: 2 }).success).toBe(false);
+
+    const option = { id: 3, name: 'Pulikkal Boys Dec 2026', start_date: '2026-12-01', end_date: '2026-12-31', wa_status: 'ready', direct_add: true };
+    const none = { suggested_id: null, options: [] };
+    expect(passedGroupsResponseSchema.safeParse({ male: { suggested_id: 3, options: [option] }, female: none }).success).toBe(true);
+    expect(passedGroupsResponseSchema.safeParse({ male: none }).success).toBe(false);
+    expect(
+      passedGroupsResponseSchema.safeParse({ male: { suggested_id: 3, options: [{ ...option, wa_status: 'linked' }] }, female: none }).success,
+    ).toBe(false);
+    // The invite link is not part of the answer: an instructor reads this endpoint too.
+    expect(
+      passedGroupsResponseSchema.safeParse({
+        male: { suggested_id: 3, options: [{ ...option, invite_link: 'https://chat.whatsapp.com/abc' }] },
+        female: none,
+      }).success,
+    ).toBe(false);
   });
 
   it('validates the instructor enrolment (EP-STU-19): cash or UPI only, no fee, no discount', () => {

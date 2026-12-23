@@ -13,6 +13,7 @@ import {
   type Category,
   type ClassProgress,
   type ClassStatus,
+  type GroupAddError,
   type GroupGender,
   type GroupMemberSource,
   type GroupWaStatus,
@@ -79,6 +80,9 @@ export interface StoredGroupMember {
   added_by_name: string;
   invite_sent_at: string | null;
   wa_added_at: string | null;
+  // D-103: a direct add is queued (settled 5 seconds later, docs/17 section 2.3), and why the last one failed.
+  add_queued_at: string | null;
+  add_error: GroupAddError | null;
 }
 
 export interface StoredSafetyClass {
@@ -1115,6 +1119,8 @@ export function buildSeedData(
             added_by_name: 'Priya',
             invite_sent_at: SEED_TIMESTAMP,
             wa_added_at: SEED_TIMESTAMP,
+            add_queued_at: null,
+            add_error: null,
           },
           {
             id: 2,
@@ -1125,6 +1131,8 @@ export function buildSeedData(
             added_by_name: 'Priya',
             invite_sent_at: null,
             wa_added_at: SEED_TIMESTAMP,
+            add_queued_at: null,
+            add_error: null,
           },
           {
             id: 3,
@@ -1135,10 +1143,13 @@ export function buildSeedData(
             added_by_name: 'Priya',
             invite_sent_at: SEED_TIMESTAMP,
             wa_added_at: null,
+            add_queued_at: null,
+            add_error: null,
           },
           {
-            // Marked Do not message, so the link was not sent by itself (BR-GRP-04, D-100): staff
-            // add this student by hand. This is the member that raises the alert GROUP_TO_ADD.
+            // Marked Do not message, so the software does not add this student or send the link
+            // (BR-GRP-04 step 2): staff add them by hand. This is the member that raises the alert
+            // GROUP_TO_ADD.
             id: 4,
             group_id: 2,
             student_id: 10,
@@ -1147,6 +1158,8 @@ export function buildSeedData(
             added_by_name: 'Priya',
             invite_sent_at: null,
             wa_added_at: null,
+            add_queued_at: null,
+            add_error: null,
           },
         ];
 
@@ -1600,6 +1613,9 @@ export function buildSeedData(
             paused_reason: null,
             sent_this_hour: dataset === 'demo' ? 4 : 0,
             sent_today: dataset === 'demo' ? 28 : 0,
+            // BR-WA-52, D-103: 20 direct adds to groups a day at first.
+            adds_per_day: 20,
+            added_today: dataset === 'demo' ? 3 : 0,
             branches: [],
             link_started_at: null,
           },
@@ -1630,6 +1646,8 @@ export function buildSeedData(
                   paused_reason: null,
                   sent_this_hour: 0,
                   sent_today: 0,
+                  adds_per_day: 20,
+                  added_today: 0,
                   branches: [],
                   link_started_at: null,
                 },

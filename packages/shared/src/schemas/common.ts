@@ -160,6 +160,27 @@ export const skipReasonSchema = z.enum([
   'no_balance',
 ]);
 
+// A WhatsApp group's state (BR-GRP-01, 02). Here because the group and the student schemas both use it.
+export const groupWaStatusSchema = z.enum(['pending', 'creating', 'ready', 'failed', 'manual']);
+
+// What the software did to bring a member into the WhatsApp group (BR-GRP-04, D-103). `in_group`: the
+// student was a member already and is in the WhatsApp group, so nothing was done.
+export const groupStepSchema = z.enum([
+  'adding',
+  'link_sent',
+  'waiting_for_group',
+  'limit_reached',
+  'needs_staff',
+  'in_group',
+]);
+
+export const groupPlacementSchema = z
+  .object({
+    group: refSchema,
+    step: groupStepSchema,
+  })
+  .strict();
+
 export const queuedSchema = z
   .object({
     queued: z.number().int().min(0),

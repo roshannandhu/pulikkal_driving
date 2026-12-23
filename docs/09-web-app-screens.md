@@ -567,6 +567,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | `waiting_for_group` | Waiting for the group | {group} is not ready yet. {name} is added when it is. |
 | `limit_reached` | Daily limit reached | Today's limit for adding on WhatsApp is reached. Office staff will add {name} to {group}. |
 | `needs_staff` | Needs adding by staff | The software cannot add {name}. Office staff will add {name} to {group}. |
+| `in_group` | In the group | {name} is already in {group}. |
 
 - **States** Loading: skeleton rows. Empty with no filter: CMP-EmptyState "No students yet. Add your first student or import a list." with "Add student" and "Import". Empty with filters: "No students match these filters." with "Clear filters".
 - **Validation messages** "Choose the date the students passed (not after today)." · "Choose a test date, or tick Clear the test date." · "Choose a group."

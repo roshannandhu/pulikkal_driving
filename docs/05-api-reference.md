@@ -141,7 +141,8 @@ type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual'; 
                      wa_added_at: string | null;   // null = "To add" (BR-GRP-11)
                      add_queued_at: string | null; // a direct add is queued and has not ended (BR-GRP-04)
                      add_error: 'refused' | 'not_admin' | 'failed' | null }   // why the last direct add did not add them
-type GroupStep = 'adding' | 'link_sent' | 'waiting_for_group' | 'limit_reached' | 'needs_staff'   // BR-GRP-04
+type GroupStep = 'adding' | 'link_sent' | 'waiting_for_group' | 'limit_reached' | 'needs_staff'
+               | 'in_group'                        // BR-GRP-04; in_group: a member already, and in the WhatsApp group
 type GroupPlacement = { group: Ref; step: GroupStep }
 type PassedGroupOption = { id: number; name: string; start_date: string; end_date: string;
                            wa_status: Group['wa_status']; direct_add: boolean }                // BR-GRP-12

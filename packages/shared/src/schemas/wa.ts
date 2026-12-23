@@ -46,6 +46,9 @@ export const senderSchema = z
     paused_reason: z.string().nullable(),
     sent_this_hour: z.number().int().min(0),
     sent_today: z.number().int().min(0),
+    // Direct adds to groups (BR-WA-52, D-103): the day's limit (0 = never) and those queued today.
+    adds_per_day: z.number().int().min(0).max(200),
+    added_today: z.number().int().min(0),
     branches: z.array(branchRefSchema),
   })
   .strict();
@@ -79,6 +82,7 @@ export const epAdm13RequestSchema = z
     label: z.string().trim().min(2).max(40).optional(),
     per_hour: z.number().int().min(1).max(200).optional(),
     per_day: z.number().int().min(1).max(1000).optional(),
+    adds_per_day: z.number().int().min(0).max(200).optional(),
     gap_min_s: z.number().int().min(3).max(3600).optional(),
     gap_max_s: z.number().int().min(3).max(3600).optional(),
     send_from_min: z.number().int().min(0).max(1439).optional(),
@@ -206,6 +210,8 @@ export const waStatusSenderSchema = z
     per_day: z.number().int().min(1).max(1000),
     sent_this_hour: z.number().int().min(0),
     sent_today: z.number().int().min(0),
+    adds_per_day: z.number().int().min(0).max(200),
+    added_today: z.number().int().min(0),
     send_from_min: z.number().int().min(0).max(1439),
     send_to_min: z.number().int().min(1).max(1440),
   })

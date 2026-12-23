@@ -100,6 +100,8 @@ export function newSender(store: MockStore, label: string): StoredSender {
     paused_reason: null,
     sent_this_hour: 0,
     sent_today: 0,
+    adds_per_day: 20,
+    added_today: 0,
     branches: [],
     link_started_at: null,
   };
@@ -200,6 +202,7 @@ export const waAdminRoutes: RouteEntry[] = [
       if (req.label !== undefined) sender.label = req.label;
       if (req.per_hour !== undefined) sender.per_hour = req.per_hour;
       if (req.per_day !== undefined) sender.per_day = req.per_day;
+      if (req.adds_per_day !== undefined) sender.adds_per_day = req.adds_per_day;
       if (req.gap_min_s !== undefined) sender.gap_min_s = req.gap_min_s;
       if (req.gap_max_s !== undefined) sender.gap_max_s = req.gap_max_s;
       if (req.send_from_min !== undefined) sender.send_from_min = req.send_from_min;

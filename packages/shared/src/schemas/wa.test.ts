@@ -18,6 +18,7 @@ describe('WhatsApp schemas (P4-T01)', () => {
       epAdm13RequestSchema.parse({
         per_hour: 30,
         per_day: 150,
+        adds_per_day: 20,
         gap_min_s: 10,
         gap_max_s: 30,
         send_from_min: 480,
@@ -25,6 +26,13 @@ describe('WhatsApp schemas (P4-T01)', () => {
         autopause_failures: 5,
       }),
     ).toBeTruthy();
+
+    // BR-WA-52, D-103: 0 switches direct adding off and is a valid value.
+    expect(epAdm13RequestSchema.safeParse({ adds_per_day: 0 }).success).toBe(true);
+    expect(epAdm13RequestSchema.safeParse({ adds_per_day: 200 }).success).toBe(true);
+    expect(epAdm13RequestSchema.safeParse({ adds_per_day: -1 }).success).toBe(false);
+    expect(epAdm13RequestSchema.safeParse({ adds_per_day: 201 }).success).toBe(false);
+    expect(epAdm13RequestSchema.safeParse({ adds_per_day: 1.5 }).success).toBe(false);
 
     expect(epAdm13RequestSchema.safeParse({ per_hour: 0 }).success).toBe(false);
     expect(epAdm13RequestSchema.safeParse({ per_hour: 201 }).success).toBe(false);
@@ -110,6 +118,8 @@ describe('WhatsApp schemas (P4-T01)', () => {
         paused_reason: null,
         sent_this_hour: 0,
         sent_today: 0,
+        adds_per_day: 20,
+        added_today: 3,
         branches: [],
       }).success,
     ).toBe(true);

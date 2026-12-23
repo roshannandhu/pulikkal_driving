@@ -4,6 +4,9 @@ import {
   confirmItemSchema,
   createListResponseSchema,
   estimateSchema,
+  groupPlacementSchema,
+  groupStepSchema,
+  groupWaStatusSchema,
   isoDateSchema,
   methodSchema,
   paymentSchema,
@@ -333,22 +336,27 @@ export const searchResponseSchema = z
 
 export { estimateSchema, queuedSchema, skipReasonSchema };
 
-// EP-STU-07: Learner's test passed
+// EP-STU-07: Learner's test passed. A group ID places the students of that gender in that group and
+// not in the group of the pass date (BR-GRP-12, D-103).
 export const learnersPassedRequestSchema = z
   .object({
     student_ids: z.array(positiveIntIdSchema).min(1).max(200),
     passed_on: isoDateSchema,
+    male_group_id: positiveIntIdSchema.optional(),
+    female_group_id: positiveIntIdSchema.optional(),
   })
   .strict();
 
 export const learnersPassedResponseSchema = z
   .object({
     updated: z.number().int().min(0),
+    // `step`: how the student is brought into the WhatsApp group (BR-GRP-04).
     placed: z.array(
       z
         .object({
           student: studentRefSchema,
           group: refSchema,
+          step: groupStepSchema,
         })
         .strict(),
     ),
@@ -360,7 +368,7 @@ export const learnersPassedResponseSchema = z
         })
         .strict(),
     ),
-    // `no_licence`: a Learning student has no licence stages (D-090). No invite is queued (D-096).
+    // `no_licence`: a Learning student has no licence stages (D-090).
     skipped: z.array(
       z
         .object({
@@ -522,10 +530,47 @@ export const instructorStageRequestSchema = z
   })
   .strict();
 
+// `placement` and `unplaced` are filled only when this call recorded the pass (BR-GRP-03, 04). The body
+// carries no group: an instructor cannot choose one (BR-GRP-12, D-103).
 export const instructorStageResponseSchema = z
   .object({
     student: studentLiteSchema,
     past: z.boolean(),
+    placement: groupPlacementSchema.nullable(),
+    unplaced: z.enum(['no_group', 'no_gender']).nullable(),
+  })
+  .strict();
+
+// EP-STU-20: GET /api/students/learners-passed/groups (BR-GRP-12, D-103). The group shown before a pass is
+// saved: for each gender the group of the pass date and the groups that may be chosen.
+export const passedGroupsQuerySchema = z
+  .object({
+    passed_on: isoDateSchema,
+  })
+  .strict();
+
+export const passedGroupOptionSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    name: z.string().min(1),
+    start_date: isoDateSchema,
+    end_date: isoDateSchema,
+    wa_status: groupWaStatusSchema,
+    direct_add: z.boolean(),
+  })
+  .strict();
+
+export const passedGroupChoiceSchema = z
+  .object({
+    suggested_id: positiveIntIdSchema.nullable(),
+    options: z.array(passedGroupOptionSchema),
+  })
+  .strict();
+
+export const passedGroupsResponseSchema = z
+  .object({
+    male: passedGroupChoiceSchema,
+    female: passedGroupChoiceSchema,
   })
   .strict();
 

@@ -16,7 +16,9 @@ import {
   type ClassStatus,
   type Estimate,
   type Group,
+  type GroupGender,
   type GroupMember,
+  type GroupStep,
   type InstructorPermissions,
   type MessageResult,
   type OutboxItem,
@@ -43,6 +45,7 @@ import type {
   StoredGroupMember,
   StoredOutboxItem,
   StoredSafetyClass,
+  StoredSender,
   StoredUser,
 } from './seed';
 import type { BranchStore, MockStore } from './store';
@@ -161,10 +164,19 @@ export function toPublicOutboxItem(row: StoredOutboxItem): OutboxItem {
   return structuredClone(rest);
 }
 
+/** The two timed changes of a group take this long (docs/17 section 2.3 rule 4). */
+const SETTLE_MS = 5000;
+
 /**
- * Clock-based group creation state (docs/17 §2.3 rule 4, zero timers):
- * a `creating` group becomes `ready` with an invite link 5 seconds after creation, and the members
- * waiting for it are sent the link at that moment (BR-WA-50, D-100).
+ * The one sample student whom WhatsApp does not let be added (the person's own setting): a direct add
+ * for them ends `refused` and the link is queued, so that the case can be seen (docs/17 section 2.3).
+ */
+export const MOCK_ADD_REFUSED_CODE = 'PLK-00012';
+
+/**
+ * Clock-based group state (docs/17 section 2.3 rule 4, zero timers). A `creating` group becomes `ready`
+ * with an invite link 5 seconds after creation, and the members waiting for it are brought in at that
+ * moment (BR-WA-50). A direct add is settled 5 seconds after it was queued (BR-WA-54, D-103).
  */
 export function resolveGroupView(
   branch: BranchStore,
@@ -174,13 +186,14 @@ export function resolveGroupView(
 ): Group {
   if (group.wa_status === 'creating') {
     const elapsedMs = now.getTime() - Date.parse(group.created_at);
-    if (elapsedMs >= 5000) {
+    if (elapsedMs >= SETTLE_MS) {
       group.wa_status = 'ready';
       group.wa_error = null;
       group.invite_link = `https://chat.whatsapp.com/mock-${branch.code_prefix.toLowerCase()}-${group.gender}-${group.id}`;
-      queueWaitingInvites(branch, store, group, null);
+      bringWaitingIn(branch, store, group, null);
     }
   }
+  settleAdds(branch, store, group, now);
   const members = branch.groupMembers.filter((m) => m.group_id === group.id);
   return {
     id: group.id,
@@ -194,9 +207,36 @@ export function resolveGroupView(
     archived: group.archived,
     member_count: members.length,
     invited_count: members.filter((m) => m.invite_sent_at !== null).length,
-    // BR-GRP-04, D-100: members who need a person: not added and no link sent.
-    waiting_count: members.filter((m) => m.wa_added_at === null && m.invite_sent_at === null).length,
+    added_count: members.filter((m) => m.wa_added_at !== null).length,
+    // BR-GRP-04: members who need a person: not added, no add queued and no link sent.
+    waiting_count: members.filter(needsAPerson).length,
+    direct_add: groupDirectAdd(branch, store, group),
   };
+}
+
+/** BR-GRP-04: not added, no add queued and no link sent. Also the members the alert counts. */
+export function needsAPerson(m: StoredGroupMember): boolean {
+  return m.wa_added_at === null && m.add_queued_at === null && m.invite_sent_at === null;
+}
+
+/**
+ * BR-WA-54: a queued add ends. The member is in the group; for the sample student whom WhatsApp does
+ * not let be added it ends `refused`, and the link is queued instead (BR-WA-46).
+ */
+function settleAdds(branch: BranchStore, store: MockStore, group: StoredGroup, now: Date): void {
+  for (const member of branch.groupMembers) {
+    if (member.group_id !== group.id || member.add_queued_at === null) continue;
+    if (now.getTime() - Date.parse(member.add_queued_at) < SETTLE_MS) continue;
+    member.add_queued_at = null;
+    const student = findStudentRaw(branch, member.student_id);
+    if (student?.code === MOCK_ADD_REFUSED_CODE) {
+      member.add_error = 'refused';
+      queueGroupInvites(branch, store, group, [member], null, false);
+    } else {
+      member.add_error = null;
+      member.wa_added_at = now.toISOString();
+    }
+  }
 }
 
 export function toGroupMember(branch: BranchStore, row: StoredGroupMember): GroupMember | null {
@@ -209,6 +249,8 @@ export function toGroupMember(branch: BranchStore, row: StoredGroupMember): Grou
     added_by_name: row.added_by_name,
     invite_sent_at: row.invite_sent_at,
     wa_added_at: row.wa_added_at,
+    add_queued_at: row.add_queued_at,
+    add_error: row.add_error,
   };
 }
 
@@ -231,23 +273,30 @@ export function mockEstimate(count: number, now: Date, paused = false): Estimate
   };
 }
 
+/** BR-WA-04: the WhatsApp number this branch uses, when it has one. */
+export function branchSender(branch: BranchStore, store: MockStore): StoredSender | undefined {
+  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
+  return centralBranch?.wa_sender_id != null
+    ? store.central.senders.find((s) => s.id === centralBranch.wa_sender_id)
+    : undefined;
+}
+
 /** BR-GRP-01: whether the branch has a connected WhatsApp sender, so a group can be created now. */
 export function branchHasConnectedSender(branch: BranchStore, store: MockStore): boolean {
-  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
-  const sender =
-    centralBranch?.wa_sender_id != null
-      ? store.central.senders.find((s) => s.id === centralBranch.wa_sender_id)
-      : undefined;
-  return sender?.status === 'connected';
+  return branchSender(branch, store)?.status === 'connected';
 }
 
 export function isBranchSenderPaused(branch: BranchStore, store: MockStore): boolean {
-  const centralBranch = store.central.branches.find((b) => b.slug === branch.slug);
-  const sender =
-    centralBranch?.wa_sender_id != null
-      ? store.central.senders.find((s) => s.id === centralBranch.wa_sender_id)
-      : undefined;
-  return Boolean(sender?.paused);
+  return Boolean(branchSender(branch, store)?.paused);
+}
+
+/** BR-WA-52: the group has a link and the branch's number adds students directly. */
+export function groupDirectAdd(branch: BranchStore, store: MockStore, group: StoredGroup): boolean {
+  return (
+    isGroupUsable(group.wa_status) &&
+    group.invite_link !== null &&
+    (branchSender(branch, store)?.adds_per_day ?? 0) > 0
+  );
 }
 
 export function queueGroupInvites(
@@ -302,20 +351,57 @@ export function queueGroupInvites(
 }
 
 /**
- * BR-GRP-04, D-100: sends the group's link to every member who has none and is not marked added.
- * A group that is not usable yet (no link) sends nothing: its members wait. Returns the number queued.
+ * BR-GRP-04 (D-103): brings one member into the WhatsApp group and names the step taken, the first of
+ * these that applies: the group has no link yet (wait); the software may not or cannot reach the student
+ * (staff); direct adding is switched off (the link, as under D-100); the day's adds are used up (staff);
+ * otherwise a direct add is queued. A member who is added, being added or already has the link is left
+ * as they are.
  */
-export function queueWaitingInvites(
+export function bringIntoGroup(
+  branch: BranchStore,
+  store: MockStore,
+  group: StoredGroup,
+  member: StoredGroupMember,
+  actorName: string | null,
+): GroupStep {
+  if (member.wa_added_at !== null) return 'in_group';
+  if (member.add_queued_at !== null) return 'adding';
+  if (member.invite_sent_at !== null) return 'link_sent';
+  if (!isGroupUsable(group.wa_status) || group.invite_link === null) return 'waiting_for_group';
+
+  const student = findStudentRaw(branch, member.student_id);
+  const sender = branchSender(branch, store);
+  if (!student || student.status === 'archived' || student.wa_invalid || student.wa_blocked || !sender) {
+    return 'needs_staff';
+  }
+  if (sender.adds_per_day === 0) {
+    queueGroupInvites(branch, store, group, [member], actorName, false);
+    return 'link_sent';
+  }
+  // BR-WA-52: the count is raised when the add is queued, not when it is done.
+  if (sender.added_today >= sender.adds_per_day) return 'limit_reached';
+  sender.added_today += 1;
+  member.add_queued_at = store.clock().toISOString();
+  member.add_error = null;
+  return 'adding';
+}
+
+/**
+ * BR-GRP-04: when a group becomes usable, the members who need a person are brought in. Returns the
+ * number for whom an add or the link was queued (`brought_in` of EP-GRP-04).
+ */
+export function bringWaitingIn(
   branch: BranchStore,
   store: MockStore,
   group: StoredGroup,
   actorName: string | null,
 ): number {
   if (!isGroupUsable(group.wa_status) || group.invite_link === null) return 0;
-  const waiting = branch.groupMembers
-    .filter((m) => m.group_id === group.id && m.wa_added_at === null && m.invite_sent_at === null)
-    .sort((a, c) => a.id - c.id);
-  return queueGroupInvites(branch, store, group, waiting, actorName, false).queued;
+  return branch.groupMembers
+    .filter((m) => m.group_id === group.id && needsAPerson(m))
+    .sort((a, c) => a.id - c.id)
+    .map((m) => bringIntoGroup(branch, store, group, m, actorName))
+    .filter((step) => step === 'adding' || step === 'link_sent').length;
 }
 
 export function toStudentRef(s: Student): StudentRef {
@@ -639,6 +725,29 @@ export function addStudentPayment(
  * period holds the pass date. A student already in a group stays there. The new member is sent the
  * group's link by itself when the group has one (BR-GRP-04, D-100).
  */
+/** BR-GRP-03: the group of this gender, not archived, whose period holds the pass date. */
+export function findGroupFor(
+  branch: BranchStore,
+  gender: GroupGender,
+  passedOn: string,
+): StoredGroup | undefined {
+  return branch.groups.find(
+    (g) => !g.archived && g.gender === gender && g.start_date <= passedOn && passedOn <= g.end_date,
+  );
+}
+
+export interface Placement {
+  group: Ref | null;
+  /** How the student is brought into the group (BR-GRP-04); null when they are in no group. */
+  step: GroupStep | null;
+  reason: 'no_group' | 'no_gender' | null;
+}
+
+/**
+ * BR-GRP-03: a student who is marked as passed joins the group of the pass date, or the group staff
+ * chose for that gender (BR-GRP-12), and is brought into it (BR-GRP-04). A student already in a group
+ * stays there.
+ */
 export function placeStudentInGroup(
   branch: BranchStore,
   store: MockStore,
@@ -646,29 +755,26 @@ export function placeStudentInGroup(
   passedOn: string,
   now: Date,
   actorName: string,
-): { group: Ref | null; reason: 'no_group' | 'no_gender' | null } {
+  chosen?: Partial<Record<GroupGender, StoredGroup>>,
+): Placement {
   const existing = branch.groupMembers.find((m) => m.student_id === student.id);
   if (existing) {
     const group = branch.groups.find((g) => g.id === existing.group_id);
-    return { group: group ? { id: group.id, name: group.name } : null, reason: null };
+    if (!group) return { group: null, step: null, reason: null };
+    return {
+      group: { id: group.id, name: group.name },
+      step: bringIntoGroup(branch, store, group, existing, actorName),
+      reason: null,
+    };
   }
-  if (student.gender === null) return { group: null, reason: 'no_gender' };
-  const group = branch.groups.find(
-    (g) =>
-      !g.archived &&
-      g.gender === student.gender &&
-      g.start_date <= passedOn &&
-      passedOn <= g.end_date,
-  );
-  if (!group) return { group: null, reason: 'no_group' };
-  addGroupMember(branch, store, group.id, student.id, 'learners_passed', now, actorName);
-  return { group: { id: group.id, name: group.name }, reason: null };
+  if (student.gender === null) return { group: null, step: null, reason: 'no_gender' };
+  const group = chosen?.[student.gender] ?? findGroupFor(branch, student.gender, passedOn);
+  if (!group) return { group: null, step: null, reason: 'no_group' };
+  const { step } = addGroupMember(branch, store, group.id, student.id, 'learners_passed', now, actorName);
+  return { group: { id: group.id, name: group.name }, step, reason: null };
 }
 
-/**
- * A new member is "To add" (not marked added). When the group has a link it is queued for them at
- * once; otherwise they wait (BR-GRP-04, D-100).
- */
+/** A new member is "To add" and is brought into the group at once (BR-GRP-04, D-103). */
 export function addGroupMember(
   branch: BranchStore,
   store: MockStore,
@@ -677,8 +783,8 @@ export function addGroupMember(
   source: StoredGroupMember['source'],
   now: Date,
   actorName: string,
-): StoredGroupMember {
-  const row: StoredGroupMember = {
+): { member: StoredGroupMember; step: GroupStep } {
+  const member: StoredGroupMember = {
     id: branch.nextGroupMemberId++,
     group_id: groupId,
     student_id: studentId,
@@ -687,13 +793,13 @@ export function addGroupMember(
     added_by_name: actorName,
     invite_sent_at: null,
     wa_added_at: null,
+    add_queued_at: null,
+    add_error: null,
   };
-  branch.groupMembers.push(row);
+  branch.groupMembers.push(member);
   const group = branch.groups.find((g) => g.id === groupId);
-  if (group && isGroupUsable(group.wa_status) && group.invite_link !== null) {
-    queueGroupInvites(branch, store, group, [row], actorName, false);
-  }
-  return row;
+  const step = group ? bringIntoGroup(branch, store, group, member, actorName) : 'waiting_for_group';
+  return { member, step };
 }
 
 /**

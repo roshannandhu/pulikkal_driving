@@ -206,6 +206,10 @@ import type {
   enrolResponseSchema,
   instructorStageRequestSchema,
   instructorStageResponseSchema,
+  passedGroupChoiceSchema,
+  passedGroupOptionSchema,
+  passedGroupsQuerySchema,
+  passedGroupsResponseSchema,
   pastFoldersResponseSchema,
 } from './schemas/students';
 
@@ -394,6 +398,12 @@ import type {
   groupWaStatusSchema,
   epGrp09RequestSchema,
   epGrp09ResponseSchema,
+  epGrp10RequestSchema,
+  epGrp10ResponseSchema,
+  groupAddErrorSchema,
+  groupAddSkipReasonSchema,
+  groupPlacementSchema,
+  groupStepSchema,
 } from './schemas/groups';
 import type {
   epGw01RequestSchema,
@@ -626,3 +636,15 @@ export type EpGrp09Request = z.infer<typeof epGrp09RequestSchema>;
 export type EpGrp09Response = z.infer<typeof epGrp09ResponseSchema>;
 export type EpWa13Request = z.infer<typeof epWa13RequestSchema>;
 export type LinkState = z.infer<typeof linkStateSchema>;
+
+// Stage F21 (D-103)
+export type GroupStep = z.infer<typeof groupStepSchema>;
+export type GroupPlacement = z.infer<typeof groupPlacementSchema>;
+export type GroupAddError = z.infer<typeof groupAddErrorSchema>;
+export type GroupAddSkipReason = z.infer<typeof groupAddSkipReasonSchema>;
+export type PassedGroupOption = z.infer<typeof passedGroupOptionSchema>;
+export type PassedGroupChoice = z.infer<typeof passedGroupChoiceSchema>;
+export type PassedGroupsQuery = z.infer<typeof passedGroupsQuerySchema>;
+export type PassedGroupsResponse = z.infer<typeof passedGroupsResponseSchema>;
+export type EpGrp10Request = z.infer<typeof epGrp10RequestSchema>;
+export type EpGrp10Response = z.infer<typeof epGrp10ResponseSchema>;

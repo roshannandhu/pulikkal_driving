@@ -12,7 +12,7 @@ import {
   type NowFigures,
 } from '@pulikkal/shared';
 import { controls } from '../controls';
-import { hydrateStudent, isOwnStudent, toStudentLite, toStudentRow } from '../derive';
+import { hydrateStudent, isOwnStudent, needsAPerson, toStudentLite, toStudentRow } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { computeSalaryMonth } from './staff';
 import type { RouteEntry } from './types';
@@ -182,13 +182,10 @@ export function computeBranchAlerts(
     });
   }
 
-  // BR-GRP-04, D-100: members of groups that are not archived who need a person: not added and no
-  // link sent.
+  // BR-GRP-04, D-103: members of groups that are not archived who need a person: not added, no add
+  // queued and no link sent. This is how staff are told that the software could not add a student.
   const waiting = branch.groupMembers.filter(
-    (m) =>
-      m.wa_added_at === null &&
-      m.invite_sent_at === null &&
-      branch.groups.some((g) => g.id === m.group_id && !g.archived),
+    (m) => needsAPerson(m) && branch.groups.some((g) => g.id === m.group_id && !g.archived),
   ).length;
   if (waiting > 0) {
     alerts.push({

@@ -1,14 +1,22 @@
 import { z } from 'zod';
-import { isoDateSchema, positiveIntIdSchema, studentRefSchema } from './common';
+import {
+  groupPlacementSchema,
+  groupStepSchema,
+  groupWaStatusSchema,
+  isoDateSchema,
+  positiveIntIdSchema,
+  studentRefSchema,
+} from './common';
 import { queuedSchema, skipReasonSchema } from './students';
 
-export { queuedSchema, skipReasonSchema };
+export { groupPlacementSchema, groupStepSchema, groupWaStatusSchema, queuedSchema, skipReasonSchema };
 
 export const groupGenderSchema = z.enum(['male', 'female']);
 
-export const groupWaStatusSchema = z.enum(['pending', 'creating', 'ready', 'failed', 'manual']);
-
 export const groupMemberSourceSchema = z.enum(['learners_passed', 'manual']);
+
+// Why the last direct add did not add the member (BR-WA-54, D-103).
+export const groupAddErrorSchema = z.enum(['refused', 'not_admin', 'failed']);
 
 // An invite link of a WhatsApp group (BR-WA-53): it starts with https://chat.whatsapp.com/.
 export const inviteLinkSchema = z
@@ -30,8 +38,12 @@ export const groupSchema = z
     archived: z.boolean(),
     member_count: z.number().int().min(0),
     invited_count: z.number().int().min(0),
-    // Members who need a person: not added and no link sent (BR-GRP-04, D-100).
+    // Members in the WhatsApp group: `wa_added_at` is set (D-103).
+    added_count: z.number().int().min(0),
+    // Members who need a person: not added, no add queued and no link sent (BR-GRP-04).
     waiting_count: z.number().int().min(0),
+    // The group has a link and the sender's `adds_per_day` is above 0 (BR-WA-52).
+    direct_add: z.boolean(),
   })
   .strict();
 
@@ -42,8 +54,11 @@ export const groupMemberSchema = z
     added_at: z.string().min(1),
     added_by_name: z.string().min(1),
     invite_sent_at: z.string().nullable(),
-    // When staff marked the member as added in WhatsApp; null = "To add" (BR-GRP-11).
+    // When the software added the member, or staff marked them as added; null = "To add" (BR-GRP-11).
     wa_added_at: z.string().nullable(),
+    // A direct add is queued and has not ended (BR-GRP-04, D-103).
+    add_queued_at: z.string().nullable(),
+    add_error: groupAddErrorSchema.nullable(),
   })
   .strict();
 
@@ -98,11 +113,12 @@ export const epGrp04RequestSchema = z
   })
   .strict();
 
-// `links_queued`: the members sent the link because of the new link (BR-GRP-04, D-100); 0 otherwise.
+// `brought_in`: the members for whom an add or the link was queued because of the new link
+// (BR-GRP-04, D-103); 0 otherwise.
 export const epGrp04ResponseSchema = z
   .object({
     group: groupSchema,
-    links_queued: z.number().int().min(0),
+    brought_in: z.number().int().min(0),
   })
   .strict();
 
@@ -148,3 +164,35 @@ export const epGrp09RequestSchema = z
   .strict();
 
 export const epGrp09ResponseSchema = epGrp03ResponseSchema;
+
+// EP-GRP-10: POST /api/groups/:id/wa-add ("Add on WhatsApp", BR-GRP-13, D-103)
+export const epGrp10RequestSchema = z
+  .object({
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200),
+  })
+  .strict();
+
+export const groupAddSkipReasonSchema = z.enum([
+  'in_group',
+  'already_queued',
+  'archived',
+  'invalid_number',
+  'blocked',
+  'limit_reached',
+]);
+
+export const epGrp10ResponseSchema = z
+  .object({
+    group: groupSchema,
+    members: z.array(groupMemberSchema),
+    queued: z.number().int().min(0),
+    skipped: z.array(
+      z
+        .object({
+          student: studentRefSchema,
+          reason: groupAddSkipReasonSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();

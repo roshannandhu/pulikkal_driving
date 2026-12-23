@@ -360,7 +360,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-WA-STATUS
 - **Purpose** Is WhatsApp working, and what is waiting or failed. **Roles** staff, super_admin.
 - **Data** `EP-WA-01`, `EP-WA-06` (`status`), and for "Connect with a code" `EP-WA-13`, `EP-WA-14` (D-097).
-- **Layout** Status card: sender label and number, status chip, pause reason, "42 of 150 today", "7 of 30 this hour", "3 of 20 added to groups today" (or "Direct adding to groups is off" when `adds_per_day` is 0; D-103), sending hours, gateway online or offline → queue counts → segments Waiting · Failed · Expired · Sent → message rows (student, kind, time). Tap: sheet with the full text and actions.
+- **Layout** Status card: sender label and number, status chip, pause reason, "42 of 150 today", "7 of 30 this hour", "Added to groups today 3 of 20" (or "Direct adding to groups is off" when `adds_per_day` is 0; D-103; the line of `group-rules.ts`), sending hours, gateway online or offline → queue counts → segments Waiting · Failed · Expired · Sent → message rows (student, kind, time). Tap: sheet with the full text and actions.
 - **Actions**
 
 | Action | Endpoint | When |

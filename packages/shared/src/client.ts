@@ -35,6 +35,7 @@ import {
   epGrp07ResponseSchema,
   epGrp08ResponseSchema,
   epGrp09ResponseSchema,
+  epGrp10ResponseSchema,
 } from './schemas/groups';
 import {
   categorySchema,
@@ -96,6 +97,7 @@ import {
   testDateResponseSchema,
   enrolResponseSchema,
   instructorStageResponseSchema,
+  passedGroupsResponseSchema,
   pastFoldersResponseSchema,
 } from './schemas/students';
 import {
@@ -278,10 +280,14 @@ import type {
   EnrolResponse,
   EpGrp09Request,
   EpGrp09Response,
+  EpGrp10Request,
+  EpGrp10Response,
   EpWa13Request,
   InstructorStageRequest,
   InstructorStageResponse,
   LinkState,
+  PassedGroupsQuery,
+  PassedGroupsResponse,
   PastFoldersResponse,
 } from './types';
 
@@ -888,6 +894,18 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    epStu20(
+      query: PassedGroupsQuery,
+      requestOptions?: RequestOptions,
+    ): Promise<PassedGroupsResponse> {
+      return request({
+        method: 'GET',
+        path: '/api/students/learners-passed/groups',
+        query,
+        schema: passedGroupsResponseSchema,
+        requestOptions,
+      });
+    },
     epStu15(
       id: number,
       query?: { cursor?: string },
@@ -1162,6 +1180,19 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/groups/${id}/members/mark-added`,
         body,
         schema: epGrp09ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp10(
+      id: number,
+      body: EpGrp10Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpGrp10Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/wa-add`,
+        body,
+        schema: epGrp10ResponseSchema,
         requestOptions,
       });
     },

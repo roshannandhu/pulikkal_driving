@@ -130,6 +130,8 @@ export const waRoutes: RouteEntry[] = [
               per_day: resolved.per_day,
               sent_this_hour: resolved.sent_this_hour,
               sent_today: resolved.sent_today,
+              adds_per_day: resolved.adds_per_day,
+              added_today: resolved.added_today,
               send_from_min: resolved.send_from_min,
               send_to_min: resolved.send_to_min,
             }

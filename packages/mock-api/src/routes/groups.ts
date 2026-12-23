@@ -13,25 +13,33 @@ import {
   epGrp08ResponseSchema,
   epGrp09RequestSchema,
   epGrp09ResponseSchema,
+  epGrp10RequestSchema,
+  epGrp10ResponseSchema,
   errorMessage,
   errorStatus,
+  isGroupUsable,
   type EpGrp01Query,
   type EpGrp02Request,
   type EpGrp04Request,
   type EpGrp05Request,
   type EpGrp08Request,
   type EpGrp09Request,
+  type EpGrp10Request,
+  type EpGrp10Response,
+  type ErrorCode,
   type GroupGender,
   type GroupMember,
 } from '@pulikkal/shared';
 import {
   addGroupMember,
   branchHasConnectedSender,
+  branchSender,
+  bringWaitingIn,
   hydrateStudent,
   queueGroupInvites,
-  queueWaitingInvites,
   resolveGroupView,
   toGroupMember,
+  toStudentRef,
 } from '../derive';
 import type { StoredGroup } from '../seed';
 import { appendBranchActivity, type BranchStore } from '../store';
@@ -70,6 +78,10 @@ function notFound(): MockHttpError {
     code: 'NOT_FOUND',
     message: errorMessage('NOT_FOUND'),
   });
+}
+
+function ruleError(code: ErrorCode): MockHttpError {
+  return new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
 }
 
 function findGroupOrThrow(branch: BranchStore, id: number): StoredGroup {
@@ -223,7 +235,7 @@ export const groupRoutes: RouteEntry[] = [
       const group = findGroupOrThrow(b, parsePositiveId(params.id));
       const req = body as EpGrp04Request;
       const before: Record<string, unknown> = {};
-      let linksQueued = 0;
+      let broughtIn = 0;
       const after: Record<string, unknown> = {};
 
       if (req.name !== undefined) {
@@ -254,9 +266,9 @@ export const groupRoutes: RouteEntry[] = [
           group.wa_status = 'manual';
           group.wa_error = null;
           after.wa_status = 'manual';
-          // BR-GRP-04, D-100: the members who have no link and are not added are sent this one now.
-          linksQueued = queueWaitingInvites(b, store, group, user?.name ?? null);
-          after.links_queued = linksQueued;
+          // BR-GRP-04, D-103: the members who need a person are brought in now (added, or sent the link).
+          broughtIn = bringWaitingIn(b, store, group, user?.name ?? null);
+          after.brought_in = broughtIn;
         }
       }
 
@@ -271,7 +283,7 @@ export const groupRoutes: RouteEntry[] = [
         client,
       });
 
-      return { group: resolveGroupView(b, group, now, store), links_queued: linksQueued };
+      return { group: resolveGroupView(b, group, now, store), brought_in: broughtIn };
     },
   },
   {
@@ -428,8 +440,10 @@ export const groupRoutes: RouteEntry[] = [
       for (const member of members) {
         if (!wanted.has(member.student_id)) continue;
         if (req.added) {
-          // A repeat keeps the first time.
+          // A repeat keeps the first time. A queued add has nothing left to do (BR-GRP-11).
           member.wa_added_at ??= now.toISOString();
+          member.add_queued_at = null;
+          member.add_error = null;
         } else {
           member.wa_added_at = null;
         }
@@ -451,6 +465,77 @@ export const groupRoutes: RouteEntry[] = [
         .map((m) => toGroupMember(b, m))
         .filter((m): m is GroupMember => m !== null);
       return { group: resolveGroupView(b, group, now, store), members: list };
+    },
+  },
+  {
+    // "Add on WhatsApp" (BR-GRP-13, D-103): staff queue the direct add for chosen To-add members.
+    ep: 'EP-GRP-10',
+    method: 'POST',
+    path: '/api/groups/:id/wa-add',
+    branchScoped: true,
+    request: epGrp10RequestSchema,
+    response: epGrp10ResponseSchema,
+    run({ params, body, branch, store, user, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp10Request;
+      // Settle what is due first, so a member whose add just ended is not reported as still queued.
+      resolveGroupView(b, group, now, store);
+      if (!isGroupUsable(group.wa_status) || group.invite_link === null) throw ruleError('GROUP_NOT_READY');
+      const sender = branchSender(b, store);
+      if (!sender) throw ruleError('WA_NO_SENDER');
+      if (sender.adds_per_day === 0) throw ruleError('WRONG_STATUS');
+
+      const members = b.groupMembers.filter((m) => m.group_id === group.id).sort((a, c) => a.id - c.id);
+      const wanted = new Set(req.student_ids);
+      for (const id of wanted) {
+        if (!members.some((m) => m.student_id === id)) {
+          throw new MockHttpError({
+            status: errorStatus('VALIDATION'),
+            code: 'VALIDATION',
+            message: errorMessage('VALIDATION'),
+            fields: { student_ids: 'Choose students who are in this group.' },
+          });
+        }
+      }
+
+      let queued = 0;
+      const skipped: EpGrp10Response['skipped'] = [];
+      for (const member of members) {
+        if (!wanted.has(member.student_id)) continue;
+        const student = b.students.find((s) => s.id === member.student_id);
+        if (!student) continue;
+        const skip = (reason: EpGrp10Response['skipped'][number]['reason']) =>
+          skipped.push({ student: toStudentRef(student), reason });
+        if (member.wa_added_at !== null) skip('in_group');
+        else if (member.add_queued_at !== null) skip('already_queued');
+        else if (student.status === 'archived') skip('archived');
+        else if (student.wa_invalid) skip('invalid_number');
+        else if (student.wa_blocked) skip('blocked');
+        else if (sender.added_today >= sender.adds_per_day) skip('limit_reached');
+        else {
+          // BR-WA-52: the count is raised when the add is queued.
+          sender.added_today += 1;
+          member.add_queued_at = now.toISOString();
+          member.add_error = null;
+          queued += 1;
+        }
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.members_add_queued',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Queued ${queued} member(s) to be added to ${group.name} on WhatsApp`,
+        after: { count: queued, skipped: skipped.length },
+        client,
+      });
+
+      const list = members
+        .map((m) => toGroupMember(b, m))
+        .filter((m): m is GroupMember => m !== null);
+      return { group: resolveGroupView(b, group, now, store), members: list, queued, skipped };
     },
   },
 ];

@@ -24,6 +24,8 @@ import {
   isValidIndianPhone,
   learnersPassedRequestSchema,
   learnersPassedResponseSchema,
+  passedGroupsQuerySchema,
+  passedGroupsResponseSchema,
   pastFoldersResponseSchema,
   searchQuerySchema,
   searchResponseSchema,
@@ -44,11 +46,14 @@ import {
   type CreateStudentRequest,
   type DiscountRequest,
   type EnrolRequest,
+  type GroupGender,
   type ImportRow,
   type InstructorStageRequest,
   type ImportRowStatus,
   type LearnersPassedRequest,
   type LearnersPassedResponse,
+  type PassedGroupChoice,
+  type PassedGroupsQuery,
   type Payment,
   type PaymentStatus,
   type SearchQuery,
@@ -64,17 +69,21 @@ import {
   computeStudentMoney,
   createStudentRecord,
   enqueueMockOutbox,
+  findGroupFor,
   hydrateStudent,
   instructorPermissionsOf,
   isOwnStudent,
   nextReceiptNo,
   nextStudentCode,
   placeStudentInGroup,
+  resolveGroupView,
   standardFeeOf,
   toPublicOutboxItem,
   toStudentLite,
   toStudentRow,
+  type Placement,
 } from '../derive';
+import type { StoredGroup } from '../seed';
 import type { BranchStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
@@ -630,6 +639,19 @@ export const studentRoutes: RouteEntry[] = [
       const b = branch!;
       const req = body as LearnersPassedRequest;
       const actorName = user?.name ?? 'Staff';
+      // BR-GRP-12: the group staff chose for a gender. It must be a group of that gender, not archived.
+      const chosen: Partial<Record<GroupGender, StoredGroup>> = {};
+      for (const gender of ['male', 'female'] as const) {
+        const id = req[`${gender}_group_id`];
+        if (id === undefined) continue;
+        const group = b.groups.find((g) => g.id === id && g.gender === gender && !g.archived);
+        if (!group) {
+          throw validation({
+            [`${gender}_group_id`]: `Choose a ${gender === 'male' ? 'Boys' : 'Girls'} group that is not archived.`,
+          });
+        }
+        chosen[gender] = group;
+      }
       let updated = 0;
       const placed: LearnersPassedResponse['placed'] = [];
       const unplaced: LearnersPassedResponse['unplaced'] = [];
@@ -657,11 +679,11 @@ export const studentRoutes: RouteEntry[] = [
         }
         updated += 1;
 
-        // BR-GRP-03: into the group of the same gender whose period holds the date; the group's link
-        // is queued for them by itself when it has one (BR-GRP-04, D-100).
-        const placement = placeStudentInGroup(b, store, student, req.passed_on, now, actorName);
-        if (placement.group) {
-          placed.push({ student: toStudentRef(student), group: placement.group });
+        // BR-GRP-03: into the group of the same gender whose period holds the date, or the chosen one;
+        // the student is then brought into the WhatsApp group (BR-GRP-04, D-103).
+        const placement = placeStudentInGroup(b, store, student, req.passed_on, now, actorName, chosen);
+        if (placement.group && placement.step) {
+          placed.push({ student: toStudentRef(student), group: placement.group, step: placement.step });
         } else if (placement.reason) {
           unplaced.push({ student: toStudentRef(student), reason: placement.reason });
         }
@@ -678,6 +700,7 @@ export const studentRoutes: RouteEntry[] = [
             learners_passed_on: req.passed_on,
             stage: student.stage,
             group: placement.group?.name ?? null,
+            group_step: placement.step,
           },
           client,
         });
@@ -1103,14 +1126,14 @@ export const studentRoutes: RouteEntry[] = [
         licence_issued_on: student.licence_issued_on,
       };
 
-      let groupName: string | null = null;
+      // BR-GRP-12: the instructor does not choose the group; it is the group of the pass date.
+      let placement: Placement | null = null;
       if (req.stage === 'learners_passed' && student.learners_passed_on === null) {
         if (!req.passed_on) {
           throw validation({ passed_on: 'Choose the date the student passed (not after today).' });
         }
         student.learners_passed_on = req.passed_on;
-        groupName =
-          placeStudentInGroup(b, store, student, req.passed_on, now, actorName).group?.name ?? null;
+        placement = placeStudentInGroup(b, store, student, req.passed_on, now, actorName);
       }
       if (req.stage === 'test_scheduled' && req.test_date) student.test_date = req.test_date;
       if (req.stage === 'licence_issued') {
@@ -1133,13 +1156,22 @@ export const studentRoutes: RouteEntry[] = [
           test_date: student.test_date,
           licence_no: student.licence_no,
           licence_issued_on: student.licence_issued_on,
-          group: groupName,
+          group: placement?.group?.name ?? null,
+          group_step: placement?.step ?? null,
         },
         client,
       });
 
       const current = hydrateStudent(b, student);
-      return { student: toStudentLite(b, current), past: current.past };
+      return {
+        student: toStudentLite(b, current),
+        past: current.past,
+        placement:
+          placement?.group && placement.step
+            ? { group: placement.group, step: placement.step }
+            : null,
+        unplaced: placement?.reason ?? null,
+      };
     },
   },
   {
@@ -1253,6 +1285,40 @@ export const studentRoutes: RouteEntry[] = [
           : null,
         message,
       };
+    },
+  },
+  {
+    // The group shown before a pass is saved (BR-GRP-12, D-103): for each gender the group of the pass
+    // date and the groups that may be chosen. An instructor gets the suggested group only.
+    ep: 'EP-STU-20',
+    method: 'GET',
+    path: '/api/students/learners-passed/groups',
+    branchScoped: true,
+    query: passedGroupsQuerySchema,
+    response: passedGroupsResponseSchema,
+    run({ query, branch, store, user, now }) {
+      const b = branch!;
+      const q = query as PassedGroupsQuery;
+      const choiceFor = (gender: GroupGender): PassedGroupChoice => {
+        const suggested = findGroupFor(b, gender, q.passed_on);
+        const options = b.groups
+          .filter((g) => !g.archived && g.gender === gender)
+          .filter((g) => user?.role !== 'instructor' || g.id === suggested?.id)
+          .sort((a, c) => c.start_date.localeCompare(a.start_date) || a.id - c.id)
+          .map((g) => {
+            const view = resolveGroupView(b, g, now, store);
+            return {
+              id: view.id,
+              name: view.name,
+              start_date: view.start_date,
+              end_date: view.end_date,
+              wa_status: view.wa_status,
+              direct_add: view.direct_add,
+            };
+          });
+        return { suggested_id: suggested?.id ?? null, options };
+      };
+      return { male: choiceFor('male'), female: choiceFor('female') };
     },
   },
 ];

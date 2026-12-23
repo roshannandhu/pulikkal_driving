@@ -214,8 +214,8 @@ Built by the orchestrator in Claude Code, without any sub-agent (D-104). Order: 
 On 2026-12-23 the owner asked for this, after stage F20 was committed: the person who marks "Learner's passed" sees the group first (office staff may choose another, an instructor may not); on saving, the school's number adds the student to the WhatsApp group; when WhatsApp does not allow it the link is sent; at the day's limit office staff take over and are told by the alert; and a batch period no longer has a longest length. The new one-press action is called "Add on WhatsApp", because "Add to group" is already the action that puts a student in a group's list.
 
 - [x] F21-S01 · Documents: D-102 to D-104, V-22 rewritten, V-23, rules, data model, endpoints, WhatsApp job, web and Android screens, permissions, test cases, tasks of stage F21, `plan.md` — 2026-12-23
-- [ ] F21-S02 · Shared rules: schemas, client functions `epStu20` and `epGrp10`, permission rows, `group-rules.ts`, with tests
-- [ ] F21-S03 · Mock API and sample data: one rule for bringing a member in, the two new routes, the daily limit, the timed add, the alert, with tests
+- [x] F21-S02 · Shared rules: schemas, client functions `epStu20` and `epGrp10`, permission rows, `group-rules.ts`, with tests — 2026-12-23 (30 test files, 178 tests; typecheck and lint pass)
+- [x] F21-S03 · Mock API and sample data: one rule for bringing a member in, the two new routes, the daily limit, the timed add, the alert, with tests — 2026-12-23 (15 test files, 102 tests; typecheck and lint pass; the web and Android apps do not compile until S04 to S06)
 - [ ] F21-S04 · Web: the group in the two "passed" dialogs, the result with each step, the batch form without the 120-day check
 - [ ] F21-S05 · Web: "Add on WhatsApp", "Adding" and the reason on the group page; "Direct adds a day" and the adds count
 - [ ] F21-S06 · Android: the same on the staff and instructor sheets, the batch form, the group screen and the WhatsApp screen

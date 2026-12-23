@@ -14,6 +14,8 @@ import {
   epGrp08ResponseSchema,
   epGrp09RequestSchema,
   epGrp09ResponseSchema,
+  epGrp10RequestSchema,
+  epGrp10ResponseSchema,
   groupMemberSchema,
   groupSchema,
 } from './groups';
@@ -30,7 +32,9 @@ const group = {
   archived: false,
   member_count: 3,
   invited_count: 1,
+  added_count: 0,
   waiting_count: 2,
+  direct_add: true,
 };
 
 const member = {
@@ -40,6 +44,8 @@ const member = {
   added_by_name: 'Priya',
   invite_sent_at: null,
   wa_added_at: null,
+  add_queued_at: null,
+  add_error: null,
 };
 
 const estimate = {
@@ -57,12 +63,25 @@ describe('group schemas', () => {
     expect(groupSchema.safeParse({ ...group, wa_status: 'linked' }).success).toBe(false);
     expect(groupSchema.safeParse({ ...group, extra: true }).success).toBe(false);
     expect(groupSchema.safeParse({ ...group, start_date: '2026-13-40' }).success).toBe(false);
+    // D-103: both new fields are required, so an answer without them fails at once.
+    const { direct_add: _d, ...noDirectAdd } = group;
+    const { added_count: _a, ...noAddedCount } = group;
+    expect(groupSchema.safeParse(noDirectAdd).success).toBe(false);
+    expect(groupSchema.safeParse(noAddedCount).success).toBe(false);
   });
 
   it('parses a correct group member and refuses unknown fields', () => {
     expect(groupMemberSchema.safeParse(member).success).toBe(true);
     expect(groupMemberSchema.safeParse({ ...member, source: 'imported' }).success).toBe(false);
     expect(groupMemberSchema.safeParse({ ...member, extra: true }).success).toBe(false);
+    // D-103: a queued add, and why the last one did not add the member.
+    expect(
+      groupMemberSchema.safeParse({ ...member, add_queued_at: '2026-12-10T05:00:05Z' }).success,
+    ).toBe(true);
+    for (const add_error of ['refused', 'not_admin', 'failed']) {
+      expect(groupMemberSchema.safeParse({ ...member, add_error }).success).toBe(true);
+    }
+    expect(groupMemberSchema.safeParse({ ...member, add_error: 'limit' }).success).toBe(false);
   });
 
   it('validates EP-GRP-01 query and answer', () => {
@@ -125,9 +144,11 @@ describe('group schemas', () => {
     expect(epGrp04RequestSchema.safeParse({}).success).toBe(true);
     expect(epGrp04RequestSchema.safeParse({ start_date: '2026-13-40' }).success).toBe(false);
     expect(epGrp04RequestSchema.safeParse({ extra: true }).success).toBe(false);
-    expect(epGrp04ResponseSchema.safeParse({ group, links_queued: 2 }).success).toBe(true);
+    expect(epGrp04ResponseSchema.safeParse({ group, brought_in: 2 }).success).toBe(true);
     expect(epGrp04ResponseSchema.safeParse({ group }).success).toBe(false);
-    expect(epGrp04ResponseSchema.safeParse({ group, links_queued: 0, extra: true }).success).toBe(false);
+    expect(epGrp04ResponseSchema.safeParse({ group, brought_in: 0, extra: true }).success).toBe(false);
+    // The name before D-103 is refused.
+    expect(epGrp04ResponseSchema.safeParse({ group, links_queued: 2 }).success).toBe(false);
   });
 
   it('validates EP-GRP-05 and refuses 201 student IDs', () => {
@@ -177,5 +198,33 @@ describe('group schemas', () => {
       }).success,
     ).toBe(true);
     expect(epGrp09ResponseSchema.safeParse({ group }).success).toBe(false);
+  });
+
+  it('validates EP-GRP-10 ("Add on WhatsApp") request and answer (BR-GRP-13, D-103)', () => {
+    expect(epGrp10RequestSchema.safeParse({ student_ids: [1, 2] }).success).toBe(true);
+    expect(epGrp10RequestSchema.safeParse({ student_ids: [] }).success).toBe(false);
+    expect(epGrp10RequestSchema.safeParse({}).success).toBe(false);
+    expect(epGrp10RequestSchema.safeParse({ student_ids: [1], dry_run: true }).success).toBe(false);
+    const answer = {
+      group,
+      members: [{ ...member, add_queued_at: '2026-12-10T05:00:05Z' }],
+      queued: 1,
+      skipped: [{ student: member.student, reason: 'limit_reached' }],
+    };
+    expect(epGrp10ResponseSchema.safeParse(answer).success).toBe(true);
+    for (const reason of ['in_group', 'already_queued', 'archived', 'invalid_number', 'blocked']) {
+      expect(
+        epGrp10ResponseSchema.safeParse({ ...answer, skipped: [{ student: member.student, reason }] })
+          .success,
+      ).toBe(true);
+    }
+    expect(
+      epGrp10ResponseSchema.safeParse({
+        ...answer,
+        skipped: [{ student: member.student, reason: 'already_today' }],
+      }).success,
+    ).toBe(false);
+    expect(epGrp10ResponseSchema.safeParse({ ...answer, queued: -1 }).success).toBe(false);
+    expect(epGrp10ResponseSchema.safeParse({ group, members: [], queued: 0 }).success).toBe(false);
   });
 });
