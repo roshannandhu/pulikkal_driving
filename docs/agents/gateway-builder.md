@@ -29,7 +29,7 @@ Build a small, dependable service that keeps one WhatsApp session per linked num
 7. Check `expires_at` before sending; if passed, ack `failed` with `EXPIRED`.
 8. Before the first message to a number, check that it is on WhatsApp; a "no" is acked `NOT_ON_WHATSAPP`.
 9. Follow the disconnect table in `docs/06` section 4.3 exactly: never reconnect after "logged out" or "replaced"; back off on transient codes.
-10. Never add a participant to a group other than the first member at creation. Students join by link.
+10. Add a participant to a group only in two places: the first member at creation, and `addToGroup` for one `add_member` job (BR-WA-52, BR-WA-54, D-103). `addToGroup` takes one student, checks first that the number is on WhatsApp and that the sender is an admin of the group, and never retries an add that WhatsApp refused. Never add from a list, and never anyone the job does not name.
 11. Logs are JSON, contain no message bodies, and mask phone numbers to the last four digits.
 12. Session files and the secret are never committed, printed or sent anywhere.
 

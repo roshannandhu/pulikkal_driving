@@ -498,15 +498,15 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       (answer) => {
         setProgressConfirm(null);
         hapticSuccess();
-        toast.success('Progress saved');
         refreshAll();
         // After a pass the sheet stays open to say what became of the group: a toast would be gone
-        // before it is read (D-103).
+        // before it is read, and would cover the sentence (D-103). The sheet's title confirms the save.
         const outcome = stageOutcome(answer, student?.name ?? '');
         if (outcome) {
           setProgressResult(outcome);
           setProgressOpen(true);
         } else {
+          toast.success('Progress saved');
           setProgressOpen(false);
         }
         if (answer.past) goBackOnce();

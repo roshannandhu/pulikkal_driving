@@ -16,5 +16,5 @@ Owner: `gateway-builder`. Brief: `docs/agents/gateway-builder.md`. Specification
 6. Journal each successful send before acking. A leased `uid` already in the journal is acked `sent` and not sent again.
 7. Check `expires_at` before sending. Check a number is on WhatsApp before its first message.
 8. Follow the disconnect table in `docs/06` section 4.3. Never reconnect after "logged out" or "replaced".
-9. Never add students to a group. They join by link.
+9. Add a student to a group only in `addToGroup`, for one `add_member` job and one student at a time, after checking that the sender is an admin of the group (BR-WA-52, BR-WA-54, D-103). Never from a list, and never retry an add that WhatsApp refused. Otherwise students join by link.
 10. Logs: JSON, no message bodies, phone numbers masked to the last four digits. Session files and the secret are never committed or printed.

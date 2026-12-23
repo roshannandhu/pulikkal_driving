@@ -124,12 +124,17 @@ export function ProgressDialog({
       const res = await sendWithKey(keys, 'progress:' + student.id, body, (key) =>
         mutation.mutateAsync({ studentId: student.id, body, idempotencyKey: key }),
       );
-      toast.success(`Progress saved for ${student.name}.`);
       setConfirmOpen(false);
       onSaved?.(res.past);
+      // After a pass the dialog stays open and says what became of the group. Its title confirms the
+      // save, so there is no toast: on a phone a toast would cover the sentence.
       const next = stageOutcome(res, student.name);
-      if (next) setOutcome(next);
-      else onOpenChange(false);
+      if (next) {
+        setOutcome(next);
+      } else {
+        toast.success(`Progress saved for ${student.name}.`);
+        onOpenChange(false);
+      }
     } catch (err) {
       if (
         err instanceof ApiError &&

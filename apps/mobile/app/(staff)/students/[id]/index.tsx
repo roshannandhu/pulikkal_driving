@@ -435,10 +435,14 @@ export default function StaffStudentProfileScreen() {
       'passed',
       () => sendWithActionKey(keys.current, 'passed', body, (key) => api.epStu07(body, { idempotencyKey: key })),
       (answer) => {
-        toast.success('Marked as passed.');
+        // The sheet's title confirms the save when it shows the outcome; a toast would cover the sentence.
         const outcome = passedOutcome(answer, name);
-        if (outcome) setPassedResult(outcome);
-        else setPassedOpen(false);
+        if (outcome) {
+          setPassedResult(outcome);
+        } else {
+          toast.success('Marked as passed.');
+          setPassedOpen(false);
+        }
         studentRefresh();
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });

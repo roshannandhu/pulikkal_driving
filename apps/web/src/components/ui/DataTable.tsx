@@ -247,7 +247,7 @@ export function DataTable<T>({
     const actionCols = columns.filter((c) => c.cardRole === 'actions');
 
     return (
-      <div className={cn(selectedCount > 0 && 'pb-56', className)}>
+      <div className={cn(selectedCount > 0 && 'pb-72', className)}>
         {hasSelection && rows.length > 0 && (
           <div className="mb-2 flex items-center justify-between px-1">
             <Checkbox

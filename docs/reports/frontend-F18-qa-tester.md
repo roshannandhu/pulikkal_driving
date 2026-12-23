@@ -72,6 +72,18 @@ New and changed Android screens of stage F20. As with the sheet above, every box
 | F10 | all new F20 screens with a button at the bottom (`MOB-STUDENT-FORM`, `MOB-ENROL`, the group bar and the sheets) | On a phone with **three-button navigation** (not gestures): scroll to the end of the student form, the enrol screen and a group with To-add members; open `Give discount` | `Save student`, `Add student`, the group action bar and the sheet buttons are fully visible above the navigation bar and can be tapped (the review of F20 found no bottom-inset code in the app: it was read, not seen) | `[ ]` | `[ ]` | No |
 | F11 | `MOB-GROUPS` (New batch period), `MOB-CLASS-TAP` (Collect with the UPI picture) | On the **small** phone: open each sheet, tap a link field or the reference field so the keyboard opens | The field you type in and the sheet's buttons stay reachable (scroll inside the sheet if needed); nothing is hidden behind the keyboard | `[ ]` | `[ ]` | No |
 
+## Stage F21 additions (D-102, D-103)
+
+The group at the learner's test, on Android. Every box is blank: no physical phone has been tested. Use the mock data set `seed`. The mock settles a direct add about 5 seconds after it is queued; the screen reads again every 15 seconds, or pull down to refresh.
+
+| # | Screen | What to do | What to expect | Small phone | Large phone | Needs the real API |
+|---|---|---|---|---|---|---|
+| F12 | `MOB-STUDENT-PROFILE` | Open Aarav Nair (PLK-00001); More → `Mark learner's test passed`; leave the date at today (a December 2026 date in the sample data) and tap `Confirm` | Under the date, `WhatsApp group` shows the chip `Pulikkal Boys Dec 2026` already chosen and the line "Added to this group on WhatsApp."; after `Confirm` the sheet shows "Aarav Nair is being added to Pulikkal Boys Dec 2026." with `Done`; no chip is cut off | `[ ]` | `[ ]` | No |
+| F13 | `MOB-STUDENT-PROFILE` | Open Vishnu Raj (PLK-00007); `Change stage` → Learner's passed → `Save` | The "Mark learner's test passed" sheet opens instead of saving the stage, with the group shown | `[ ]` | `[ ]` | No |
+| F14 | `MOB-CLASS-TAP` | As instructor (Arun): open Roshan Kumar (PLK-00012); `Update progress` → Learner's passed → `Save` | Under the date, `WhatsApp group` shows `Pulikkal Boys Dec 2026` as text (no chips: an instructor cannot change it) and what will happen; after `Save` the sheet shows "Roshan Kumar is being added to Pulikkal Boys Dec 2026." with `Done`. This student is the sample whom WhatsApp does not let be added: a few seconds later the Boys group shows him with "Link sent" and "WhatsApp did not allow adding." | `[ ]` | `[ ]` | No |
+| F15 | `MOB-GROUPS` (a group) | Open `Pulikkal Girls Dec 2026`; tick Meera Varma and Fathima Beevi; tap `Add on WhatsApp` | The bar shows three buttons (`Add on WhatsApp`, `Mark as added`, `Send link`), all fully visible above the phone's navigation bar, and the last member of the list can still be scrolled into view above the bar. Meera shows "Adding", then "In the group"; a sheet "Not added on WhatsApp" lists Fathima Beevi with "marked Do not message" | `[ ]` | `[ ]` | No |
+| F16 | `MOB-GROUPS` (New batch period), `MOB-WA-STATUS` | Create a batch period from 1 January 2027 to 19 July 2027; open More → WhatsApp | The long period is accepted (no message about 120 days); the status card shows "Added to groups today N of 20" | `[ ]` | `[ ]` | No |
+
 ## Three extra checks (both phones)
 
 | # | Check | What to verify | Small phone | Large phone |

@@ -332,6 +332,8 @@ export function GroupDetailPage() {
       id: 'whatsapp',
       header: 'WhatsApp',
       cardRole: 'subtitle',
+      // Below 1280 px the row actions need the room ("Add on WhatsApp", D-103); the phone card shows it.
+      hideBelow: 'xl',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[13px] text-text-secondary">
           {formatPhoneDisplay(row.student.whatsapp)}

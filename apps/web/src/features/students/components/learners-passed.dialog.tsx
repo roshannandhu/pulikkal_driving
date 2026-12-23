@@ -116,8 +116,8 @@ export function LearnersPassedDialog({
           idempotencyKey: key,
         }),
       );
+      // The result dialog confirms the save ("2 marked as passed"); a toast would cover its list on a phone.
       setResult(res);
-      toast.success('Marked as passed.');
       onDone?.();
     } catch {
       toast.error("Could not mark learner's test passed. Try again.");
