@@ -3,6 +3,7 @@
  * BR-STU-15). Mock API, web and Android all call these functions; none of them re-writes the rules.
  */
 
+import { addDays } from './dates';
 import { studentCategorySchema } from './schemas/students';
 import type { LicenceClassItem, StudentCategory, StudentStage } from './types';
 
@@ -104,4 +105,103 @@ export function canAddCategory(
   category: StudentCategory,
 ): boolean {
   return permissions?.add_students.includes(category) ?? false;
+}
+
+/** The stages a student may not be moved to without an application number (BR-STU-20). */
+const STAGES_NEEDING_APP_NO: readonly StudentStage[] = [
+  'learners_passed',
+  'test_scheduled',
+  'test_failed',
+  'test_passed',
+  'licence_issued',
+];
+
+/** What one request changes for a student, as far as BR-STU-20 looks at it. Leave out what it does not change. */
+export interface AppNoChange {
+  /** A learner's test date being set (BR-STU-21). `null` clears it and needs no number. */
+  learners_test_date?: string | null;
+  /** A pass date being recorded (BR-STU-11). `null` clears it and needs no number. */
+  learners_passed_on?: string | null;
+  /** A driving test date being set (BR-STU-12). `null` clears it and needs no number. */
+  test_date?: string | null;
+  /** The stage the student is moved to. */
+  stage?: StudentStage;
+  /** The application number sent in the same request (`EP-STU-04` only); it counts. */
+  licence_app_no?: string | null;
+}
+
+/**
+ * Application number before the tests (BR-STU-20, D-105): true when this change may not be saved
+ * because the student's type has a licence and there is no application number. The caller answers
+ * `APP_NO_REQUIRED` for one student, or skips the student with `no_app_no` when many are changed.
+ * A Learning student never needs the number; clearing a date and moving the stage back to
+ * `enrolled` or `learners_applied` do not need it.
+ */
+export function needsAppNo(
+  student: { category: StudentCategory; licence_app_no: string | null },
+  change: AppNoChange,
+): boolean {
+  if (!categoryHasLicence(student.category)) return false;
+  const appNo =
+    change.licence_app_no !== undefined ? change.licence_app_no : student.licence_app_no;
+  if ((appNo ?? '').trim() !== '') return false;
+  return (
+    change.learners_test_date != null ||
+    change.learners_passed_on != null ||
+    change.test_date != null ||
+    (change.stage !== undefined && STAGES_NEEDING_APP_NO.includes(change.stage))
+  );
+}
+
+/** The three headings of a test list, in the order the screens show them (BR-DSH-08, D-107). */
+export const TEST_DAY_BUCKETS = ['today', 'tomorrow', 'next_7_days'] as const;
+export type TestDayBucket = (typeof TEST_DAY_BUCKETS)[number];
+
+const TEST_DAY_BUCKET_LABELS: Record<TestDayBucket, string> = {
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+  next_7_days: 'Next 7 days',
+};
+
+export function testDayBucketLabel(bucket: TestDayBucket): string {
+  return TEST_DAY_BUCKET_LABELS[bucket];
+}
+
+/**
+ * Under which heading a test date stands (BR-DSH-08): today, tomorrow, or today + 2 to today + 7.
+ * `null` for no date, a past date and a date after today + 7. `today` is the IST business date.
+ */
+export function testDayBucket(
+  date: string | null | undefined,
+  today: string,
+): TestDayBucket | null {
+  if (!date || date < today || date > addDays(today, 7)) return null;
+  if (date === today) return 'today';
+  return date === addDays(today, 1) ? 'tomorrow' : 'next_7_days';
+}
+
+/**
+ * The two test lists (BR-DSH-08): learner's tests from today to today + 7 of students with no pass
+ * date, and driving tests from today to today + 7, each by date and then by name. Pass active
+ * students only. The apps call it with the `StudentLite` items of `EP-DASH-02` for an instructor.
+ */
+export function upcomingTests<
+  T extends {
+    name: string;
+    learners_test_date: string | null;
+    learners_passed_on: string | null;
+    test_date: string | null;
+  },
+>(students: readonly T[], today: string): { learners: T[]; driving: T[] } {
+  const list = (dateOf: (student: T) => string | null): T[] =>
+    students
+      .filter((student) => testDayBucket(dateOf(student), today) !== null)
+      .sort(
+        (a, b) =>
+          (dateOf(a) ?? '').localeCompare(dateOf(b) ?? '') || a.name.localeCompare(b.name),
+      );
+  return {
+    learners: list((student) => (student.learners_passed_on ? null : student.learners_test_date)),
+    driving: list((student) => student.test_date),
+  };
 }

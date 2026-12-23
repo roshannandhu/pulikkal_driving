@@ -22,13 +22,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 116 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 117 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(116);
-    expect(keys.length).toBe(116);
-    expect(new Set(keys).size).toBe(116);
+    expect(docIds.size).toBe(117);
+    expect(keys.length).toBe(117);
+    expect(new Set(keys).size).toBe(117);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -93,6 +93,11 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(isRoleAllowed('EP-GRP-10', 'staff')).toBe(true);
     expect(isRoleAllowed('EP-GRP-10', 'instructor')).toBe(false);
 
+    // Stage F22 (D-106): the office sets the learner's test date; an instructor does not.
+    expect(isRoleAllowed('EP-STU-21', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-STU-21', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-STU-21', 'instructor')).toBe(false);
+
     expect(Object.keys(SETTINGS_KEY_ROLES).sort()).toEqual([
       'class_defaults',
       'fee_reminder',
@@ -101,6 +106,7 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
       'payment_qr',
       'profile',
       'safety_class',
+      'test_reminder',
       'welcome',
     ]);
     expect(canWriteSettingKey('profile', 'staff')).toBe(true);
@@ -109,5 +115,9 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(canWriteSettingKey('payment_qr', 'instructor')).toBe(false);
     expect(canWriteSettingKey('fee_reminder', 'staff')).toBe(false);
     expect(canWriteSettingKey('fee_reminder', 'super_admin')).toBe(true);
+    // D-107: the test reminder is the Super Admin's only.
+    expect(canWriteSettingKey('test_reminder', 'staff')).toBe(false);
+    expect(canWriteSettingKey('test_reminder', 'instructor')).toBe(false);
+    expect(canWriteSettingKey('test_reminder', 'super_admin')).toBe(true);
   });
 });

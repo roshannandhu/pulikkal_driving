@@ -69,7 +69,7 @@ describe('Template renderer (P4-T02)', () => {
 
   it('matches docs/06 §5.2 variable lists and flags unknown variables', () => {
     const kinds = Object.keys(TEMPLATE_DEFAULTS) as TemplateKind[];
-    expect(kinds).toHaveLength(10);
+    expect(kinds).toHaveLength(12);
 
     for (const kind of kinds) {
       expect(findUnknownVariables(kind, TEMPLATE_DEFAULTS[kind])).toEqual([]);
@@ -84,6 +84,46 @@ describe('Template renderer (P4-T02)', () => {
     expect(renderTemplate('*Hello* {student_name}\n\n\n{missing}\n\nBye', { student_name: 'Ana' })).toBe(
       '*Hello* Ana\n\nBye',
     );
+  });
+
+  it('renders the two test reminders with the date of the test (BR-WA-63, D-107)', () => {
+    expect(variablesFor('learners_test_reminder')).toEqual([
+      'student_name',
+      'student_code',
+      'branch_name',
+      'branch_phone',
+      'learners_test_date',
+    ]);
+    expect(variablesFor('driving_test_reminder')).toEqual([
+      'student_name',
+      'student_code',
+      'branch_name',
+      'branch_phone',
+      'test_date',
+    ]);
+    // Each reminder has its own date: the other one's variable is unknown to it (BR-WA-21).
+    expect(findUnknownVariables('learners_test_reminder', '{test_date}')).toEqual(['test_date']);
+    expect(findUnknownVariables('driving_test_reminder', '{learners_test_date}')).toEqual([
+      'learners_test_date',
+    ]);
+    expect(findUnknownVariables('driving_test_reminder', '{balance}')).toEqual(['balance']);
+
+    const values = formatTemplateValues({
+      student_name: 'Manu Joseph',
+      branch_name: 'Pulikkal Motor Driving School',
+      branch_phone: '9847000000',
+      learners_test_date: '2026-12-21',
+      test_date: '2026-12-22',
+    });
+    const learners = renderTemplate(TEMPLATE_DEFAULTS.learners_test_reminder, values);
+    expect(learners).toContain('ടെസ്റ്റ് തീയതി: 21-12-2026');
+    expect(learners).toContain('ലേണേഴ്സ് ടെസ്റ്റിനെക്കുറിച്ച്');
+    expect(learners).not.toContain('22-12-2026');
+    const driving = renderTemplate(TEMPLATE_DEFAULTS.driving_test_reminder, values);
+    expect(driving).toContain('ടെസ്റ്റ് തീയതി: 22-12-2026');
+    expect(driving).toContain('ഡ്രൈവിംഗ് ടെസ്റ്റിനെക്കുറിച്ച്');
+    expect(driving.endsWith('9847000000\nPulikkal Motor Driving School')).toBe(true);
+    expect(formatTemplateValues({}).learners_test_date).toBe('');
   });
 
   it('T-WA-30: renders extra_classes with fee when > 0 and omits fee line when 0', () => {

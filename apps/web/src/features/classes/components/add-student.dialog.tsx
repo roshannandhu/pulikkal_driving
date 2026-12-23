@@ -136,6 +136,9 @@ export function AddStudentDialog({
       name: name.trim(),
       whatsapp: cleanIndianPhone(phone),
       gender: gender as 'male' | 'female',
+      // D-105: required. The field is built in the web screens step; until then the server refuses
+      // the request (VALIDATION, `dob`).
+      dob: '',
       licence_class: chosen.licence_class,
       ...(taking
         ? {

@@ -338,7 +338,7 @@ describe('typed API client (P0-T08)', () => {
           classes_this_month: 0,
           salary_pending_paise: 0,
         },
-        tests_soon: [],
+        tests: { learners: [], driving: [] },
         activity: [],
         trend: [],
         expense_breakdown: [],
@@ -906,6 +906,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     licence_app_no: null,
     stage: 'learners_passed',
     enrol_date: '2026-12-01',
+    learners_test_date: null,
     learners_passed_on: '2026-12-05',
     test_date: null,
     instructor: { id: 1, name: 'Arun' },
@@ -937,6 +938,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     gender: 'male',
     licence_class: 'LMV',
     stage: 'licence_issued',
+    learners_test_date: null,
     learners_passed_on: '2026-08-02',
     test_date: null,
     classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, class_status: 'completed' },
@@ -996,6 +998,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       name: 'Rahul Kumar',
       whatsapp: '9847011223',
       gender: 'male' as const,
+      dob: '2004-05-14',
       licence_class: 'LMV',
       payment: { amount_paise: 200000, method: 'cash' as const },
     };
@@ -1082,6 +1085,30 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ student_ids: [2, 3] });
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('EP-STU-21 posts the learner\'s test date, or null, with its key (D-106)', async () => {
+    const fetchMock = mock({
+      updated: 1,
+      skipped: [{ student: { id: 11, code: 'PLK-00011', name: 'Vishnu', whatsapp: '9847011011' }, reason: 'no_app_no' }],
+    });
+    const client = createApiClient({ client: 'web', fetch: fetchMock, validateResponses: true });
+    const answer = await client.epStu21(
+      { student_ids: [1, 11], learners_test_date: '2026-12-27' },
+      { idempotencyKey: key },
+    );
+    expect(answer.updated).toBe(1);
+    expect(answer.skipped[0].reason).toBe('no_app_no');
+    const [url, init] = call(fetchMock);
+    expect(url).toBe('/api/students/learners-test-date');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ student_ids: [1, 11], learners_test_date: '2026-12-27' });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+
+    const clearMock = mock({ updated: 1, skipped: [] });
+    const clearer = createApiClient({ client: 'android', fetch: clearMock, validateResponses: true });
+    await clearer.epStu21({ student_ids: [1], learners_test_date: null });
+    expect(JSON.parse(String(call(clearMock)[1].body))).toEqual({ student_ids: [1], learners_test_date: null });
   });
 
   it('EP-WA-13 starts linking the branch number and EP-WA-14 reads its state', async () => {

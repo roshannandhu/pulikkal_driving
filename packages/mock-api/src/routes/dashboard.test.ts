@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 describe('mock dashboard routes (F09-S05)', () => {
-  it('computes EP-DASH-01 fee income live and lists A04, A05, A10 (not A03) in tests_soon', async () => {
+  it('computes EP-DASH-01 fee income live and lists the tests of the next 7 days (T-DSH-02, D-107)', async () => {
     const first = await handle({
       method: 'GET',
       path: '/api/dashboard',
@@ -23,14 +23,14 @@ describe('mock dashboard routes (F09-S05)', () => {
     expect(first.status).toBe(200);
     const body1 = first.body as {
       month: { fee_income_paise: number };
-      tests_soon: { id: number }[];
+      tests: { learners: { id: number }[]; driving: { id: number }[] };
       trend: unknown[];
     };
-    const soonIds = body1.tests_soon.map((s) => s.id);
-    expect(soonIds).toContain(4);
-    expect(soonIds).toContain(5);
-    expect(soonIds).toContain(10);
-    expect(soonIds).not.toContain(3); // fully paid
+    // A05 (today + 1), then A03 and A10 (today + 3) in name order, then A04 (today + 7). A03 is fully
+    // paid and is listed all the same. A12 (today + 1), then A07 (today + 5).
+    expect(body1.tests.driving.map((s) => s.id)).toEqual([5, 3, 10, 4]);
+    expect(body1.tests.learners.map((s) => s.id)).toEqual([12, 7]);
+    expect(first.body).not.toHaveProperty('tests_soon');
     expect(body1.trend).toHaveLength(1); // seed has current month only
 
     // Add a ₹1,000 payment today -> fee_income_paise rises by 100000

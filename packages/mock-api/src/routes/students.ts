@@ -24,6 +24,9 @@ import {
   isValidIndianPhone,
   learnersPassedRequestSchema,
   learnersPassedResponseSchema,
+  learnersTestDateRequestSchema,
+  learnersTestDateResponseSchema,
+  needsAppNo,
   passedGroupsQuerySchema,
   passedGroupsResponseSchema,
   pastFoldersResponseSchema,
@@ -52,6 +55,8 @@ import {
   type ImportRowStatus,
   type LearnersPassedRequest,
   type LearnersPassedResponse,
+  type LearnersTestDateRequest,
+  type LearnersTestDateResponse,
   type PassedGroupChoice,
   type PassedGroupsQuery,
   type Payment,
@@ -61,6 +66,7 @@ import {
   type StudentRef,
   type StudentsQuery,
   type TestDateRequest,
+  type TestDateResponse,
   type UpdateStudentRequest,
 } from '@pulikkal/shared';
 import {
@@ -156,6 +162,15 @@ function validation(fields: Record<string, string>): MockHttpError {
     code: 'VALIDATION',
     message: errorMessage('VALIDATION'),
     fields,
+  });
+}
+
+// BR-STU-20, D-105: a request for one student that needs the application number saves nothing.
+function appNoRequired(): MockHttpError {
+  return new MockHttpError({
+    status: errorStatus('APP_NO_REQUIRED'),
+    code: 'APP_NO_REQUIRED',
+    message: errorMessage('APP_NO_REQUIRED'),
   });
 }
 
@@ -334,7 +349,7 @@ export const studentRoutes: RouteEntry[] = [
         discountReason: req.discount_reason ?? null,
         instructor: instructorRow ? { id: instructorRow.id, name: instructorRow.name } : null,
         altPhone: req.alt_phone ? cleanIndianPhone(req.alt_phone) : null,
-        dob: req.dob ?? null,
+        dob: req.dob,
         address: req.address ?? null,
         licenceAppNo: req.licence_app_no ?? null,
         notes: req.notes ?? null,
@@ -416,6 +431,22 @@ export const studentRoutes: RouteEntry[] = [
       const id = parsePositiveId(params.id);
       const student = findStudentOrThrow(branch!, id);
       const req = body as UpdateStudentRequest;
+      // D-105: a date of birth that is set may be corrected but not removed.
+      if (req.dob === null && student.dob !== null) {
+        throw validation({ dob: 'Enter the date of birth.' });
+      }
+      // BR-STU-20: a pass date, or a move to Learner's passed or a later stage, needs the application
+      // number, which may come in the same request.
+      if (
+        needsAppNo(student, {
+          licence_app_no: req.licence_app_no,
+          learners_passed_on:
+            req.learners_passed_on !== student.learners_passed_on ? req.learners_passed_on : undefined,
+          stage: req.stage !== student.stage ? req.stage : undefined,
+        })
+      ) {
+        throw appNoRequired();
+      }
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
 
@@ -527,6 +558,7 @@ export const studentRoutes: RouteEntry[] = [
         }
         if (!categoryHasLicence(req.category)) {
           student.stage = 'enrolled';
+          student.learners_test_date = null;
           student.learners_passed_on = null;
           student.test_date = null;
           branch!.groupMembers = branch!.groupMembers.filter((m) => m.student_id !== student.id);
@@ -672,6 +704,11 @@ export const studentRoutes: RouteEntry[] = [
           skipped.push({ student: toStudentRef(student), reason: 'already_passed' });
           continue;
         }
+        // BR-STU-20: no application number, no pass. Nothing of the student changes.
+        if (needsAppNo(student, { learners_passed_on: req.passed_on })) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_app_no' });
+          continue;
+        }
         const prevStage = student.stage;
         student.learners_passed_on = req.passed_on;
         if (student.stage === 'enrolled' || student.stage === 'learners_applied') {
@@ -719,7 +756,7 @@ export const studentRoutes: RouteEntry[] = [
     run({ body, branch, user, client }) {
       const req = body as TestDateRequest;
       let updated = 0;
-      const skipped: { student: StudentRef; reason: string }[] = [];
+      const skipped: TestDateResponse['skipped'] = [];
 
       for (const id of req.student_ids) {
         const student = branch!.students.find((s) => s.id === id);
@@ -730,6 +767,11 @@ export const studentRoutes: RouteEntry[] = [
         }
         if (!categoryHasLicence(student.category)) {
           skipped.push({ student: toStudentRef(student), reason: 'no_licence' });
+          continue;
+        }
+        // BR-STU-20: setting a date needs the application number; clearing it does not.
+        if (needsAppNo(student, { test_date: req.test_date })) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_app_no' });
           continue;
         }
         const prev = student.test_date;
@@ -880,6 +922,7 @@ export const studentRoutes: RouteEntry[] = [
           licence_app_no: row.licence_app_no || null,
           stage: 'enrolled',
           enrol_date: row.enrol_date || todayIST(now),
+          learners_test_date: null,
           learners_passed_on: row.learners_passed_on || null,
           test_date: row.test_date || null,
           instructor: null,
@@ -1117,6 +1160,20 @@ export const studentRoutes: RouteEntry[] = [
       if (!isOwnStudent(b, student, user!.staff_id) || !categoryHasLicence(student.category)) {
         throw forbidden();
       }
+      // BR-STU-20: a stage of Learner's passed or later, and a test date, need the application number.
+      // The body cannot carry it: only the office adds it.
+      if (
+        needsAppNo(student, {
+          stage: req.stage !== student.stage ? req.stage : undefined,
+          learners_passed_on:
+            req.stage === 'learners_passed' && student.learners_passed_on === null
+              ? req.passed_on
+              : undefined,
+          test_date: req.stage === 'test_scheduled' ? req.test_date : undefined,
+        })
+      ) {
+        throw appNoRequired();
+      }
       const actorName = user?.name ?? 'Instructor';
       const before = {
         stage: student.stage,
@@ -1217,6 +1274,7 @@ export const studentRoutes: RouteEntry[] = [
         discountPaise: 0,
         discountReason: null,
         instructor,
+        dob: req.dob,
       });
       const payment = req.payment
         ? addStudentPayment(b, student, {
@@ -1285,6 +1343,61 @@ export const studentRoutes: RouteEntry[] = [
           : null,
         message,
       };
+    },
+  },
+  {
+    // The learner's test date (BR-STU-21, D-106): set or cleared for one or many students. Setting it
+    // needs the application number (BR-STU-20) and moves `enrolled` to `learners_applied`; clearing it
+    // moves `learners_applied` back to `enrolled`. Nothing is sent.
+    ep: 'EP-STU-21',
+    method: 'POST',
+    path: '/api/students/learners-test-date',
+    branchScoped: true,
+    request: learnersTestDateRequestSchema,
+    response: learnersTestDateResponseSchema,
+    run({ body, branch, user, client }) {
+      const req = body as LearnersTestDateRequest;
+      const date = req.learners_test_date;
+      let updated = 0;
+      const skipped: LearnersTestDateResponse['skipped'] = [];
+
+      for (const id of req.student_ids) {
+        const student = branch!.students.find((s) => s.id === id);
+        if (!student) continue;
+        if (student.status === 'archived') {
+          skipped.push({ student: toStudentRef(student), reason: 'archived' });
+          continue;
+        }
+        if (!categoryHasLicence(student.category)) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_licence' });
+          continue;
+        }
+        if (needsAppNo(student, { learners_test_date: date })) {
+          skipped.push({ student: toStudentRef(student), reason: 'no_app_no' });
+          continue;
+        }
+        const before = { learners_test_date: student.learners_test_date, stage: student.stage };
+        student.learners_test_date = date;
+        if (date && student.stage === 'enrolled') student.stage = 'learners_applied';
+        else if (!date && student.stage === 'learners_applied') student.stage = 'enrolled';
+        updated += 1;
+
+        appendBranchActivity(branch!, {
+          actor: user,
+          action: 'student.learners_test_date',
+          entity: 'students',
+          entity_id: student.id,
+          student: toStudentRef(student),
+          summary: date
+            ? `Set learner's test date to ${date} for ${student.name}`
+            : `Cleared learner's test date for ${student.name}`,
+          before,
+          after: { learners_test_date: date, stage: student.stage },
+          client,
+        });
+      }
+
+      return { updated, skipped };
     },
   },
   {

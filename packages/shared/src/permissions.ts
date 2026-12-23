@@ -53,7 +53,7 @@ export const PERMISSIONS = {
   'EP-DASH-03': SA_ST,
   'EP-DASH-04': ALL,
 
-  // Section 8: Students (17 endpoints; EP-STU-11 to 13 were withdrawn by D-101)
+  // Section 8: Students (18 endpoints; EP-STU-11 to 13 were withdrawn by D-101)
   'EP-STU-01': ALL,
   'EP-STU-02': SA_ST,
   'EP-STU-03': ALL,
@@ -72,6 +72,7 @@ export const PERMISSIONS = {
   'EP-STU-19': IN_ONLY,
   // An instructor gets only the suggested group (BR-GRP-12, D-103).
   'EP-STU-20': ALL,
+  'EP-STU-21': SA_ST,
 
   // Section 9: Classes (3 endpoints)
   'EP-CLS-01': ALL,
@@ -171,6 +172,7 @@ export const SETTINGS_KEY_ROLES = {
   licence_classes: SA_ST,
   payment_qr: SA_ST,
   fee_reminder: SA,
+  test_reminder: SA,
   safety_class: SA,
   welcome: SA,
   groups: SA,

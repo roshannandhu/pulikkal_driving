@@ -136,6 +136,7 @@ import type {
 import type {
   classDefaultsSettingSchema,
   feeReminderSettingSchema,
+  testReminderSettingSchema,
   groupsSettingSchema,
   licenceClassItemSchema,
   licenceClassesSettingSchema,
@@ -199,6 +200,9 @@ import type {
   studentsQuerySchema,
   testDateRequestSchema,
   testDateResponseSchema,
+  testDateSkipReasonSchema,
+  learnersTestDateRequestSchema,
+  learnersTestDateResponseSchema,
   updateStudentRequestSchema,
   discountRequestSchema,
   enrolOptionSchema,
@@ -299,6 +303,9 @@ export type LearnersPassedRequest = z.infer<typeof learnersPassedRequestSchema>;
 export type LearnersPassedResponse = z.infer<typeof learnersPassedResponseSchema>;
 export type TestDateRequest = z.infer<typeof testDateRequestSchema>;
 export type TestDateResponse = z.infer<typeof testDateResponseSchema>;
+export type TestDateSkipReason = z.infer<typeof testDateSkipReasonSchema>;
+export type LearnersTestDateRequest = z.infer<typeof learnersTestDateRequestSchema>;
+export type LearnersTestDateResponse = z.infer<typeof learnersTestDateResponseSchema>;
 export type ImportRow = z.infer<typeof importRowSchema>;
 export type ImportRowStatus = z.infer<typeof importRowStatusSchema>;
 export type BulkValidateRequest = z.infer<typeof bulkValidateRequestSchema>;
@@ -314,6 +321,7 @@ export type ClassDefaultsSetting = z.infer<typeof classDefaultsSettingSchema>;
 export type LicenceClassItem = z.infer<typeof licenceClassItemSchema>;
 export type LicenceClassesSetting = z.infer<typeof licenceClassesSettingSchema>;
 export type FeeReminderSetting = z.infer<typeof feeReminderSettingSchema>;
+export type TestReminderSetting = z.infer<typeof testReminderSettingSchema>;
 export type ReminderItem = z.infer<typeof reminderItemSchema>;
 export type SafetyClassSetting = z.infer<typeof safetyClassSettingSchema>;
 export type WelcomeSetting = z.infer<typeof welcomeSettingSchema>;
@@ -325,6 +333,7 @@ export type SettingValueMap = {
   class_defaults: ClassDefaultsSetting;
   licence_classes: LicenceClassesSetting;
   fee_reminder: FeeReminderSetting;
+  test_reminder: TestReminderSetting;
   safety_class: SafetyClassSetting;
   welcome: WelcomeSetting;
   groups: GroupsSetting;

@@ -384,7 +384,7 @@ export const adminRoutes: RouteEntry[] = [
         const bStore = store.branches.get(b.slug);
         if (!bStore) continue;
 
-        const computed = computeBranchMonthAndNow(bStore, month, today);
+        const computed = computeBranchMonthAndNow(bStore, month);
         const alerts = computeBranchAlerts(bStore, store, today);
 
         branches.push({

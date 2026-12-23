@@ -6,6 +6,7 @@ import {
   epDash03ResponseSchema,
   monthOf,
   todayIST,
+  upcomingTests,
   type Alert,
   type EpDash01Query,
   type MonthFigures,
@@ -72,16 +73,13 @@ function buildExpenseBreakdown(branch: BranchStore, month: string): { category: 
 export function computeBranchMonthAndNow(
   branch: BranchStore,
   month: string,
-  today: string,
 ): {
   monthFigures: MonthFigures;
   nowFigures: NowFigures;
   totalActiveFees: number;
   totalActivePaid: number;
-  testsSoonRaw: ReturnType<typeof hydrateStudent>[];
 } {
   const prevMonth = previousMonth(month);
-  const weekEnd = addDays(today, 7);
 
   const feeIncome = sumFeeIncomeForMonth(branch, month);
   const prevFeeIncome = sumFeeIncomeForMonth(branch, prevMonth);
@@ -114,16 +112,6 @@ export function computeBranchMonthAndNow(
     if (sm.pending_paise > 0) salary_pending_paise += sm.pending_paise;
   }
 
-  const testsSoonRaw = hydratedActive
-    .filter(
-      (s) =>
-        s.money.balance_paise > 0 &&
-        s.test_date !== null &&
-        s.test_date >= today &&
-        s.test_date <= weekEnd,
-    )
-    .sort((a, b) => (a.test_date ?? '').localeCompare(b.test_date ?? ''));
-
   return {
     monthFigures: {
       fee_income_paise: feeIncome,
@@ -149,7 +137,6 @@ export function computeBranchMonthAndNow(
     },
     totalActiveFees,
     totalActivePaid,
-    testsSoonRaw,
   };
 }
 
@@ -241,8 +228,17 @@ export const dashboardRoutes: RouteEntry[] = [
       const month = q.month ?? monthOf(today);
       const prevMonth = previousMonth(month);
 
-      const computed = computeBranchMonthAndNow(branch!, month, today);
-      const tests_soon = computed.testsSoonRaw.slice(0, 10).map(toStudentRow);
+      const computed = computeBranchMonthAndNow(branch!, month);
+      // BR-DSH-08, D-107: every active student with a test from today to today + 7, with or without a
+      // balance, by date and then by name; nothing is cut.
+      const lists = upcomingTests(
+        branch!.students.filter((s) => s.status === 'active').map((s) => hydrateStudent(branch!, s)),
+        today,
+      );
+      const tests = {
+        learners: lists.learners.map(toStudentRow),
+        driving: lists.driving.map(toStudentRow),
+      };
 
       // Fixed 5 prior months in demo data set (docs/17 §2.5), current month always summed from store.
       const isDemo = controls.get().data === 'demo';
@@ -278,7 +274,7 @@ export const dashboardRoutes: RouteEntry[] = [
       return {
         month: computed.monthFigures,
         now: computed.nowFigures,
-        tests_soon,
+        tests,
         activity: branch!.activity.slice(0, 15).map((a) => structuredClone(a)),
         trend,
         expense_breakdown: buildExpenseBreakdown(branch!, month),

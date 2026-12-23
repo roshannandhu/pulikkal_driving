@@ -8,6 +8,7 @@ import {
   settingKeySchema,
   settingValueSchemas,
   settingsResponseSchema,
+  testReminderSettingSchema,
 } from './settings';
 
 describe('settings schemas (P2-T01)', () => {
@@ -131,5 +132,34 @@ describe('the branch UPI QR and the extra class fee (BR-FEE-16, D-073)', () => {
         },
       ]).success,
     ).toBe(false);
+  });
+});
+
+describe('the test reminder setting (BR-WA-63, D-107)', () => {
+  it('is a setting key with a switch and a send time, and nothing else', () => {
+    expect(settingKeySchema.safeParse('test_reminder').success).toBe(true);
+    expect(settingKeySchema.options).toHaveLength(9);
+    expect(settingValueSchemas.test_reminder).toBe(testReminderSettingSchema);
+    expect(testReminderSettingSchema.safeParse({ enabled: true, send_time: '18:00' }).success).toBe(true);
+    expect(testReminderSettingSchema.safeParse({ enabled: false, send_time: '06:30' }).success).toBe(true);
+    expect(testReminderSettingSchema.safeParse({ enabled: true, send_time: '25:00' }).success).toBe(false);
+    expect(testReminderSettingSchema.safeParse({ enabled: true, send_time: '6:00' }).success).toBe(false);
+    expect(testReminderSettingSchema.safeParse({ enabled: true }).success).toBe(false);
+    expect(
+      testReminderSettingSchema.safeParse({ enabled: true, send_time: '18:00', days_before: [1] }).success,
+    ).toBe(false);
+  });
+
+  it('may be in the settings answer, and is left out for an instructor', () => {
+    const profile = { name: 'Pulikkal Motor Driving School', short_name: 'Pulikkal', address: '', phone: '' };
+    const class_defaults = { total_classes: 25, hours_per_class: 4 };
+    expect(
+      settingsResponseSchema.safeParse({
+        profile,
+        class_defaults,
+        test_reminder: { enabled: true, send_time: '18:00' },
+      }).success,
+    ).toBe(true);
+    expect(settingsResponseSchema.safeParse({ profile, class_defaults }).success).toBe(true);
   });
 });

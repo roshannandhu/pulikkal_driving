@@ -10,6 +10,8 @@ import {
   enrolResponseSchema,
   instructorStageRequestSchema,
   instructorStageResponseSchema,
+  learnersTestDateRequestSchema,
+  learnersTestDateResponseSchema,
   learnersPassedRequestSchema,
   learnersPassedResponseSchema,
   passedGroupsQuerySchema,
@@ -22,6 +24,7 @@ import {
   studentSchema,
   studentsQuerySchema,
   testDateRequestSchema,
+  testDateResponseSchema,
   updateStudentRequestSchema,
 } from './students';
 
@@ -39,6 +42,7 @@ const sampleStudent = {
   licence_app_no: null,
   stage: 'learners_passed' as const,
   enrol_date: '2026-12-01',
+  learners_test_date: '2026-12-04',
   learners_passed_on: '2026-12-05',
   test_date: null,
   instructor: { id: 1, name: 'Arun' },
@@ -81,6 +85,7 @@ const sampleStudentLite = {
   gender: 'male' as const,
   licence_class: 'LMV',
   stage: 'learners_passed' as const,
+  learners_test_date: null,
   learners_passed_on: null,
   test_date: null,
   classes: {
@@ -110,6 +115,7 @@ describe('student schemas (P2-T01)', () => {
       name: 'Rahul Kumar',
       whatsapp: '9847011223',
       gender: 'male',
+      dob: '2004-05-14',
       licence_class: 'LMV',
       enrol_date: '2026-12-20',
       initial_payment: { amount_paise: 200000, method: 'upi' },
@@ -178,6 +184,104 @@ describe('student schemas (P2-T01)', () => {
   });
 });
 
+describe('date of birth, application number and learner\'s test date (D-105, D-106)', () => {
+  const create = {
+    category: 'learning_licence' as const,
+    name: 'Rahul Kumar',
+    whatsapp: '9847011223',
+    gender: 'male' as const,
+    dob: '2004-05-14',
+    licence_class: 'LMV',
+    enrol_date: '2026-12-20',
+  };
+  const enrol = {
+    category: 'learning_licence' as const,
+    name: 'Rahul Kumar',
+    whatsapp: '9847011223',
+    gender: 'male' as const,
+    dob: '2004-05-14',
+    licence_class: 'LMV',
+  };
+
+  it('requires dob when a student is added by hand, and never the application number (T-STU-31)', () => {
+    expect(createStudentRequestSchema.safeParse(create).success).toBe(true);
+    expect(enrolRequestSchema.safeParse(enrol).success).toBe(true);
+    for (const [schema, body] of [
+      [createStudentRequestSchema, create],
+      [enrolRequestSchema, enrol],
+    ] as const) {
+      const { dob: _dob, ...withoutDob } = body;
+      const parsed = schema.safeParse(withoutDob);
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['dob']);
+      expect(schema.safeParse({ ...body, dob: null }).success).toBe(false);
+      expect(schema.safeParse({ ...body, dob: '14-05-2004' }).success).toBe(false);
+    }
+    // The instructor's short form cannot carry the application number: only the office adds it.
+    expect(enrolRequestSchema.safeParse({ ...enrol, licence_app_no: 'KL10/1/2026' }).success).toBe(false);
+  });
+
+  it('does not ask for dob on an edit or in an import row (T-STU-32)', () => {
+    expect(updateStudentRequestSchema.safeParse({ name: 'Rahul K' }).success).toBe(true);
+    expect(updateStudentRequestSchema.safeParse({ dob: '2005-01-02' }).success).toBe(true);
+    // `dob: null` is a valid body: the server refuses it only for a student who has a date of birth.
+    expect(updateStudentRequestSchema.safeParse({ dob: null }).success).toBe(true);
+    // The two test dates are not set by an edit: EP-STU-21 and EP-STU-08.
+    expect(updateStudentRequestSchema.safeParse({ learners_test_date: '2026-12-27' }).success).toBe(false);
+    expect(updateStudentRequestSchema.safeParse({ test_date: '2026-12-27' }).success).toBe(false);
+    expect(
+      bulkValidateRequestSchema.safeParse({
+        category: 'learning_licence',
+        opening: false,
+        rows: [{ row_no: 1, name: 'Test', whatsapp: '9847011000' }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('validates EP-STU-21: a date or null for 1 to 200 students, and no confirm', () => {
+    expect(learnersTestDateRequestSchema.safeParse({ student_ids: [1, 2], learners_test_date: '2026-12-27' }).success).toBe(true);
+    expect(learnersTestDateRequestSchema.safeParse({ student_ids: [1], learners_test_date: null }).success).toBe(true);
+    expect(learnersTestDateRequestSchema.safeParse({ student_ids: [], learners_test_date: null }).success).toBe(false);
+    expect(learnersTestDateRequestSchema.safeParse({ student_ids: [1] }).success).toBe(false);
+    expect(
+      learnersTestDateRequestSchema.safeParse({
+        student_ids: Array.from({ length: 201 }, (_, i) => i + 1),
+        learners_test_date: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      learnersTestDateRequestSchema.safeParse({ student_ids: [1], learners_test_date: '2026-12-27', confirm: ['X'] }).success,
+    ).toBe(false);
+  });
+
+  it('lists the skip reasons of EP-STU-07, EP-STU-08 and EP-STU-21 as docs/05 does', () => {
+    const student = { id: 11, code: 'PLK-00011', name: 'Vishnu', whatsapp: '9847011011' };
+    const answer = (reason: string) => ({ updated: 0, skipped: [{ student, reason }] });
+    for (const schema of [testDateResponseSchema, learnersTestDateResponseSchema]) {
+      for (const reason of ['archived', 'no_licence', 'no_app_no']) {
+        expect(schema.safeParse(answer(reason)).success).toBe(true);
+      }
+      expect(schema.safeParse(answer('already_passed')).success).toBe(false);
+      expect(schema.safeParse(answer('no_gender')).success).toBe(false);
+    }
+    const passed = (reason: string) => ({ ...answer(reason), placed: [], unplaced: [] });
+    for (const reason of ['already_passed', 'archived', 'no_licence', 'no_app_no']) {
+      expect(learnersPassedResponseSchema.safeParse(passed(reason)).success).toBe(true);
+    }
+    expect(learnersPassedResponseSchema.safeParse(passed('no_dob')).success).toBe(false);
+  });
+
+  it('carries learners_test_date on Student and StudentLite', () => {
+    expect(studentSchema.parse(sampleStudent).learners_test_date).toBe('2026-12-04');
+    expect(studentSchema.safeParse({ ...sampleStudent, learners_test_date: undefined }).success).toBe(false);
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, learners_test_date: '2026-12-21' }).success).toBe(true);
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, learners_test_date: undefined }).success).toBe(false);
+    // BR-STU-13: an instructor never receives the date of birth or the application number.
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, dob: '2004-05-14' }).success).toBe(false);
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, licence_app_no: 'KL10' }).success).toBe(false);
+  });
+});
+
 describe('instructor shape money (BR-STU-13, D-073)', () => {
   it('a StudentLite carries its balance and its extra class fee, which are never negative or above the limit', () => {
     expect(studentLiteSchema.safeParse(sampleStudentLite).success).toBe(true);
@@ -196,6 +300,7 @@ describe('student name length (BR-STU-02, MOB-STUDENT-FORM)', () => {
     category: 'learning_licence' as const,
     whatsapp: '9847011223',
     gender: 'male' as const,
+    dob: '2004-05-14',
     licence_class: 'LMV',
     enrol_date: '2026-12-20',
   };
@@ -261,6 +366,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       name: 'Rahul Kumar',
       whatsapp: '9847011223',
       gender: 'male' as const,
+      dob: '2004-05-14',
       licence_class: 'LMV',
       enrol_date: '2026-12-20',
     };
@@ -274,6 +380,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       name: 'Rahul Kumar',
       whatsapp: '9847011223',
       gender: 'male' as const,
+      dob: '2004-05-14',
       licence_class: 'LMV',
       enrol_date: '2026-12-20',
     };
@@ -299,12 +406,16 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
     const row = {
       id: 2, code: 'PLK-00002', category: 'learning_licence' as const, name: 'Ameer Khan', whatsapp: '9847011002',
       gender: 'male' as const, licence_class: 'LMV', stage: 'licence_issued' as const, test_date: null,
+      learners_test_date: '2026-07-20', learners_passed_on: '2026-08-02',
       instructor: { id: 1, name: 'Arun' }, licence_no: 'KL1020260001234', licence_issued_on: '2026-10-05',
       money: sampleStudent.money, classes: sampleStudent.classes, past: true, wa_invalid: false, wa_blocked: false,
       status: 'active' as const, enrol_date: '2026-12-01',
     };
     expect(studentRowSchema.safeParse(row).success).toBe(true);
     expect(studentRowSchema.safeParse({ ...row, licence_no: undefined }).success).toBe(false);
+    // D-106: the row carries the learner's test date and the pass date, for the two test lists.
+    expect(studentRowSchema.safeParse({ ...row, learners_test_date: undefined }).success).toBe(false);
+    expect(studentRowSchema.safeParse({ ...row, learners_passed_on: undefined }).success).toBe(false);
   });
 
   it('accepts licence numbers of up to 30 characters and the new query filters', () => {
@@ -379,7 +490,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
     const lite = studentLiteSchema.parse({
       id: 2, code: 'PLK-00002', category: 'learning_licence', name: 'Ameer Khan', whatsapp: '9847011002',
       alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed',
-      learners_passed_on: '2026-12-14', test_date: null,
+      learners_test_date: null, learners_passed_on: '2026-12-14', test_date: null,
       classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, class_status: 'in_progress' },
       balance_paise: 500000, extra_class_fee_paise: 50000,
     });
@@ -414,7 +525,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
   });
 
   it('validates the instructor enrolment (EP-STU-19): cash or UPI only, no fee, no discount', () => {
-    const base = { category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const, licence_class: 'LMV' };
+    const base = { category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const, dob: '2004-05-14', licence_class: 'LMV' };
     expect(enrolRequestSchema.safeParse(base).success).toBe(true);
     expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'cash' } }).success).toBe(true);
     expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'bank' } }).success).toBe(false);

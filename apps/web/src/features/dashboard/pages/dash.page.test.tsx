@@ -33,7 +33,7 @@ describe('SCR-DASH in full (F09-S15, F12-S11)', () => {
       },
       trend: [],
       expense_breakdown: [],
-      tests_soon: [],
+      tests: { learners: [], driving: [] },
       activity: [],
     });
 

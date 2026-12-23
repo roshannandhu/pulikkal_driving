@@ -393,11 +393,13 @@ export function StudentFormDialog({
         gender: values.gender as StudentGender,
         licence_class: values.licence_class,
         enrol_date: values.enrol_date,
+        // D-105: required. The form's own check and message are built in the web screens step; until
+        // then an empty date is refused by the server (VALIDATION, `dob`).
+        dob: values.dob,
         ...(discountPaise > 0
           ? { discount_paise: discountPaise, discount_reason: values.discount_reason.trim() }
           : {}),
         ...(cleanedAlt ? { alt_phone: cleanedAlt } : {}),
-        ...(values.dob ? { dob: values.dob } : {}),
         ...(values.address.trim() ? { address: values.address.trim() } : {}),
         ...(values.licence_app_no.trim() ? { licence_app_no: values.licence_app_no.trim() } : {}),
         ...(categoryHasClasses(category) && values.instructor_staff_id

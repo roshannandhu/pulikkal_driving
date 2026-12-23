@@ -82,6 +82,8 @@ export const studentSchema = z
     licence_app_no: z.string().nullable(),
     stage: studentStageSchema,
     enrol_date: isoDateSchema,
+    // The learner's test date (BR-STU-21, D-106); kept after the pass.
+    learners_test_date: isoDateSchema.nullable(),
     learners_passed_on: isoDateSchema.nullable(),
     test_date: isoDateSchema.nullable(),
     instructor: refSchema.nullable(),
@@ -119,6 +121,8 @@ export const studentLiteSchema = z
     gender: studentGenderSchema.nullable(),
     licence_class: z.string().min(1),
     stage: studentStageSchema,
+    // With test_date, for the instructor's two test lists (BR-DSH-08, D-107).
+    learners_test_date: isoDateSchema.nullable(),
     // Whether setting "Learner's passed" records a pass now, and so places the student (BR-GRP-12, D-103).
     learners_passed_on: isoDateSchema.nullable(),
     test_date: isoDateSchema.nullable(),
@@ -139,6 +143,9 @@ export const studentRowSchema = z
     licence_class: z.string().min(1),
     stage: studentStageSchema,
     test_date: isoDateSchema.nullable(),
+    // D-106: the learner's test date and the pass date, for the two test lists (BR-DSH-08).
+    learners_test_date: isoDateSchema.nullable(),
+    learners_passed_on: isoDateSchema.nullable(),
     instructor: refSchema.nullable(),
     licence_no: z.string().nullable(),
     licence_issued_on: isoDateSchema.nullable(),
@@ -219,19 +226,19 @@ function requireReasonWithDiscount(
 }
 
 // D-095: the fee is not sent. The server takes the standard fee of the licence class and type and
-// subtracts the discount.
+// subtracts the discount. D-105: the date of birth is required; the application number is not.
 export const createStudentRequestSchema = z
   .object({
     category: studentCategorySchema,
     name: z.string().trim().min(2).max(80),
     whatsapp: z.string().trim().min(10).max(20),
     gender: studentGenderSchema,
+    dob: isoDateSchema,
     licence_class: z.string().trim().min(2).max(12),
     enrol_date: isoDateSchema,
     discount_paise: z.number().int().min(0).max(100_000_000).optional(),
     discount_reason: discountReasonSchema.optional(),
     alt_phone: z.string().trim().max(20).optional(),
-    dob: isoDateSchema.optional(),
     address: z.string().trim().max(300).optional(),
     licence_app_no: z.string().trim().max(60).optional(),
     instructor_staff_id: positiveIntIdSchema.nullable().optional(),
@@ -280,6 +287,7 @@ export const updateStudentRequestSchema = z
     whatsapp: z.string().trim().min(10).max(20).optional(),
     alt_phone: z.string().trim().max(20).nullable().optional(),
     gender: studentGenderSchema.nullable().optional(),
+    // Never required here; `null` is refused by the server once a date of birth is set (D-105).
     dob: isoDateSchema.nullable().optional(),
     address: z.string().trim().max(300).nullable().optional(),
     licence_class: z.string().trim().min(2).max(12).optional(),
@@ -370,12 +378,29 @@ export const learnersPassedResponseSchema = z
         })
         .strict(),
     ),
-    // `no_licence`: a Learning student has no licence stages (D-090).
+    // `no_licence`: a Learning student has no licence stages (D-090). `no_app_no`: BR-STU-20 (D-105).
     skipped: z.array(
       z
         .object({
           student: studentRefSchema,
-          reason: z.enum(['already_passed', 'archived', 'no_licence']),
+          reason: z.enum(['already_passed', 'archived', 'no_licence', 'no_app_no']),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+// Why a student is left out when a test date is set for many (EP-STU-08, EP-STU-21).
+export const testDateSkipReasonSchema = z.enum(['archived', 'no_licence', 'no_app_no']);
+
+const testDateResultSchema = z
+  .object({
+    updated: z.number().int().min(0),
+    skipped: z.array(
+      z
+        .object({
+          student: studentRefSchema,
+          reason: testDateSkipReasonSchema,
         })
         .strict(),
     ),
@@ -391,19 +416,17 @@ export const testDateRequestSchema = z
   })
   .strict();
 
-export const testDateResponseSchema = z
+export const testDateResponseSchema = testDateResultSchema;
+
+// EP-STU-21: Set/clear the learner's test date (BR-STU-21, D-106). No soft rule, so no `confirm`.
+export const learnersTestDateRequestSchema = z
   .object({
-    updated: z.number().int().min(0),
-    skipped: z.array(
-      z
-        .object({
-          student: studentRefSchema,
-          reason: z.string().min(1),
-        })
-        .strict(),
-    ),
+    student_ids: z.array(positiveIntIdSchema).min(1).max(200),
+    learners_test_date: isoDateSchema.nullable(),
   })
   .strict();
+
+export const learnersTestDateResponseSchema = testDateResultSchema;
 
 // EP-STU-09 & EP-STU-10: Bulk import
 export const importRowSchema = z
@@ -585,6 +608,7 @@ export const enrolRequestSchema = z
     name: z.string().trim().min(2).max(80),
     whatsapp: z.string().trim().min(10).max(20),
     gender: studentGenderSchema,
+    dob: isoDateSchema,
     licence_class: z.string().trim().min(2).max(12),
     payment: z
       .object({

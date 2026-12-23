@@ -197,6 +197,7 @@ describe('student types and the standard fee (BR-STU-02, BR-STU-05, D-090, D-095
     name: 'New Student',
     whatsapp: '9847012345',
     gender: 'male',
+    dob: '2004-05-14',
     licence_class: 'LMV',
     enrol_date: '2026-12-20',
   };
@@ -502,6 +503,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
         name: 'Rahul Kumar',
         whatsapp: '9847055555',
         gender: 'male',
+        dob: '2004-05-14',
         licence_class: 'LMV',
         payment: { amount_paise: 200000, method: 'cash' },
       },
@@ -552,6 +554,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
         name: 'Anju Das',
         whatsapp: '9847055556',
         gender: 'female',
+        dob: '2004-05-14',
         licence_class: 'LMV',
       },
     });
@@ -570,6 +573,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
       name: 'Rahul Kumar',
       whatsapp: '9847055557',
       gender: 'male',
+      dob: '2004-05-14',
       licence_class: 'LMV',
     };
     await ownerSets({ permissions: { add_students: ['learning_licence'] } });

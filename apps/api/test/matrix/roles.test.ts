@@ -25,6 +25,7 @@ const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
   'EP-STU-05',
   'EP-STU-06',
   'EP-STU-08',
+  'EP-STU-21', // the learner's test date (D-106); added to permissions.ts in stage F22
   'EP-STU-09',
   'EP-STU-10',
   'EP-STU-14',

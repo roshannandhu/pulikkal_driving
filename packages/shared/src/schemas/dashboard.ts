@@ -56,7 +56,13 @@ export const epDash01ResponseSchema = z
   .object({
     month: monthFiguresSchema,
     now: nowFiguresSchema,
-    tests_soon: z.array(studentRowSchema),
+    // BR-DSH-08, D-107: every active student with that test from today to today + 7, by date then name.
+    tests: z
+      .object({
+        learners: z.array(studentRowSchema),
+        driving: z.array(studentRowSchema),
+      })
+      .strict(),
     activity: z.array(auditEntrySchema),
     trend: z.array(dashboardTrendItemSchema),
     expense_breakdown: z.array(dashboardExpenseBreakdownItemSchema),

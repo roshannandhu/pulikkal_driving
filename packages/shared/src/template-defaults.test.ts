@@ -5,7 +5,8 @@ import { TEMPLATE_DEFAULTS } from './template-defaults';
 
 function parseTemplatesFromDocs(): Record<string, string> {
   const docPath = resolve(import.meta.dirname, '../../../docs/06-whatsapp-automation.md');
-  const content = readFileSync(docPath, 'utf8');
+  // A Windows checkout may hold the document with CRLF; a template literal always reads as LF.
+  const content = readFileSync(docPath, 'utf8').replace(/\r\n/g, '\n');
   const sectionMatch = content.match(
     /## 6\. Default templates \(Malayalam\)([\s\S]*?)## 7\. Safety limits/,
   );
@@ -22,12 +23,12 @@ function parseTemplatesFromDocs(): Record<string, string> {
 }
 
 describe('template-defaults.ts byte-for-byte parity with docs/06 §6', () => {
-  it('matches all ten Malayalam template blocks byte for byte', () => {
+  it('matches all twelve Malayalam template blocks byte for byte', () => {
     const docTemplates = parseTemplatesFromDocs();
     const docKeys = Object.keys(docTemplates);
     const codeKeys = Object.keys(TEMPLATE_DEFAULTS);
 
-    expect(docKeys.length).toBe(10);
+    expect(docKeys.length).toBe(12);
     expect(codeKeys.sort()).toEqual([...docKeys].sort());
 
     for (const [kind, docBody] of Object.entries(docTemplates)) {

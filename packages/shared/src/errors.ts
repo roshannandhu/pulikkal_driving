@@ -140,6 +140,10 @@ export const ERRORS = {
     status: 422,
     message: 'Classes are only tracked for students who take classes.',
   },
+  APP_NO_REQUIRED: {
+    status: 422,
+    message: 'Add the application number first.',
+  },
   USE_SALARY_ENDPOINT: {
     status: 422,
     message: 'Record salary payments from the Staff and salary screen.',

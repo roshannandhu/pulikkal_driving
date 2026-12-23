@@ -73,6 +73,8 @@ describe('mock group routes and learner-s test passed (F11-S03)', () => {
             name: 'Test Student',
             whatsapp: '9847099999',
             gender: 'male',
+            dob: '2004-05-14',
+            licence_app_no: 'KL10/101/2026',
             licence_class: 'LMV',
             enrol_date: '2026-12-20',
           },

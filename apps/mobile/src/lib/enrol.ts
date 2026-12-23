@@ -78,6 +78,9 @@ export function buildEnrolBody(
     name,
     whatsapp: cleanIndianPhone(input.whatsapp),
     gender: input.gender,
+    // D-105: required. The field is built in the Android screens step; until then this body does
+    // not pass the shared schema below.
+    dob: '',
     licence_class: input.licenceClass,
   };
   if (amountPaise !== null) {

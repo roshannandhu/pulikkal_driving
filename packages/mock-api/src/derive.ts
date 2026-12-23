@@ -419,6 +419,8 @@ export function toStudentRow(s: Student): StudentRow {
     licence_class: s.licence_class,
     stage: s.stage,
     test_date: s.test_date,
+    learners_test_date: s.learners_test_date,
+    learners_passed_on: s.learners_passed_on,
     instructor: s.instructor,
     licence_no: s.licence_no,
     licence_issued_on: s.licence_issued_on,
@@ -446,6 +448,7 @@ export function toStudentLite(branch: BranchStore, s: Student): StudentLite {
     gender: s.gender,
     licence_class: s.licence_class,
     stage: s.stage,
+    learners_test_date: s.learners_test_date,
     learners_passed_on: s.learners_passed_on,
     test_date: s.test_date,
     classes: s.classes ?? {
@@ -498,6 +501,8 @@ const TEMPLATE_PRIORITY: Record<TemplateKind, number> = {
   safety_class_reminder: 3,
   safety_class_changed: 3,
   safety_class_cancelled: 3,
+  learners_test_reminder: 3,
+  driving_test_reminder: 3,
   fee_reminder: 4,
 };
 
@@ -614,7 +619,8 @@ export interface NewStudentInput {
   /** Only a type with classes may have one (BR-STU-05). */
   instructor: Ref | null;
   altPhone?: string | null;
-  dob?: string | null;
+  /** Required when a student is added by hand (BR-STU-02, D-105). */
+  dob: string;
   address?: string | null;
   licenceAppNo?: string | null;
   notes?: string | null;
@@ -641,12 +647,13 @@ export function createStudentRecord(
     whatsapp: input.whatsapp,
     alt_phone: input.altPhone ?? null,
     gender: input.gender,
-    dob: input.dob ?? null,
+    dob: input.dob,
     address: input.address ?? null,
     licence_class: input.licenceClass,
     licence_app_no: input.licenceAppNo ?? null,
     stage: 'enrolled',
     enrol_date: input.enrolDate,
+    learners_test_date: null,
     learners_passed_on: null,
     test_date: null,
     instructor: takesClasses ? input.instructor : null,

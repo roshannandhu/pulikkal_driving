@@ -1,6 +1,7 @@
 import {
   addDays,
   categoryHasClasses,
+  categoryHasLicence,
   formatTemplateValues,
   isPastStudent,
   renderTemplate,
@@ -241,6 +242,11 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
       days_before: [7, 3, 1],
       send_time: '10:00',
     },
+    // BR-WA-63, D-107. The mock has no scheduler: the setting is only saved and read back.
+    test_reminder: {
+      enabled: true,
+      send_time: '18:00',
+    },
     safety_class: {
       default_name: 'Road Safety Class',
       default_place: '',
@@ -274,6 +280,7 @@ interface StudentSeedRow {
   total_classes: number | null;
   instructor_id: number | null;
   enrol_date: string;
+  learners_test_date?: string | null;
   learners_passed_on: string | null;
   test_date: string | null;
   stage: StudentStage;
@@ -284,12 +291,15 @@ interface StudentSeedRow {
   wa_invalid?: boolean;
   safety?: StudentSafety;
   whatsapp: string;
-  licence_app_no?: string | null;
   licence_no?: string | null;
   licence_issued_on?: string | null;
   discount_paise?: number;
   discount_reason?: string | null;
   notes?: string | null;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
 }
 
 function buildBranchStudents(
@@ -454,9 +464,10 @@ function buildBranchStudents(
       total_classes: 25,
       instructor_id: 2,
       enrol_date: '2026-11-10',
+      learners_test_date: addDays(today, 5),
       learners_passed_on: null,
       test_date: null,
-      stage: 'enrolled',
+      stage: 'learners_applied',
       whatsapp: '9847011207',
     },
     {
@@ -544,9 +555,10 @@ function buildBranchStudents(
       total_classes: 25,
       instructor_id: 1,
       enrol_date: '2026-12-01',
+      learners_test_date: addDays(today, 1),
       learners_passed_on: null,
       test_date: null,
-      stage: 'enrolled',
+      stage: 'learners_applied',
       whatsapp: '9847011212',
     },
     {
@@ -651,12 +663,17 @@ function buildBranchStudents(
       whatsapp: row.whatsapp,
       alt_phone: null,
       gender: row.gender,
-      dob: null,
+      // docs/13 §2 (D-105): every student has a date of birth except A08, who stands for a student
+      // imported before D-105; every student whose type has a licence has an application number
+      // except A11. The values themselves are sample values.
+      dob: row.id === 8 ? null : `${1996 + (row.id % 11)}-${pad2((row.id * 5) % 12 + 1)}-${pad2((row.id * 7) % 28 + 1)}`,
       address: null,
       licence_class: row.licence_class,
-      licence_app_no: row.licence_app_no ?? null,
+      licence_app_no:
+        categoryHasLicence(row.category) && row.id !== 11 ? `2026${100000 + row.id}` : null,
       stage: row.stage,
       enrol_date: row.enrol_date,
+      learners_test_date: row.learners_test_date ?? null,
       learners_passed_on: row.learners_passed_on,
       test_date: row.test_date,
       instructor,
@@ -1477,6 +1494,55 @@ export function buildSeedData(
         last_error: 'Temporary connection drop',
         sent_at: null,
         delivered_at: null,
+      },
+      // D-107: the mock has no scheduler, so one stored message of each test reminder (docs/17 §2.5):
+      // to the student with a learner's test tomorrow and to the one with a driving test tomorrow.
+      ...students
+        .filter((s) => s.learners_test_date === addDays(today, 1))
+        .slice(0, 1)
+        .map((s) => ({
+          kind: 'learners_test_reminder',
+          status: 'sent' as const,
+          target_type: 'phone' as const,
+          target: s.whatsapp,
+          student: s,
+          body: renderTemplate(
+            TEMPLATE_DEFAULTS.learners_test_reminder,
+            formatTemplateValues({
+              student_name: s.name,
+              student_code: s.code,
+              branch_name: branchName,
+              branch_phone: '9847000000',
+              learners_test_date: s.learners_test_date,
+            }),
+          ),
+          priority: 3,
+          attempts: 1,
+          last_error: null,
+          sent_at: nowIso,
+          delivered_at: nowIso,
+        })),
+      {
+        kind: 'driving_test_reminder',
+        status: 'sent',
+        target_type: 'phone',
+        target: s5.whatsapp,
+        student: s5,
+        body: renderTemplate(
+          TEMPLATE_DEFAULTS.driving_test_reminder,
+          formatTemplateValues({
+            student_name: s5.name,
+            student_code: s5.code,
+            branch_name: branchName,
+            branch_phone: '9847000000',
+            test_date: s5.test_date,
+          }),
+        ),
+        priority: 3,
+        attempts: 1,
+        last_error: null,
+        sent_at: nowIso,
+        delivered_at: nowIso,
       },
       {
         kind: 'safety_class_reminder',

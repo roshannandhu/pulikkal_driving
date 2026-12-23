@@ -64,6 +64,28 @@ export const TEMPLATE_DEFAULTS = {
 {branch_name}
 {branch_phone}`,
 
+  learners_test_reminder: `നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ ലേണേഴ്സ് ടെസ്റ്റിനെക്കുറിച്ച് ഓർമ്മിപ്പിക്കുന്നു.
+
+ടെസ്റ്റ് തീയതി: {learners_test_date}
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+{branch_name}`,
+
+  driving_test_reminder: `നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ ഡ്രൈവിംഗ് ടെസ്റ്റിനെക്കുറിച്ച് ഓർമ്മിപ്പിക്കുന്നു.
+
+ടെസ്റ്റ് തീയതി: {test_date}
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+{branch_name}`,
+
   group_invite: `നമസ്കാരം {student_name},
 
 ലേണേഴ്സ് ടെസ്റ്റ് പാസായതിന് അഭിനന്ദനങ്ങൾ!

@@ -108,7 +108,9 @@ export default function StaffHomeScreen() {
   }
 
   const dash = dashQuery.data;
-  const testsSoon = dash.tests_soon.slice(0, 5);
+  // F22-S02/S03 compile fix only (`tests` replaces `tests_soon`, D-107): the two lists of BR-DSH-08
+  // are built in the Android screens step.
+  const testsSoon = dash.tests.driving.filter((s) => s.money.balance_paise > 0).slice(0, 5);
   const recentActivity = dash.activity.slice(0, 5);
 
   return (

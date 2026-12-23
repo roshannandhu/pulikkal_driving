@@ -107,6 +107,9 @@ export function DashPage() {
 
   const branchName = meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
   const data = dashQuery.data;
+  // F22-S02/S03 compile fix only (`tests` replaces `tests_soon`, D-107): the two cards of BR-DSH-08
+  // are built in the web screens step.
+  const testsWithDues = (data?.tests.driving ?? []).filter((s) => s.money.balance_paise > 0);
 
   const feeDelta = data
     ? formatDelta(data.month.fee_income_paise, data.month.previous.fee_income_paise)
@@ -348,13 +351,13 @@ export function DashPage() {
                 <CardTitle as="h2">Tests in the next 7 days with fees due</CardTitle>
               </CardHeader>
               <CardBody>
-                {data.tests_soon.length === 0 ? (
+                {testsWithDues.length === 0 ? (
                   <p className="text-[14px] text-text-muted">
                     No tests in the next 7 days with fees due.
                   </p>
                 ) : (
                   <ul className="divide-y divide-border">
-                    {data.tests_soon.map((s) => (
+                    {testsWithDues.map((s) => (
                       <li
                         key={s.id}
                         className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"

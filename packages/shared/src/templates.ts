@@ -47,6 +47,8 @@ const TEMPLATE_VARIABLES: Record<TemplateKind, readonly string[]> = {
     'method',
   ],
   fee_reminder: [...COMMON_VARIABLES, 'total_fee', 'total_paid', 'balance', 'test_date'],
+  learners_test_reminder: [...COMMON_VARIABLES, 'learners_test_date'],
+  driving_test_reminder: [...COMMON_VARIABLES, 'test_date'],
   group_invite: [...COMMON_VARIABLES, 'group_name', 'group_link'],
   safety_class_reminder: [
     ...COMMON_VARIABLES,
@@ -141,6 +143,7 @@ export interface TemplateValueInput {
   method?: 'cash' | 'upi' | 'bank' | 'other' | null;
   mock_test_link?: string | null;
   test_date?: string | null;
+  learners_test_date?: string | null;
   group_name?: string | null;
   group_link?: string | null;
   class_name?: string | null;
@@ -170,6 +173,9 @@ export function formatTemplateValues(input: TemplateValueInput): Record<string, 
     method: input.method ? formatMethodForMessage(input.method) : '',
     mock_test_link: input.mock_test_link ?? '',
     test_date: input.test_date ? formatDateForMessage(input.test_date) : '',
+    learners_test_date: input.learners_test_date
+      ? formatDateForMessage(input.learners_test_date)
+      : '',
     group_name: input.group_name ?? '',
     group_link: input.group_link ?? '',
     class_name: input.class_name ?? '',

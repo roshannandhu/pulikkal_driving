@@ -51,6 +51,7 @@ describe('mock Road Safety Class, reminders, announcements, resending (F11-S04)'
             name: 'Safety Student',
             whatsapp: '9847088888',
             gender: 'male',
+            dob: '2004-05-14',
             licence_class: 'LMV',
             enrol_date: '2026-12-20',
           },

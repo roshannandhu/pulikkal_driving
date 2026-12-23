@@ -9,6 +9,7 @@ import {
   epWa11ResponseSchema,
   epWa12QuerySchema,
   outboxItemSchema,
+  templateKindSchema,
   senderSchema,
 } from './wa';
 
@@ -184,6 +185,19 @@ describe('WhatsApp schemas (P4-T01)', () => {
     expect(epWa10ResponseSchema.safeParse({ queued: 1, skipped: [], estimate }).success).toBe(true);
     expect(
       epWa11ResponseSchema.safeParse({ queued: 1, skipped: [], estimate, extra: true }).success,
+    ).toBe(false);
+  });
+});
+
+describe('the twelve template kinds (BR-WA-20, D-107)', () => {
+  it('has the two test reminders, which are stored templates and are not sent by hand', () => {
+    expect(templateKindSchema.options).toHaveLength(12);
+    expect(templateKindSchema.safeParse('learners_test_reminder').success).toBe(true);
+    expect(templateKindSchema.safeParse('driving_test_reminder').success).toBe(true);
+    expect(templateKindSchema.safeParse('test_reminder').success).toBe(false);
+    // EP-WA-11 sends only the welcome and the group link by hand.
+    expect(
+      epWa11RequestSchema.safeParse({ kind: 'driving_test_reminder', student_ids: [1], dry_run: true }).success,
     ).toBe(false);
   });
 });

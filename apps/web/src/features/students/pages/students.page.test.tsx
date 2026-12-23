@@ -53,6 +53,7 @@ describe('SCR-STUDENTS (F08-S09, F08-S10)', () => {
         name: '<script>alert(1)</script>',
         whatsapp: '9847066666',
         gender: 'male',
+        dob: '2004-05-14',
         licence_class: 'LMV',
         enrol_date: '2026-12-20',
       }),

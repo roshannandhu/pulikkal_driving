@@ -214,6 +214,7 @@ export const waRoutes: RouteEntry[] = [
         method: 'upi',
         mock_test_link: branch!.settings.welcome.mock_test_link,
         test_date: student ? student.test_date : today,
+        learners_test_date: student ? student.learners_test_date : today,
         group_name: `${branch!.settings.profile.short_name} Boys Dec 2026`,
         group_link: 'https://chat.whatsapp.com/mock-invite',
         class_name: 'Road Safety Class',

@@ -152,7 +152,7 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(nonNullEps.length).toBe(implemented.size);
 
     const allIds = Object.keys(PERMISSIONS);
-    expect(allIds).toHaveLength(116);
+    expect(allIds).toHaveLength(117);
 
     for (const id of NOT_YET_IMPLEMENTED) {
       expect(PERMISSIONS, `Stale NOT_YET_IMPLEMENTED entry: ${id}`).toHaveProperty(id);

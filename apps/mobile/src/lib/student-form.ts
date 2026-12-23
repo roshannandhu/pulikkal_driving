@@ -281,6 +281,9 @@ export function buildAddBody(
     name,
     whatsapp: cleanIndianPhone(v.whatsapp),
     gender: v.gender,
+    // D-105: required. The form's own check and message are built in the Android screens step; until
+    // then an empty date does not pass the shared schema below.
+    dob: v.dob,
     licence_class: v.licenceClass,
     enrol_date: v.enrolDate,
   };
@@ -289,7 +292,6 @@ export function buildAddBody(
     body.discount_reason = v.discountReason.trim();
   }
   if (v.altPhone.trim()) body.alt_phone = cleanIndianPhone(v.altPhone);
-  if (v.dob) body.dob = v.dob;
   if (address) body.address = address;
   if (appNo) body.licence_app_no = appNo;
   if (categoryHasClasses(category) && v.instructorId !== null) body.instructor_staff_id = v.instructorId;

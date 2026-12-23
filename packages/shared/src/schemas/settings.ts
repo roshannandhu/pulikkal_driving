@@ -9,6 +9,7 @@ export const settingKeySchema = z.enum([
   'class_defaults',
   'licence_classes',
   'fee_reminder',
+  'test_reminder',
   'safety_class',
   'welcome',
   'groups',
@@ -89,6 +90,14 @@ export const feeReminderSettingSchema = z
   })
   .strict();
 
+// The reminder of the day before a learner's test and a driving test (BR-WA-63, D-107).
+export const testReminderSettingSchema = z
+  .object({
+    enabled: z.boolean(),
+    send_time: timeHHMMSchema,
+  })
+  .strict();
+
 export const reminderItemSchema = z
   .object({
     days_before: z.number().int().min(0).max(7),
@@ -152,6 +161,7 @@ export const settingValueSchemas = {
   class_defaults: classDefaultsSettingSchema,
   licence_classes: licenceClassesSettingSchema,
   fee_reminder: feeReminderSettingSchema,
+  test_reminder: testReminderSettingSchema,
   safety_class: safetyClassSettingSchema,
   welcome: welcomeSettingSchema,
   groups: groupsSettingSchema,
@@ -164,6 +174,7 @@ export const settingsResponseSchema = z
     class_defaults: classDefaultsSettingSchema,
     licence_classes: licenceClassesSettingSchema.optional(),
     fee_reminder: feeReminderSettingSchema.optional(),
+    test_reminder: testReminderSettingSchema.optional(),
     safety_class: safetyClassSettingSchema.optional(),
     welcome: welcomeSettingSchema.optional(),
     groups: groupsSettingSchema.optional(),

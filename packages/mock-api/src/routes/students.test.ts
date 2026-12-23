@@ -50,6 +50,9 @@ describe('F08-S05 & F08-S06 student routes', () => {
           name: 'Test Student',
           whatsapp: '+91 98470 99999',
           gender: 'male',
+          dob: '2004-05-14',
+          // BR-STU-20: the test date set below needs the application number.
+          licence_app_no: 'KL10/101/2026',
           licence_class: 'LMV',
           enrol_date: '2026-12-20',
           instructor_staff_id: 1,
@@ -96,6 +99,19 @@ describe('F08-S05 & F08-S06 student routes', () => {
       });
       expect(testDateRes.status).toBe(200);
       expect((testDateRes.body as { updated: number }).updated).toBe(1);
+
+      // EP-STU-21 (D-106): the learner's test date, set and then cleared.
+      for (const learners_test_date of ['2027-01-05', null]) {
+        const learnersDateRes = await handle({
+          method: 'POST',
+          path: '/api/students/learners-test-date',
+          query: {},
+          headers: STAFF_HEADERS,
+          body: { student_ids: [sid], learners_test_date },
+        });
+        expect(learnersDateRes.status).toBe(200);
+        expect(learnersDateRes.body).toEqual({ updated: 1, skipped: [] });
+      }
 
       const archived = await handle({
         method: 'POST',
@@ -255,6 +271,7 @@ describe('F08-S05 & F08-S06 student routes', () => {
           name: 'Second Phone',
           whatsapp,
           gender: 'male',
+          dob: '2004-05-14',
           licence_class: 'LMV',
           enrol_date: '2026-12-20',
         },

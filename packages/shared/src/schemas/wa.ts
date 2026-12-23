@@ -156,6 +156,8 @@ export const templateKindSchema = z.enum([
   'payment_cancelled',
   'refund_issued',
   'fee_reminder',
+  'learners_test_reminder',
+  'driving_test_reminder',
   'group_invite',
   'safety_class_reminder',
   'safety_class_changed',

@@ -29,7 +29,7 @@ describe('wa branch mock routes (F10-S05)', () => {
         headers: STAFF,
       });
       expect(templates.status).toBe(200);
-      expect((templates.body as { items: unknown[] }).items).toHaveLength(10);
+      expect((templates.body as { items: unknown[] }).items).toHaveLength(12);
 
       const saved = await handle({
         method: 'PUT',

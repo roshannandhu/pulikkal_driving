@@ -95,6 +95,7 @@ import {
   studentStaffResponseSchema,
   studentsListResponseSchema,
   testDateResponseSchema,
+  learnersTestDateResponseSchema,
   enrolResponseSchema,
   instructorStageResponseSchema,
   passedGroupsResponseSchema,
@@ -267,6 +268,8 @@ import type {
   StudentsQuery,
   StudentStaffResponse,
   TestDateRequest,
+  LearnersTestDateRequest,
+  LearnersTestDateResponse,
   TestDateResponse,
   UpdateStaffRequest,
   UpdateStudentRequest,
@@ -903,6 +906,18 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/students/learners-passed/groups',
         query,
         schema: passedGroupsResponseSchema,
+        requestOptions,
+      });
+    },
+    epStu21(
+      body: LearnersTestDateRequest,
+      requestOptions?: RequestOptions,
+    ): Promise<LearnersTestDateResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/students/learners-test-date',
+        body,
+        schema: learnersTestDateResponseSchema,
         requestOptions,
       });
     },
