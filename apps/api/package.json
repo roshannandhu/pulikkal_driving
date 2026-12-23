@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "seed:super-admin": "node scripts/seed-super-admin.mjs"
   },
   "dependencies": {
     "@pulikkal/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "hono": "^5.0.5"
   },
   "devDependencies": {

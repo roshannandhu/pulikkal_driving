@@ -1,12 +1,27 @@
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineWorkersConfig, readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 
-export default defineWorkersConfig({
-  test: {
-    name: 'api',
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+const apiDir = path.dirname(fileURLToPath(import.meta.url));
+
+export default defineWorkersConfig(async () => {
+  const centralMigrations = await readD1Migrations(path.join(apiDir, 'migrations/central'));
+  const branchMigrations = await readD1Migrations(path.join(apiDir, 'migrations/branch'));
+
+  return {
+    test: {
+      name: 'api',
+      poolOptions: {
+        workers: {
+          wrangler: { configPath: './wrangler.jsonc' },
+          miniflare: {
+            bindings: {
+              CENTRAL_MIGRATIONS: centralMigrations,
+              BRANCH_MIGRATIONS: branchMigrations,
+            },
+          },
+        },
       },
     },
-  },
+  };
 });

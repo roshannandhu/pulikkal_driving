@@ -20,17 +20,20 @@
     {
       "binding": "DB_CENTRAL",
       "database_name": "pulikkal-central",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations/central"
     },
     {
       "binding": "DB_BRANCH_PULIKKAL",
       "database_name": "pulikkal-branch-pulikkal",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "00000000-0000-0000-0000-000000000002",
+      "migrations_dir": "migrations/branch"
     },
     {
       "binding": "DB_BRANCH_BRANCH2",
       "database_name": "pulikkal-branch-branch2",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "00000000-0000-0000-0000-000000000003",
+      "migrations_dir": "migrations/branch"
     }
   ],
   "r2_buckets": [

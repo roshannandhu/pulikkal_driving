@@ -1,0 +1,563 @@
+import type {
+  AdminAuditQuery,
+  AdminCreateBranchRequest,
+  AdminCreateUserRequest,
+  AdminUpdateBranchRequest,
+  AdminUpdateUserRequest,
+  AdminUsersQuery,
+  AuditEntry,
+  Role,
+  User,
+} from '@pulikkal/shared/types';
+import { eq, sql } from 'drizzle-orm';
+import { staff } from '../../db/branch.schema';
+import { branches, users } from '../../db/central.schema';
+import { createCentralDb } from '../../db/client';
+import type { Env } from '../../env';
+import { insertAdminAuditQuery } from '../../lib/audit';
+import { AppError } from '../../lib/errors';
+import { revokeAllUserSessionsQuery } from '../../lib/session';
+import { nowISO } from '../../lib/time';
+import { hasWorkerBindings, openBranchDbByBinding } from '../../middleware/branch';
+import {
+  countActiveSuperAdmins,
+  findBranchById,
+  findBranchConflicts,
+  findSenderById,
+  findUserByEmail,
+  findUserById,
+  listAdminAuditRows,
+  listBranches,
+  listUsers,
+} from './queries';
+
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function istDayStartUTC(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) - IST_OFFSET_MS).toISOString();
+}
+
+function istDayNextStartUTC(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_MS - IST_OFFSET_MS).toISOString();
+}
+
+function toPublicBranch(row: typeof branches.$inferSelect) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    code_prefix: row.code_prefix,
+    db_binding: row.db_binding,
+    r2_binding: row.r2_binding,
+    wa_sender_id: row.wa_sender_id ?? null,
+    active: row.active === 1,
+  };
+}
+
+function toPublicUser(row: {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  branch_slug: string | null;
+  staff_id: number | null;
+  picture_url: string | null;
+  active: number;
+  last_login_at: string | null;
+}): User {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role: row.role as Role,
+    branch_slug: row.branch_slug ?? null,
+    staff_id: row.staff_id ?? null,
+    picture_url: row.picture_url ?? null,
+    active: row.active === 1,
+    last_login_at: row.last_login_at ?? null,
+  };
+}
+
+export async function getAdminBranches(env: Env) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const rows = await listBranches(db);
+  return { items: rows.map(toPublicBranch) };
+}
+
+export async function createAdminBranch(env: Env, actor: User, req: AdminCreateBranchRequest) {
+  if (!hasWorkerBindings(env, req.db_binding, req.r2_binding)) {
+    throw new AppError('UNKNOWN_BINDING');
+  }
+
+  const db = createCentralDb(env.DB_CENTRAL);
+  const conflicts = await findBranchConflicts(db, {
+    slug: req.slug,
+    codePrefix: req.code_prefix,
+    dbBinding: req.db_binding,
+    r2Binding: req.r2_binding,
+  });
+
+  if (conflicts.length > 0) {
+    const fields: Record<string, string> = {};
+    for (const c of conflicts) {
+      if (c.slug === req.slug) fields.slug = 'This branch slug is already in use.';
+      if (c.code_prefix === req.code_prefix) fields.code_prefix = 'This code prefix is already in use.';
+      if (c.db_binding === req.db_binding) fields.db_binding = 'This database binding is already in use.';
+      if (c.r2_binding === req.r2_binding) fields.r2_binding = 'This bucket binding is already in use.';
+    }
+    throw new AppError('EXISTS', { fields });
+  }
+
+  const at = nowISO();
+  const [insertedRows] = await db.batch([
+    db
+      .insert(branches)
+      .values({
+        slug: req.slug,
+        name: req.name,
+        code_prefix: req.code_prefix,
+        db_binding: req.db_binding,
+        r2_binding: req.r2_binding,
+        wa_sender_id: null,
+        active: 1,
+        created_at: at,
+      })
+      .returning(),
+    insertAdminAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'branch.create',
+      entity: 'branches',
+      entityId: sql`(SELECT id FROM branches WHERE slug = ${req.slug})`,
+      summary: `Created branch ${req.name} (${req.code_prefix})`,
+      before: null,
+      after: {
+        slug: req.slug,
+        name: req.name,
+        code_prefix: req.code_prefix,
+        db_binding: req.db_binding,
+        r2_binding: req.r2_binding,
+      },
+      at,
+    }),
+  ]);
+
+  return toPublicBranch(insertedRows[0]);
+}
+
+export async function updateAdminBranch(
+  env: Env,
+  actor: User,
+  branchId: number,
+  req: AdminUpdateBranchRequest,
+) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const existing = await findBranchById(db, branchId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'branch' });
+  }
+
+  if (req.wa_sender_id !== undefined && req.wa_sender_id !== null) {
+    const sender = await findSenderById(db, req.wa_sender_id);
+    if (!sender) {
+      throw new AppError('NOT_FOUND', { entity: 'wa_sender' });
+    }
+  }
+
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  const nextName = req.name ?? existing.name;
+  const nextSenderId = req.wa_sender_id === undefined ? existing.wa_sender_id : req.wa_sender_id;
+  const nextActive = req.active === undefined ? existing.active : req.active ? 1 : 0;
+
+  if (nextName !== existing.name) {
+    before.name = existing.name;
+    after.name = nextName;
+  }
+  if (nextSenderId !== existing.wa_sender_id) {
+    before.wa_sender_id = existing.wa_sender_id;
+    after.wa_sender_id = nextSenderId;
+  }
+  if (nextActive !== existing.active) {
+    before.active = existing.active === 1;
+    after.active = nextActive === 1;
+  }
+
+  const at = nowISO();
+  const [updatedRows] = await db.batch([
+    db
+      .update(branches)
+      .set({
+        name: nextName,
+        wa_sender_id: nextSenderId,
+        active: nextActive,
+      })
+      .where(eq(branches.id, branchId))
+      .returning(),
+    insertAdminAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'branch.update',
+      entity: 'branches',
+      entityId: branchId,
+      summary: `Updated branch ${nextName}`,
+      before: Object.keys(before).length > 0 ? before : null,
+      after: Object.keys(after).length > 0 ? after : null,
+      at,
+    }),
+  ]);
+
+  return toPublicBranch(updatedRows[0]);
+}
+
+export async function getAdminUsers(env: Env, query: AdminUsersQuery) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const rows = await listUsers(db, {
+    branchId: query.branch_id ? Number(query.branch_id) : undefined,
+    role: query.role,
+    active:
+      query.active === undefined ? undefined : query.active === '1' || query.active === 'true' ? 1 : 0,
+  });
+  return { items: rows.map(toPublicUser) };
+}
+
+export async function createAdminUser(env: Env, actor: User, req: AdminCreateUserRequest) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const email = req.email.toLowerCase();
+
+  const existing = await findUserByEmail(db, email);
+  if (existing) {
+    throw new AppError('EXISTS', {
+      fields: { email: 'This email is already added.' },
+    });
+  }
+
+  let targetBranch: typeof branches.$inferSelect | null = null;
+  if (req.role !== 'super_admin') {
+    if (!req.branch_id) {
+      throw new AppError('VALIDATION', {
+        fields: { branch_id: 'Choose a branch for this role' },
+      });
+    }
+    targetBranch = await findBranchById(db, req.branch_id);
+    if (!targetBranch) {
+      throw new AppError('NOT_FOUND', { entity: 'branch' });
+    }
+  }
+
+  let targetBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
+  if (req.role === 'instructor') {
+    if (!req.staff_id) {
+      throw new AppError('VALIDATION', {
+        fields: { staff_id: 'Choose the staff record for this instructor' },
+      });
+    }
+    targetBranchDb = targetBranch ? openBranchDbByBinding(env, targetBranch.db_binding) : null;
+    if (!targetBranchDb) {
+      throw new AppError('UNKNOWN_BINDING');
+    }
+
+    const staffRows = await targetBranchDb
+      .select({
+        id: staff.id,
+        is_instructor: staff.is_instructor,
+        active: staff.active,
+        user_id: staff.user_id,
+      })
+      .from(staff)
+      .where(eq(staff.id, req.staff_id))
+      .limit(1);
+
+    const staffRow = staffRows[0];
+    if (!staffRow || staffRow.is_instructor !== 1 || staffRow.active !== 1) {
+      throw new AppError('VALIDATION', {
+        fields: { staff_id: 'Choose an active instructor staff record in this branch.' },
+      });
+    }
+    if (staffRow.user_id !== null) {
+      throw new AppError('EXISTS', {
+        fields: { staff_id: 'This instructor already has a login.' },
+      });
+    }
+  }
+
+  const branchId = req.role === 'super_admin' ? null : targetBranch!.id;
+  const staffId = req.role === 'instructor' ? req.staff_id! : null;
+  const at = nowISO();
+
+  const [insertedRows] = await db.batch([
+    db
+      .insert(users)
+      .values({
+        email,
+        name: req.name,
+        role: req.role,
+        branch_id: branchId,
+        staff_id: staffId,
+        active: 1,
+        picture_url: null,
+        last_login_at: null,
+        created_at: at,
+        created_by: actor.id,
+      })
+      .returning(),
+    insertAdminAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'user.create',
+      entity: 'users',
+      entityId: sql`(SELECT id FROM users WHERE email = ${email})`,
+      summary: `Added user ${req.name} (${email})`,
+      before: null,
+      after: {
+        email,
+        role: req.role,
+        branch_slug: targetBranch?.slug ?? null,
+        staff_id: staffId,
+      },
+      at,
+    }),
+  ]);
+
+  const created = insertedRows[0];
+  if (req.role === 'instructor' && targetBranchDb && staffId !== null) {
+    await targetBranchDb
+      .update(staff)
+      .set({ user_id: created.id, updated_at: at })
+      .where(eq(staff.id, staffId));
+  }
+
+  return toPublicUser({
+    ...created,
+    branch_slug: targetBranch?.slug ?? null,
+  });
+}
+
+export async function updateAdminUser(
+  env: Env,
+  actor: User,
+  userId: number,
+  req: AdminUpdateUserRequest,
+) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const existing = await findUserById(db, userId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'user' });
+  }
+
+  const nextRole = (req.role ?? existing.role) as Role;
+  const nextActive = req.active === undefined ? existing.active : req.active ? 1 : 0;
+
+  if (existing.role === 'super_admin' && existing.active === 1) {
+    if (nextRole !== 'super_admin' || nextActive === 0) {
+      const superAdminCount = await countActiveSuperAdmins(db);
+      if (superAdminCount <= 1) {
+        throw new AppError('LAST_SUPER_ADMIN');
+      }
+    }
+  }
+
+  let nextBranchId: number | null;
+  if (nextRole === 'super_admin') {
+    nextBranchId = null;
+  } else if (req.branch_id !== undefined) {
+    nextBranchId = req.branch_id;
+  } else {
+    nextBranchId = existing.branch_id;
+  }
+
+  let nextBranchSlug: string | null = null;
+  let nextBranch: typeof branches.$inferSelect | null = null;
+  if (nextRole !== 'super_admin') {
+    if (!nextBranchId) {
+      throw new AppError('VALIDATION', {
+        fields: { branch_id: 'Choose a branch for this role' },
+      });
+    }
+    nextBranch = await findBranchById(db, nextBranchId);
+    if (!nextBranch) {
+      throw new AppError('NOT_FOUND', { entity: 'branch' });
+    }
+    nextBranchSlug = nextBranch.slug;
+  } else if (req.branch_id !== undefined && req.branch_id !== null) {
+    throw new AppError('VALIDATION', {
+      fields: { branch_id: 'Owner accounts are not tied to a single branch' },
+    });
+  }
+
+  let nextStaffId: number | null;
+  let nextBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
+  if (nextRole === 'instructor') {
+    nextStaffId = req.staff_id !== undefined ? req.staff_id : existing.staff_id;
+    if (!nextStaffId) {
+      throw new AppError('VALIDATION', {
+        fields: { staff_id: 'Choose the staff record for this instructor' },
+      });
+    }
+    nextBranchDb = nextBranch ? openBranchDbByBinding(env, nextBranch.db_binding) : null;
+    if (!nextBranchDb) {
+      throw new AppError('UNKNOWN_BINDING');
+    }
+    const staffRows = await nextBranchDb
+      .select({
+        id: staff.id,
+        is_instructor: staff.is_instructor,
+        active: staff.active,
+        user_id: staff.user_id,
+      })
+      .from(staff)
+      .where(eq(staff.id, nextStaffId))
+      .limit(1);
+    const staffRow = staffRows[0];
+    if (!staffRow || staffRow.is_instructor !== 1 || staffRow.active !== 1) {
+      throw new AppError('VALIDATION', {
+        fields: { staff_id: 'Choose an active instructor staff record in this branch.' },
+      });
+    }
+    if (staffRow.user_id !== null && staffRow.user_id !== userId) {
+      throw new AppError('EXISTS', {
+        fields: { staff_id: 'This instructor already has a login.' },
+      });
+    }
+  } else {
+    nextStaffId = null;
+  }
+
+  const nextName = req.name ?? existing.name;
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+
+  if (nextName !== existing.name) {
+    before.name = existing.name;
+    after.name = nextName;
+  }
+  if (nextRole !== existing.role) {
+    before.role = existing.role;
+    after.role = nextRole;
+  }
+  if (nextBranchId !== existing.branch_id) {
+    before.branch_slug = existing.branch_slug;
+    after.branch_slug = nextBranchSlug;
+  }
+  if (nextStaffId !== existing.staff_id) {
+    before.staff_id = existing.staff_id;
+    after.staff_id = nextStaffId;
+  }
+  if (nextActive !== existing.active) {
+    before.active = existing.active === 1;
+    after.active = nextActive === 1;
+  }
+
+  const shouldRevokeSessions =
+    nextRole !== existing.role || nextBranchId !== existing.branch_id || nextActive !== existing.active;
+
+  const at = nowISO();
+  const auditAction =
+    nextActive === 0 && existing.active === 1 ? 'user.deactivate' : 'user.update';
+  const summary =
+    auditAction === 'user.deactivate'
+      ? `Switched off user ${nextName} (${existing.email})`
+      : `Updated user ${nextName} (${existing.email})`;
+
+  const updateUserQuery = db
+    .update(users)
+    .set({
+      name: nextName,
+      role: nextRole,
+      branch_id: nextBranchId,
+      staff_id: nextStaffId,
+      active: nextActive,
+    })
+    .where(eq(users.id, userId))
+    .returning();
+
+  const auditQuery = insertAdminAuditQuery(db, {
+    actorId: actor.id,
+    actorName: actor.name,
+    action: auditAction,
+    entity: 'users',
+    entityId: userId,
+    summary,
+    before: Object.keys(before).length > 0 ? before : null,
+    after: Object.keys(after).length > 0 ? after : null,
+    at,
+  });
+
+  const [updatedRows] = shouldRevokeSessions
+    ? await db.batch([updateUserQuery, revokeAllUserSessionsQuery(db, userId, at), auditQuery])
+    : await db.batch([updateUserQuery, auditQuery]);
+
+  const instructorLinkChanged =
+    existing.role !== nextRole || existing.branch_id !== nextBranchId || existing.staff_id !== nextStaffId;
+
+  if (
+    instructorLinkChanged &&
+    existing.role === 'instructor' &&
+    existing.branch_id !== null &&
+    existing.staff_id !== null
+  ) {
+    const oldBranch = await findBranchById(db, existing.branch_id);
+    const oldBranchDb = oldBranch ? openBranchDbByBinding(env, oldBranch.db_binding) : null;
+    if (oldBranchDb) {
+      await oldBranchDb
+        .update(staff)
+        .set({ user_id: null, updated_at: at })
+        .where(eq(staff.id, existing.staff_id));
+    }
+  }
+
+  if (instructorLinkChanged && nextRole === 'instructor' && nextBranchDb && nextStaffId !== null) {
+    await nextBranchDb
+      .update(staff)
+      .set({ user_id: userId, updated_at: at })
+      .where(eq(staff.id, nextStaffId));
+  }
+
+  return toPublicUser({
+    ...updatedRows[0],
+    branch_slug: nextBranchSlug,
+  });
+}
+
+export async function getAdminAudit(env: Env, query: AdminAuditQuery) {
+  const db = createCentralDb(env.DB_CENTRAL);
+  const limit = query.limit ? Number(query.limit) : 50;
+
+  let cursorId: number | undefined;
+  if (query.cursor !== undefined) {
+    if (!/^[1-9]\d*$/.test(query.cursor)) {
+      throw new AppError('VALIDATION', { fields: { cursor: 'Invalid cursor' } });
+    }
+    cursorId = Number(query.cursor);
+  }
+
+  const rows = await listAdminAuditRows(db, {
+    fromUtcStart: query.from ? istDayStartUTC(query.from) : undefined,
+    toUtcEnd: query.to ? istDayNextStartUTC(query.to) : undefined,
+    action: query.action,
+    cursorId,
+    limit,
+  });
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+
+  const items: AuditEntry[] = pageRows.map((row) => ({
+    id: row.id,
+    at: row.at,
+    actor_name: row.actor_name,
+    actor_role: row.actor_role ?? 'system',
+    action: row.action,
+    entity: row.entity,
+    entity_id: row.entity_id ?? null,
+    student: null,
+    summary: row.summary,
+    before: row.before_json ? (JSON.parse(row.before_json) as Record<string, unknown>) : null,
+    after: row.after_json ? (JSON.parse(row.after_json) as Record<string, unknown>) : null,
+    client: null,
+  }));
+
+  const nextCursor = hasMore && pageRows.length > 0 ? String(pageRows[pageRows.length - 1].id) : null;
+  return { items, next_cursor: nextCursor };
+}

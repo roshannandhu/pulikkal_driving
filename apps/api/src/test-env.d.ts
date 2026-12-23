@@ -1,7 +1,9 @@
-/// <reference types="@cloudflare/vitest-pool-workers" />
+import type { D1Migration } from '@cloudflare/vitest-pool-workers';
 import type { Env } from './env';
 
 declare module 'cloudflare:test' {
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  interface ProvidedEnv extends Env {}
+  interface ProvidedEnv extends Env {
+    CENTRAL_MIGRATIONS: D1Migration[];
+    BRANCH_MIGRATIONS: D1Migration[];
+  }
 }

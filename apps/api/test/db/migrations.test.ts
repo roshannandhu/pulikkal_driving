@@ -1,0 +1,198 @@
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { TEMPLATE_DEFAULTS } from '@pulikkal/shared/template-defaults';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BRANCH_TABLES } from '../../src/db/branch.schema';
+import { CENTRAL_TABLES } from '../../src/db/central.schema';
+import { createBranchDb, createCentralDb } from '../../src/db/client';
+
+describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () => {
+  beforeAll(async () => {
+    await applyD1Migrations(env.DB_CENTRAL, env.CENTRAL_MIGRATIONS);
+    await applyD1Migrations(env.DB_BRANCH_PULIKKAL, env.BRANCH_MIGRATIONS);
+    await applyD1Migrations(env.DB_BRANCH_BRANCH2, env.BRANCH_MIGRATIONS);
+  });
+
+  it('T-OPS-01 applies central and branch migrations, passes Drizzle SELECT LIMIT 0 parity, and has exact seeds', async () => {
+    const centralDb = createCentralDb(env.DB_CENTRAL);
+    for (const table of Object.values(CENTRAL_TABLES)) {
+      const rows = await centralDb.select().from(table).limit(0);
+      expect(rows).toEqual([]);
+    }
+
+    const centralBranches = await centralDb.select().from(CENTRAL_TABLES.branches);
+    expect(centralBranches.map((b) => b.slug)).toEqual(['pulikkal', 'branch2']);
+
+    for (const branchBinding of [env.DB_BRANCH_PULIKKAL, env.DB_BRANCH_BRANCH2]) {
+      const branchDb = createBranchDb(branchBinding);
+      for (const table of Object.values(BRANCH_TABLES)) {
+        const rows = await branchDb.select().from(table).limit(0);
+        expect(rows).toEqual([]);
+      }
+
+      const counterRows = await branchDb.select().from(BRANCH_TABLES.counters);
+      expect(counterRows.map((c) => c.name).sort()).toEqual(['receipt', 'student']);
+
+      const settingRows = await branchDb.select().from(BRANCH_TABLES.settings);
+      expect(settingRows.map((s) => s.key).sort()).toEqual([
+        'class_defaults',
+        'fee_reminder',
+        'groups',
+        'licence_classes',
+        'payment_qr',
+        'profile',
+        'safety_class',
+        'welcome',
+      ]);
+
+      const categoryRows = await branchDb.select().from(BRANCH_TABLES.expenseCategories);
+      expect(categoryRows).toHaveLength(11);
+
+      const templateRows = await branchDb.select().from(BRANCH_TABLES.waTemplates);
+      expect(templateRows).toHaveLength(10);
+      for (const row of templateRows) {
+        expect(row.body).toBe(
+          TEMPLATE_DEFAULTS[row.kind as keyof typeof TEMPLATE_DEFAULTS],
+        );
+        expect(row.enabled).toBe(1);
+      }
+    }
+  });
+
+  it('T-VAL-05 rejects unknown enum, negative amount, end_date < start_date, discount without reason, and classes on licence_only', async () => {
+    const db = env.DB_BRANCH_PULIKKAL;
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, created_at, created_by, created_by_name)
+           VALUES ('u-enum', 'PLK-99001', 'invalid_cat', 'Test', '9847000001', 'LMV', '2026-12-20', 100000, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, created_at, created_by, created_by_name)
+           VALUES ('u-neg', 'PLK-99002', 'learning_licence', 'Test', '9847000002', 'LMV', '2026-12-20', -100, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO groups (uid, name, gender, start_date, end_date, created_at, created_by, created_by_name)
+           VALUES ('g-bad', 'Bad Group', 'male', '2026-12-20', '2026-12-10', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, discount_paise, discount_reason, created_at, created_by, created_by_name)
+           VALUES ('u-disc', 'PLK-99003', 'learning_licence', 'Test', '9847000003', 'LMV', '2026-12-20', 900000, 50000, NULL, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, total_classes, created_at, created_by, created_by_name)
+           VALUES ('u-lo', 'PLK-99004', 'licence_only', 'Test', '9847000004', 'LMV', '2026-12-20', 350000, 25, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow();
+  });
+
+  it('T-FEE-11 and T-CLS-11 enforce immutability on payments and class_log via triggers', async () => {
+    const db = env.DB_BRANCH_PULIKKAL;
+
+    await db
+      .prepare(
+        `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, total_classes, hours_per_class, created_at, created_by, created_by_name)
+         VALUES ('stu-trig-1', 'PLK-99010', 'learning_licence', 'Trigger Student', '9847000010', 'LMV', '2026-12-20', 950000, 25, 4, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .run();
+
+    const student = await db
+      .prepare(`SELECT id FROM students WHERE uid = 'stu-trig-1'`)
+      .first<{ id: number }>();
+    const studentId = student!.id;
+
+    await db
+      .prepare(
+        `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, paid_on, created_at, created_by, created_by_name)
+         VALUES ('pay-trig-1', ?, 'payment', 'PLK-R-990001', 100000, 'cash', '2026-12-20', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .bind(studentId)
+      .run();
+
+    await expect(
+      db.prepare(`UPDATE payments SET amount_paise = 200000 WHERE uid = 'pay-trig-1'`).run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+
+    await expect(
+      db.prepare(`UPDATE payments SET paid_on = '2026-12-19' WHERE uid = 'pay-trig-1'`).run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+
+    await expect(
+      db.prepare(`UPDATE payments SET note = 'edited' WHERE uid = 'pay-trig-1'`).run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+
+    await expect(
+      db.prepare(`DELETE FROM payments WHERE uid = 'pay-trig-1'`).run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+
+    // Void once is allowed; un-voiding is refused.
+    await db
+      .prepare(
+        `UPDATE payments SET voided_at = '2026-12-20T05:00:00Z', voided_by = 1, voided_by_name = 'Owner', void_reason = 'Mistake entry' WHERE uid = 'pay-trig-1'`,
+      )
+      .run();
+
+    await expect(
+      db
+        .prepare(`UPDATE payments SET voided_at = NULL, void_reason = NULL WHERE uid = 'pay-trig-1'`)
+        .run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+
+    // T-CLS-11: class_log immutability
+    await db
+      .prepare(
+        `INSERT INTO class_log (uid, student_id, kind, delta, class_date, created_at, created_by, created_by_name)
+         VALUES ('cls-trig-1', ?, 'class', 1, '2026-12-20', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .bind(studentId)
+      .run();
+
+    await expect(
+      db.prepare(`UPDATE class_log SET delta = 2 WHERE uid = 'cls-trig-1'`).run(),
+    ).rejects.toThrow(/CLASS_LOG_IMMUTABLE/);
+
+    await expect(
+      db.prepare(`DELETE FROM class_log WHERE uid = 'cls-trig-1'`).run(),
+    ).rejects.toThrow(/CLASS_LOG_IMMUTABLE/);
+  });
+
+  it('uses indexes in EXPLAIN QUERY PLAN for students list, payments by date, and outbox queue', async () => {
+    const db = env.DB_BRANCH_PULIKKAL;
+
+    const stuPlan = await db
+      .prepare(`EXPLAIN QUERY PLAN SELECT id FROM students WHERE status = 'active' AND category = 'learning_licence' ORDER BY id`)
+      .all<{ detail: string }>();
+    expect(stuPlan.results.some((r) => /USING INDEX|USING COVERING INDEX/i.test(r.detail))).toBe(true);
+
+    const payPlan = await db
+      .prepare(`EXPLAIN QUERY PLAN SELECT id FROM payments WHERE paid_on = '2026-12-20' ORDER BY id`)
+      .all<{ detail: string }>();
+    expect(payPlan.results.some((r) => /USING INDEX|USING COVERING INDEX/i.test(r.detail))).toBe(true);
+
+    const waPlan = await db
+      .prepare(`EXPLAIN QUERY PLAN SELECT id FROM wa_outbox WHERE status = 'pending' AND send_after <= '2026-12-20T04:30:00Z' ORDER BY priority, send_after, id`)
+      .all<{ detail: string }>();
+    expect(waPlan.results.some((r) => /USING INDEX|USING COVERING INDEX/i.test(r.detail))).toBe(true);
+  });
+});
