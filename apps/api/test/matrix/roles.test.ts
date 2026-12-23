@@ -117,6 +117,18 @@ const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
   'EP-TXN-06',
   'EP-TXN-07',
   'EP-TXN-08',
+  // The vehicle log and paperwork jobs (D-108, D-110); added to permissions.ts in stage F23.
+  // Backend tasks P6-T20 and P6-T21.
+  'EP-VEH-01',
+  'EP-VEH-02',
+  'EP-VEH-03',
+  'EP-VEH-04',
+  'EP-JOB-01',
+  'EP-JOB-02',
+  'EP-JOB-03',
+  'EP-JOB-04',
+  'EP-JOB-05',
+  'EP-JOB-06',
   'EP-STF-05',
   'EP-STF-06',
   'EP-STF-07',
@@ -129,7 +141,7 @@ function samplePath(path: string): string {
   return path.replace(':id', '999999').replace(':slug', 'pulikkal');
 }
 
-describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09)', () => {
+describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
   beforeAll(async () => {
     await seedTestDatabases(env);
   });
@@ -166,6 +178,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09)', () => {
       super_admin: await signInAs('owner@test', 'web'),
       staff: await signInAs('staff.a@test', 'web'),
       instructor: await signInAs('instructor.a@test', 'web'),
+      vehicle_incharge: await signInAs('vehicle.a@test', 'web'),
     };
 
     const routes = getRegisteredRoutes().filter(
@@ -186,7 +199,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09)', () => {
       });
       expect(unauthRes.status, `${ep} without session`).toBe(401);
 
-      for (const role of ['super_admin', 'staff', 'instructor'] as const) {
+      for (const role of ['super_admin', 'staff', 'instructor', 'vehicle_incharge'] as const) {
         const res = await SELF.fetch(targetUrl, {
           method: route.method,
           headers: authHeaders(sessionsByRole[role], {
@@ -206,5 +219,49 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09)', () => {
         }
       }
     }
+  });
+
+  it('T-ROLE-18 lets a Vehicle In-charge reach /api/me and logout, and refuses every other registered route', async () => {
+    const session = await signInAs('vehicle.a@test', 'web');
+    const allowed = (Object.keys(PERMISSIONS) as EndpointId[]).filter((ep) => {
+      const perm = PERMISSIONS[ep];
+      return Array.isArray(perm) && perm.includes('vehicle_incharge');
+    });
+    expect(allowed.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
+
+    const meRes = await SELF.fetch('http://example.com/api/me', { headers: authHeaders(session) });
+    expect(meRes.status).toBe(200);
+    const me = (await meRes.json()) as {
+      user: { role: string; branch_slug: string | null; staff_id: number | null };
+      branches: { slug: string }[];
+      instructor: unknown;
+    };
+    expect(me.user).toMatchObject({ role: 'vehicle_incharge', branch_slug: 'pulikkal', staff_id: 4 });
+    expect(me.branches.map((b) => b.slug)).toEqual(['pulikkal']);
+    expect(me.instructor).toBeNull();
+
+    const usersBefore = await env.DB_CENTRAL.prepare('SELECT COUNT(*) AS c FROM users').first<{ c: number }>();
+    const routes = getRegisteredRoutes().filter(
+      (r) => r.ep !== null && Array.isArray(PERMISSIONS[r.ep]) && !allowed.includes(r.ep),
+    );
+    expect(routes.length).toBeGreaterThan(0);
+    for (const route of routes) {
+      const res = await SELF.fetch(`http://example.com${samplePath(route.path)}`, {
+        method: route.method,
+        headers: authHeaders(session, route.method !== 'GET' ? { 'Content-Type': 'application/json' } : {}),
+        body: route.method === 'GET' ? undefined : JSON.stringify({}),
+      });
+      expect(res.status, `${route.ep} forbidden for vehicle_incharge`).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    }
+    const usersAfter = await env.DB_CENTRAL.prepare('SELECT COUNT(*) AS c FROM users').first<{ c: number }>();
+    expect(usersAfter?.c).toBe(usersBefore?.c);
+
+    // The owner's sign-out works for this role too (EP-AUTH-03 is one of the five).
+    const logout = await SELF.fetch('http://example.com/api/auth/logout', {
+      method: 'POST',
+      headers: authHeaders(session),
+    });
+    expect(logout.status).toBe(204);
   });
 });

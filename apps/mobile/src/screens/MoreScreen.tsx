@@ -29,6 +29,7 @@ const ROLE_LABELS: Record<Role, string> = {
   super_admin: 'Owner (Super Admin)',
   staff: 'Branch Staff',
   instructor: 'Instructor',
+  vehicle_incharge: 'Vehicle In-charge',
 };
 
 const COMMON_ERROR_CODES: ErrorCode[] = [

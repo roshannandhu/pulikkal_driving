@@ -25,7 +25,8 @@ describe('mock money routes (EP-TXN-01 to EP-TXN-08)', () => {
         headers: STAFF_HEADERS,
       });
       expect(cats.status).toBe(200);
-      expect((cats.body as { items: unknown[] }).items).toHaveLength(11);
+      // Twelve since D-108 added Paperwork (docs/03 section 4).
+      expect((cats.body as { items: unknown[] }).items).toHaveLength(12);
 
       const list = await handle({
         method: 'GET',
@@ -89,10 +90,12 @@ describe('mock money routes (EP-TXN-01 to EP-TXN-08)', () => {
     });
     expect(vehicles.status).toBe(200);
     const items = (vehicles.body as { items: { vehicle_no: string; last_odometer_km: number }[] }).items;
+    // The fuel rows of the vehicle log are petrol rows with a reading (D-110): the latest is L04's,
+    // 45,160 km on today - 4, above the two demo bills (12,450 km on 12 Dec).
     expect(items).toContainEqual({
       vehicle_no: 'KL10AB1234',
-      last_odometer_km: 12450,
-      last_date: '2026-12-12',
+      last_odometer_km: 45160,
+      last_date: '2026-12-16',
     });
 
     const dashBefore = await handle({

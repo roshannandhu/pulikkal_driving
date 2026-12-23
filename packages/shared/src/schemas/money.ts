@@ -8,7 +8,7 @@ import {
 } from './common';
 
 export const txnTypeSchema = z.enum(['expense', 'income']);
-export const categorySystemKeySchema = z.enum(['salary', 'petrol']);
+export const categorySystemKeySchema = z.enum(['salary', 'petrol', 'vehicle', 'paperwork']); // vehicle, paperwork: D-110, D-108
 export const salaryKindSchema = z.enum(['salary', 'advance', 'bonus']);
 
 export const categorySchema = z
@@ -19,6 +19,14 @@ export const categorySchema = z
     system_key: categorySystemKeySchema.nullable(),
     active: z.boolean(),
     sort_order: z.number().int().min(0),
+  })
+  .strict();
+
+// A linked row belongs to a vehicle log entry or a paperwork job: no Edit, no Cancel (BR-VEH-07, BR-JOB-06).
+export const transactionLinkSchema = z
+  .object({
+    kind: z.enum(['vehicle_log', 'job']),
+    id: positiveIntIdSchema,
   })
   .strict();
 
@@ -45,6 +53,7 @@ export const transactionSchema = z
     voided_at: z.string().nullable(),
     voided_by_name: z.string().nullable(),
     void_reason: z.string().nullable(),
+    link: transactionLinkSchema.nullable(),
   })
   .strict();
 

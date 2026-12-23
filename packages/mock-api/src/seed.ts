@@ -19,6 +19,7 @@ import {
   type GroupMemberSource,
   type GroupWaStatus,
   type InstructorPermissions,
+  type Job,
   type OutboxItem,
   type Payment,
   type PaymentStatus,
@@ -37,6 +38,7 @@ import {
   type StudentStatus,
   type TemplateKind,
   type Transaction,
+  type VehicleLog,
   type WaTemplate,
 } from '@pulikkal/shared';
 import type { MockDataSet } from './controls';
@@ -111,6 +113,9 @@ export interface StoredOutboxItem extends OutboxItem {
   related_id?: number | null;
 }
 
+// A stored paperwork job. Paid and balance are added up from its linked rows when read (BR-JOB-03).
+export type StoredJob = Omit<Job, 'paid_paise' | 'balance_paise'>;
+
 // The stored settings. `enrol_options` is built for an instructor's answer and never stored (BR-STU-19).
 export type BranchSettings = Required<Omit<SettingsResponse, 'enrol_options'>>;
 
@@ -130,6 +135,9 @@ export interface BranchSeed {
   cashHandovers: CashHandover[];
   categories: Category[];
   transactions: Transaction[];
+  // D-110, D-108. The money of both is in `transactions`, as linked rows.
+  vehicleLogs: VehicleLog[];
+  jobs: StoredJob[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
   activity: AuditEntry[];
@@ -140,6 +148,8 @@ export interface BranchSeed {
     student: number;
     receipt: number;
   };
+  nextVehicleLogId: number;
+  nextJobId: number;
   nextStudentId: number;
   nextStaffId: number;
   nextGroupId: number;
@@ -265,6 +275,17 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
     },
     // No QR picture until F14B-S02 sets the demo one (D-073).
     payment_qr: { file_key: null },
+    // D-110: empty until the branch types its vehicles. The test seed fills `pulikkal` (docs/13 section 2).
+    vehicles: [],
+    // D-108: the default kinds of docs/03 section 3.1 (fees are placeholders).
+    paperwork_kinds: [
+      { code: 'OWNERSHIP', label: 'Ownership change', fee_paise: 150000, active: true },
+      { code: 'RC', label: 'RC work', fee_paise: 100000, active: true },
+      { code: 'HP', label: 'HP (hypothecation)', fee_paise: 100000, active: true },
+      { code: 'LIC_RENEWAL', label: 'Licence renewal', fee_paise: 80000, active: true },
+      { code: 'BRAKE', label: 'Brake', fee_paise: 50000, active: true },
+      { code: 'FITNESS', label: 'Fitness', fee_paise: 100000, active: true },
+    ],
   };
 }
 
@@ -720,7 +741,24 @@ function buildBranchStaff(users: StoredUser[], branchId: number): Staff[] {
   const usedIds = new Set<number>();
 
   for (const user of users) {
-    if (user.branch_id === branchId && user.staff_id !== null) {
+    if (user.branch_id === branchId && user.staff_id !== null && user.role === 'vehicle_incharge') {
+      // docs/13 section 2: Ravi, a driver; a staff row that is not an instructor (D-109).
+      usedIds.add(user.staff_id);
+      result.push({
+        id: user.staff_id,
+        name: user.name,
+        phone: '9847000110',
+        designation: 'Driver',
+        is_instructor: false,
+        monthly_salary_paise: 1500000,
+        join_date: '2026-06-01',
+        address: null,
+        notes: null,
+        user_id: user.id,
+        active: true,
+        permissions: ALL_PERMISSIONS_OFF(),
+      });
+    } else if (user.branch_id === branchId && user.staff_id !== null && user.role === 'instructor') {
       usedIds.add(user.staff_id);
       result.push({
         id: user.staff_id,
@@ -766,7 +804,8 @@ function makeDefaultCategories(): Category[] {
   return [
     { id: 1, name: 'Salary', type: 'expense', system_key: 'salary', active: true, sort_order: 1 },
     { id: 2, name: 'Petrol', type: 'expense', system_key: 'petrol', active: true, sort_order: 2 },
-    { id: 3, name: 'Vehicle maintenance', type: 'expense', system_key: null, active: true, sort_order: 3 },
+    // A system category since D-110: the other expenses of a vehicle log entry are written here.
+    { id: 3, name: 'Vehicle maintenance', type: 'expense', system_key: 'vehicle', active: true, sort_order: 3 },
     { id: 4, name: 'Rent', type: 'expense', system_key: null, active: true, sort_order: 4 },
     { id: 5, name: 'Electricity', type: 'expense', system_key: null, active: true, sort_order: 5 },
     { id: 6, name: 'Office expenses', type: 'expense', system_key: null, active: true, sort_order: 6 },
@@ -775,6 +814,8 @@ function makeDefaultCategories(): Category[] {
     { id: 9, name: 'Marketing', type: 'expense', system_key: null, active: true, sort_order: 9 },
     { id: 10, name: 'Other expense', type: 'expense', system_key: null, active: true, sort_order: 10 },
     { id: 11, name: 'Other income', type: 'income', system_key: null, active: true, sort_order: 1 },
+    // D-108: the payments of paperwork jobs, written only through the job endpoints.
+    { id: 12, name: 'Paperwork', type: 'income', system_key: 'paperwork', active: true, sort_order: 2 },
   ];
 }
 
@@ -784,6 +825,188 @@ function prevMonthOf(month: string): string {
   const m = Number(mStr);
   if (m === 1) return `${y - 1}-12`;
   return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** The three vehicles of docs/13 section 2 (D-110). */
+function makeSeedVehicles(): BranchSettings['vehicles'] {
+  return [
+    { vehicle_no: 'KL10AB1234', label: 'Swift', fuel: 'petrol', active: true },
+    { vehicle_no: 'KL10CD5678', label: 'Bolero', fuel: 'diesel', active: true },
+    { vehicle_no: 'KL10EF9012', label: 'Old Alto', fuel: 'petrol', active: false },
+  ];
+}
+
+/**
+ * The vehicle log entries L01 to L08 and the paperwork jobs J01 to J06 of docs/13 section 2, with
+ * their linked money rows (D-108, D-110). Entry Lnn has id nn and job Jnn has id nn. The linked rows
+ * are the only `transactions` rows of the seed: five expense rows (one cancelled with L03) and six
+ * income rows (one cancelled). Every date is counted back from today.
+ */
+function makeVehicleAndJobSeed(
+  categories: Category[],
+  today: string,
+  staff: Staff[],
+  vehicles: BranchSettings['vehicles'],
+  firstTransactionId: number,
+): { vehicleLogs: VehicleLog[]; jobs: StoredJob[]; transactions: Transaction[] } {
+  const category = (key: Category['system_key']) => categories.find((c) => c.system_key === key)!;
+  const petrol = category('petrol');
+  const maintenance = category('vehicle');
+  const paperwork = category('paperwork');
+  const ravi = staff.find((s) => s.name === 'Ravi')!;
+  const suresh = staff.find((s) => s.name === 'Suresh')!;
+  const day = (back: number) => addDays(today, -back);
+  const cancelled = (date: string) => ({
+    voided_at: `${date}T12:30:00Z`,
+    voided_by_name: 'Priya',
+    void_reason: 'Entered twice',
+  });
+
+  const transactions: Transaction[] = [];
+  const money = (
+    cat: Category,
+    amount_paise: number,
+    txn_date: string,
+    method: Transaction['method'],
+    created_by_name: string,
+    link: NonNullable<Transaction['link']>,
+    extra: Partial<Transaction> = {},
+  ): void => {
+    transactions.push({
+      id: firstTransactionId + transactions.length,
+      type: cat.type,
+      category: { ...cat },
+      amount_paise,
+      txn_date,
+      method,
+      note: null,
+      bill_key: null,
+      staff: null,
+      salary_kind: null,
+      salary_month: null,
+      vehicle_no: null,
+      litres_milli: null,
+      odometer_km: null,
+      station: null,
+      created_at: `${txn_date}T12:00:00Z`,
+      created_by_name,
+      updated_at: null,
+      voided_at: null,
+      voided_by_name: null,
+      void_reason: null,
+      link,
+      ...extra,
+    });
+  };
+
+  type Fuel = { amount_paise: number; litres_milli: number; method: Transaction['method'] };
+  const logRows: [
+    back: number,
+    vehicle_no: string,
+    driver: Staff,
+    start_km: number,
+    end_km: number,
+    fuel: Fuel | null,
+    other: { amount_paise: number; note: string; method: Transaction['method'] } | null,
+    isCancelled: boolean,
+  ][] = [
+    [7, 'KL10AB1234', ravi, 45000, 45040, { amount_paise: 100000, litres_milli: 10000, method: 'cash' }, null, false],
+    [6, 'KL10AB1234', ravi, 45040, 45080, null, null, false],
+    [5, 'KL10AB1234', ravi, 45080, 45120, { amount_paise: 50000, litres_milli: 5000, method: 'cash' }, null, true],
+    [4, 'KL10AB1234', ravi, 45120, 45160, { amount_paise: 105000, litres_milli: 10500, method: 'upi' }, null, false],
+    [3, 'KL10AB1234', ravi, 45160, 45200, null, null, false],
+    [2, 'KL10AB1234', ravi, 45200, 45240, null, { amount_paise: 35000, note: 'Puncture repair', method: 'cash' }, false],
+    [1, 'KL10AB1234', ravi, 45240, 45280, null, null, false],
+    // Another driver's entry, written in Suresh's name, for the "own entries only" cases.
+    [1, 'KL10CD5678', suresh, 82000, 82060, { amount_paise: 180000, litres_milli: 20000, method: 'cash' }, null, false],
+  ];
+  const vehicleLogs: VehicleLog[] = logRows.map(
+    ([back, vehicle_no, driver, start_km, end_km, fuel, other, isCancelled], index) => {
+      const id = index + 1;
+      const log_date = day(back);
+      const vehicle = vehicles.find((v) => v.vehicle_no === vehicle_no)!;
+      const voided = isCancelled ? cancelled(log_date) : {};
+      const link = { kind: 'vehicle_log' as const, id };
+      if (fuel) {
+        money(petrol, fuel.amount_paise, log_date, fuel.method, driver.name, link, {
+          vehicle_no,
+          litres_milli: fuel.litres_milli,
+          odometer_km: end_km,
+          ...voided,
+        });
+      }
+      if (other) {
+        money(maintenance, other.amount_paise, log_date, other.method, driver.name, link, {
+          note: other.note,
+          ...voided,
+        });
+      }
+      return {
+        id,
+        log_date,
+        vehicle: { vehicle_no, label: vehicle.label },
+        driver: { id: driver.id, name: driver.name },
+        start_km,
+        end_km,
+        km: end_km - start_km,
+        fuel: vehicle.fuel,
+        fuel_entry: fuel ? { ...fuel, station: null } : null,
+        other_expenses: other ? [other] : [],
+        total_paise: (fuel?.amount_paise ?? 0) + (other?.amount_paise ?? 0),
+        note: null,
+        created_at: `${log_date}T12:00:00Z`,
+        created_by_name: driver.name,
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+        ...voided,
+      };
+    },
+  );
+
+  type Paid = [amount_paise: number, method: Transaction['method'], back: number, isCancelled?: boolean];
+  const jobRows: [
+    customer_name: string,
+    vehicle_no: string | null,
+    kind: string,
+    back: number,
+    agreed_fee_paise: number,
+    payments: Paid[],
+    status: StoredJob['status'],
+  ][] = [
+    ['Anil Kumar', 'KL10AA1111', 'OWNERSHIP', 1, 150000, [], 'received'],
+    ['Beena Thomas', 'KL10BB2222', 'RC', 5, 100000, [[50000, 'cash', 5]], 'submitted'],
+    ['Faisal K', 'KL10CC3333', 'HP', 6, 100000, [[100000, 'upi', 4]], 'finished'],
+    ['Gopi Nair', null, 'LIC_RENEWAL', 8, 80000, [[80000, 'cash', 6]], 'delivered'],
+    ['Hari Das', 'KL10DD4444', 'FITNESS', 3, 100000, [[20000, 'cash', 3]], 'cancelled'],
+    ['Jaya Menon', 'KL10EE5555', 'BRAKE', 4, 50000, [[30000, 'cash', 2], [20000, 'upi', 2, true]], 'delivered'],
+  ];
+  const jobs: StoredJob[] = jobRows.map(
+    ([customer_name, vehicle_no, kind, back, agreed_fee_paise, payments, status], index) => {
+      const id = index + 1;
+      for (const [amount_paise, method, paidBack, isCancelled] of payments) {
+        const date = day(paidBack);
+        money(paperwork, amount_paise, date, method, 'Priya', { kind: 'job', id }, isCancelled ? cancelled(date) : {});
+      }
+      return {
+        id,
+        customer_name,
+        phone: `98470001${String(id).padStart(2, '0')}`,
+        vehicle_no,
+        kind,
+        agreed_fee_paise,
+        status,
+        cancel_reason: status === 'cancelled' ? 'Customer took the papers back' : null,
+        received_on: day(back),
+        note: null,
+        created_at: `${day(back)}T06:00:00Z`,
+        created_by_name: 'Priya',
+        updated_at: null,
+      };
+    },
+  );
+
+  return { vehicleLogs, jobs, transactions };
 }
 
 function makeDemoTransactions(
@@ -828,6 +1051,7 @@ function makeDemoTransactions(
       voided_at: null,
       voided_by_name: null,
       void_reason: null,
+      link: null,
       ...extra,
     };
   };
@@ -978,6 +1202,19 @@ export function buildSeedData(
       staff_id: null,
       picture_url: null,
       active: false,
+      last_login_at: null,
+    },
+    // D-109: the Vehicle In-charge, linked to Ravi's staff row. `branch2` has none.
+    {
+      id: 7,
+      email: 'vehicle.a@test',
+      name: 'Ravi',
+      role: 'vehicle_incharge',
+      branch_id: 1,
+      branch_slug: 'pulikkal',
+      staff_id: 3,
+      picture_url: null,
+      active: true,
       last_login_at: null,
     },
   ];
@@ -1872,8 +2109,22 @@ export function buildSeedData(
 
   const pulikkalCategories = makeDefaultCategories();
   const branch2Categories = makeDefaultCategories();
-  const pulikkalTransactions =
+  const pulikkalDemoTransactions =
     dataset === 'demo' ? makeDemoTransactions(pulikkalCategories, today, pulikkalStaff) : [];
+  // D-108, D-110: vehicles, the week of entries and the six jobs, in `pulikkal` only. `empty` has none.
+  // The demo rows keep their ids; the linked rows of the seed follow them.
+  if (dataset !== 'empty') pulikkalSettings.vehicles = makeSeedVehicles();
+  const pulikkalRegister =
+    dataset === 'empty'
+      ? { vehicleLogs: [], jobs: [], transactions: [] }
+      : makeVehicleAndJobSeed(
+          pulikkalCategories,
+          today,
+          pulikkalStaff,
+          pulikkalSettings.vehicles,
+          pulikkalDemoTransactions.length + 1,
+        );
+  const pulikkalTransactions = [...pulikkalDemoTransactions, ...pulikkalRegister.transactions];
   const branch2Transactions =
     dataset === 'demo' ? makeDemoTransactions(branch2Categories, today, branch2Staff) : [];
 
@@ -1899,6 +2150,8 @@ export function buildSeedData(
         cashHandovers: pulikkalHandovers.cashHandovers,
         categories: pulikkalCategories,
         transactions: pulikkalTransactions,
+        vehicleLogs: pulikkalRegister.vehicleLogs,
+        jobs: pulikkalRegister.jobs,
         salaryOverrides: new Map(),
         classLog: pulikkalLedger.classLog,
         activity: pulikkalLedger.activity,
@@ -1909,6 +2162,8 @@ export function buildSeedData(
           student: pulikkalStudents.length,
           receipt: pulikkalLedger.receiptCounter,
         },
+        nextVehicleLogId: pulikkalRegister.vehicleLogs.length + 1,
+        nextJobId: pulikkalRegister.jobs.length + 1,
         nextStudentId: pulikkalStudents.length + 1,
         nextStaffId: pulikkalStaff.length + 1,
         nextGroupId: pulikkalGroups.length + 1,
@@ -1938,6 +2193,8 @@ export function buildSeedData(
         cashHandovers: branch2Handovers.cashHandovers,
         categories: branch2Categories,
         transactions: branch2Transactions,
+        vehicleLogs: [],
+        jobs: [],
         salaryOverrides: new Map(),
         classLog: branch2Ledger.classLog,
         activity: branch2Ledger.activity,
@@ -1948,6 +2205,8 @@ export function buildSeedData(
           student: branch2Students.length,
           receipt: branch2Ledger.receiptCounter,
         },
+        nextVehicleLogId: 1,
+        nextJobId: 1,
         nextStudentId: branch2Students.length + 1,
         nextStaffId: branch2Staff.length + 1,
         nextGroupId: 1,
@@ -1988,6 +2247,8 @@ export function createEmptyBranchStore(branch: {
     cashHandovers: [],
     categories,
     transactions: [],
+    vehicleLogs: [],
+    jobs: [],
     salaryOverrides: new Map(),
     classLog: [],
     activity: [],
@@ -2005,6 +2266,8 @@ export function createEmptyBranchStore(branch: {
       student: 0,
       receipt: 0,
     },
+    nextVehicleLogId: 1,
+    nextJobId: 1,
     nextStudentId: 1,
     nextStaffId: 1,
     nextGroupId: 1,

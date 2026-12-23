@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isValidCalendarDate } from '../dates';
 import { ERRORS, type ErrorCode } from '../errors';
 
-export const roleSchema = z.enum(['super_admin', 'staff', 'instructor']);
+export const roleSchema = z.enum(['super_admin', 'staff', 'instructor', 'vehicle_incharge']); // vehicle_incharge: D-109
 export const methodSchema = z.enum(['cash', 'upi', 'bank', 'other']);
 export const clientKindSchema = z.enum(['web', 'desktop', 'android']);
 

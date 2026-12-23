@@ -10,6 +10,7 @@ async function seedBranchData(
   prefix: 'PLK' | 'PM2',
   staffUserId: number,
   instructorUserId: number,
+  vehicleInchargeUserId: number | null,
 ): Promise<void> {
   const existingStaff = await db.prepare('SELECT COUNT(*) AS c FROM staff').first<{ c: number }>();
   if ((existingStaff?.c ?? 0) > 0) {
@@ -47,6 +48,19 @@ async function seedBranchData(
       )
       .bind(`${prefix}-stf-3`, staffUserId, SEED_AT),
   ]);
+
+  // Staff 4: Ravi, driver; a staff row that is not an instructor, linked to the Vehicle In-charge
+  // `vehicle.a@test` (D-109, docs/13 section 2). `pulikkal` only.
+  if (vehicleInchargeUserId !== null) {
+    await db
+      .prepare(
+        `INSERT INTO staff (id, uid, name, phone, designation, is_instructor,
+          monthly_salary_paise, user_id, active, created_at, created_by, created_by_name)
+         VALUES (4, ?, 'Ravi', '9847010004', 'Driver', 0, 1500000, ?, 1, ?, 1, 'Owner')`,
+      )
+      .bind(`${prefix}-stf-4`, vehicleInchargeUserId, SEED_AT)
+      .run();
+  }
 
   const studentsSeed = [
     // id, code, cat, name, phone, gender, cls, stage, enrol, pass, test, inst, fee, disc, discReason, totalCls, hrs, blocked, invalid, status, licNo, licIssued
@@ -258,13 +272,15 @@ export async function seedTestDatabases(env: ProvidedEnv): Promise<void> {
            (3, 'instructor.a@test', 'Arun', 'instructor', 1, 1, 1, ?),
            (4, 'staff.b@test', 'Staff B', 'staff', 2, 3, 1, ?),
            (5, 'instructor.b@test', 'Instructor B', 'instructor', 2, 1, 1, ?),
-           (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, ?)`,
-      ).bind(SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT),
+           (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, ?),
+           (7, 'vehicle.a@test', 'Ravi', 'vehicle_incharge', 1, 4, 1, ?)`,
+      ).bind(SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT),
     ]);
   }
 
-  await seedBranchData(env.DB_BRANCH_PULIKKAL, 'PLK', 2, 3);
-  await seedBranchData(env.DB_BRANCH_BRANCH2, 'PM2', 4, 5);
+  await seedBranchData(env.DB_BRANCH_PULIKKAL, 'PLK', 2, 3, 7);
+  // branch2 has no Vehicle In-charge.
+  await seedBranchData(env.DB_BRANCH_BRANCH2, 'PM2', 4, 5, null);
 }
 
 export async function signInAs(

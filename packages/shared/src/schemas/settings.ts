@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { cleanIndianPhone, isValidIndianPhone } from '../phone';
+import { paperworkKindsSettingSchema } from './jobs';
 import { enrolOptionSchema } from './students';
+import { vehiclesSettingSchema } from './vehicle-log';
 
 const timeHHMMSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected time in HH:MM');
 
@@ -14,6 +16,8 @@ export const settingKeySchema = z.enum([
   'welcome',
   'groups',
   'payment_qr',
+  'vehicles',
+  'paperwork_kinds',
 ]);
 
 export const profileSettingSchema = z
@@ -166,6 +170,8 @@ export const settingValueSchemas = {
   welcome: welcomeSettingSchema,
   groups: groupsSettingSchema,
   payment_qr: paymentQrSettingSchema,
+  vehicles: vehiclesSettingSchema,
+  paperwork_kinds: paperworkKindsSettingSchema,
 } as const;
 
 export const settingsResponseSchema = z
@@ -179,6 +185,9 @@ export const settingsResponseSchema = z
     welcome: welcomeSettingSchema.optional(),
     groups: groupsSettingSchema.optional(),
     payment_qr: paymentQrSettingSchema.optional(),
+    // D-110, D-108: the office only; an instructor never receives them.
+    vehicles: vehiclesSettingSchema.optional(),
+    paperwork_kinds: paperworkKindsSettingSchema.optional(),
     // BR-STU-19: only for an instructor who may add students; never stored, built for the answer.
     enrol_options: z.array(enrolOptionSchema).optional(),
   })

@@ -42,6 +42,7 @@ const sampleTransaction = {
   voided_at: null,
   voided_by_name: null,
   void_reason: null,
+  link: null,
 };
 
 describe('money schemas (P6-T01)', () => {

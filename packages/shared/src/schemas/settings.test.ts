@@ -138,7 +138,7 @@ describe('the branch UPI QR and the extra class fee (BR-FEE-16, D-073)', () => {
 describe('the test reminder setting (BR-WA-63, D-107)', () => {
   it('is a setting key with a switch and a send time, and nothing else', () => {
     expect(settingKeySchema.safeParse('test_reminder').success).toBe(true);
-    expect(settingKeySchema.options).toHaveLength(9);
+    expect(settingKeySchema.options).toHaveLength(11);
     expect(settingValueSchemas.test_reminder).toBe(testReminderSettingSchema);
     expect(testReminderSettingSchema.safeParse({ enabled: true, send_time: '18:00' }).success).toBe(true);
     expect(testReminderSettingSchema.safeParse({ enabled: false, send_time: '06:30' }).success).toBe(true);

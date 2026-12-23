@@ -9,7 +9,7 @@ import { setRememberedUserEmail, setStoreClock } from './store';
 
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 
-// All 116 endpoint IDs (except permanently excluded EP-GW-01, EP-GW-02, EP-AUTH-02) are implemented.
+// All 127 endpoint IDs (except permanently excluded EP-GW-01, EP-GW-02, EP-AUTH-02) are implemented.
 const NOT_YET_IMPLEMENTED = new Set<string>();
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).
@@ -113,7 +113,8 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
         headers: {},
       });
       expect(users.status).toBe(200);
-      expect((users.body as { items: unknown[] }).items).toHaveLength(6);
+      // Seven with the Vehicle In-charge `vehicle.a@test` (D-109).
+      expect((users.body as { items: unknown[] }).items).toHaveLength(7);
 
       const createdUser = await handle({
         method: 'POST',
@@ -152,7 +153,7 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(nonNullEps.length).toBe(implemented.size);
 
     const allIds = Object.keys(PERMISSIONS);
-    expect(allIds).toHaveLength(117);
+    expect(allIds).toHaveLength(127);
 
     for (const id of NOT_YET_IMPLEMENTED) {
       expect(PERMISSIONS, `Stale NOT_YET_IMPLEMENTED entry: ${id}`).toHaveProperty(id);

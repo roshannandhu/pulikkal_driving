@@ -21,12 +21,14 @@ const ROLE_LABELS: Record<Role, string> = {
   super_admin: 'Owner',
   staff: 'Branch staff',
   instructor: 'Instructor',
+  vehicle_incharge: 'Vehicle In-charge',
 };
 
 const ROLE_TONES: Record<Role, 'danger' | 'info' | 'neutral'> = {
   super_admin: 'danger',
   staff: 'info',
   instructor: 'neutral',
+  vehicle_incharge: 'neutral',
 };
 
 const ROLE_FILTER_OPTIONS = [

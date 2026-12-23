@@ -29,6 +29,8 @@
     "./schemas/gateway": "./src/schemas/gateway.ts",
     "./schemas/safety": "./src/schemas/safety.ts",
     "./schemas/money": "./src/schemas/money.ts",
+    "./schemas/vehicle-log": "./src/schemas/vehicle-log.ts",
+    "./schemas/jobs": "./src/schemas/jobs.ts",
     "./schemas/salary": "./src/schemas/salary.ts",
     "./schemas/reports": "./src/schemas/reports.ts",
     "./schemas/audit": "./src/schemas/audit.ts",

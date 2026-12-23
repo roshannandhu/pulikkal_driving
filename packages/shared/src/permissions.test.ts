@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PERMISSIONS, SETTINGS_KEY_ROLES, canWriteSettingKey, isRoleAllowed } from './permissions';
+import {
+  ANY_SIGNED_IN,
+  PERMISSIONS,
+  SA_ST_IN,
+  SETTINGS_KEY_ROLES,
+  canWriteSettingKey,
+  isRoleAllowed,
+  type EndpointId,
+} from './permissions';
 
 function parseEndpointIdsFromDocs(): Set<string> {
   const docPath = resolve(import.meta.dirname, '../../../docs/05-api-reference.md');
@@ -22,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 117 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 127 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(117);
-    expect(keys.length).toBe(117);
-    expect(new Set(keys).size).toBe(117);
+    expect(docIds.size).toBe(127);
+    expect(keys.length).toBe(127);
+    expect(new Set(keys).size).toBe(127);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -103,12 +111,21 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
       'fee_reminder',
       'groups',
       'licence_classes',
+      'paperwork_kinds',
       'payment_qr',
       'profile',
       'safety_class',
       'test_reminder',
+      'vehicles',
       'welcome',
     ]);
+    // D-110, D-108: the office edits the vehicles and the kinds of paperwork; nobody else does.
+    for (const key of ['vehicles', 'paperwork_kinds'] as const) {
+      expect(canWriteSettingKey(key, 'super_admin')).toBe(true);
+      expect(canWriteSettingKey(key, 'staff')).toBe(true);
+      expect(canWriteSettingKey(key, 'instructor')).toBe(false);
+      expect(canWriteSettingKey(key, 'vehicle_incharge')).toBe(false);
+    }
     expect(canWriteSettingKey('profile', 'staff')).toBe(true);
     expect(canWriteSettingKey('payment_qr', 'staff')).toBe(true);
     expect(canWriteSettingKey('payment_qr', 'super_admin')).toBe(true);
@@ -119,5 +136,39 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(canWriteSettingKey('test_reminder', 'staff')).toBe(false);
     expect(canWriteSettingKey('test_reminder', 'instructor')).toBe(false);
     expect(canWriteSettingKey('test_reminder', 'super_admin')).toBe(true);
+  });
+
+  // T-ROLE-18 (D-109): the unit half. A role added later gets nothing by default.
+  it('lists exactly five endpoints for the Vehicle In-charge', () => {
+    const ids = (Object.keys(PERMISSIONS) as EndpointId[]).filter((ep) => {
+      const perm = PERMISSIONS[ep];
+      return Array.isArray(perm) && perm.includes('vehicle_incharge');
+    });
+    expect(ids.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
+    for (const ep of ids) expect(isRoleAllowed(ep, 'vehicle_incharge')).toBe(true);
+
+    // "SA ST IN" never includes the new role; "any signed-in" is used on the two sign-in endpoints only.
+    expect(SA_ST_IN).toEqual(['super_admin', 'staff', 'instructor']);
+    expect(ANY_SIGNED_IN).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
+    const anySignedIn = (Object.keys(PERMISSIONS) as EndpointId[]).filter(
+      (ep) => PERMISSIONS[ep] === ANY_SIGNED_IN,
+    );
+    expect(anySignedIn).toEqual(['EP-AUTH-03', 'EP-AUTH-04']);
+  });
+
+  it('gives the vehicle log and paperwork endpoints the roles of docs/05 section 13 (D-108, D-110)', () => {
+    for (const ep of ['EP-VEH-01', 'EP-VEH-02'] as const) {
+      expect(PERMISSIONS[ep]).toEqual(['super_admin', 'staff', 'vehicle_incharge']);
+    }
+    // Only the in-charge enters the log; only the office cancels an entry.
+    expect(PERMISSIONS['EP-VEH-03']).toEqual(['vehicle_incharge']);
+    expect(PERMISSIONS['EP-VEH-04']).toEqual(['super_admin', 'staff']);
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      expect(PERMISSIONS[`EP-JOB-0${n}` as EndpointId]).toEqual(['super_admin', 'staff']);
+    }
+    for (const ep of ['EP-SET-01', 'EP-SET-03', 'EP-DASH-04', 'EP-STU-01', 'EP-CLS-01'] as const) {
+      expect(isRoleAllowed(ep, 'instructor')).toBe(true);
+      expect(isRoleAllowed(ep, 'vehicle_incharge')).toBe(false);
+    }
   });
 });

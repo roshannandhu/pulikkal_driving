@@ -21,6 +21,18 @@ import {
 } from './schemas/classes';
 import { apiErrorBodySchema, userSchema } from './schemas/common';
 import {
+  epJob01ResponseSchema,
+  epJob04ResponseSchema,
+  jobDetailResponseSchema,
+  jobPaymentResponseSchema,
+} from './schemas/jobs';
+import {
+  epVeh01ResponseSchema,
+  epVeh02ResponseSchema,
+  epVeh03ResponseSchema,
+  epVeh04ResponseSchema,
+} from './schemas/vehicle-log';
+import {
   epDash01ResponseSchema,
   epDash02ResponseSchema,
   epDash03ResponseSchema,
@@ -222,6 +234,22 @@ import type {
   EpTxn06Request,
   EpTxn07Request,
   EpTxn08Response,
+  EpJob01Query,
+  EpJob01Response,
+  EpJob02Request,
+  EpJob04Request,
+  EpJob04Response,
+  EpJob05Request,
+  EpJob06Request,
+  EpVeh01Response,
+  EpVeh02Query,
+  EpVeh02Response,
+  EpVeh03Request,
+  EpVeh03Response,
+  EpVeh04Request,
+  EpVeh04Response,
+  JobDetailResponse,
+  JobPaymentResponse,
   EpWa01Response,
   EpWa02Response,
   EpWa03Request,
@@ -1561,6 +1589,115 @@ export function createApiClient(options: ApiClientOptions) {
         method: 'GET',
         path: '/api/vehicles',
         schema: epTxn08ResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Vehicle log (docs/05 §13.1, D-110)
+    epVeh01(requestOptions?: RequestOptions): Promise<EpVeh01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/vehicle-log/vehicles',
+        schema: epVeh01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epVeh02(query?: EpVeh02Query, requestOptions?: RequestOptions): Promise<EpVeh02Response> {
+      return request({
+        method: 'GET',
+        path: '/api/vehicle-log',
+        query,
+        schema: epVeh02ResponseSchema,
+        requestOptions,
+      });
+    },
+    epVeh03(body: EpVeh03Request, requestOptions?: RequestOptions): Promise<EpVeh03Response> {
+      return request({
+        method: 'POST',
+        path: '/api/vehicle-log',
+        body,
+        schema: epVeh03ResponseSchema,
+        requestOptions,
+      });
+    },
+    epVeh04(
+      id: number,
+      body: EpVeh04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpVeh04Response> {
+      return request({
+        method: 'POST',
+        path: `/api/vehicle-log/${id}/void`,
+        body,
+        schema: epVeh04ResponseSchema,
+        requestOptions,
+      });
+    },
+
+    // Paperwork jobs (docs/05 §13.2, D-108)
+    epJob01(query?: EpJob01Query, requestOptions?: RequestOptions): Promise<EpJob01Response> {
+      return request({
+        method: 'GET',
+        path: '/api/jobs',
+        query,
+        schema: epJob01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epJob02(body: EpJob02Request, requestOptions?: RequestOptions): Promise<JobDetailResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/jobs',
+        body,
+        schema: jobDetailResponseSchema,
+        requestOptions,
+      });
+    },
+    epJob03(id: number, requestOptions?: RequestOptions): Promise<JobDetailResponse> {
+      return request({
+        method: 'GET',
+        path: `/api/jobs/${id}`,
+        schema: jobDetailResponseSchema,
+        requestOptions,
+      });
+    },
+    epJob04(
+      id: number,
+      body: EpJob04Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpJob04Response> {
+      return request({
+        method: 'PATCH',
+        path: `/api/jobs/${id}`,
+        body,
+        schema: epJob04ResponseSchema,
+        requestOptions,
+      });
+    },
+    epJob05(
+      id: number,
+      body: EpJob05Request,
+      requestOptions?: RequestOptions,
+    ): Promise<JobPaymentResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/jobs/${id}/payments`,
+        body,
+        schema: jobPaymentResponseSchema,
+        requestOptions,
+      });
+    },
+    epJob06(
+      id: number,
+      txnId: number,
+      body: EpJob06Request,
+      requestOptions?: RequestOptions,
+    ): Promise<JobPaymentResponse> {
+      return request({
+        method: 'POST',
+        path: `/api/jobs/${id}/payments/${txnId}/void`,
+        body,
+        schema: jobPaymentResponseSchema,
         requestOptions,
       });
     },

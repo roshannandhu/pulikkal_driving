@@ -25,10 +25,10 @@ import {
   type EpTxn07Request,
   type Transaction,
 } from '@pulikkal/shared';
-import { appendBranchActivity } from '../store';
+import { appendBranchActivity, type BranchStore } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
-function parsePositiveId(raw: string, field = 'id'): number {
+export function parsePositiveId(raw: string, field = 'id'): number {
   if (!/^[1-9]\d*$/.test(raw)) {
     throw new MockHttpError({
       status: errorStatus('VALIDATION'),
@@ -40,10 +40,82 @@ function parsePositiveId(raw: string, field = 'id'): number {
   return Number(raw);
 }
 
-function normalizeVehicle(raw: string | null | undefined): string | null {
+/**
+ * A row of a vehicle log entry or of a paperwork job is changed only there (BR-VEH-07, BR-JOB-06).
+ * One of the answers the mock keeps (docs/17 section 2.3, rule 1), because the money lists show it.
+ */
+function refuseLinked(tx: Transaction): void {
+  if (tx.link !== null) {
+    throw new MockHttpError({
+      status: errorStatus('LINKED_ENTRY'),
+      code: 'LINKED_ENTRY',
+      message: errorMessage('LINKED_ENTRY'),
+    });
+  }
+}
+
+export function normalizeVehicle(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const cleaned = raw.replace(/\s+/g, '').toUpperCase();
   return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Writes one linked money row: the fuel or another expense of a vehicle log entry (in the `petrol` or
+ * `vehicle` system category, BR-VEH-03) or a payment of a paperwork job (in `paperwork`, BR-JOB-03).
+ * Only the vehicle log and job routes call it; EP-TXN-02 never creates a linked row.
+ */
+export function addLinkedTransaction(
+  branch: BranchStore,
+  row: {
+    system_key: 'petrol' | 'vehicle' | 'paperwork';
+    link: NonNullable<Transaction['link']>;
+    amount_paise: number;
+    txn_date: string;
+    method: Transaction['method'];
+    created_at: string;
+    created_by_name: string;
+    note?: string | null;
+    vehicle_no?: string | null;
+    litres_milli?: number | null;
+    odometer_km?: number | null;
+    station?: string | null;
+  },
+): Transaction {
+  const category = branch.categories.find((c) => c.system_key === row.system_key);
+  if (!category) {
+    throw new MockHttpError({
+      status: errorStatus('NOT_FOUND'),
+      code: 'NOT_FOUND',
+      message: 'Category not found.',
+    });
+  }
+  const tx: Transaction = {
+    id: branch.nextTransactionId++,
+    type: category.type,
+    category: structuredClone(category),
+    amount_paise: row.amount_paise,
+    txn_date: row.txn_date,
+    method: row.method,
+    note: row.note ?? null,
+    bill_key: null,
+    staff: null,
+    salary_kind: null,
+    salary_month: null,
+    vehicle_no: row.vehicle_no ?? null,
+    litres_milli: row.litres_milli ?? null,
+    odometer_km: row.odometer_km ?? null,
+    station: row.station ?? null,
+    created_at: row.created_at,
+    created_by_name: row.created_by_name,
+    updated_at: null,
+    voided_at: null,
+    voided_by_name: null,
+    void_reason: null,
+    link: row.link,
+  };
+  branch.transactions.unshift(tx);
+  return tx;
 }
 
 export const moneyRoutes: RouteEntry[] = [
@@ -150,6 +222,8 @@ export const moneyRoutes: RouteEntry[] = [
         voided_at: null,
         voided_by_name: null,
         void_reason: null,
+        // A linked row is never created here (docs/05 EP-TXN-02).
+        link: null,
       };
       branch!.transactions.unshift(tx);
 
@@ -182,6 +256,7 @@ export const moneyRoutes: RouteEntry[] = [
           message: 'Entry not found.',
         });
       }
+      refuseLinked(tx);
       const b = body as EpTxn03Request;
       if (b.category_id !== undefined) {
         const cat = branch!.categories.find((c) => c.id === b.category_id);
@@ -234,6 +309,7 @@ export const moneyRoutes: RouteEntry[] = [
           message: 'Entry not found.',
         });
       }
+      refuseLinked(tx);
       const b = body as EpTxn04Request;
       if (tx.voided_at !== null) {
         // A second void changes nothing: the first void keeps its reason and time.

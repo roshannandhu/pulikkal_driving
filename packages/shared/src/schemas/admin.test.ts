@@ -3,6 +3,7 @@ import {
   adminAuditQuerySchema,
   adminCreateBranchRequestSchema,
   adminCreateUserRequestSchema,
+  adminUpdateUserRequestSchema,
   adminUsersQuerySchema,
 } from './admin';
 
@@ -101,5 +102,14 @@ describe('admin schemas', () => {
     expect(adminAuditQuerySchema.safeParse({ limit: '50', from: '2026-12-01' }).success).toBe(true);
     expect(adminUsersQuerySchema.safeParse({ branch_id: '0' }).success).toBe(false);
     expect(adminUsersQuerySchema.safeParse({ branch_id: '1' }).success).toBe(true);
+  });
+
+  it('D-109: a Vehicle In-charge needs a branch and a staff record', () => {
+    const base = { email: 'ravi@example.com', name: 'Ravi', role: 'vehicle_incharge' as const };
+    expect(adminCreateUserRequestSchema.safeParse({ ...base, branch_id: 1, staff_id: 3 }).success).toBe(true);
+    expect(adminCreateUserRequestSchema.safeParse({ ...base, branch_id: 1 }).success).toBe(false);
+    expect(adminCreateUserRequestSchema.safeParse({ ...base, staff_id: 3 }).success).toBe(false);
+    expect(adminUpdateUserRequestSchema.safeParse({ role: 'vehicle_incharge', staff_id: 3 }).success).toBe(true);
+    expect(adminUsersQuerySchema.safeParse({ role: 'vehicle_incharge' }).success).toBe(true);
   });
 });

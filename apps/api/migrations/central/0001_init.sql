@@ -47,7 +47,7 @@ CREATE TABLE users (
   id            INTEGER PRIMARY KEY,
   email         TEXT    NOT NULL UNIQUE,
   name          TEXT    NOT NULL,
-  role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor')),
+  role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor','vehicle_incharge')),
   branch_id     INTEGER REFERENCES branches(id),
   staff_id      INTEGER,
   active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
@@ -56,7 +56,7 @@ CREATE TABLE users (
   created_at    TEXT    NOT NULL,
   created_by    INTEGER,
   CHECK ((role = 'super_admin' AND branch_id IS NULL) OR (role <> 'super_admin' AND branch_id IS NOT NULL)),
-  CHECK (role <> 'instructor' OR staff_id IS NOT NULL)
+  CHECK (role NOT IN ('instructor','vehicle_incharge') OR staff_id IS NOT NULL)
 );
 CREATE INDEX users_branch ON users(branch_id);
 

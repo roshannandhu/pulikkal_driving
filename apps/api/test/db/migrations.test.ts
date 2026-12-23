@@ -50,7 +50,8 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
       const templateRows = await branchDb.select().from(BRANCH_TABLES.waTemplates);
       expect(templateRows).toHaveLength(10);
       for (const row of templateRows) {
-        expect(row.body).toBe(
+        // A Windows checkout reads the SQL seed with CRLF line ends; the comparison is on LF.
+        expect(row.body.replace(/\r\n/g, '\n')).toBe(
           TEMPLATE_DEFAULTS[row.kind as keyof typeof TEMPLATE_DEFAULTS],
         );
         expect(row.enabled).toBe(1);

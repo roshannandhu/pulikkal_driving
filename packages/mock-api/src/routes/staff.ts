@@ -415,6 +415,7 @@ export const staffRoutes: RouteEntry[] = [
         voided_at: null,
         voided_by_name: null,
         void_reason: null,
+        link: null,
       };
       branch!.transactions.unshift(tx);
 

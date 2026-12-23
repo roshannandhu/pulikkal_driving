@@ -338,6 +338,8 @@ export type SettingValueMap = {
   welcome: WelcomeSetting;
   groups: GroupsSetting;
   payment_qr: PaymentQrSetting;
+  vehicles: VehiclesSetting;
+  paperwork_kinds: PaperworkKindsSetting;
 };
 
 export type Staff = z.infer<typeof staffSchema>;
@@ -551,6 +553,7 @@ import type {
   epTxn07RequestSchema,
   epTxn08ResponseSchema,
   salaryKindSchema,
+  transactionLinkSchema,
   transactionSchema,
   transactionTotalsSchema,
   txnTypeSchema,
@@ -562,6 +565,7 @@ export type CategorySystemKey = z.infer<typeof categorySystemKeySchema>;
 export type SalaryKind = z.infer<typeof salaryKindSchema>;
 export type Category = z.infer<typeof categorySchema>;
 export type Transaction = z.infer<typeof transactionSchema>;
+export type TransactionLink = z.infer<typeof transactionLinkSchema>;
 export type TransactionTotals = z.infer<typeof transactionTotalsSchema>;
 export type EpTxn01Query = z.infer<typeof epTxn01QuerySchema>;
 export type EpTxn01Response = z.infer<typeof epTxn01ResponseSchema>;
@@ -657,3 +661,71 @@ export type PassedGroupsQuery = z.infer<typeof passedGroupsQuerySchema>;
 export type PassedGroupsResponse = z.infer<typeof passedGroupsResponseSchema>;
 export type EpGrp10Request = z.infer<typeof epGrp10RequestSchema>;
 export type EpGrp10Response = z.infer<typeof epGrp10ResponseSchema>;
+
+// Stage F23 (D-108 to D-110)
+import type {
+  epVeh01ResponseSchema,
+  epVeh02QuerySchema,
+  epVeh02ResponseSchema,
+  epVeh03RequestSchema,
+  epVeh03ResponseSchema,
+  epVeh04RequestSchema,
+  epVeh04ResponseSchema,
+  fuelSchema,
+  vehicleLogByDriverSchema,
+  vehicleLogByVehicleSchema,
+  vehicleLogSchema,
+  vehicleLogTotalsSchema,
+  vehicleLogVehicleSchema,
+  vehicleRefSchema,
+  vehicleSchema,
+  vehiclesSettingSchema,
+} from './schemas/vehicle-log';
+import type {
+  epJob01QuerySchema,
+  epJob01ResponseSchema,
+  epJob02RequestSchema,
+  epJob04RequestSchema,
+  epJob04ResponseSchema,
+  epJob05RequestSchema,
+  epJob06RequestSchema,
+  jobDetailResponseSchema,
+  jobPaymentResponseSchema,
+  jobSchema,
+  jobStatusSchema,
+  jobTotalsSchema,
+  paperworkKindSchema,
+  paperworkKindsSettingSchema,
+} from './schemas/jobs';
+
+export type Fuel = z.infer<typeof fuelSchema>;
+export type Vehicle = z.infer<typeof vehicleSchema>;
+export type VehiclesSetting = z.infer<typeof vehiclesSettingSchema>;
+export type VehicleRef = z.infer<typeof vehicleRefSchema>;
+export type VehicleLog = z.infer<typeof vehicleLogSchema>;
+export type VehicleLogTotals = z.infer<typeof vehicleLogTotalsSchema>;
+export type VehicleLogVehicle = z.infer<typeof vehicleLogVehicleSchema>;
+export type VehicleLogByVehicle = z.infer<typeof vehicleLogByVehicleSchema>;
+export type VehicleLogByDriver = z.infer<typeof vehicleLogByDriverSchema>;
+export type EpVeh01Response = z.infer<typeof epVeh01ResponseSchema>;
+export type EpVeh02Query = z.infer<typeof epVeh02QuerySchema>;
+export type EpVeh02Response = z.infer<typeof epVeh02ResponseSchema>;
+export type EpVeh03Request = z.input<typeof epVeh03RequestSchema>;
+export type EpVeh03Response = z.infer<typeof epVeh03ResponseSchema>;
+export type EpVeh04Request = z.infer<typeof epVeh04RequestSchema>;
+export type EpVeh04Response = z.infer<typeof epVeh04ResponseSchema>;
+
+export type PaperworkKind = z.infer<typeof paperworkKindSchema>;
+export type PaperworkKindsSetting = z.infer<typeof paperworkKindsSettingSchema>;
+export type JobStatus = z.infer<typeof jobStatusSchema>;
+export type Job = z.infer<typeof jobSchema>;
+export type JobTotals = z.infer<typeof jobTotalsSchema>;
+export type EpJob01Query = z.infer<typeof epJob01QuerySchema>;
+export type EpJob01Response = z.infer<typeof epJob01ResponseSchema>;
+export type EpJob02Request = z.input<typeof epJob02RequestSchema>;
+export type JobDetailResponse = z.infer<typeof jobDetailResponseSchema>;
+export type EpJob04Request = z.input<typeof epJob04RequestSchema>;
+export type EpJob04Response = z.infer<typeof epJob04ResponseSchema>;
+export type EpJob05Request = z.infer<typeof epJob05RequestSchema>;
+export type JobPaymentResponse = z.infer<typeof jobPaymentResponseSchema>;
+export type EpJob06Request = z.infer<typeof epJob06RequestSchema>;

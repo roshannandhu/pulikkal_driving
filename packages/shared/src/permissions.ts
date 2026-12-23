@@ -7,17 +7,22 @@ import type { Role } from './types';
 
 export type EndpointPermission = 'public' | 'gateway' | readonly Role[];
 
-const SA: readonly Role[] = ['super_admin'];
-const SA_ST: readonly Role[] = ['super_admin', 'staff'];
+export const SA: readonly Role[] = ['super_admin'];
+export const SA_ST: readonly Role[] = ['super_admin', 'staff'];
 const IN_ONLY: readonly Role[] = ['instructor'];
-const ALL: readonly Role[] = ['super_admin', 'staff', 'instructor'];
+// "SA ST IN" of docs/05 never includes the Vehicle In-charge (D-109).
+export const SA_ST_IN: readonly Role[] = ['super_admin', 'staff', 'instructor'];
+// Any signed-in user: only EP-AUTH-03 and EP-AUTH-04.
+export const ANY_SIGNED_IN: readonly Role[] = ['super_admin', 'staff', 'instructor', 'vehicle_incharge'];
+const SA_ST_VI: readonly Role[] = ['super_admin', 'staff', 'vehicle_incharge'];
+const VI_ONLY: readonly Role[] = ['vehicle_incharge'];
 
 export const PERMISSIONS = {
   // Section 4: Public and sign-in (6 endpoints)
   'EP-AUTH-01': 'public',
   'EP-AUTH-02': 'public',
-  'EP-AUTH-03': ALL,
-  'EP-AUTH-04': ALL,
+  'EP-AUTH-03': ANY_SIGNED_IN,
+  'EP-AUTH-04': ANY_SIGNED_IN,
   'EP-AUTH-05': 'public',
   'EP-AUTH-06': 'public',
 
@@ -44,19 +49,19 @@ export const PERMISSIONS = {
   'EP-GW-02': 'gateway',
 
   // Section 7: Settings, dashboard, search (7 endpoints)
-  'EP-SET-01': ALL,
+  'EP-SET-01': SA_ST_IN,
   // EP-SET-02 checks per-key write roles in SETTINGS_KEY_ROLES below (docs/03 §3.1)
   'EP-SET-02': SA_ST,
-  'EP-SET-03': ALL,
+  'EP-SET-03': SA_ST_IN,
   'EP-DASH-01': SA_ST,
   'EP-DASH-02': IN_ONLY,
   'EP-DASH-03': SA_ST,
-  'EP-DASH-04': ALL,
+  'EP-DASH-04': SA_ST_IN,
 
   // Section 8: Students (18 endpoints; EP-STU-11 to 13 were withdrawn by D-101)
-  'EP-STU-01': ALL,
+  'EP-STU-01': SA_ST_IN,
   'EP-STU-02': SA_ST,
-  'EP-STU-03': ALL,
+  'EP-STU-03': SA_ST_IN,
   'EP-STU-04': SA_ST,
   'EP-STU-05': SA_ST,
   'EP-STU-06': SA_ST,
@@ -71,13 +76,13 @@ export const PERMISSIONS = {
   'EP-STU-18': IN_ONLY,
   'EP-STU-19': IN_ONLY,
   // An instructor gets only the suggested group (BR-GRP-12, D-103).
-  'EP-STU-20': ALL,
+  'EP-STU-20': SA_ST_IN,
   'EP-STU-21': SA_ST,
 
   // Section 9: Classes (3 endpoints)
-  'EP-CLS-01': ALL,
-  'EP-CLS-02': ALL,
-  'EP-CLS-03': ALL,
+  'EP-CLS-01': SA_ST_IN,
+  'EP-CLS-02': SA_ST_IN,
+  'EP-CLS-03': SA_ST_IN,
 
   // Section 10: Payments and dues (12 endpoints)
   'EP-PAY-01': SA_ST,
@@ -127,6 +132,20 @@ export const PERMISSIONS = {
   'EP-TXN-07': SA_ST,
   'EP-TXN-08': SA_ST,
 
+  // Section 13.1: Vehicle log (4 endpoints, D-110). Only the in-charge enters the log.
+  'EP-VEH-01': SA_ST_VI,
+  'EP-VEH-02': SA_ST_VI,
+  'EP-VEH-03': VI_ONLY,
+  'EP-VEH-04': SA_ST,
+
+  // Section 13.2: Paperwork jobs (6 endpoints, D-108)
+  'EP-JOB-01': SA_ST,
+  'EP-JOB-02': SA_ST,
+  'EP-JOB-03': SA_ST,
+  'EP-JOB-04': SA_ST,
+  'EP-JOB-05': SA_ST,
+  'EP-JOB-06': SA_ST,
+
   // Section 14: Staff and salary (8 endpoints)
   'EP-STF-01': SA_ST,
   'EP-STF-02': SA_ST,
@@ -171,6 +190,8 @@ export const SETTINGS_KEY_ROLES = {
   class_defaults: SA_ST,
   licence_classes: SA_ST,
   payment_qr: SA_ST,
+  vehicles: SA_ST,
+  paperwork_kinds: SA_ST,
   fee_reminder: SA,
   test_reminder: SA,
   safety_class: SA,

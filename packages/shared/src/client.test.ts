@@ -689,6 +689,7 @@ describe('typed API client (P0-T08)', () => {
       voided_at: null,
       voided_by_name: null,
       void_reason: null,
+      link: null,
     };
 
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -799,6 +800,7 @@ describe('typed API client (P0-T08)', () => {
       voided_at: null,
       voided_by_name: null,
       void_reason: null,
+      link: null,
     };
     const monthFigs = {
       fee_income_paise: 0,
@@ -1151,5 +1153,200 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     const staffMock = mock({ user: { ...user, role: 'staff' }, branches: [], instructor: null });
     const staffClient = createApiClient({ client: 'web', fetch: staffMock, validateResponses: true });
     expect((await staffClient.epAuth04()).instructor).toBeNull();
+  });
+});
+
+describe('typed API client for the vehicle log and paperwork jobs (D-108, D-110)', () => {
+  const key = '22222222-2222-4222-8222-222222222222';
+  const log = {
+    id: 9,
+    log_date: '2026-12-20',
+    vehicle: { vehicle_no: 'KL10AB1234', label: 'Swift' },
+    driver: { id: 3, name: 'Ravi' },
+    start_km: 45280,
+    end_km: 45330,
+    km: 50,
+    fuel: 'petrol',
+    fuel_entry: { amount_paise: 100000, litres_milli: 10000, method: 'cash', station: null },
+    other_expenses: [{ amount_paise: 15000, note: 'Air and wash', method: 'cash' }],
+    total_paise: 115000,
+    note: null,
+    created_at: '2026-12-20T04:30:00Z',
+    created_by_name: 'Ravi',
+    voided_at: null,
+    voided_by_name: null,
+    void_reason: null,
+  };
+  const totals = {
+    entries: 1,
+    km: 50,
+    fuel_paise: 100000,
+    litres_milli: 10000,
+    other_paise: 15000,
+    total_paise: 115000,
+    cost_per_km_paise: 2300,
+  };
+  const job = {
+    id: 2,
+    customer_name: 'Beena Thomas',
+    phone: '9847000102',
+    vehicle_no: 'KL10BB2222',
+    kind: 'RC',
+    agreed_fee_paise: 100000,
+    paid_paise: 50000,
+    balance_paise: 50000,
+    status: 'submitted',
+    cancel_reason: null,
+    received_on: '2026-12-15',
+    note: null,
+    created_at: '2026-12-15T04:30:00Z',
+    created_by_name: 'Priya',
+    updated_at: null,
+  };
+  const payment = {
+    id: 7,
+    type: 'income',
+    category: { id: 12, name: 'Paperwork', type: 'income', system_key: 'paperwork', active: true, sort_order: 2 },
+    amount_paise: 50000,
+    txn_date: '2026-12-15',
+    method: 'cash',
+    note: null,
+    bill_key: null,
+    staff: null,
+    salary_kind: null,
+    salary_month: null,
+    vehicle_no: null,
+    litres_milli: null,
+    odometer_km: null,
+    station: null,
+    created_at: '2026-12-15T04:30:00Z',
+    created_by_name: 'Priya',
+    updated_at: null,
+    voided_at: null,
+    voided_by_name: null,
+    void_reason: null,
+    link: { kind: 'job', id: 2 },
+  };
+
+  it('calls the four vehicle log endpoints with their paths, bodies and key', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url === '/api/vehicle-log/vehicles' && method === 'GET') {
+        return jsonResponse({
+          items: [{ vehicle_no: 'KL10AB1234', label: 'Swift', fuel: 'petrol', last_end_km: 45280, last_date: '2026-12-19' }],
+        });
+      }
+      if (url.startsWith('/api/vehicle-log?') && method === 'GET') {
+        return jsonResponse({ items: [log], next_cursor: null, totals, by_vehicle: null, by_driver: null });
+      }
+      if (url === '/api/vehicle-log' && method === 'POST') return jsonResponse({ log });
+      if (url === '/api/vehicle-log/9/void' && method === 'POST') return jsonResponse({ log });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    expect((await client.epVeh01()).items[0].last_end_km).toBe(45280);
+    const list = await client.epVeh02({ from: '2026-12-01', to: '2026-12-31', voided: 'all' });
+    expect(list.by_vehicle).toBeNull();
+    expect(list.by_driver).toBeNull();
+    const body = {
+      log_date: '2026-12-20',
+      vehicle_no: 'KL10AB1234',
+      start_km: 45280,
+      end_km: 45330,
+      fuel: { amount_paise: 100000, litres_milli: 10000, method: 'cash' as const },
+      other_expenses: [{ amount_paise: 15000, note: 'Air and wash', method: 'cash' as const }],
+      confirm: ['START_KM_MISMATCH'],
+    };
+    expect((await client.epVeh03(body, { idempotencyKey: key })).log.km).toBe(50);
+    await client.epVeh04(9, { reason: 'Entered twice' });
+
+    const calls = mockFetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls).toHaveLength(4);
+    expect(calls[1][0]).toBe('/api/vehicle-log?from=2026-12-01&to=2026-12-31&voided=all');
+    expect(JSON.parse(String(calls[2][1].body))).toEqual(body);
+    expect((calls[2][1].headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({ reason: 'Entered twice' });
+  });
+
+  it('calls the six paperwork endpoints with their paths, bodies and key', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method;
+      if (url.startsWith('/api/jobs?') && method === 'GET') {
+        return jsonResponse({
+          items: [job],
+          next_cursor: null,
+          totals: { count: 1, agreed_paise: 100000, paid_paise: 50000, balance_paise: 50000 },
+        });
+      }
+      if (url === '/api/jobs' && method === 'POST') return jsonResponse({ job, payments: [payment] });
+      if (url === '/api/jobs/2' && method === 'GET') return jsonResponse({ job, payments: [payment] });
+      if (url === '/api/jobs/2' && method === 'PATCH') return jsonResponse({ job });
+      if (url === '/api/jobs/2/payments' && method === 'POST') return jsonResponse({ job, payment });
+      if (url === '/api/jobs/2/payments/7/void' && method === 'POST') return jsonResponse({ job, payment });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    expect((await client.epJob01({ status: 'submitted', q: 'kl10bb' })).totals.balance_paise).toBe(50000);
+    const created = await client.epJob02(
+      { customer_name: 'Beena Thomas', phone: '9847000102', kind: 'RC', payment: { amount_paise: 50000, method: 'cash' } },
+      { idempotencyKey: key },
+    );
+    expect(created.payments[0].link).toEqual({ kind: 'job', id: 2 });
+    expect((await client.epJob03(2)).job.status).toBe('submitted');
+    await client.epJob04(2, { status: 'cancelled', cancel_reason: 'Customer took the papers back' });
+    await client.epJob05(2, { amount_paise: 50000, method: 'upi' }, { idempotencyKey: key });
+    expect((await client.epJob06(2, 7, { reason: 'Entered twice' })).payment.id).toBe(7);
+
+    const calls = mockFetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls).toHaveLength(6);
+    expect(calls[0][0]).toBe('/api/jobs?status=submitted&q=kl10bb');
+    expect((calls[1][1].headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({
+      status: 'cancelled',
+      cancel_reason: 'Customer took the papers back',
+    });
+    expect((calls[4][1].headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('turns VEHICLE_LOG_EXISTS, LINKED_ENTRY and the START_KM_MISMATCH question into a typed ApiError', async () => {
+    const answers = [
+      jsonResponse({ error: { code: 'VEHICLE_LOG_EXISTS', message: 'x' } }, 409),
+      jsonResponse({ error: { code: 'LINKED_ENTRY', message: 'x' } }, 422),
+      jsonResponse(
+        {
+          error: {
+            code: 'CONFIRM_REQUIRED',
+            message: 'x',
+            confirm: [
+              { code: 'START_KM_MISMATCH', message: 'x', data: { last_end_km: 45280, last_date: '2026-12-19' } },
+            ],
+          },
+        },
+        409,
+      ),
+    ];
+    const mockFetch = vi.fn(async () => answers.shift()!);
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+    const entry = { log_date: '2026-12-20', vehicle_no: 'KL10AB1234', start_km: 45300, end_km: 45330 };
+
+    const exists = await client.epVeh03(entry).catch((e: unknown) => e);
+    expect(exists).toBeInstanceOf(ApiError);
+    expect((exists as ApiError).code).toBe('VEHICLE_LOG_EXISTS');
+    expect((exists as ApiError).status).toBe(409);
+
+    const linked = await client.epTxn04(1, { reason: 'Entered twice' }).catch((e: unknown) => e);
+    expect((linked as ApiError).code).toBe('LINKED_ENTRY');
+    expect((linked as ApiError).status).toBe(422);
+
+    const ask = await client.epVeh03(entry).catch((e: unknown) => e);
+    expect((ask as ApiError).code).toBe('CONFIRM_REQUIRED');
+    expect((ask as ApiError).confirm?.[0]).toMatchObject({
+      code: 'START_KM_MISMATCH',
+      data: { last_end_km: 45280, last_date: '2026-12-19' },
+    });
   });
 });

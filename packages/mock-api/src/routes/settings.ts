@@ -30,6 +30,14 @@ export const settingsRoutes: RouteEntry[] = [
           ...(allowed.length > 0 ? { enrol_options: enrolOptionsFor(branch!, allowed) } : {}),
         };
       }
+      // No check by exclusion (D-109): the whole of the settings goes to the office only.
+      if (user?.role !== 'super_admin' && user?.role !== 'staff') {
+        throw new MockHttpError({
+          status: errorStatus('FORBIDDEN'),
+          code: 'FORBIDDEN',
+          message: errorMessage('FORBIDDEN'),
+        });
+      }
       return structuredClone(s);
     },
   },

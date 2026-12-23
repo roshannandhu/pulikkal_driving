@@ -10,6 +10,7 @@ import type {
   StudentRef,
   Transaction,
   User,
+  VehicleLog,
   WaTemplate,
 } from '@pulikkal/shared';
 import { type MockDataSet, controls, registerStoreReloader } from './controls';
@@ -20,6 +21,7 @@ import {
   type StoredAttendance,
   type StoredGroup,
   type StoredGroupMember,
+  type StoredJob,
   type StoredOutboxItem,
   type StoredSafetyClass,
   type StoredSender,
@@ -54,6 +56,8 @@ export interface BranchStore {
   cashHandovers: CashHandover[];
   categories: Category[];
   transactions: Transaction[];
+  vehicleLogs: VehicleLog[];
+  jobs: StoredJob[];
   salaryOverrides: Map<string, { payable_paise: number; note: string | null }>;
   classLog: StoredClassEntry[];
   activity: AuditEntry[];
@@ -64,6 +68,8 @@ export interface BranchStore {
     student: number;
     receipt: number;
   };
+  nextVehicleLogId: number;
+  nextJobId: number;
   nextStudentId: number;
   nextStaffId: number;
   nextGroupId: number;
@@ -102,6 +108,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     cashHandovers: structuredClone(b.cashHandovers),
     categories: structuredClone(b.categories),
     transactions: structuredClone(b.transactions),
+    vehicleLogs: structuredClone(b.vehicleLogs),
+    jobs: structuredClone(b.jobs),
     salaryOverrides: new Map(
       [...b.salaryOverrides.entries()].map(([k, v]) => [k, { ...v }]),
     ),
@@ -111,6 +119,8 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     outbox: structuredClone(b.outbox),
     files: new Map(b.files),
     counters: { ...b.counters },
+    nextVehicleLogId: b.nextVehicleLogId,
+    nextJobId: b.nextJobId,
     nextStudentId: b.nextStudentId,
     nextStaffId: b.nextStaffId,
     nextGroupId: b.nextGroupId,

@@ -96,6 +96,11 @@ export const ERRORS = {
     status: 409,
     message: 'This action is not allowed for the current status.',
   },
+  VEHICLE_LOG_EXISTS: {
+    status: 409,
+    message:
+      'This vehicle already has an entry for that day. Ask the office to cancel it if it is wrong.',
+  },
   GROUP_NAME_LOCKED: {
     status: 422,
     message: 'The group name cannot be changed after the WhatsApp group is created.',
@@ -103,6 +108,10 @@ export const ERRORS = {
   CATEGORY_NOT_ALLOWED: {
     status: 422,
     message: 'Entries cannot be moved to or from the Salary category.',
+  },
+  LINKED_ENTRY: {
+    status: 422,
+    message: 'This entry belongs to the vehicle log or to a paperwork job. Change it there.',
   },
   AMOUNT_EXCEEDS_BALANCE: {
     status: 422,

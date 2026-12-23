@@ -365,7 +365,7 @@ CREATE TABLE audit_log (
   at          TEXT    NOT NULL,
   actor_id    INTEGER,
   actor_name  TEXT    NOT NULL,
-  actor_role  TEXT    NOT NULL CHECK (actor_role IN ('super_admin','staff','instructor','system','gateway')),
+  actor_role  TEXT    NOT NULL CHECK (actor_role IN ('super_admin','staff','instructor','vehicle_incharge','system','gateway')),
   action      TEXT    NOT NULL,
   entity      TEXT    NOT NULL,
   entity_id   INTEGER,

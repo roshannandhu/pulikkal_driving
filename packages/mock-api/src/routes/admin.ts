@@ -215,12 +215,21 @@ export const adminRoutes: RouteEntry[] = [
         role: req.role,
         branch_id: req.role === 'super_admin' ? null : (branch?.id ?? null),
         branch_slug: req.role === 'super_admin' ? null : (branch?.slug ?? null),
-        staff_id: req.role === 'instructor' ? (req.staff_id ?? null) : null,
+        // An instructor and a Vehicle In-charge are linked to a staff record (D-109).
+        staff_id:
+          req.role === 'instructor' || req.role === 'vehicle_incharge' ? (req.staff_id ?? null) : null,
         picture_url: null,
         active: true,
         last_login_at: null,
       };
       store.central.users.push(created);
+      // docs/05 EP-ADM-05: "sets staff.user_id", so the staff record is no longer offered for a login.
+      // Which staff record may be chosen is the server's rule (VALIDATION through "fail next").
+      const linkedStaff =
+        created.staff_id !== null && branch
+          ? store.branches.get(branch.slug)?.staff.find((s) => s.id === created.staff_id)
+          : undefined;
+      if (linkedStaff) linkedStaff.user_id = created.id;
 
       appendAdminAudit({
         actor: user,

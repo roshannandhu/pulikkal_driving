@@ -222,6 +222,43 @@ export async function getAdminUsers(env: Env, query: AdminUsersQuery) {
   return { items: rows.map(toPublicUser) };
 }
 
+/** The roles whose user is linked to a staff record of the branch (docs/03 section 2, D-109). */
+function isStaffLinkedRole(role: Role): role is 'instructor' | 'vehicle_incharge' {
+  return role === 'instructor' || role === 'vehicle_incharge';
+}
+
+/**
+ * The `staff_id` rules of EP-ADM-05 (docs/05 section 5). An instructor's staff record is an active
+ * instructor; a Vehicle In-charge's is any active staff record of the branch with no login, and a
+ * missing or wrong one is always VALIDATION (D-109). `ownUserId` is the user being changed, whose
+ * own link does not count as "has a login".
+ */
+function checkLinkedStaffRow(
+  role: 'instructor' | 'vehicle_incharge',
+  staffRow: { is_instructor: number; active: number; user_id: number | null } | undefined,
+  ownUserId: number | null,
+): void {
+  const hasOtherLogin = staffRow != null && staffRow.user_id !== null && staffRow.user_id !== ownUserId;
+  if (role === 'vehicle_incharge') {
+    if (!staffRow || staffRow.active !== 1 || hasOtherLogin) {
+      throw new AppError('VALIDATION', {
+        fields: { staff_id: 'Choose an active staff record of this branch that has no login.' },
+      });
+    }
+    return;
+  }
+  if (!staffRow || staffRow.is_instructor !== 1 || staffRow.active !== 1) {
+    throw new AppError('VALIDATION', {
+      fields: { staff_id: 'Choose an active instructor staff record in this branch.' },
+    });
+  }
+  if (hasOtherLogin) {
+    throw new AppError('EXISTS', {
+      fields: { staff_id: 'This instructor already has a login.' },
+    });
+  }
+}
+
 export async function createAdminUser(env: Env, actor: User, req: AdminCreateUserRequest) {
   const db = createCentralDb(env.DB_CENTRAL);
   const email = req.email.toLowerCase();
@@ -247,10 +284,10 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
   }
 
   let targetBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
-  if (req.role === 'instructor') {
+  if (isStaffLinkedRole(req.role)) {
     if (!req.staff_id) {
       throw new AppError('VALIDATION', {
-        fields: { staff_id: 'Choose the staff record for this instructor' },
+        fields: { staff_id: 'Choose the staff record for this role' },
       });
     }
     targetBranchDb = targetBranch ? openBranchDbByBinding(env, targetBranch.db_binding) : null;
@@ -269,21 +306,11 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
       .where(eq(staff.id, req.staff_id))
       .limit(1);
 
-    const staffRow = staffRows[0];
-    if (!staffRow || staffRow.is_instructor !== 1 || staffRow.active !== 1) {
-      throw new AppError('VALIDATION', {
-        fields: { staff_id: 'Choose an active instructor staff record in this branch.' },
-      });
-    }
-    if (staffRow.user_id !== null) {
-      throw new AppError('EXISTS', {
-        fields: { staff_id: 'This instructor already has a login.' },
-      });
-    }
+    checkLinkedStaffRow(req.role, staffRows[0], null);
   }
 
   const branchId = req.role === 'super_admin' ? null : targetBranch!.id;
-  const staffId = req.role === 'instructor' ? req.staff_id! : null;
+  const staffId = isStaffLinkedRole(req.role) ? req.staff_id! : null;
   const at = nowISO();
 
   const [insertedRows] = await db.batch([
@@ -321,7 +348,7 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
   ]);
 
   const created = insertedRows[0];
-  if (req.role === 'instructor' && targetBranchDb && staffId !== null) {
+  if (isStaffLinkedRole(req.role) && targetBranchDb && staffId !== null) {
     await targetBranchDb
       .update(staff)
       .set({ user_id: created.id, updated_at: at })
@@ -388,11 +415,14 @@ export async function updateAdminUser(
 
   let nextStaffId: number | null;
   let nextBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
-  if (nextRole === 'instructor') {
-    nextStaffId = req.staff_id !== undefined ? req.staff_id : existing.staff_id;
+  if (isStaffLinkedRole(nextRole)) {
+    // A change to Vehicle In-charge follows the rules of EP-ADM-05, where `staff_id` is sent: the
+    // staff link of the old role is not carried over (D-109).
+    const carriesOver = !(nextRole === 'vehicle_incharge' && existing.role !== 'vehicle_incharge');
+    nextStaffId = req.staff_id !== undefined ? req.staff_id : carriesOver ? existing.staff_id : null;
     if (!nextStaffId) {
       throw new AppError('VALIDATION', {
-        fields: { staff_id: 'Choose the staff record for this instructor' },
+        fields: { staff_id: 'Choose the staff record for this role' },
       });
     }
     nextBranchDb = nextBranch ? openBranchDbByBinding(env, nextBranch.db_binding) : null;
@@ -409,17 +439,7 @@ export async function updateAdminUser(
       .from(staff)
       .where(eq(staff.id, nextStaffId))
       .limit(1);
-    const staffRow = staffRows[0];
-    if (!staffRow || staffRow.is_instructor !== 1 || staffRow.active !== 1) {
-      throw new AppError('VALIDATION', {
-        fields: { staff_id: 'Choose an active instructor staff record in this branch.' },
-      });
-    }
-    if (staffRow.user_id !== null && staffRow.user_id !== userId) {
-      throw new AppError('EXISTS', {
-        fields: { staff_id: 'This instructor already has a login.' },
-      });
-    }
+    checkLinkedStaffRow(nextRole, staffRows[0], userId);
   } else {
     nextStaffId = null;
   }
@@ -488,12 +508,12 @@ export async function updateAdminUser(
     ? await db.batch([updateUserQuery, revokeAllUserSessionsQuery(db, userId, at), auditQuery])
     : await db.batch([updateUserQuery, auditQuery]);
 
-  const instructorLinkChanged =
+  const staffLinkChanged =
     existing.role !== nextRole || existing.branch_id !== nextBranchId || existing.staff_id !== nextStaffId;
 
   if (
-    instructorLinkChanged &&
-    existing.role === 'instructor' &&
+    staffLinkChanged &&
+    isStaffLinkedRole(existing.role as Role) &&
     existing.branch_id !== null &&
     existing.staff_id !== null
   ) {
@@ -507,7 +527,7 @@ export async function updateAdminUser(
     }
   }
 
-  if (instructorLinkChanged && nextRole === 'instructor' && nextBranchDb && nextStaffId !== null) {
+  if (staffLinkChanged && isStaffLinkedRole(nextRole) && nextBranchDb && nextStaffId !== null) {
     await nextBranchDb
       .update(staff)
       .set({ user_id: userId, updated_at: at })

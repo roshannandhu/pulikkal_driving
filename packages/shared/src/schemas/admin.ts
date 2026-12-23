@@ -100,6 +100,14 @@ export const adminCreateUserRequestSchema = z
         message: 'Choose the staff record for this instructor',
       });
     }
+    // D-109: a Vehicle In-charge is linked to a staff record too (one with no login).
+    if (data.role === 'vehicle_incharge' && !data.staff_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['staff_id'],
+        message: 'Choose the staff record for this Vehicle In-charge',
+      });
+    }
   });
 
 export const adminUpdateUserRequestSchema = z

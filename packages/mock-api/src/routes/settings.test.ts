@@ -56,6 +56,7 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
       });
       expect(staffList.status).toBe(200);
       const items = (staffList.body as { items: { name: string; monthly_salary_paise: number }[] }).items;
+      // Ravi, the driver of D-109, is a staff row that is not an instructor.
       expect(items).toHaveLength(2);
       expect(items.find((s) => s.name === 'Arun')?.monthly_salary_paise).toBe(1800000);
       expect(items.find((s) => s.name === 'Suresh')?.monthly_salary_paise).toBe(1600000);
@@ -108,7 +109,12 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
     controls.set({ data: 'empty' });
     const emptyPlk = getStore().branches.get('pulikkal')!;
     expect(emptyPlk.students).toHaveLength(0);
-    expect(emptyPlk.staff).toHaveLength(2);
+    // Arun, Suresh, and Ravi the driver, who has a login (D-109).
+    expect(emptyPlk.staff).toHaveLength(3);
+    expect(emptyPlk.settings.vehicles).toEqual([]);
+    expect(emptyPlk.vehicleLogs).toEqual([]);
+    expect(emptyPlk.jobs).toEqual([]);
+    expect(emptyPlk.transactions).toEqual([]);
     expect(emptyPlk.settings.licence_classes).toHaveLength(5);
   });
 
