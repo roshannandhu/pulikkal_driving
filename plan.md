@@ -7,13 +7,15 @@ One page. The full specification is in [`docs/`](docs/00-index.md); if this page
 Web software, a Windows `.exe` and a native Android app on one backend, for a driving school with two branches.
 
 - **Two branches, separate databases.** Staff of one branch can never see the other. The Super Admin (owner) sees both.
-- **Three roles.** Super Admin; Branch Staff (everything in their branch, including money); Instructor (their own students: class counting, extra classes at the set fee, and recording the fees they take in cash or by UPI; D-073).
+- **Four roles.** Super Admin; Branch Staff (everything in their branch, including money); Instructor (their own students: class counting, extra classes at the set fee, and recording the fees they take in cash or by UPI; D-073); Vehicle In-charge (the vehicle log and nothing else; D-109).
 - **Students** of three types: Learning + Licence, Learning, and Licence Only. Single and bulk add; the date of birth is taken at joining, and the application number before the tests. Students who learn get 25 classes of 4 hours, counted with +1 and −1 and a full history. Students whose licence is issued move to Past students.
 - **Fees** with part payments, receipts, cancellation with a reason, refunds, and a balance that must be cleared before the driving test.
 - **WhatsApp automation** from a linked number: welcome with the MVD LEADS app link, payment confirmation, cancellation and refund notices, balance reminders before the test date (automatic, manual, bulk), a reminder the day before the learner's test and the driving test, group invites after the learner's test, personal Road Safety Class reminders, announcements. Messages are in Malayalam. Safety limits protect the number.
 - **Groups.** Staff type a start and end date. For the Boys group and for the Girls group the software creates the WhatsApp group, or staff paste the link of an existing one. When a student is marked as having passed the learner's test, the person marking sees the group, and the school's number adds the student to it, within a daily limit. When WhatsApp does not allow the add, the student gets the link. At the limit, office staff add the student and are told by an alert.
 - **Road Safety Class** (mandatory, not an exam) with reminders and attendance.
 - **Money.** Expenses, petrol, other income, staff salary with advances and bonuses, monthly income, expenses and net per branch and combined.
+- **Vehicle log.** The Vehicle In-charge enters, for each vehicle and day, the start and end km, the fuel bought and other expenses. It counts in expenses at once, and staff see it by vehicle and by driver.
+- **Paperwork jobs.** A register of the vehicle paperwork done for customers (ownership change, RC work and the like): agreed fee, part payments, balance and status. The money counts in other income.
 
 ## How it is built
 
@@ -73,8 +75,8 @@ Tasks, owners and acceptance checks: [`docs/14-build-plan.md`](docs/14-build-pla
 ## Needed from the owner
 
 1. A Cloudflare account and a Google Cloud project (both free), before Phase 1.
-2. The second branch's name, and default fees for each licence class.
-3. Staff Gmail addresses.
+2. The second branch's name, and default fees for each licence class. The branch's vehicles, and the kinds of paperwork with their fees.
+3. Staff Gmail addresses, the Vehicle In-charge's included.
 4. Before Phase 4: a small VPS (about ₹400 to ₹600 a month) and the WhatsApp number or numbers to link.
 5. Before go-live: the existing student list, and a read-through of the Malayalam message drafts in `docs/06-whatsapp-automation.md` section 6.
 

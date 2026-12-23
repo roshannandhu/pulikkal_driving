@@ -22,7 +22,7 @@ All of `docs/00` to `docs/06`, `docs/12`, `docs/16`. For a question about screen
 
 1. One owner per fact (`docs/00-index.md` section 2). When you change a fact, change it in its owning file and fix every reference to the old value in the other files.
 2. Every change of behaviour gets a new row in `docs/16-decisions-log.md` with the next `D-` number, the date and the reason. Never renumber or reuse IDs.
-3. Decisions already made by the owner of the school are not reopened: branch separation, three roles, Google sign-in, unofficial WhatsApp with safety limits, Malayalam messages, light theme, React Bits Pro as reference only, thin `.exe`. Changing one of these needs the owner's explicit word.
+3. Decisions already made by the owner of the school are not reopened: branch separation, the four roles (D-001, D-109), Google sign-in, unofficial WhatsApp with safety limits, Malayalam messages, light theme, React Bits Pro as reference only, thin `.exe`. Changing one of these needs the owner's explicit word.
 4. Prefer the smaller design. A new table, endpoint, setting or dependency must be needed by a requirement in `docs/01`, not by a possible future.
 5. A change to a table, endpoint or rule must come with the matching change to the test catalogue (`docs/13`, through `qa-tester`) and the build plan (`docs/14`, through `orchestrator`).
 6. The branch isolation mechanism (`docs/02` section 4) and the immutability of money rows are never weakened for convenience.

@@ -6,7 +6,7 @@ All sizes here are **dp**, React Native's layout unit (the Android equivalent of
 
 ## 1. Purpose and scope
 
-The app is for daily work on a phone: instructors mark classes, staff add students, take payments, enter expenses with a bill photo, mark attendance.
+The app is for daily work on a phone: instructors mark classes, staff add students, take payments, enter expenses with a bill photo, mark attendance, and the Vehicle In-charge enters the day's vehicle log (D-109, D-110).
 
 | On Android | Web only (the app shows "Open the web app for this") |
 |---|---|
@@ -15,6 +15,8 @@ The app is for daily work on a phone: instructors mark classes, staff add studen
 | Classes: +1 and −1 | Class correction, changing total classes |
 | Payments: record, receipt, share, cancel; dues; reminders | Refunds |
 | Expenses, petrol and other income with photo; cancel an entry | Editing an entry, expense categories |
+| Vehicle log: the in-charge's daily entry and own entries; for staff, the month's log with totals, by vehicle and by driver, and cancelling an entry (D-110) | The list of vehicles (Settings) |
+| Paperwork jobs: list, add, status, take a payment, cancel a payment, cancel a job (D-108) | Editing a job's details and agreed fee; the kinds of paperwork and their fees (Settings) |
 | Staff salary: view, pay salary, advance, bonus | Adding or editing staff, changing a month's payable |
 | Groups: list, new batch period, members (to add and in the group), save contacts, mark as added, send link, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
 | Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
@@ -82,16 +84,22 @@ apps/mobile/
 │   │   ├── past-students.tsx                MOB-PAST-STUDENTS
 │   │   ├── payments/[id].tsx                MOB-RECEIPT
 │   │   ├── money/new.tsx                    MOB-TXN-FORM
+│   │   ├── paperwork/index.tsx              MOB-JOBS
+│   │   ├── paperwork/new.tsx, paperwork/[id].tsx    MOB-JOB (add, and one job)
 │   │   ├── staff/index.tsx, staff/[id].tsx  MOB-STAFF
 │   │   ├── groups/index.tsx, groups/[id].tsx    MOB-GROUPS
 │   │   ├── safety/index.tsx, safety/[id].tsx    MOB-SAFETY
 │   │   └── whatsapp.tsx                     MOB-WA-STATUS
-│   └── (instructor)/
-│       ├── _layout.tsx                      guard: instructor
-│       ├── (tabs)/index.tsx                 MOB-MY-STUDENTS
-│       ├── (tabs)/more.tsx                  MOB-MORE
-│       ├── students/[id].tsx                MOB-CLASS-TAP
-│       └── students/new.tsx                 MOB-ENROL
+│   ├── (instructor)/
+│   │   ├── _layout.tsx                      guard: instructor
+│   │   ├── (tabs)/index.tsx                 MOB-MY-STUDENTS
+│   │   ├── (tabs)/more.tsx                  MOB-MORE
+│   │   ├── students/[id].tsx                MOB-CLASS-TAP
+│   │   └── students/new.tsx                 MOB-ENROL
+│   └── (vehicle)/
+│       ├── _layout.tsx                      guard: vehicle_incharge (D-109)
+│       ├── (tabs)/index.tsx                 MOB-VEHICLE-LOG
+│       └── (tabs)/more.tsx                  MOB-MORE
 └── src/
     ├── api.ts               shared client + token, X-Client, X-Branch, error handling (section 9)
     ├── session.ts           token in secure store, current user, current branch
@@ -100,7 +108,7 @@ apps/mobile/
     └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts, student-form.ts, contacts-file.ts
 ```
 
-`MOB-CLASS-TAP`, `MOB-MORE` and `MOB-STUDENT-FORM` are single components used from more than one route.
+`MOB-CLASS-TAP`, `MOB-MORE`, `MOB-STUDENT-FORM` and `MOB-JOB` are single components used from more than one route.
 
 ## 4. Signing in
 
@@ -109,7 +117,7 @@ apps/mobile/
 3. `GoogleSignin.signIn()` returns the ID token (`data.idToken`; verify the response shape in the installed version at build time).
 4. `EP-AUTH-01` with `{ credential, login_slug: "app", client: "android" }`. The value `app` is accepted only from the Android client and admits any listed, active user.
 5. The answer's `token` goes to `expo-secure-store`. `EP-AUTH-04` then gives the user and their branches.
-6. Route by role: `super_admin` → `MOB-ADMIN-OVERVIEW`; `staff` → `MOB-HOME`; `instructor` → `MOB-MY-STUDENTS`.
+6. Route by role: `super_admin` → `MOB-ADMIN-OVERVIEW`; `staff` → `MOB-HOME`; `instructor` → `MOB-MY-STUDENTS`; `vehicle_incharge` → `MOB-VEHICLE-LOG` (D-109). The four roles are named one by one: a role that is not named goes to `MOB-LOGIN` with "This account cannot use the app", never to the staff tabs.
 7. In mock mode and in development builds `MOB-LOGIN` also shows the local sign-in list of `17`, section 4. The Google sign-in library is loaded only when a real sign-in starts.
 
 Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A Super Admin's branch requests also carry `X-Branch: <slug>` for the branch chosen in the app. Sign-out calls `EP-AUTH-03`, calls `GoogleSignin.signOut()`, and deletes the token. Any `401 UNAUTHENTICATED` deletes the token and returns to `MOB-LOGIN` with "Please sign in again". The session lasts 30 days after last use.
@@ -118,9 +126,12 @@ Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A
 
 | Role | Bottom tabs | Reached from More |
 |---|---|---|
-| `staff` | Home (`MOB-HOME`) · Students (`MOB-STUDENTS`) · Payments (`MOB-DUES`) · Money (`MOB-MONEY`) · More (`MOB-MORE`) | `MOB-STAFF`, `MOB-GROUPS`, `MOB-SAFETY`, `MOB-WA-STATUS`, `MOB-PAST-STUDENTS` |
+| `staff` | Home (`MOB-HOME`) · Students (`MOB-STUDENTS`) · Payments (`MOB-DUES`) · Money (`MOB-MONEY`) · More (`MOB-MORE`) | `MOB-STAFF`, `MOB-GROUPS`, `MOB-SAFETY`, `MOB-WA-STATUS`, `MOB-PAST-STUDENTS`, `MOB-JOBS` |
 | `instructor` | My students (`MOB-MY-STUDENTS`) · More (`MOB-MORE`) | — |
+| `vehicle_incharge` | Vehicle log (`MOB-VEHICLE-LOG`) · More (`MOB-MORE`) | — |
 | `super_admin` | Starts on `MOB-ADMIN-OVERVIEW`. Tapping a branch opens the five staff tabs for that branch | As staff, plus "Switch branch" back to the overview |
+
+A Vehicle In-charge has its own route group, `(vehicle)`, with one screen of its own and the shared `MOB-MORE` (D-109). Each layout's guard names the roles it lets in: the `(staff)` guard admits `staff` and a `super_admin` with a chosen branch, and nobody else. No guard, tab or screen takes "not an instructor" to mean staff (`12` section 2).
 
 For a Super Admin every tab header shows a branch chip with the branch name; tapping it returns to `MOB-ADMIN-OVERVIEW`. Tab bar height 64, labels 11, icons 22, active colour `colors.red`. The Android back button follows the stack; on a tab root it leaves the app.
 
@@ -303,9 +314,11 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **Motion** `M-list-stagger` first load; `M-sheet`.
 
 ### MOB-MONEY
-- **Purpose** Expenses and other income of the month. **Roles** staff, super_admin.
-- **Data** `EP-TXN-01` (`from`, `to` of the chosen month, `type`, `category_id`), `EP-TXN-05`.
-- **Layout** Month stepper → totals: Expenses, Other income → chips: All, Expenses, Income, Petrol → list. Row: category, note, date, amount, a clip icon when a bill is attached. Round "+" button → `MOB-TXN-FORM`.
+- **Purpose** Expenses and other income of the month, and the month's vehicle log (D-110). **Roles** staff, super_admin.
+- **Data** `EP-TXN-01` (`from`, `to` of the chosen month, `type`, `category_id`), `EP-TXN-05`. Vehicle log view: `EP-VEH-02` (`from`, `to` of the month).
+- **Layout** Month stepper → totals: Expenses, Other income → chips: All, Expenses, Income, Petrol, Vehicle log → list. Row: category, note, date, amount, a clip icon when a bill is attached. Round "+" button → `MOB-TXN-FORM`.
+- **Linked rows** (BR-VEH-07, BR-JOB-06) A row whose `link` is set shows a "Vehicle log" or "Paperwork" badge, and its sheet has no "Cancel entry": the line "Cancel it from the vehicle log" or "Cancel it from the paperwork job" stands in its place.
+- **Vehicle log view** (the chip "Vehicle log") The totals become Km run, Fuel, Other expenses, Total and Cost per km (`totals`). Under them two cards, "By vehicle" (`by_vehicle`) and "Driver expense" (`by_driver`), one line for each with km and total. Then the entries: vehicle, date, driver, "45,280 to 45,330 km", fuel and litres, other expenses, total. The round "+" button is hidden: only the in-charge adds an entry. Tap an entry: sheet with every field and "Cancel entry" (reason → `EP-VEH-04`; `ALREADY_VOIDED` shows its message). Empty: "No vehicle log entries this month".
 - **Actions** Tap a row: sheet with every field, the bill image (`EP-FILE-02`), and "Cancel entry" (reason → `EP-TXN-04`). Editing is web only.
 - **States** Empty: "No entries this month". Cancelled entries are hidden (the web list can show them).
 - **Motion** `M-count-up` on totals once per load.
@@ -313,7 +326,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 ### MOB-TXN-FORM
 - **Purpose** Enter an expense, a petrol bill or other income, with a photo. **Roles** staff, super_admin.
 - **Data** `EP-TXN-05` (active categories), `EP-TXN-08` (vehicles), `EP-FILE-01`, `EP-TXN-02`.
-- **Layout** Type: Expense · Other income → category chips (the Salary category is not offered, BR-TXN-03) → amount → date (default today) → method → note → bill photo: "Take photo" / "Choose photo". Petrol adds: vehicle number (known vehicles as chips, or type a new one), litres, odometer (optional), station (optional).
+- **Layout** Type: Expense · Other income → category chips (the Salary and Paperwork categories are not offered, BR-TXN-03) → amount → date (default today) → method → note → bill photo: "Take photo" / "Choose photo". Petrol adds: vehicle number (known vehicles as chips, or type a new one), litres, odometer (optional), station (optional).
 - **Actions**
 
 | Step | Endpoint | Feedback |
@@ -376,9 +389,49 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **States** No sender: "No WhatsApp number is linked for this branch." with "Connect with a code".
 - **Motion** `M-sheet`.
 
+### MOB-VEHICLE-LOG
+- **Purpose** The Vehicle In-charge's only screen: enter the day's log for a vehicle, and see own entries (BR-VEH-02 to 05, BR-VEH-08; D-109, D-110). **Roles** vehicle_incharge.
+- **Data** `EP-VEH-01` (active vehicles with `last_end_km`, `last_date`), `EP-VEH-02` (`from`, `to` of the chosen month; own entries only), `EP-VEH-03`. No other endpoint: no settings, no search, no alerts.
+- **Layout** Header "Vehicle log" with the branch name. Card "Today's entry": date chips "Today" · "Yesterday" → vehicle chips (label and number) → Start km (filled with the vehicle's `last_end_km`, hint "Last entry: 45,280 km on 19 Dec" or "No earlier entry") → End km → "Km run: 50" → switch "Fuel bought today": a Petrol or Diesel badge from the vehicle, amount, litres, method, station (optional) → "Add expense": rows of amount, what for, method, each with a remove button (at most 10) → note → "Total today" → "Save entry", 56 high, full width. Under it "My entries": month stepper → totals: Km run, Fuel, Other expenses, Total → list. Row: vehicle, date, "45,280 to 45,330 km", fuel and litres, other expenses, total; a cancelled entry is muted with "Cancelled" and the office's reason. No row has an action, and the line "To correct an entry, ask the office to cancel it. Then enter it again." stands above the list.
+- **Actions**
+
+| Step | Endpoint | Feedback |
+|---|---|---|
+| Vehicle chosen | — | Start km is filled from the list already loaded |
+| Save entry | `EP-VEH-03` (key) | Light vibration, "Entry saved"; the form clears and the entry heads the list |
+| Start km is not the last end km | `EP-VEH-03` again with `confirm: ["START_KM_MISMATCH"]` | Confirm sheet "The start km is not the last end km of this vehicle (45,280 km on 19 Dec). Save anyway?" |
+- **Validation** A vehicle is chosen; start and end km are whole numbers and the end is not below the start; with fuel, an amount above 0 and litres above 0 (sent as `litres_milli` = litres × 1000); each expense has an amount above 0 and says what it was for.
+- **States** No active vehicle: "No vehicles yet. Ask the office to add the vehicles in Settings." in place of the form. `VEHICLE_LOG_EXISTS`: "This vehicle already has an entry for that day. Ask the office to cancel it if it is wrong." A date other than today or yesterday cannot be chosen. No entries: "No entries this month". The keyboard never hides the field being typed.
+- **Motion** `M-success-check` on save; `M-list-stagger` on first load.
+
+### MOB-JOBS
+- **Purpose** The register of paperwork jobs (BR-JOB-08, D-108). **Roles** staff, super_admin.
+- **Data** `EP-JOB-01` (`status`, `q`), `EP-SET-01` (`paperwork_kinds`, for the kind labels).
+- **Layout** Header "Paperwork" → search (name, phone, vehicle number) → totals: Received, Balance → status chips: All, Received, Submitted at RTO, Finished, Delivered, Cancelled → list. Row: customer, phone, vehicle number, kind and date, "Paid ₹x of ₹y", balance, status badge. Round "+" button → `MOB-JOB` (add). Tap a row → `MOB-JOB` for that job.
+- **States** Empty: "No paperwork jobs yet". No active kind: the "+" button is disabled with "Add a kind of paperwork in Settings on the web app first."
+- **Motion** `M-list-stagger` on first load.
+
+### MOB-JOB
+- **Purpose** Add a paperwork job; for an existing job: its details, status, payments (BR-JOB-02 to 07, D-108). **Roles** staff, super_admin. One component, two routes (`paperwork/new`, `paperwork/[id]`).
+- **Data** Add: `EP-SET-01` (`paperwork_kinds`), `EP-JOB-02`. Existing: `EP-JOB-03`, `EP-JOB-04` (status only), `EP-JOB-05`, `EP-JOB-06`.
+- **Layout (add)** Customer name → phone → vehicle number (optional) → kind chips (active kinds) → agreed fee (filled with the kind's fee; it can be changed) → received on (default today) → note → "Payment now" (optional): amount and method → "Save job".
+- **Layout (existing)** Customer, phone (tap to call), vehicle number, kind, received on, note → status badge and the figures Agreed, Paid, Balance → the next step as one button ("Mark as submitted at RTO", "Mark as finished", "Mark as delivered"), with "More" for a later step → "Take payment" (hidden when the balance is 0 or the job is cancelled) → payments list (date, method, amount; a cancelled one struck through with its reason) → "Cancel job" (not shown once delivered). A cancelled job shows its reason and is read-only, except "Cancel payment".
+- **Actions**
+
+| Step | Endpoint | Feedback |
+|---|---|---|
+| Save job | `EP-JOB-02` (key) | "Job saved"; opens the job |
+| Mark as … | `EP-JOB-04` with `{ status }` | The badge moves; toast |
+| Take payment: sheet with amount (default the balance), method, date | `EP-JOB-05` (key) | "₹500 received. Balance ₹500." |
+| Tap a payment → "Cancel payment": reason sheet | `EP-JOB-06` | The payment is struck through; the figures update |
+| Cancel job: reason sheet "Its payments stay as they are. Cancel a payment only if the money is given back." | `EP-JOB-04` with `{ status: "cancelled", cancel_reason }` | Badge "Cancelled" |
+- **Validation** Name 2 to 80 characters; phone as BR-STU-03; a kind is chosen; agreed fee 0 or more; dates not after today; a payment above 0 and not above the balance (`AMOUNT_EXCEEDS_BALANCE`); a reason of at least 5 characters.
+- **States** `WRONG_STATUS`: "This job has moved on. Pull to refresh." `ALREADY_VOIDED`: "This payment is already cancelled." No receipt is offered and no WhatsApp message is sent (BR-JOB-07). Editing the details and the agreed fee is web only: "Open the web app to edit this job".
+- **Motion** `M-success-check` on a saved job and on a payment.
+
 ### MOB-MORE
 - **Purpose** Account and the less-used areas. **Roles** all.
-- **Layout** Profile (name, email, role, branch) → for staff and Super Admin: Staff and salary, Groups, Road Safety Class, Past students, WhatsApp → Super Admin only: Switch branch → "Reduce animations" switch → app version → Sign out.
+- **Layout** Profile (name, email, role, branch; the role reads "Owner", "Branch staff", "Instructor" or "Vehicle In-charge") → for staff and Super Admin only: Staff and salary, Groups, Road Safety Class, Past students, Paperwork, WhatsApp → Super Admin only: Switch branch → "Reduce animations" switch → app version → Sign out. An instructor and a Vehicle In-charge see the profile, the switch, the version and Sign out, and none of the links (D-109).
 - **Actions** Sign out: confirm sheet → `EP-AUTH-03` → `MOB-LOGIN`.
 - **Mock mode** A "Mock controls" group is added (`17`, section 4).
 
@@ -440,6 +493,7 @@ Values (durations, easings, distances) are owned by `08`. Android implements the
 | Aeroplane mode | Banner appears; no save is possible; nothing is sent later by itself |
 | Session | Expired token returns to `MOB-LOGIN` |
 | Isolation | A staff user of one branch sees only that branch after signing in; a request sent with the other branch's slug in `X-Branch` is refused (`BRANCH_FORBIDDEN`) |
+| Vehicle In-charge (D-109) | Signs in to the Vehicle log tab; the only tabs are Vehicle log and More; More holds no link to any other screen; a deep link to a staff or instructor route returns to the Vehicle log |
 
 Test cases are listed in `13`.
 

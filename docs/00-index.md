@@ -54,8 +54,8 @@ A fact is written in exactly one place. Other files refer to it by ID.
 
 | Prefix | Meaning | Example |
 |---|---|---|
-| `BR-<AREA>-NN` | Business rule. Areas: `STU`, `CLS`, `FEE`, `GRP`, `SAF`, `TXN`, `SAL`, `IMP`, `DSH`, `WA` | `BR-FEE-02` |
-| `EP-<AREA>-NN` | Endpoint. Areas: `AUTH`, `ADM`, `SET`, `DASH`, `STU`, `CLS`, `PAY`, `GRP`, `SAF`, `TXN`, `STF`, `REP`, `WA`, `FILE`, `AUD`, `GW` | `EP-PAY-02` |
+| `BR-<AREA>-NN` | Business rule. Areas: `STU`, `CLS`, `FEE`, `GRP`, `SAF`, `TXN`, `SAL`, `IMP`, `DSH`, `WA`, `VEH`, `JOB` | `BR-FEE-02` |
+| `EP-<AREA>-NN` | Endpoint. Areas: `AUTH`, `ADM`, `SET`, `DASH`, `STU`, `CLS`, `PAY`, `GRP`, `SAF`, `TXN`, `VEH`, `JOB`, `STF`, `REP`, `WA`, `FILE`, `AUD`, `GW` | `EP-PAY-02` |
 | `SCR-<NAME>` | Web screen | `SCR-STUDENT-PROFILE` |
 | `MOB-<NAME>` | Android screen | `MOB-CLASS-TAP` |
 | `CMP-<Name>` | UI component | `CMP-Button` |
@@ -79,6 +79,11 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Super Admin | The owner. Sees both branches, manages users, WhatsApp numbers, templates and limits |
 | Branch Staff (`staff`) | Office staff of one branch. Everything inside that branch, including money |
 | Instructor | Sees only students assigned to them, marks classes and updates their stage (D-092). When the Super Admin has switched it on for that instructor: records fees taken in cash or by UPI, adds extra classes, adds students (D-073, D-093, D-094). No other money screens |
+| Vehicle In-charge (`vehicle_incharge`) | The person who looks after the branch's vehicles. Belongs to one branch, is linked to a staff record, and sees only the vehicle log: no students, no fees, no other money (D-109) |
+| Vehicle log | One entry for each vehicle and day, made by the Vehicle In-charge: start km, end km, fuel bought and other expenses. Its money is rows of `transactions`, so it counts in expenses at once (D-110) |
+| Driver expense | The vehicle log's money added up for each driver, that is, for each in-charge who entered it |
+| Paperwork job | Vehicle paperwork the school does for a customer, who need not be a student: ownership change, RC work and the like. It has an agreed fee, payments, a balance and a status (D-108) |
+| Linked row | A row of `transactions` written by a vehicle log entry or as a payment of a paperwork job. It is cancelled only with its entry or through its job (`LINKED_ENTRY`) |
 | Learning + Licence (`learning_licence`) | The usual student: takes driving classes (25 classes of 4 hours by default) and the licence process together (D-090) |
 | Learning (`learning`) | Student who takes classes only, with no licence process through the school |
 | Licence Only (`licence_only`) | Student who uses the school only for the licence process |
@@ -94,7 +99,7 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Sender | One WhatsApp number linked to the gateway |
 | Gateway | Node service on a VPS that holds the WhatsApp link and sends messages |
 | Outbox | Table of messages waiting to be sent, one per branch database |
-| Void / cancel | Marking a payment or transaction as cancelled with a reason. The row stays |
+| Void / cancel | Marking a payment, a transaction or a vehicle log entry as cancelled with a reason. The row stays |
 | Business date | A calendar date in Indian Standard Time (UTC+5:30), written `YYYY-MM-DD` |
 | Paise | Money unit used in storage: 1 rupee = 100 paise, always an integer |
 | Mock API | A stand-in for the API that runs inside the app and answers with sample data (`17`). Used while the interface is built first, and afterwards in web component tests |

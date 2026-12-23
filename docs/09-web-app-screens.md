@@ -4,7 +4,7 @@ The web app in `apps/web`: every route, every screen, every button and the endpo
 
 Owned elsewhere and only referred to here: components `CMP-…` (`07`), motion patterns `M-…` (`08`), endpoints `EP-…` and error codes (`05`), rules `BR-…` (`04`, `06`), field names (`03`).
 
-Roles: `SA` = super_admin, `ST` = staff, `IN` = instructor.
+Roles: `SA` = super_admin, `ST` = staff, `IN` = instructor, `VI` = vehicle_incharge (the Vehicle In-charge, D-109).
 
 Breakpoints: phone below 768 px, tablet 768 to 1023 px, desktop 1024 px and up, wide 1280 px and up. Below 1024 px the sidebar is a drawer. Below 768 px there is a bottom navigation, dialogs are bottom sheets and tables become cards.
 
@@ -27,7 +27,7 @@ apps/web/src/
 └── styles/               tokens.css, globals.css, print.css
 ```
 
-Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `groups`, `safety`, `money`, `staff`, `whatsapp`, `reports`, `settings`, `audit`.
+Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `groups`, `safety`, `money`, `vehicle-log`, `jobs`, `staff`, `whatsapp`, `reports`, `settings`, `audit`.
 
 | Naming rule | Example |
 |---|---|
@@ -59,7 +59,7 @@ Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `group
 | Idempotency | For endpoints marked Idem in `05`, following the client rule of `05`, section 1: `lib/idempotency.ts` makes one UUID v4 when the dialog opens (or at the tap, for +1 class) and keeps it for the same body until a definite answer, also across closing and reopening the dialog (D-084). The key is reused only while there is no definite answer (network failure, time-out, 408, 5xx or 409 `IDEMPOTENCY_CONFLICT`). A 409 `IDEMPOTENCY_CONFLICT` and a 408 keep the key; a success or a 4xx other than 408 and `IDEMPOTENCY_CONFLICT` drops it. `409 IDEMPOTENCY_CONFLICT` waits 1 s and repeats with the same key, up to 3 times. A changed body always gets a new key (D-082). A key is kept for each unanswered body, so when the body changes and then changes back to an earlier one before any answer, the save reuses the key that body got first. |
 | Soft rules | On `409 CONFIRM_REQUIRED` show CMP-ConfirmDialog titled "Please confirm" with, for each code in `error.confirm`, the screen's own text for that code (the server's `message` when the screen gives none), and the buttons "Go back" and "Continue anyway". "Continue anyway" repeats the request with `confirm: [codes]` added |
 | Errors | Section 2.3 |
-| Permission in the UI | Menu items and buttons are shown from the role using `packages/shared/src/permissions.ts`. The server still decides |
+| Permission in the UI | Menu items and buttons are shown from the role using `packages/shared/src/permissions.ts`. The server still decides. There are four roles (D-109): no guard, menu or page takes "not an instructor" to mean staff. Each names the roles it serves, and a role it does not name gets nothing (`12` section 2) |
 | Leaving with unsaved changes | A dirty form asks "Discard changes?" before closing or navigating away |
 | Student marker | Wherever a student's name is shown in a list, card, header or search result, CMP-LPlate (its `licence` variant for a Licence Only student) stands beside it (`07`, section 4), whether or not the screen's Components line names it |
 | Row actions | The first two actions a screen lists for a row are visible; any others are in the row's overflow menu (`07`, CMP-DataTable) |
@@ -79,6 +79,8 @@ Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `group
 | Groups | `['b',slug,'groups','list',archived]`, `['b',slug,'groups','detail',id]` |
 | Road Safety | `['b',slug,'safety','list',filters]`, `['b',slug,'safety','detail',id]`, `['b',slug,'safety','candidates',params]` |
 | Money | `['b',slug,'transactions','list',filters]`, `['b',slug,'categories']`, `['b',slug,'vehicles']` |
+| Vehicle log | `['b',slug,'vehicle-log','list',filters]`, `['b',slug,'vehicle-log','vehicles']` |
+| Paperwork | `['b',slug,'jobs','list',filters]`, `['b',slug,'jobs','detail',id]` |
 | Staff | `['b',slug,'staff','list',filters]`, `['b',slug,'staff','detail',id]`, `['b',slug,'staff',id,'salary',year]`, `['b',slug,'salary',month]` |
 | Reports | `['b',slug,'reports',kind,params]` |
 | WhatsApp | `['b',slug,'wa','status']`, `['b',slug,'wa','templates']`, `['b',slug,'wa','outbox',filters]` |
@@ -105,6 +107,9 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | Any Road Safety change (EP-SAF-02, 04, 05, 06, 07, 08, 09) | `safety`, `students`, `wa` |
 | Transaction add, edit, cancel (EP-TXN-02, 03, 04) | `transactions`, `vehicles`, `dashboard`, `salary`, `staff` |
 | Category add, edit (EP-TXN-06, 07) | `categories` |
+| Vehicle log entry add, cancel (EP-VEH-03, 04) | `vehicle-log`, `transactions`, `vehicles`, `dashboard` |
+| Paperwork job add, edit, status (EP-JOB-02, 04) | `jobs`; with a first payment also `transactions`, `dashboard` |
+| Paperwork payment, cancel a payment (EP-JOB-05, 06) | `jobs`, `transactions`, `dashboard` |
 | Staff add, edit (EP-STF-02, 04) | `staff`, `salary` |
 | Payable, salary payment (EP-STF-06, 07) | `staff`, `salary`, `transactions`, `dashboard` |
 | Settings save (EP-SET-02) | `settings` |
@@ -134,16 +139,16 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 
 | Path | Screen | Roles | If not allowed |
 |---|---|---|---|
-| `/` | redirect | any | Signed in: `/admin` for SA, `/b/<own slug>` for ST and IN. Not signed in: the path in `pm.lastLogin`, else `/admin/login` |
+| `/` | redirect | any | Signed in: `/admin` for SA, `/b/<own slug>` for ST, IN and VI. Not signed in: the path in `pm.lastLogin`, else `/admin/login` |
 | `/admin/login` | SCR-LOGIN (admin variant) | public | Signed in: as `/` |
 | `/b/:slug/login` | SCR-LOGIN (branch variant) | public | Signed in: as `/`. Unknown slug: SCR-NOT-FOUND |
 | `/desktop-login` | SCR-LOGIN (desktop variant) | public | — |
-| `/admin` | SCR-ADMIN-OVERVIEW | SA | ST, IN → `/b/<own slug>` |
+| `/admin` | SCR-ADMIN-OVERVIEW | SA | ST, IN, VI → `/b/<own slug>` |
 | `/admin/branches` | SCR-ADMIN-BRANCHES | SA | same |
 | `/admin/users` | SCR-ADMIN-USERS | SA | same |
 | `/admin/whatsapp` | SCR-ADMIN-WA | SA | same |
 | `/admin/audit` | SCR-ADMIN-AUDIT | SA | same |
-| `/b/:slug` | SCR-DASH for SA and ST; SCR-DASH-INSTRUCTOR for IN | SA ST IN | — |
+| `/b/:slug` | SCR-DASH for SA and ST; SCR-DASH-INSTRUCTOR for IN; SCR-VEHICLE-LOG for VI (D-109) | SA ST IN VI | — |
 | `/b/:slug/my-students` | SCR-MY-STUDENTS | IN | SA, ST → `/b/:slug/students` |
 | `/b/:slug/students` | SCR-STUDENTS (SCR-STUDENT-FORM opens as a dialog with `?new=1` or `?edit=<id>`) | SA ST | IN → `/b/:slug/my-students` |
 | `/b/:slug/students/import` | SCR-BULK-IMPORT | SA ST | IN → `/b/:slug/my-students` |
@@ -156,7 +161,8 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | `/b/:slug/groups/:id` | SCR-GROUP-DETAIL | SA ST | same |
 | `/b/:slug/safety-classes` | SCR-SAFETY | SA ST | same |
 | `/b/:slug/safety-classes/:id` | SCR-SAFETY-DETAIL | SA ST | same |
-| `/b/:slug/money` (`?tab=expenses` `petrol` `income`) | SCR-MONEY (SCR-TXN-FORM opens as a dialog) | SA ST | same |
+| `/b/:slug/money` (`?tab=expenses` `petrol` `income` `vehicle-log`) | SCR-MONEY (SCR-TXN-FORM opens as a dialog) | SA ST | same |
+| `/b/:slug/paperwork` | SCR-JOBS (SCR-JOB-FORM opens as a dialog with `?new=1` or `?job=<id>`) | SA ST | same |
 | `/b/:slug/staff` | SCR-STAFF | SA ST | same |
 | `/b/:slug/staff/:id` | SCR-STAFF-DETAIL | SA ST | same |
 | `/b/:slug/whatsapp` | SCR-WA-LOG | SA ST | same |
@@ -170,8 +176,10 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 Guards, applied in this order by `guards.tsx`:
 
 1. `RequireSession`: no session → the login page of that area (`/b/:slug/login` or `/admin/login`) with `?next=`.
-2. `BranchGate` (routes under `/b/:slug`): an ST or IN user whose branch is not `:slug` → `/b/<own slug>`. A slug that is not in `['me'].branches` for an SA → SCR-NOT-FOUND.
+2. `BranchGate` (routes under `/b/:slug`): an ST, IN or VI user whose branch is not `:slug` → `/b/<own slug>`. A slug that is not in `['me'].branches` for an SA → SCR-NOT-FOUND.
 3. `RequireRole`: the redirect in the table.
+
+**Vehicle In-charge (D-109).** `/b/:slug` is the only signed-in route a VI may open, and it shows SCR-VEHICLE-LOG there, as an instructor gets SCR-DASH-INSTRUCTOR there. On every other route of the table, under `/b/:slug/…` and under `/admin`, a VI is sent to `/b/<own slug>`; the rows above do not repeat this. `RequireRole` lists the roles a route allows. It never lets a role in because it is "not an instructor".
 
 The developer pages `/dev/mock`, `/dev/components` and `/dev/motion` are not in this table. They are registered only in development and in mock mode, and are specified in `17`, section 3.
 
@@ -196,6 +204,7 @@ Inside a branch, SA and ST:
 | Money | Payments | `indian-rupee` | `/b/:slug/payments` | SA ST |
 | Money | Dues | `clock` | `/b/:slug/dues` | SA ST |
 | Money | Expenses and income | `wallet` | `/b/:slug/money` | SA ST |
+| Money | Paperwork | `clipboard-list` | `/b/:slug/paperwork` | SA ST |
 | Money | Staff and salary | `award` | `/b/:slug/staff` | SA ST |
 | WhatsApp | Messages | `message-circle` | `/b/:slug/whatsapp` | SA ST |
 | WhatsApp | Templates | `file-text` | `/b/:slug/whatsapp/templates` | SA ST |
@@ -206,6 +215,8 @@ Inside a branch, SA and ST:
 | (bottom) | Owner view | `arrow-left` | `/admin` | SA |
 
 Instructor: Home (`layout-dashboard`, `/b/:slug`) and My students (`car`, `/b/:slug/my-students`).
+
+Vehicle In-charge: one item, Vehicle log (`fuel`, `/b/:slug`). No "Add student" button, no other section (D-109).
 
 Owner area (`/admin/…`), SA only:
 
@@ -226,20 +237,21 @@ The item whose path starts the current URL is active. At the foot of the sidebar
 |---|---|
 | SA, ST in a branch | Home (`layout-dashboard`, `/b/:slug`) · Students (`users`, `/b/:slug/students`) · Payments (`indian-rupee`, `/b/:slug/payments`) · Money (`wallet`, `/b/:slug/money`) · More (`menu`, opens the sidebar drawer) |
 | IN | Home (`layout-dashboard`, `/b/:slug`) · My students (`car`, `/b/:slug/my-students`) · More (`menu`) |
+| VI | Vehicle log (`fuel`, `/b/:slug`) · More (`menu`, opens the sidebar drawer, which holds the profile menu and "Sign out") |
 | SA in the owner area | Overview (`layout-dashboard`, `/admin`) · Users (`user-check`, `/admin/users`) · WhatsApp (`smartphone`, `/admin/whatsapp`) · More (`menu`) |
 
 Bottom navigation labels are short forms of the sidebar's: "Home" for Dashboard, "Money" for Expenses and income.
 
 ### 4.3 Top bar (CMP-TopBar)
 
-Height 64 px (56 px on phones). From 768 px, left to right: menu button (768 to 1023 px); search trigger for CMP-CommandMenu; CMP-BranchSwitcher (SA only); alerts bell with a count (SA and ST); profile avatar. On phones: logo 32 px; the branch short name, or for SA the CMP-BranchSwitcher in its place; a search icon button; the alerts bell. On phones the profile menu opens from the user block at the foot of the sidebar drawer.
+Height 64 px (56 px on phones). From 768 px, left to right: menu button (768 to 1023 px); search trigger for CMP-CommandMenu (SA, ST and IN); CMP-BranchSwitcher (SA only); alerts bell with a count (SA and ST); profile avatar. On phones: logo 32 px; the branch short name, or for SA the CMP-BranchSwitcher in its place; a search icon button (SA, ST and IN); the alerts bell (SA and ST). For a VI the top bar holds the menu button, the logo, the branch short name and the profile avatar: no search, no alerts bell and no "Record payment" or other shortcut (D-109). On phones the profile menu opens from the user block at the foot of the sidebar drawer.
 
 | Part | Behaviour |
 |---|---|
 | CMP-BranchSwitcher | SA only. Lists `['me'].branches` and "Owner view". Choosing one clears the query cache and navigates to `/b/<slug>` or `/admin`. The current branch name is always visible in the control so the Super Admin knows which branch is open |
-| CMP-CommandMenu | Opens with Ctrl+K (Cmd+K on Mac), or the search trigger. Typing at least 2 characters calls EP-DASH-04 after 250 ms and shows up to 8 students (name, code, phone, type badge, "Past" badge, "Archived" badge; past students are found too, D-091). Enter opens `/b/:slug/students/<id>` for SA and ST, or the student drawer of SCR-MY-STUDENTS for IN. With an empty box, SA and ST see three shortcuts: "Add student", "Record payment", "Add expense". Not available in the owner area |
+| CMP-CommandMenu | Opens with Ctrl+K (Cmd+K on Mac), or the search trigger. Typing at least 2 characters calls EP-DASH-04 after 250 ms and shows up to 8 students (name, code, phone, type badge, "Past" badge, "Archived" badge; past students are found too, D-091). Enter opens `/b/:slug/students/<id>` for SA and ST, or the student drawer of SCR-MY-STUDENTS for IN. With an empty box, SA and ST see three shortcuts: "Add student", "Record payment", "Add expense". Not available in the owner area, and never for a VI: the menu is not mounted and Ctrl+K does nothing |
 | CMP-AlertsDrawer | SA and ST, inside a branch. Reads EP-DASH-03, refetched every 60 s and when the window regains focus. The bell shows the number of alerts with level `warning` or `danger`. Each row: level colour, `message`, `count`; clicking navigates to `link`. Empty text: "Nothing needs attention" |
-| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
+| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor", "Vehicle In-charge") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
 
 ## 5. Screens
 
@@ -286,8 +298,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 ### SCR-SHELL · wraps every signed-in route
 
 - **Purpose** Frame, navigation, branch context, alerts, search, session.
-- **Roles** SA ST IN.
-- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3.
+- **Roles** SA ST IN VI.
+- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3. For a VI the shell calls only EP-AUTH-04 and EP-AUTH-03: the alerts and the search are not asked for, because the server would answer `FORBIDDEN` (D-109).
 - **Desktop layout** CMP-Sidebar at the left, CMP-TopBar across the top of the content column, the page below with the padding of `07`, section 3 and a maximum content width of 1440 px.
 - **Phone layout** CMP-TopBar, the page with 16 px padding and bottom padding equal to the bottom navigation height plus 24 px, CMP-BottomNav fixed at the bottom. Toasts sit above the bottom navigation.
 - **Components** CMP-Sidebar, CMP-TopBar, CMP-BottomNav, CMP-BranchSwitcher, CMP-CommandMenu, CMP-AlertsDrawer, CMP-Avatar, CMP-Switch, CMP-Toast.
@@ -358,11 +370,11 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Purpose** Decide who can sign in, with which role, in which branch.
 - **Roles** SA.
-- **Data** EP-ADM-04 (filters `branch_id`, `role`, `active` in the URL); EP-ADM-01 for branch names; inside the dialog, EP-STF-01 with `instructors=1` sent with `X-Branch` set to the chosen branch.
-- **Desktop layout** Header with "Add user" (primary). CMP-FilterBar: branch, role, active. CMP-DataTable: Name (with CMP-Avatar), Gmail, Role CMP-Badge, Branch, Linked staff record (instructors), Last sign-in, Active (CMP-Switch), "Edit".
+- **Data** EP-ADM-04 (filters `branch_id`, `role`, `active` in the URL); EP-ADM-01 for branch names; inside the dialog, EP-STF-01 sent with `X-Branch` set to the chosen branch: with `instructors=1` for an instructor, and with `active=1` for a Vehicle In-charge.
+- **Desktop layout** Header with "Add user" (primary). CMP-FilterBar: branch, role, active. CMP-DataTable: Name (with CMP-Avatar), Gmail, Role CMP-Badge, Branch, Linked staff record (instructors and the Vehicle In-charge), Last sign-in, Active (CMP-Switch), "Edit".
 - **Phone layout** Cards: name, Gmail, role and branch badges, the switch, "Edit".
 - **Components** CMP-DataTable, CMP-FilterBar, CMP-Dialog, CMP-Input, CMP-SegmentedControl, CMP-Select, CMP-Switch, CMP-ConfirmDialog.
-- **Dialog fields** Gmail address; Name; Role (CMP-SegmentedControl: Owner, Branch staff, Instructor); Branch (hidden for Owner); Staff record (instructors only: the instructors of that branch that have no login, with the hint "The instructor must first be added under Staff and salary in that branch.").
+- **Dialog fields** Gmail address; Name; Role (CMP-SegmentedControl: Owner, Branch staff, Instructor, Vehicle In-charge; below 768 px a CMP-Select with the same four); Branch (hidden for Owner); Staff record (instructors: the instructors of that branch that have no login, with the hint "The instructor must first be added under Staff and salary in that branch."; Vehicle In-charge, D-109: the active staff of that branch that have no login, instructors or not, with the hint "The person must first be added under Staff and salary in that branch." and the line "A Vehicle In-charge sees only the vehicle log.").
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
@@ -379,7 +391,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Gmail address | Enter a Google email address. |
 | Name | Enter the person's name (2 to 80 characters). |
 | Branch | Choose a branch. |
-| Staff record | Choose the instructor's staff record. |
+| Staff record | Choose the instructor's staff record. · Vehicle In-charge: Choose the person's staff record. |
 | `EXISTS` | This Gmail address is already registered. |
 | `LAST_SUPER_ADMIN` | At least one owner account must stay active. |
 
@@ -572,7 +584,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | `needs_staff` | Needs adding by staff | The software cannot add {name}. Office staff will add {name} to {group}. |
 | `in_group` | In the group | {name} is already in {group}. |
 
-- **Skipped students in the two date dialogs** (BR-STU-20, D-105). A student with no application number is not given a learner's test date or a test date; the others are saved. The toast's second line is "{n} skipped", and it names the reason when some were skipped with `no_app_no`: "{n} skipped: {k} with no application number. Add the number with Edit on the student's profile." When the dialog was opened for one student (the profile) and that student is skipped with `no_app_no`, nothing was saved and the toast is an error: "Add the application number first. Use Edit." Clearing a date skips nobody for this reason.
+- **Skipped students in the two date dialogs** (BR-STU-20, D-105). A student with no application number is not given a learner's test date or a test date; the others are saved. The skipped text follows the saved text in the same toast message (CMP-Toast takes one message): "{n} skipped", and it names the reason when some were skipped with `no_app_no`: "{n} skipped: {k} with no application number. Add the number with Edit on the student's profile." When the dialog was opened for one student (the profile) and that student is skipped with `no_app_no`, nothing was saved and the toast is an error: "Add the application number first. Use Edit." Clearing a date skips nobody for this reason.
 - **States** Loading: skeleton rows. Empty with no filter: CMP-EmptyState "No students yet. Add your first student or import a list." with "Add student" and "Import". Empty with filters: "No students match these filters." with "Clear filters".
 - **Validation messages** "Choose the date the students passed (not after today)." · "Choose a test date, or tick Clear the test date." · "Choose a learner's test date, or tick Clear the learner's test date." · "Choose a group."
 - **Motion** M-list-stagger on the first page, M-row-highlight on rows changed by a bulk action, M-sheet for the filter sheet, M-dialog.
@@ -973,15 +985,17 @@ Chip tones are those of `07`, section 8.
 
 ### SCR-MONEY · `/b/:slug/money?tab=`
 
-- **Purpose** Expenses, petrol and other income for a month (BR-TXN-01 to 07).
+- **Purpose** Expenses, petrol and other income for a month (BR-TXN-01 to 07), and the month's vehicle log (BR-VEH-06 to 08, D-110).
 - **Roles** SA ST.
-- **Data** EP-TXN-01 with `from` and `to` of the chosen month and the tab's filter; EP-TXN-05; EP-TXN-08 on the Petrol tab.
+- **Data** EP-TXN-01 with `from` and `to` of the chosen month and the tab's filter; EP-TXN-05; EP-TXN-08 on the Petrol tab. On the Vehicle log tab: EP-VEH-02 with `from` and `to` of the month and the tab's filters, and EP-SET-01 (`vehicles`) for the vehicle filter.
 - **Desktop layout** Header: "Expenses and income", month field (default this month), "Categories" (secondary), "Add entry" (primary; its label follows the tab: "Add expense", "Add petrol bill", "Add income"). CMP-Tabs:
   - **Expenses** (`type=expense`): a strip with "Expenses {expense_paise}" and "Entries {count}"; CMP-FilterBar: search, category, CMP-Checkbox "Show cancelled" (`voided=all`). CMP-DataTable: Date, Category, Note, Method, Amount, Bill (a paperclip that opens the file), Entered by, actions "Edit" and "Cancel". Salary rows carry a "Salary" badge with the staff name and month, and their "Edit" opens the staff page.
   - **Petrol** (`type=expense` and `category_id` = the category whose `system_key` is `petrol`): filter by vehicle (`vehicle_no`). Extra columns: Vehicle, Litres, Price per litre (amount ÷ litres), Odometer, Station.
   - **Other income** (`type=income`): strip "Other income {income_paise}"; same table without the petrol columns.
+  - **Vehicle log** (`?tab=vehicle-log`, D-110): what the Vehicle In-charge entered. The header's "Add entry" button is not shown on this tab: only the in-charge adds an entry (EP-VEH-03). A strip from `totals`: "Km run {km}", "Fuel {fuel_paise} · {litres} L", "Other expenses {other_paise}", "Total {total_paise}", "Cost per km {cost_per_km_paise}" (a dash when it is empty). CMP-FilterBar: vehicle (`vehicle_no`, from `settings.vehicles`, switched-off ones included), driver (`driver_staff_id`, from `by_driver`), CMP-Checkbox "Show cancelled" (`voided=all`). Two CMP-Card side by side (one under the other below 1024 px): "By vehicle" from `by_vehicle` and "Driver expense" from `by_driver`, each a small table with Entries, Km, Fuel, Other, Total and, by vehicle, Cost per km. Then CMP-DataTable of the entries: Date, Vehicle (label and number), Driver, Start km, End km, Km, Fuel (amount, litres and a "Petrol" or "Diesel" badge), Other expenses (the sum; the notes in the row's detail), Total, Note, action "Cancel". A cancelled entry is muted with a "Cancelled" badge and its reason.
+  - **Linked rows** (BR-VEH-07, BR-JOB-06). On the Expenses, Petrol and Other income tabs a row whose `link` is set shows a CMP-Badge in place of "Edit" and "Cancel": "Vehicle log" (`link.kind` = `vehicle_log`; pressing it opens the Vehicle log tab) or "Paperwork" (`link.kind` = `job`; pressing it opens `/b/:slug/paperwork?job=<link.id>`). The row is counted in the strip like any other.
 - **Phone layout** Tabs scroll in their own bar. Entries are cards: amount large, category, date, note, bill icon, and the two actions.
-- **Category manager (CMP-Drawer)** Two lists, Expense and Income. Each row: name (edit in place), CMP-Switch active, up and down buttons for the order. System categories (Salary, Petrol) show a lock and no controls. "Add category": name and type.
+- **Category manager (CMP-Drawer)** Two lists, Expense and Income. Each row: name (edit in place), CMP-Switch active, up and down buttons for the order. System categories (Salary, Petrol, Vehicle maintenance, Paperwork; `system_key` is set) show a lock and no controls. "Add category": name and type.
 - **Components** CMP-Tabs, CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-Drawer, CMP-Switch, CMP-Input, CMP-Select, CMP-Dialog, CMP-Textarea, CMP-Checkbox, CMP-Button, CMP-LoadMore, CMP-EmptyState.
 - **Actions**
 
@@ -991,10 +1005,12 @@ Chip tones are those of `07`, section 8.
 | Add expense / Add petrol bill / Add income, Edit | primary, ghost | Open SCR-TXN-FORM (button label follows the tab, D-077) | EP-TXN-02, EP-TXN-03 | See SCR-TXN-FORM | — |
 | Bill icon | CMP-IconButton | Opens the file in a new tab | EP-FILE-02 | — | Toast "Could not open the file." |
 | Cancel → Cancel entry | danger-outline | Dialog "Cancel this entry of {amount}? It stays in the list as cancelled and leaves all totals." with Reason; sends `{ reason }` | EP-TXN-04 | Amount struck through, or the row hidden; toast "Entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
+| Vehicle log: month, filters | — | Reload | EP-VEH-02 | Strip, the two cards and the list update | "Could not load the vehicle log." with "Try again" |
+| Vehicle log: Cancel → Cancel entry | danger-outline | Dialog "Cancel the entry of {vehicle} for {date}? Its fuel and other expenses ({total}) are cancelled with it and leave all totals." with Reason; sends `{ reason }` | EP-VEH-04 | The row is muted, or hidden; totals and the month's expenses fall; toast "Vehicle log entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
 | Add category → Add | primary | Sends `{ name, type }` | EP-TXN-06 | Row appears | `EXISTS` "A category with this name already exists." |
 | Category name, switch, order | — | Sends `{ name }`, `{ active }` or `{ sort_order }` | EP-TXN-07 | Saved in place | Control returns; toast |
 
-- **States** Loading: skeleton rows. Empty: Expenses "No expenses this month." with "Add expense"; Petrol "No petrol bills this month." with "Add petrol bill"; Other income "No other income this month." with "Add income".
+- **States** Loading: skeleton rows. Empty: Expenses "No expenses this month." with "Add expense"; Petrol "No petrol bills this month." with "Add petrol bill"; Other income "No other income this month." with "Add income"; Vehicle log "No vehicle log entries this month." with no button. `LINKED_ENTRY` (a linked row reached in another way): toast "This entry belongs to the vehicle log or to a paperwork job. Change it there."
 - **Validation messages** Reason: "Give a reason of at least 5 characters." · Category name: "Enter a name (2 to 40 characters)."
 - **Motion** M-tab-underline, M-list-stagger, M-row-highlight, M-drawer, M-dialog.
 
@@ -1003,7 +1019,7 @@ Chip tones are those of `07`, section 8.
 - **Purpose** Add or edit one expense, petrol bill or income entry.
 - **Roles** SA ST.
 - **Data** EP-TXN-05 (active categories of the type); EP-TXN-08 (petrol).
-- **Desktop layout** CMP-Dialog 640 px, titled by the tab. Category\* (active categories of the type, without Salary; fixed to Petrol on the Petrol tab); Amount\*; Date\* (default today, not after today); Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other); Note; Bill photo (a file field; a thumbnail and "Remove" after upload). When the category is Petrol, four more fields: Vehicle number\* (a box that suggests the vehicles of EP-TXN-08 and accepts a new one; typed text is upper-cased and spaces removed), Litres\* (up to 3 decimals), Odometer in km (with the hint "Last reading: 45,210 km on 12 Dec" for the chosen vehicle), Station. Footer: "Cancel", "Save".
+- **Desktop layout** CMP-Dialog 640 px, titled by the tab. Category\* (active categories of the type, without Salary and without Paperwork, whose money is entered on the job: BR-TXN-03; fixed to Petrol on the Petrol tab); Amount\*; Date\* (default today, not after today); Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other); Note; Bill photo (a file field; a thumbnail and "Remove" after upload). When the category is Petrol, four more fields: Vehicle number\* (a box that suggests the vehicles of EP-TXN-08 and accepts a new one; typed text is upper-cased and spaces removed), Litres\* (up to 3 decimals), Odometer in km (with the hint "Last reading: 45,210 km on 12 Dec" for the chosen vehicle), Station. Footer: "Cancel", "Save".
 - **Phone layout** Bottom sheet. The bill field opens the camera (`capture="environment"`) or the gallery.
 - **Bill upload** On choosing a file: images are reduced to at most 1600 px on the long side at JPEG quality 80, then uploaded at once with `purpose: "bill"`; the returned `key` is kept in the form as `bill_key`. "Save" waits for a running upload.
 - **Components** CMP-Dialog, CMP-Select, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-Input, CMP-Dropzone, CMP-Button, CMP-ConfirmDialog.
@@ -1029,6 +1045,98 @@ Chip tones are those of `07`, section 8.
 | Odometer | Enter a whole number of kilometres. |
 | `FILE_TOO_LARGE` | The file is larger than 5 MB. |
 | `FILE_TYPE` | Use a photo (JPG, PNG, WebP) or a PDF. |
+
+- **Motion** M-dialog (M-sheet on phones), M-press, M-success-check.
+
+### SCR-VEHICLE-LOG · `/b/:slug` (VI)
+
+- **Purpose** The Vehicle In-charge's only screen: enter the day's log for a vehicle and see own entries (BR-VEH-02 to 05, BR-VEH-08; D-109, D-110).
+- **Roles** VI.
+- **Data** EP-VEH-01 (the active vehicles with `last_end_km` and `last_date`); EP-VEH-02 with `from` and `to` of the chosen month (own entries only, by the server). No other endpoint: no settings, no search, no alerts.
+- **Desktop layout** Two columns from 1024 px: the form 5 columns, the list 7.
+  - **Today's entry** (CMP-Card). Date\* as CMP-SegmentedControl "Today" / "Yesterday" with the date written beside it; Vehicle\* (CMP-Select of the vehicles of EP-VEH-01, label and number); Start km\* (filled with the vehicle's `last_end_km` when a vehicle is chosen, with the hint "Last entry: 45,280 km on 19 Dec", or "No earlier entry" when there is none; it can be changed); End km\*; under the two a line "Km run: {end − start}". **Fuel** (a CMP-Switch "Fuel bought today"; when on): a "Petrol" or "Diesel" badge from the vehicle (not editable), Amount\*, Litres\* (up to 3 decimals), Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other), Station. **Other expenses**: "Add expense" adds a row of Amount\*, What for\* and Method\*; a row has "Remove"; at most 10 rows. Note. A line "Total today: {fuel + other}". Footer: "Save entry" (primary).
+  - **My entries** (CMP-Card): month field (default this month); a strip from `totals`: "Km run", "Fuel", "Other expenses", "Total". CMP-DataTable: Date, Vehicle, Start km, End km, Km, Fuel (amount and litres), Other expenses, Total. A cancelled entry is muted with a "Cancelled" badge and the office's reason. No row action: the in-charge cannot edit or cancel an entry, and the card says "To correct an entry, ask the office to cancel it. Then enter it again."
+- **Phone layout** One column: the form first, the list under it. The entries are cards (`07`, section 7). "Save entry" is full width and stays above the bottom navigation.
+- **Components** CMP-Card, CMP-SegmentedControl, CMP-Select, CMP-Input, CMP-MoneyField, CMP-Switch, CMP-Textarea, CMP-Badge, CMP-DataTable, CMP-DateField, CMP-Button, CMP-ConfirmDialog, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Choosing a vehicle | — | Fills Start km from `last_end_km` of the list already loaded | — | — | — |
+| Save entry | primary | Sends `{ log_date, vehicle_no, start_km, end_km, fuel?, other_expenses, note }`; litres as `litres_milli` (litres × 1000, rounded). One key for the same body, kept until a definite answer (D-084) | EP-VEH-03 | The form clears, with Start km of that vehicle now its new end km; the entry heads the list; toast "Entry saved. {km} km, {total}." | `START_KM_MISMATCH` → confirm "The start km is not the last end km of this vehicle ({last_end_km} km on {last_date}). Save anyway?"; other texts below |
+| Month | — | Reload the list | EP-VEH-02 | List and strip update | "Could not load your entries." with "Try again" |
+
+- **States** Loading: card skeletons. No active vehicle: the form is replaced by CMP-EmptyState "No vehicles yet. Ask the office to add the vehicles in Settings." No entries in the month: "No entries this month." Typing any other address of the app returns here (section 3).
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| Vehicle | Choose a vehicle. |
+| Start km, End km | Enter a whole number of kilometres. |
+| End km below start km | The end km cannot be less than the start km. |
+| Fuel amount, expense amount | Enter an amount above ₹0. |
+| Litres | Enter the litres (more than 0). |
+| What for | Say what the expense was for. |
+| Method | Choose how it was paid. |
+| `VEHICLE_LOG_EXISTS` | This vehicle already has an entry for that day. Ask the office to cancel it if it is wrong. |
+| `VALIDATION` on the date | An entry can be made for today or yesterday only. |
+
+- **Motion** M-list-stagger on the first page of the list, M-row-highlight on the new entry, M-press, M-success-check.
+
+### SCR-JOBS · `/b/:slug/paperwork`
+
+- **Purpose** The register of paperwork jobs: vehicle paperwork done for customers, who need not be students (BR-JOB-01 to 08, D-108).
+- **Roles** SA ST.
+- **Data** EP-JOB-01 with the filters in the URL; EP-SET-01 (`paperwork_kinds`) for the kind labels and the filter.
+- **Desktop layout** Header: "Paperwork", the number loaded, "Add job" (primary, opens SCR-JOB-FORM with `?new=1`). A strip from `totals`: "Agreed {agreed_paise}", "Received {paid_paise}", "Balance {balance_paise}", "Jobs {count}". CMP-FilterBar: search (`q`: name, phone, vehicle number); Status as CMP-SegmentedControl All / Received / Submitted at RTO / Finished / Delivered / Cancelled (`status`; below 1280 px a CMP-Select); Kind (`kind`); date range on the date received (`from`, `to`). CMP-DataTable: Received on, Customer (name, phone under it), Vehicle, Kind (its label), Agreed fee, Paid, Balance (red when above 0), Status CMP-Badge (`07`, section 8), actions "Open" and "Take payment" (hidden when the balance is 0 or the job is cancelled). A row opens SCR-JOB-FORM with `?job=<id>`.
+- **Phone layout** The strip scrolls sideways. Jobs are cards (`07`, section 7): customer, phone and vehicle, kind and date, "Paid ₹x of ₹y", the balance and the status badge, "Take payment".
+- **Components** CMP-FilterBar, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-DataTable, CMP-Badge, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Filters, search | — | Reload | EP-JOB-01 | List and strip update | "Could not load the jobs." with "Try again" |
+| Add job, Open, Take payment | primary, ghost | Open SCR-JOB-FORM (new, the job, or the job with the payment dialog open) | — | See SCR-JOB-FORM | — |
+
+- **States** Loading: skeleton rows. Empty: "No paperwork jobs yet." with "Add job". Empty with filters: "No jobs match these filters." with "Clear filters". No active kind in settings: "Add job" is disabled with the hint "Add a kind of paperwork in Settings first."
+- **Validation messages** "The end date must be on or after the start date."
+- **Motion** M-list-stagger on the first page, M-row-highlight on a changed row.
+
+### SCR-JOB-FORM · dialog on `/b/:slug/paperwork` (`?new=1`, `?job=<id>`)
+
+- **Purpose** Add a paperwork job, and for an existing job: see it, edit it, change its status, take a payment, cancel a payment, cancel the job (BR-JOB-02 to 07).
+- **Roles** SA ST.
+- **Data** EP-SET-01 (`paperwork_kinds`). Existing job: EP-JOB-03.
+- **Desktop layout** CMP-Dialog 640 px.
+  - **New job** ("Add job"): Customer name\*; Phone\*; Vehicle number (typed text is upper-cased and spaces removed); Kind\* (CMP-Select of the active kinds); Agreed fee\* (filled with the kind's fee when a kind is chosen; it can be changed); Received on\* (default today, not after today); Note; "Payment now" (optional): Amount and Method (CMP-SegmentedControl Cash / UPI / Bank / Other), with the line "Balance after this: {agreed fee − amount}". Footer: "Cancel", "Save job".
+  - **Existing job** (title: the customer's name): a head with the status CMP-Badge and three figures "Agreed", "Paid", "Balance". The fields of the new-job form, filled, with "Save changes" (shown when something changed; a kind that was switched off stays shown for this job). **Status**: the four steps Received → Submitted at RTO → Finished → Delivered drawn as a row, the current one marked; a button for the next step ("Mark as submitted at RTO", "Mark as finished", "Mark as delivered") and an overflow with the later steps; "Cancel job" (danger-outline), not shown once the job is delivered. **Payments**: a list of the job's payments, newest first (date, method, amount, entered by; a cancelled one struck through with its reason), each with "Cancel payment"; "Take payment" (primary) opens a small dialog with Amount\* (default the balance), Method\*, Date\* (default today, not after today) and Note. A cancelled job shows its reason, is read-only, and keeps "Cancel payment" on its payments: the money is cancelled only when it is given back (BR-JOB-06).
+- **Phone layout** Bottom sheet, one column; the status steps are a vertical list.
+- **Components** CMP-Dialog, CMP-Input, CMP-Select, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-Badge, CMP-Button, CMP-ConfirmDialog.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| Save job (new) | primary | Sends `{ customer_name, phone, vehicle_no, kind, agreed_fee_paise, received_on, note }` and `payment` when an amount is typed. One key for the same body (D-084) | EP-JOB-02 | Close; the job heads the list; toast "Job saved." or "Job saved. ₹{amount} received." | Texts below |
+| Save changes | primary | Sends the changed fields | EP-JOB-04 | Toast "Saved." | `FEE_BELOW_PAID` "The agreed fee cannot be less than the ₹{paid} already paid."; `WRONG_STATUS` "A cancelled job cannot be changed." |
+| Mark as … (a later step) | secondary | Sends `{ status }` | EP-JOB-04 | The badge and the steps move; toast "Marked as {label}." | `WRONG_STATUS` "This job has moved on. Reload and try again." |
+| Cancel job → Cancel job | danger-outline | Dialog "Cancel this job? Its payments stay as they are. Cancel a payment only if the money is given back." with Reason; sends `{ status: "cancelled", cancel_reason }` | EP-JOB-04 | Badge "Cancelled"; toast "Job cancelled." | `WRONG_STATUS` "A delivered job cannot be cancelled." |
+| Take payment → Save | primary | Sends `{ amount_paise, method, txn_date, note }`. One key for the same body (D-084) | EP-JOB-05 | The payment heads the list; Paid and Balance update; toast "₹{amount} received. Balance ₹{balance}." | `AMOUNT_EXCEEDS_BALANCE` "The amount is more than the balance of ₹{balance}."; `WRONG_STATUS` "A cancelled job takes no payment." |
+| Cancel payment → Cancel payment | danger-outline | Dialog "Cancel this payment of {amount}? It stays in the list as cancelled and leaves the totals." with Reason; sends `{ reason }` | EP-JOB-06 | The payment is struck through; Paid and Balance update; toast "Payment cancelled." | `ALREADY_VOIDED` "This payment is already cancelled." |
+
+- **States** Loading (existing job): dialog skeleton. `NOT_FOUND`: toast "This record no longer exists." and the dialog closes. No receipt is offered and no WhatsApp message is sent for a job (BR-JOB-07).
+- **Validation messages**
+
+| Field | Text |
+|---|---|
+| Customer name | Enter the customer's name (2 to 80 characters). |
+| Phone | Enter a 10-digit mobile number. |
+| Vehicle number | Enter the vehicle number (4 to 12 letters and digits), or leave it empty. |
+| Kind | Choose the kind of work. |
+| Agreed fee | Enter 0 or more. |
+| Received on, payment date | The date cannot be after today. |
+| Amount | Enter an amount above ₹0. |
+| Method | Choose how it was paid. |
+| Reason | Give a reason of at least 5 characters. |
 
 - **Motion** M-dialog (M-sheet on phones), M-press, M-success-check.
 
@@ -1247,16 +1355,18 @@ Chip tones are those of `07`, section 8.
 
 ### SCR-SETTINGS · `/b/:slug/settings`
 
-- **Purpose** Branch details, class defaults, licence classes with their default fees and extra class fee, and the branch's UPI QR picture.
+- **Purpose** Branch details, class defaults, licence classes with their default fees and extra class fee, the branch's UPI QR picture, the branch's vehicles (D-110) and the kinds of paperwork with their fees (D-108).
 - **Roles** SA ST.
 - **Data** EP-SET-01. Each card saves its own key with EP-SET-02. The QR picture: EP-SET-03.
-- **Desktop layout** Four CMP-Card, each with its own "Save" (the QR card saves as soon as a picture is uploaded or removed).
+- **Desktop layout** Six CMP-Card, each with its own "Save" (the QR card saves as soon as a picture is uploaded or removed).
   1. **Branch details** (`profile`): Name, Short name (used in WhatsApp group names), Address, Phone (shown in messages as `{branch_phone}`).
   2. **Classes for new students who take classes** (`class_defaults`): Number of classes, Hours per class, and the note "Applies to students enrolled from now on. Existing students keep their own total."
   3. **Licence classes and default fees** (`licence_classes`): a table with Code (fixed once saved), Label, Learning + Licence fee, Learning fee, Licence Only fee ("0 means this type is not offered for this class", D-090), Extra class fee ("for one extra class of a student who takes classes", D-073), CMP-Switch Active; the three fees are the standard fees of BR-STU-05; "Add class" adds a row. Rows are never deleted, only switched off.
   4. **UPI QR code** (`payment_qr`, D-073): the picture, 240 px wide, or the text "No QR code yet. Upload your UPI QR picture to show it when a fee is paid by UPI."; buttons "Upload" ("Replace" when one is set) and "Remove" (danger-outline, only when one is set).
+  5. **Vehicles** (`vehicles`, D-110): a table with Number (fixed once saved; typed text is upper-cased and spaces removed), Name, Fuel (CMP-Select Petrol / Diesel), CMP-Switch Active; "Add vehicle" adds a row. Rows are never deleted, only switched off. The note "These are the vehicles the Vehicle In-charge can choose in the vehicle log." Empty at first: "No vehicles yet."
+  6. **Paperwork kinds and fees** (`paperwork_kinds`, D-108): a table with Code (fixed once saved), Label, Standard fee, CMP-Switch Active; "Add kind" adds a row. Rows are never deleted, only switched off. Both tables are the licence-classes editor of card 3 with other columns.
   For SA a line at the bottom links to "WhatsApp automation settings".
-- **Phone layout** One column; the licence class table becomes one card per class.
+- **Phone layout** One column; the licence class table becomes one card per class, and so do the vehicles and the paperwork kinds.
 - **Components** CMP-Card, CMP-Input, CMP-Textarea, CMP-MoneyField, CMP-Switch, CMP-DataTable, CMP-Button.
 - **Actions**
 
@@ -1280,6 +1390,10 @@ Chip tones are those of `07`, section 8.
 | Label | Enter a label (2 to 40 characters). |
 | Fees | Enter 0 or more. |
 | Licence classes | Keep at least one class active. |
+| Vehicle number | Use 4 to 12 letters and digits. Each number once. |
+| Vehicle name, kind label | Enter a name (2 to 40 characters). |
+| Kind code | Use 2 to 12 capital letters, digits or underscores. Each code once. |
+| Standard fee | Enter 0 or more. |
 
 - **Motion** M-list-stagger for the cards.
 
@@ -1333,14 +1447,14 @@ Chip tones are those of `07`, section 8.
 
 ## 6. Cross-check: endpoints and the screens that call them
 
-Every endpoint of `05` sections 4, 5 and 7 to 17 (109 endpoints; the two gateway endpoints of section 6 are not called by the web app). A screen may call only the endpoints listed against it here.
+Every endpoint of `05` sections 4, 5 and 7 to 17 (125 endpoints; the two gateway endpoints of section 6 are not called by the web app). A screen may call only the endpoints listed against it here.
 
 | Endpoint | Screens |
 |---|---|
 | EP-AUTH-01 | SCR-LOGIN |
 | EP-AUTH-02 | SCR-LOGIN (pasted code in the `.exe`; otherwise opened by the shell, `11`) |
 | EP-AUTH-03 | SCR-SHELL |
-| EP-AUTH-04 | SCR-SHELL, SCR-MY-STUDENTS |
+| EP-AUTH-04 | SCR-SHELL, SCR-MY-STUDENTS, SCR-VEHICLE-LOG (through the shell) |
 | EP-AUTH-05 | SCR-LOGIN |
 | EP-AUTH-06 | SCR-ERROR |
 | EP-ADM-01 | SCR-ADMIN-BRANCHES, SCR-ADMIN-USERS, SCR-ADMIN-WA |
@@ -1359,7 +1473,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (109 endpoints; the two gateway
 | EP-ADM-15 | SCR-ADMIN-WA |
 | EP-ADM-16 | SCR-ADMIN-WA, SCR-ADMIN-OVERVIEW |
 | EP-ADM-17 | SCR-ADMIN-WA |
-| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS, SCR-STUDENT-PROFILE, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
+| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS, SCR-STUDENT-PROFILE, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-MONEY, SCR-JOBS, SCR-JOB-FORM |
 | EP-SET-02 | SCR-SETTINGS, SCR-WA-SETTINGS |
 | EP-SET-03 | SCR-SETTINGS, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
 | EP-DASH-01 | SCR-DASH |
@@ -1382,6 +1496,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (109 endpoints; the two gateway
 | EP-STU-17 | SCR-STUDENT-PROFILE |
 | EP-STU-18 | SCR-MY-STUDENTS |
 | EP-STU-19 | SCR-MY-STUDENTS |
+| EP-STU-20 | SCR-STUDENTS, SCR-STUDENT-PROFILE, SCR-MY-STUDENTS |
 | EP-STU-21 | SCR-STUDENTS, SCR-STUDENT-PROFILE |
 | EP-CLS-01 | SCR-STUDENT-PROFILE, SCR-MY-STUDENTS |
 | EP-CLS-02 | SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-STUDENT-PROFILE |
@@ -1407,6 +1522,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (109 endpoints; the two gateway
 | EP-GRP-07 | SCR-GROUPS |
 | EP-GRP-08 | SCR-GROUP-DETAIL |
 | EP-GRP-09 | SCR-GROUP-DETAIL |
+| EP-GRP-10 | SCR-GROUP-DETAIL |
 | EP-SAF-01 | SCR-SAFETY |
 | EP-SAF-02 | SCR-SAFETY |
 | EP-SAF-03 | SCR-SAFETY-DETAIL |
@@ -1425,6 +1541,16 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (109 endpoints; the two gateway
 | EP-TXN-06 | SCR-MONEY |
 | EP-TXN-07 | SCR-MONEY |
 | EP-TXN-08 | SCR-MONEY, SCR-TXN-FORM, SCR-REPORTS |
+| EP-VEH-01 | SCR-VEHICLE-LOG |
+| EP-VEH-02 | SCR-VEHICLE-LOG, SCR-MONEY |
+| EP-VEH-03 | SCR-VEHICLE-LOG |
+| EP-VEH-04 | SCR-MONEY |
+| EP-JOB-01 | SCR-JOBS |
+| EP-JOB-02 | SCR-JOB-FORM |
+| EP-JOB-03 | SCR-JOB-FORM |
+| EP-JOB-04 | SCR-JOB-FORM |
+| EP-JOB-05 | SCR-JOB-FORM |
+| EP-JOB-06 | SCR-JOB-FORM |
 | EP-STF-01 | SCR-STAFF, SCR-STUDENTS, SCR-STUDENT-FORM, SCR-STUDENT-PROFILE, SCR-ADMIN-USERS, SCR-REPORTS, SCR-PAYMENTS |
 | EP-STF-02 | SCR-STAFF |
 | EP-STF-03 | SCR-STAFF-DETAIL |
@@ -1461,7 +1587,9 @@ Limits and formats that the forms on these screens enforce are owned by the core
 |---|---|
 | Branch slug format | `03`, section 2 (`branches.slug`) |
 | Lengths of names and labels (sender label, category name, licence class label, Road Safety Class name, `profile.short_name`) | `12`, section 7 |
-| Licence class code format; `profile.phone` format; ranges of `class_defaults` and `fee_reminder` | `03`, section 3.1 |
+| Licence class code format; `profile.phone` format; ranges of `class_defaults` and `fee_reminder`; vehicle number format; paperwork kind code format | `03`, section 3.1 |
+| The allowed moves of a paperwork job's status | `04`, BR-JOB-05 |
+| The days an entry of the vehicle log may be made for | `04`, BR-VEH-02 |
 | Group name pattern must contain `{gender}` | `04`, BR-GRP-10 |
 | Reasons in `Queued.skipped[].reason` | `05`, section 3 (`SkipReason`) |
 | Default template texts for "Reset to default" | `packages/shared/src/template-defaults.ts`; drafts in `06`, section 6 |

@@ -16,6 +16,7 @@ Pulikkal Motor Driving School (since 2011) runs two branches. Today student reco
 | Super Admin (`super_admin`) | Owner | Web, `.exe`, Android | Everything in both branches; users; WhatsApp numbers, templates, limits |
 | Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money, discounts (D-095) and linking the branch's WhatsApp number (D-097) |
 | Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; update a student's stage (D-092). When the owner has switched each one on for that instructor (D-093): record a fee taken in cash or by UPI, add extra classes at the set fee, add a student (D-073, D-094). No other money, no other students, no past students |
+| Vehicle In-charge (`vehicle_incharge`) | The person who looks after the vehicles of one branch | Android (mainly), web | Enter the day's vehicle log: start and end km, fuel and other expenses, for today or yesterday. See own entries. Nothing else: no students, no fees, no other money, no search, no alerts (D-109, D-110) |
 
 Students do not log in. They only receive WhatsApp messages.
 
@@ -31,11 +32,12 @@ Exact permissions: `12-security-and-permissions.md`.
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
 | M5 | Groups | Batch periods that make a male and a female WhatsApp group, each either created by the software or an existing group whose link staff paste; placement by gender after the learner's test, with the group shown to the person who marks the pass; the student added to the WhatsApp group by the school's number, within a daily limit; the link sent by itself when WhatsApp does not allow the add; "Add on WhatsApp", a contacts file and "Mark as added" for the rest (D-100, D-103, D-096) |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
-| M7 | Money | Expenses by category, petrol log, other income |
+| M7 | Money | Expenses by category, petrol log, other income; the vehicle log, one entry for each vehicle and day, seen by vehicle and by driver (D-110) |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |
 | M9 | Dashboards and reports | Branch dashboard with the learner's tests and driving tests of the next 7 days (D-107), Super Admin overview of both branches, reports with CSV export and print |
 | M10 | WhatsApp automation | Linked numbers (each branch's staff link their own, D-097), templates in Malayalam, automatic and manual messages, a reminder the day before the learner's test and the driving test (D-107), safety limits, message log |
 | M11 | Administration | Users, branches, settings, the permissions of each instructor (D-093), audit history |
+| M12 | Paperwork jobs | A register of the vehicle paperwork done for customers, who need not be students: kind of work with a standard fee, agreed fee, payments, balance and status. The money counts in the branch's other income (D-108) |
 
 ## 4. User stories
 
@@ -47,7 +49,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 |---|---|---|
 | US-A1 | I sign in with Google and see both branches side by side: students, income, expenses, net, pending fees | `EP-ADM-07`, `SCR-ADMIN-OVERVIEW` |
 | US-A2 | I open either branch and work in it exactly as its staff would | `SCR-SHELL` branch switcher |
-| US-A3 | I add a staff member's Gmail, choose role and branch, and can switch the account off at any time | `EP-ADM-05`, `EP-ADM-06`, `SCR-ADMIN-USERS` |
+| US-A3 | I add a staff member's Gmail, choose one of the four roles and the branch, and can switch the account off at any time | `EP-ADM-05`, `EP-ADM-06`, `SCR-ADMIN-USERS` |
 | US-A4 | I link a WhatsApp number by scanning a QR code and choose which branch uses which number | `BR-WA-01..04`, `SCR-ADMIN-WA` |
 | US-A5 | I edit the wording of every WhatsApp message in Malayalam, preview it, and switch each one on or off | `BR-WA-20..24`, `SCR-WA-TEMPLATES` |
 | US-A6 | I set limits (per hour, per day, gap, hours) so the number is not banned, and I can pause everything with one switch | `BR-WA-30..38`, `SCR-ADMIN-WA` |
@@ -78,6 +80,9 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S17 | Years later I find a past student by licence number, joining date or instructor and see the whole record | `BR-STU-15..16`, `SCR-PAST-STUDENTS` |
 | US-S18 | I save a group's new members to the school phone as contacts, add them in WhatsApp myself, and send the link only to those I could not add | `BR-GRP-04`, `BR-GRP-06`, `BR-GRP-11`, `SCR-GROUP-DETAIL` |
 | US-S19 | I connect our branch's WhatsApp number myself, and connect it again if WhatsApp logs it out | `BR-WA-07`, `SCR-WA-LOG` |
+| US-S20 | I enter a paperwork job for a customer, take part payments, and move it from received to submitted at the RTO, finished and delivered, or cancel it with a reason | `BR-JOB-01..08`, `SCR-JOBS`, `SCR-JOB-FORM`, `MOB-JOBS`, `MOB-JOB` |
+| US-S21 | I see each day's vehicle log with the km run, fuel and other expenses, by vehicle and by driver, and I cancel a wrong entry with a reason | `BR-VEH-06`, `BR-VEH-08`, `SCR-MONEY`, `MOB-MONEY` |
+| US-S22 | I keep the list of our vehicles and the kinds of paperwork with their fees | `BR-VEH-01`, `BR-JOB-01`, `SCR-SETTINGS` |
 
 ### 4.3 Instructor
 
@@ -90,6 +95,13 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee (if the owner has switched this on for me) | `BR-CLS-11`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I6 | I update a student's stage myself: learner's passed, test failed, test passed, licence issued | `BR-STU-17`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I7 | I add a new student and record the money I take, for the types the owner allows me | `BR-STU-19`, `MOB-ENROL`, `SCR-MY-STUDENTS` |
+
+### 4.4 Vehicle In-charge
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-V1 | At the end of the day I enter each vehicle's start km, end km, the fuel I bought and any other expense, and it is counted in the branch's expenses at once | `BR-VEH-02..05`, `MOB-VEHICLE-LOG`, `SCR-VEHICLE-LOG` |
+| US-V2 | I see my own entries, and nothing else of the school | `BR-VEH-08`, `12` §2 |
 
 ## 5. Requirements that apply everywhere
 
@@ -111,7 +123,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | Item | Note |
 |---|---|
 | Student login or student app | Students only receive WhatsApp |
-| Vehicle register, insurance and service reminders | Petrol entries carry a vehicle number; nothing more |
+| Insurance and service reminders for vehicles; a full vehicle register | A short list of the branch's vehicles (number, name, fuel) serves the vehicle log (D-110), and petrol entries carry a vehicle number; nothing more |
 | Class timetable and slot booking | Only the count of completed classes is tracked |
 | Staff leave and attendance | — |
 | Official WhatsApp Cloud API | The sending code sits behind a provider interface so it can be added |

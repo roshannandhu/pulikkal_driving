@@ -301,6 +301,8 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 | Dues (`EP-PAY-06`) | `name` | `code` · test date | `test_soon` or `overdue` badge; last reminded | `balance_paise` | Remind, Record payment |
 | Payments (`Payment`) | `student.name` | `receipt_no` · `paid_on` | method; refund or cancelled badge; `created_by_name` | `amount_paise` (struck through when cancelled) | Tap opens the receipt |
 | Money (`Transaction`) | `category.name` | `txn_date` · method | `note`; petrol: `vehicle_no` and litres | `amount_paise` | Tap opens the entry |
+| Vehicle log (`VehicleLog`) | `vehicle.label` · `vehicle.vehicle_no` | `log_date` · `driver.name` | "45,280 to 45,330 km"; fuel amount and litres; other expenses; cancelled badge | `km` with "km"; `total_paise` under it | Tap opens the entry; staff: Cancel |
+| Paperwork (`Job`) | `customer_name` | `phone` · `vehicle_no` | Kind label · `received_on`; "Paid ₹x of ₹y" | `balance_paise`; status badge | Tap opens the job; Take payment |
 | Salary (`EP-STF-08`) | `staff.name` | `staff.designation` | "Paid ₹x of ₹y" | `pending_paise` | Pay |
 | Messages (`OutboxItem`) | `student.name` | Template name · time | First two lines of `body` | Status badge | Tap opens CMP-WaPreview |
 | Group members (`GroupMember`) | `student.name` | `student.code` · `student.whatsapp` | How added, when | "Invite sent" badge | Resend invite |
@@ -326,7 +328,9 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 | Attendance `invited` / `present` / `absent` | Invited / Present / Absent | neutral / success / danger |
 | Road Safety Class `scheduled` / `done` / `cancelled` | Scheduled / Done / Cancelled | info / success / neutral |
 | Payment kind `refund`; cancelled row | Refund / Cancelled | warning / neutral, with the amount struck through and the row's other text muted |
-| Other labels: Opening, Salary, Instructor, Inactive, Boys, Girls, No test date | as written | neutral |
+| Paperwork job `status` `received` / `submitted` / `finished` / `delivered` / `cancelled` (D-108) | Received / Submitted at RTO / Finished / Delivered / Cancelled | neutral / info / warning / success / neutral |
+| Linked money row, from `Transaction.link.kind` `vehicle_log` / `job` (D-110, D-108) | Vehicle log / Paperwork | neutral / neutral; shown in place of Edit and Cancel |
+| Other labels: Opening, Salary, Instructor, Vehicle In-charge, Petrol, Diesel, Inactive, Boys, Girls, No test date | as written | neutral |
 
 A badge always carries its word. Colour alone never states a status.
 

@@ -12,7 +12,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 2 | Google Cloud project | The "Sign in with Google" button | Before Phase 1 |
 | 3 | A web address: either a domain added to Cloudflare, or the free `workers.dev` address | `<APP_DOMAIN>` | Before Phase 1 (a domain is recommended, see 4.7) |
 | 4 | Name of the second branch | Replaces the placeholder `branch2` | Before Phase 1 |
-| 5 | Gmail address of the owner, and of each staff member and instructor | Logins | Owner: Phase 1. Others: before go-live |
+| 5 | Gmail address of the owner, and of each staff member, instructor and Vehicle In-charge (D-109) | Logins | Owner: Phase 1. Others: before go-live |
 | 6 | Default fees per licence class | `settings.licence_classes` | Before Phase 2 ends |
 | 7 | A VPS: 1 GB RAM, 1 vCPU, 20 GB disk, Ubuntu 24.04 | WhatsApp gateway | Before Phase 4 |
 | 8 | WhatsApp SIM(s): one for both branches or one per branch, ideally numbers already used on WhatsApp for some time | Sending messages | Before Phase 4 |
@@ -21,6 +21,8 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 11 | A private GitHub repository | Source code and the weekly backup job | Before Phase 1 |
 | 12 | Google Play developer account | Play Store release | Later; not needed for the APK |
 | 13 | A spare WhatsApp number and two test phones | The tests on real phones (`13` section 7). Direct adding to groups is proved on the spare number for seven days before any number of the school uses it (V-22); one test phone is set so that only its contacts can add it to groups | Before Phase 4, and again in Phase 5 |
+| 14 | The vehicles of each branch: number, name and fuel (petrol or diesel) | `settings.vehicles`, typed on the Settings screen; the list is empty until then (D-110) | Before Phase 6 ends |
+| 15 | The kinds of paperwork the school does, with the fee of each | `settings.paperwork_kinds`; the seeded fees are placeholders (D-108) | Before Phase 6 ends |
 
 ## 2. Monthly cost
 

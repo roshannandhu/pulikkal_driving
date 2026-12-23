@@ -20,7 +20,7 @@ Product code, unless the orchestrator explicitly asks you to fix a small, clear 
 
 ## What to check
 
-**Web**, with the browser tool (in Antigravity: the browser sub-agent, `/browser`), signed in once as each role: Super Admin, Branch Staff, Instructor. While the frontend-first track is open the app runs in mock mode (`pnpm dev:mock`): sign in with the local sign-in panel, and reach the loading, empty, error and offline states with the mock controls at `/dev/mock` (`docs/17-frontend-first.md`).
+**Web**, with the browser tool (in Antigravity: the browser sub-agent, `/browser`), signed in once as each role: Super Admin, Branch Staff, Instructor, Vehicle In-charge. While the frontend-first track is open the app runs in mock mode (`pnpm dev:mock`): sign in with the local sign-in panel, and reach the loading, empty, error and offline states with the mock controls at `/dev/mock` (`docs/17-frontend-first.md`).
 
 **Scripted screen check first (D-070).** Run `pnpm e2e:mock`. It opens every entry of `e2e/screens.ts` at 360, 768, 1024, 1280 and 1920 px and checks T-UI-01, T-UI-02, T-UI-03 and T-UI-16 (`docs/13` section 8 says exactly what it measures). Each failure is a finding. The pictures it saves in `docs/reports/screens/` are named `<screen ID>-<name>-<width>.png`. In a tool with no browser (OpenCode, D-069) this check is your only eyes: report its numbers, name the pictures for the owner, and list every other check below as "not looked at yet". Never write that a screen looks right when only the script ran.
 

@@ -78,16 +78,16 @@ CREATE TABLE users (
   id            INTEGER PRIMARY KEY,
   email         TEXT    NOT NULL UNIQUE,                 -- lower case Google email
   name          TEXT    NOT NULL,
-  role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor')),
+  role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor','vehicle_incharge')),   -- vehicle_incharge: D-109
   branch_id     INTEGER REFERENCES branches(id),
-  staff_id      INTEGER,                                 -- staff.id in that branch's database; required for instructors
+  staff_id      INTEGER,                                 -- staff.id in that branch's database; required for instructors and for the Vehicle In-charge
   active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   picture_url   TEXT,
   last_login_at TEXT,
   created_at    TEXT    NOT NULL,
   created_by    INTEGER,
   CHECK ((role = 'super_admin' AND branch_id IS NULL) OR (role <> 'super_admin' AND branch_id IS NOT NULL)),
-  CHECK (role <> 'instructor' OR staff_id IS NOT NULL)
+  CHECK (role NOT IN ('instructor','vehicle_incharge') OR staff_id IS NOT NULL)
 );
 CREATE INDEX users_branch ON users(branch_id);
 
@@ -189,6 +189,8 @@ Setting keys and their JSON shapes:
 | `class_defaults` | `{"total_classes":25,"hours_per_class":4}` | staff, super_admin |
 | `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073) | staff, super_admin |
 | `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
+| `vehicles` | `[]`: the branch's vehicles, for the vehicle log (BR-VEH-01, D-110). Each item is `{"vehicle_no":"KL10AB1234","label":"Swift","fuel":"petrol","active":true}`; `fuel` is `petrol` or `diesel`. The list is empty until the branch types its vehicles. There is no vehicles table | staff, super_admin |
+| `paperwork_kinds` | `[{"code":"OWNERSHIP","label":"Ownership change","fee_paise":150000,"active":true}, …]` defaults below: the kinds of paperwork job, each with its standard fee (BR-JOB-01, D-108) | staff, super_admin |
 | `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
 | `test_reminder` | `{"enabled":true,"send_time":"18:00"}`: the reminder sent the day before a learner's test and a driving test (BR-WA-63, D-107) | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
@@ -207,6 +209,17 @@ Default `licence_classes` (fees are placeholders until the owner gives real ones
 
 The Learning + Licence fee is the fee that was called "Learning fee" before D-090. The Learning fee (classes alone) is a placeholder the owner has not given yet (`14`, section 14).
 
+Default `paperwork_kinds` (D-108; fees are placeholders until the owner gives real ones):
+
+| code | label | Standard fee |
+|---|---|---|
+| `OWNERSHIP` | Ownership change | ₹1,500 |
+| `RC` | RC work | ₹1,000 |
+| `HP` | HP (hypothecation) | ₹1,000 |
+| `LIC_RENEWAL` | Licence renewal | ₹800 |
+| `BRAKE` | Brake | ₹500 |
+| `FITNESS` | Fitness | ₹1,000 |
+
 Rules for setting values (checked by the API when a setting is saved):
 
 | Value | Rule |
@@ -221,6 +234,12 @@ Rules for setting values (checked by the API when a setting is saved):
 | `licence_classes[].label` | 2 to 40 characters |
 | `licence_classes[]` fees, including `extra_class_fee_paise` | 0 to 100,000,000 paise |
 | `payment_qr.file_key` | `null`, or a key under `payment_qr/` in the branch's own bucket, uploaded with `EP-FILE-01` (`purpose: payment_qr`) |
+| `vehicles[].vehicle_no` | 4 to 12 capital letters and digits, stored upper case without spaces (as BR-TXN-02); unique; never changed once a vehicle log entry uses it. A vehicle is never removed from the list, only switched off |
+| `vehicles[].label` | 2 to 40 characters |
+| `vehicles[].fuel` | `petrol` or `diesel` |
+| `paperwork_kinds[].code` | 2 to 12 capital letters, digits or underscores; unique; never changed once a job uses it. A kind is never removed from the list, only switched off |
+| `paperwork_kinds[].label` | 2 to 40 characters |
+| `paperwork_kinds[].fee_paise` | 0 to 100,000,000 paise |
 | `fee_reminder.days_before` | Whole numbers 0 to 30, at most 5 values, no repeats |
 | `fee_reminder.send_time`, `test_reminder.send_time`, reminder `time` | `HH:MM`, inside the sender's sending hours is recommended, not enforced |
 | `safety_class.default_name` | 2 to 60 characters |
@@ -593,7 +612,7 @@ CREATE TABLE expense_categories (
   id         INTEGER PRIMARY KEY,
   name       TEXT    NOT NULL UNIQUE,
   type       TEXT    NOT NULL CHECK (type IN ('expense','income')),
-  system_key TEXT    UNIQUE CHECK (system_key IN ('salary','petrol')),   -- system categories cannot be renamed or switched off
+  system_key TEXT    UNIQUE CHECK (system_key IN ('salary','petrol','vehicle','paperwork')),   -- system categories cannot be renamed or switched off; `vehicle` and `paperwork`: D-110, D-108
   active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   sort_order INTEGER NOT NULL DEFAULT 100
 );
@@ -615,6 +634,8 @@ CREATE TABLE transactions (
   litres_milli    INTEGER CHECK (litres_milli > 0),     -- litres × 1000
   odometer_km     INTEGER CHECK (odometer_km >= 0),
   station         TEXT,
+  vehicle_log_id  INTEGER REFERENCES vehicle_logs(id),     -- set on the rows a vehicle log entry writes (3.11, BR-VEH-03); NULL otherwise
+  job_id          INTEGER REFERENCES paperwork_jobs(id),   -- set on the payments of a paperwork job (3.12, BR-JOB-03); NULL otherwise
   created_at      TEXT    NOT NULL,
   created_by      INTEGER NOT NULL,
   created_by_name TEXT    NOT NULL,
@@ -627,15 +648,49 @@ CREATE TABLE transactions (
   void_reason     TEXT,
   CHECK ((salary_kind IS NULL AND staff_id IS NULL AND salary_month IS NULL)
       OR (salary_kind IS NOT NULL AND staff_id IS NOT NULL AND salary_month IS NOT NULL AND type = 'expense')),
-  CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+  CHECK ((voided_at IS NULL) = (void_reason IS NULL)),
+  CHECK (vehicle_log_id IS NULL OR (job_id IS NULL AND salary_kind IS NULL AND type = 'expense')),
+  CHECK (job_id IS NULL OR (salary_kind IS NULL AND type = 'income'))
 );
 CREATE INDEX transactions_date     ON transactions(txn_date, id);
 CREATE INDEX transactions_category ON transactions(category_id, txn_date);
 CREATE INDEX transactions_salary   ON transactions(staff_id, salary_month) WHERE staff_id IS NOT NULL;
 CREATE INDEX transactions_vehicle  ON transactions(vehicle_no, txn_date) WHERE vehicle_no IS NOT NULL;
+CREATE INDEX transactions_vehicle_log ON transactions(vehicle_log_id) WHERE vehicle_log_id IS NOT NULL;
+CREATE INDEX transactions_job      ON transactions(job_id) WHERE job_id IS NOT NULL;
 
 CREATE TRIGGER transactions_no_delete BEFORE DELETE ON transactions
 BEGIN SELECT RAISE(ABORT, 'TRANSACTION_IMMUTABLE'); END;
+
+-- A row linked to a vehicle log entry or a paperwork job is never edited, and no row becomes linked later.
+-- The only update a linked row receives is the one that cancels it (D-108, D-110).
+CREATE TRIGGER transactions_linked_guard BEFORE UPDATE ON transactions
+WHEN OLD.vehicle_log_id IS NOT NULL OR OLD.job_id IS NOT NULL
+  OR NEW.vehicle_log_id IS NOT NULL OR NEW.job_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'LINKED_ENTRY')
+   WHERE OLD.voided_at IS NOT NULL
+      OR NEW.voided_at IS NULL
+      OR NEW.vehicle_log_id IS NOT OLD.vehicle_log_id OR NEW.job_id IS NOT OLD.job_id
+      OR NEW.uid <> OLD.uid OR NEW.type <> OLD.type OR NEW.category_id <> OLD.category_id
+      OR NEW.amount_paise <> OLD.amount_paise OR NEW.txn_date <> OLD.txn_date OR NEW.method <> OLD.method
+      OR NEW.note IS NOT OLD.note OR NEW.bill_r2_key IS NOT OLD.bill_r2_key
+      OR NEW.vehicle_no IS NOT OLD.vehicle_no OR NEW.litres_milli IS NOT OLD.litres_milli
+      OR NEW.odometer_km IS NOT OLD.odometer_km OR NEW.station IS NOT OLD.station
+      OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by;
+END;
+
+-- A payment of a paperwork job: not on a cancelled job, and never above the job's balance (BR-JOB-03)
+CREATE TRIGGER transactions_job_guard BEFORE INSERT ON transactions
+WHEN NEW.job_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'WRONG_STATUS')
+   WHERE (SELECT status FROM paperwork_jobs WHERE id = NEW.job_id) = 'cancelled';
+  SELECT RAISE(ABORT, 'AMOUNT_EXCEEDS_BALANCE')
+   WHERE NEW.amount_paise > (SELECT agreed_fee_paise FROM paperwork_jobs WHERE id = NEW.job_id)
+                          - (SELECT COALESCE(SUM(amount_paise), 0) FROM transactions
+                              WHERE job_id = NEW.job_id AND voided_at IS NULL);
+END;
 
 CREATE TABLE salary_months (
   id              INTEGER PRIMARY KEY,
@@ -651,6 +706,8 @@ CREATE TABLE salary_months (
 ```
 
 Salary, advance and bonus payments are rows of `transactions` in the system category `salary`. Petrol is a row in the system category `petrol`. So every rupee that leaves is in `transactions` exactly once.
+
+The same holds for the vehicle log and for paperwork jobs (D-110, D-108). A vehicle log entry (3.11) holds no money: its fuel is a row in the system category `petrol`, and each of its other expenses is a row in the system category `vehicle` ("Vehicle maintenance"), every such row carrying `vehicle_log_id`. A payment of a paperwork job (3.12) is an `income` row in the system category `paperwork`, carrying `job_id`. A row with `vehicle_log_id` or `job_id` is a **linked row**: it is written and cancelled only together with its entry or through its job, never through the general money endpoints (`LINKED_ENTRY`). `transactions` refers to two tables that are written after it in this file; SQLite accepts a reference to a table that is created later in the same migration.
 
 ### 3.9 WhatsApp
 
@@ -710,7 +767,7 @@ CREATE TABLE audit_log (
   at          TEXT    NOT NULL,
   actor_id    INTEGER,                                  -- central users.id; NULL for scheduler and gateway
   actor_name  TEXT    NOT NULL,                         -- 'System' for the scheduler
-  actor_role  TEXT    NOT NULL CHECK (actor_role IN ('super_admin','staff','instructor','system','gateway')),
+  actor_role  TEXT    NOT NULL CHECK (actor_role IN ('super_admin','staff','instructor','vehicle_incharge','system','gateway')),
   action      TEXT    NOT NULL,                         -- list in 12, section 6
   entity      TEXT    NOT NULL,                         -- table name
   entity_id   INTEGER,
@@ -728,13 +785,103 @@ CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABO
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'AUDIT_IMMUTABLE'); END;
 ```
 
+### 3.11 Vehicle log
+
+One row for each vehicle and day, entered by the Vehicle In-charge (BR-VEH-02, D-110). The row holds no money: the fuel and the other expenses of the entry are rows of `transactions` that carry its `id` in `vehicle_log_id` (3.8).
+
+```sql
+CREATE TABLE vehicle_logs (
+  id              INTEGER PRIMARY KEY,
+  uid             TEXT    NOT NULL UNIQUE,
+  log_date        TEXT    NOT NULL,                       -- business date of the run: today or yesterday when entered (BR-VEH-02)
+  vehicle_no      TEXT    NOT NULL,                       -- a vehicle_no of settings.vehicles
+  driver_staff_id INTEGER NOT NULL REFERENCES staff(id),  -- the staff row of the in-charge who entered it
+  start_km        INTEGER NOT NULL CHECK (start_km >= 0),
+  end_km          INTEGER NOT NULL,
+  fuel            TEXT    NOT NULL CHECK (fuel IN ('petrol','diesel')),   -- copied from the vehicle at entry
+  note            TEXT,
+  created_at      TEXT    NOT NULL,
+  created_by      INTEGER NOT NULL,
+  created_by_name TEXT    NOT NULL,
+  voided_at       TEXT,
+  voided_by       INTEGER,
+  voided_by_name  TEXT,
+  void_reason     TEXT,
+  CHECK (end_km >= start_km),
+  CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+);
+CREATE UNIQUE INDEX vehicle_logs_day    ON vehicle_logs(vehicle_no, log_date) WHERE voided_at IS NULL;   -- one entry for a vehicle and day (BR-VEH-04)
+CREATE INDEX        vehicle_logs_date   ON vehicle_logs(log_date, id);
+CREATE INDEX        vehicle_logs_driver ON vehicle_logs(driver_staff_id, log_date);
+
+CREATE TRIGGER vehicle_logs_guard_update BEFORE UPDATE ON vehicle_logs
+BEGIN
+  SELECT RAISE(ABORT, 'VEHICLE_LOG_IMMUTABLE')
+   WHERE OLD.voided_at IS NOT NULL
+      OR NEW.voided_at IS NULL
+      OR NEW.uid <> OLD.uid OR NEW.log_date <> OLD.log_date OR NEW.vehicle_no <> OLD.vehicle_no
+      OR NEW.driver_staff_id <> OLD.driver_staff_id OR NEW.start_km <> OLD.start_km OR NEW.end_km <> OLD.end_km
+      OR NEW.fuel <> OLD.fuel OR NEW.note IS NOT OLD.note
+      OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by;
+END;
+
+CREATE TRIGGER vehicle_logs_no_delete BEFORE DELETE ON vehicle_logs
+BEGIN SELECT RAISE(ABORT, 'VEHICLE_LOG_IMMUTABLE'); END;
+```
+
+The only update a vehicle log row ever receives is the one that sets the four `void…` columns once. The API cancels the entry and all its linked `transactions` rows in one batch (BR-VEH-06). A second entry for the same vehicle and day that is not cancelled fails on the unique index; the API answers `VEHICLE_LOG_EXISTS`.
+
+### 3.12 Paperwork jobs
+
+A register of the vehicle paperwork the school does for customers, who need not be students (BR-JOB-02, D-108). A job row is not a money row: it may be edited, and it is never deleted. Its payments are rows of `transactions` that carry its `id` in `job_id` (3.8); the paid amount and the balance are added up when read and are not stored.
+
+```sql
+CREATE TABLE paperwork_jobs (
+  id               INTEGER PRIMARY KEY,
+  uid              TEXT    NOT NULL UNIQUE,
+  customer_name    TEXT    NOT NULL,
+  phone            TEXT    NOT NULL,                      -- 10 digits (BR-STU-03)
+  vehicle_no       TEXT,                                  -- optional; upper case, no spaces
+  kind             TEXT    NOT NULL,                      -- a code from settings.paperwork_kinds
+  agreed_fee_paise INTEGER NOT NULL CHECK (agreed_fee_paise >= 0),
+  status           TEXT    NOT NULL DEFAULT 'received'
+                   CHECK (status IN ('received','submitted','finished','delivered','cancelled')),
+  cancel_reason    TEXT,
+  received_on      TEXT    NOT NULL,                      -- business date the work was received
+  note             TEXT,
+  created_at       TEXT    NOT NULL,
+  created_by       INTEGER NOT NULL,
+  created_by_name  TEXT    NOT NULL,
+  updated_at       TEXT,
+  updated_by       INTEGER,
+  updated_by_name  TEXT,
+  CHECK ((status = 'cancelled') = (cancel_reason IS NOT NULL))
+);
+CREATE INDEX paperwork_jobs_date   ON paperwork_jobs(received_on, id);
+CREATE INDEX paperwork_jobs_status ON paperwork_jobs(status, received_on);
+CREATE INDEX paperwork_jobs_phone  ON paperwork_jobs(phone);
+
+-- The agreed fee is never lowered below what is paid (BR-JOB-04)
+CREATE TRIGGER paperwork_jobs_guard_fee BEFORE UPDATE OF agreed_fee_paise ON paperwork_jobs
+BEGIN
+  SELECT RAISE(ABORT, 'FEE_BELOW_PAID')
+   WHERE NEW.agreed_fee_paise < (SELECT COALESCE(SUM(amount_paise), 0) FROM transactions
+                                  WHERE job_id = NEW.id AND voided_at IS NULL);
+END;
+
+CREATE TRIGGER paperwork_jobs_no_delete BEFORE DELETE ON paperwork_jobs
+BEGIN SELECT RAISE(ABORT, 'JOB_IMMUTABLE'); END;
+```
+
+`status` meanings: `received` (the papers are with the school), `submitted` (shown as "Submitted at RTO"), `finished` (the work is done), `delivered` (the customer has the papers back), `cancelled` (with `cancel_reason`). The allowed moves between them: `04`, BR-JOB-05.
+
 ## 4. Seed rows (each branch database)
 
 | Table | Rows |
 |---|---|
 | `counters` | `('student', 0)`, `('receipt', 0)` |
-| `settings` | The nine keys in section 3.1 with their defaults; `profile.name` set per branch |
-| `expense_categories` | Expense: Salary (`salary`), Petrol (`petrol`), Vehicle maintenance, Rent, Electricity, Office expenses, Insurance, RTO and government fees, Marketing, Other expense. Income: Other income |
+| `settings` | The eleven keys in section 3.1 with their defaults (`vehicles` is an empty list); `profile.name` set per branch |
+| `expense_categories` | Expense: Salary (`salary`), Petrol (`petrol`), Vehicle maintenance (`vehicle`, a system category since D-110), Rent, Electricity, Office expenses, Insurance, RTO and government fees, Marketing, Other expense. Income: Other income, Paperwork (`paperwork`, D-108). Twelve rows |
 | `wa_templates` | The twelve kinds with the Malayalam default bodies from `06`, section 6, all enabled |
 
 ## 5. Generated identifiers
@@ -799,6 +946,8 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
 7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`.
+
+**Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 
 ## 8. What the demo stored that this model replaces
 

@@ -4,8 +4,8 @@
 
 1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
 2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
-3. **Least data.** An instructor's responses contain no notes or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number.
-4. **Nothing disappears.** Money rows, class rows and audit rows cannot be edited or deleted, by constraint.
+3. **Least data.** An instructor's responses contain no notes or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number. A Vehicle In-charge's responses hold the branch's vehicles and that user's own vehicle log entries, and nothing about students, fees, messages or other staff (D-109).
+4. **Nothing disappears.** Money rows, class rows, vehicle log rows and audit rows cannot be edited or deleted, by constraint.
 5. **No passwords.** Google sign-in only; only listed, active emails get in.
 6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session.
 
@@ -13,42 +13,50 @@
 
 Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is the same information grouped for people.
 
-| Capability | Super Admin | Branch Staff | Instructor |
-|---|---|---|---|
-| Sign in on own branch page | yes | yes | yes |
-| Sign in on `/admin/login`; switch branch | yes | no | no |
-| See both branches' overview | yes | no | no |
-| Manage users, branches | yes | no | no |
-| Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log a number out, choose a branch's number | yes | no | no |
-| Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no |
-| Switch an instructor's permissions on or off (BR-STU-18, D-093) | yes | read only | no |
-| Edit WhatsApp templates and automation settings (`fee_reminder`, `test_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
-| Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`) | yes | yes | no |
-| See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes |
-| Students: list, add, edit, archive, import | yes | yes | own students, read only, limited fields |
-| Add a student (BR-STU-19, D-094) | through the student form | through the student form | for each type the Super Admin has switched on for them; the standard fee, no discount |
-| Give or change a discount (BR-FEE-18, D-095) | yes | yes | no |
-| Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no |
-| Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence |
-| Mark learner's test passed, set the learner's test date (BR-STU-21) and the test date | yes | yes | no |
-| Type a student's application number (BR-STU-20, D-105) | yes | yes | no: a change that needs it is refused with `APP_NO_REQUIRED` |
-| The WhatsApp group shown before a pass is saved (BR-GRP-12, D-103, `EP-STU-20`) | sees it and may choose another group of the same gender | sees it and may choose another group of the same gender | sees the suggested group only and cannot choose |
-| Classes: +1 and −1 | yes | yes | own students |
-| Classes: correction, change total classes | yes | yes | no |
-| Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee, while `can_add_extra_classes` is on |
-| Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no |
-| Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) |
-| Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no |
-| Groups: members, contacts file, mark as added, send link, add on WhatsApp (BR-GRP-13) | yes | yes | no |
-| Road Safety Class and attendance | yes | yes | no |
-| Expenses, petrol, other income, categories | yes | yes | no |
-| Staff list, salary | yes | yes | no |
-| Dashboard, reports | yes | yes (own branch) | own small dashboard, with the test lists of own students and no money (BR-DSH-08) |
-| WhatsApp: status, message log, retry, announce, resend | yes | yes | no |
-| Branch audit log (full) | yes | no | no |
-| Record history on a student's profile | yes | yes | no |
+| Capability | Super Admin | Branch Staff | Instructor | Vehicle In-charge |
+|---|---|---|---|---|
+| Sign in on own branch page | yes | yes | yes | yes |
+| Sign in on `/admin/login`; switch branch | yes | no | no | no |
+| See both branches' overview | yes | no | no | no |
+| Manage users, branches | yes | no | no | no |
+| Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log a number out, choose a branch's number | yes | no | no | no |
+| Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no | no |
+| Switch an instructor's permissions on or off (BR-STU-18, D-093) | yes | read only | no | no |
+| Edit WhatsApp templates and automation settings (`fee_reminder`, `test_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no | no |
+| Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`, `vehicles`, `paperwork_kinds`) | yes | yes | no | no: reads no setting; the vehicles come from `EP-VEH-01` |
+| See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes | no |
+| Students: list, add, edit, archive, import | yes | yes | own students, read only, limited fields | no |
+| Add a student (BR-STU-19, D-094) | through the student form | through the student form | for each type the Super Admin has switched on for them; the standard fee, no discount | no |
+| Give or change a discount (BR-FEE-18, D-095) | yes | yes | no | no |
+| Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no | no |
+| Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence | no |
+| Mark learner's test passed, set the learner's test date (BR-STU-21) and the test date | yes | yes | no | no |
+| Type a student's application number (BR-STU-20, D-105) | yes | yes | no: a change that needs it is refused with `APP_NO_REQUIRED` | no |
+| The WhatsApp group shown before a pass is saved (BR-GRP-12, D-103, `EP-STU-20`) | sees it and may choose another group of the same gender | sees it and may choose another group of the same gender | sees the suggested group only and cannot choose | no |
+| Classes: +1 and −1 | yes | yes | own students | no |
+| Classes: correction, change total classes | yes | yes | no | no |
+| Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee, while `can_add_extra_classes` is on | no |
+| Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no | no |
+| Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) | no |
+| Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no | no |
+| Groups: members, contacts file, mark as added, send link, add on WhatsApp (BR-GRP-13) | yes | yes | no | no |
+| Road Safety Class and attendance | yes | yes | no | no |
+| Expenses, petrol, other income, categories | yes | yes | no | no |
+| Vehicle log: add the day's entry for a vehicle (BR-VEH-02, `EP-VEH-03`) | no | no | no | yes: today or yesterday, one for a vehicle and day |
+| Vehicle log: read entries and totals (BR-VEH-08) | yes, with the lists by vehicle and by driver | yes, with the lists by vehicle and by driver | no | own entries and their totals only |
+| Vehicle log: cancel an entry with a reason (BR-VEH-06) | yes | yes | no | no |
+| Paperwork jobs: list, add, edit, status, payments, cancel a payment (BR-JOB-01 to 08) | yes | yes | no | no |
+| Staff list, salary | yes | yes | no | no |
+| Dashboard, reports | yes | yes (own branch) | own small dashboard, with the test lists of own students and no money (BR-DSH-08) | no: the vehicle log is the only screen |
+| WhatsApp: status, message log, retry, announce, resend | yes | yes | no | no |
+| Branch audit log (full) | yes | no | no | no |
+| Record history on a student's profile | yes | yes | no | no |
 
 "Own students" means `students.instructor_staff_id` equals the `staff_id` on the instructor's user. A request for any other student answers `403 FORBIDDEN`.
+
+**Vehicle In-charge (D-109).** A user of this role belongs to one branch and is linked to an active staff row of that branch (`users.staff_id`), as an instructor is; the staff row need not be an instructor. Only the Super Admin creates one. The role may call five endpoints: `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`. Every other endpoint answers `403 FORBIDDEN`, so the role has no student list, no fee, no search, no alerts, no settings and no other money screen. "Own entries" means `vehicle_logs.driver_staff_id` equals the `staff_id` on the user.
+
+**No check by exclusion.** With four roles, code never takes "not an instructor" (or "not a Super Admin") to mean Branch Staff. A check on the server, in the web app or in the Android app names the roles it allows, so that a role added later gets nothing by default (D-109).
 
 ## 3. Field-level rules
 
@@ -56,6 +64,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 |---|---|
 | Instructor student shape | `StudentLite` only (`05`, section 3; BR-STU-13), whose only money fields are `balance_paise` and `extra_class_fee_paise` (D-073). Built by a separate mapper function, never by deleting fields from the full shape |
 | Instructor class history | Own students' `ClassEntry` rows, all fields |
+| Vehicle In-charge shapes | `VehicleLog` rows of their own entries with `VehicleLogTotals`, and the vehicle list of `EP-VEH-01` (`05`, section 3). `by_vehicle` and `by_driver` are `null`. No `Transaction`, `Student` or `Staff` shape is ever returned to this role |
 | Staff salary | Visible to Branch Staff of that branch. Instructors never see salary, including their own |
 | Central data in branch screens | A branch user sees names of users only where the branch row stored them (`created_by_name`). `EP-STF-03` shows a staff member's login email to staff |
 | Other branch | Nothing. Not names, not counts |
@@ -97,6 +106,9 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
 | S18 | An instructor adds students, takes fees or adds classes without being allowed, or adds a student at a lower fee (D-093, D-094) | Five switches on the staff record, off at first and changed only by the Super Admin (audited); the API checks the switch on every call and answers `FORBIDDEN`; the fee of an instructor's student is always the standard fee and a discount is refused for an instructor; the office sees who added each student | `T-ROLE-14` to `T-ROLE-17` |
+| S20 | A Vehicle In-charge reaches students, fees or any other screen, or code written for three roles treats the new role as staff (D-109) | `permissions.ts` lists the role on five endpoints only; `users.role` and `audit_log.actor_role` name it; every role check names the roles it allows; the web and Android apps send the role to its one screen | `T-ROLE-18` to `T-ROLE-21`, `T-ISO-11`, `T-E2E-22` |
+| S21 | The in-charge enters false kilometres or expenses, or changes an entry afterwards (D-110) | An entry is permanent, by trigger; one entry for a vehicle and day; only today or yesterday; the start km is checked against the last end km; the in-charge cannot cancel; staff and the owner see every entry by driver and by vehicle and cancel with a reason, which cancels its money rows in the same batch; audit rows | `T-VEH-02` to `T-VEH-06` |
+| S22 | Staff change or cancel a payment of a paperwork job, or a money row of a vehicle log entry, from the Money page, so the job or the log no longer matches the money (D-108, D-110) | Linked rows are refused by `EP-TXN-03` and `EP-TXN-04` (`LINKED_ENTRY`) and guarded by a trigger; a job's payment is cancelled only through the job, with a reason and an audit row; a payment cannot pass the balance and the fee cannot go below what is paid | `T-TXN-09`, `T-TXN-10`, `T-JOB-03` to `T-JOB-06` |
 | S17 | An instructor keeps cash taken from a student, records a wrong amount, or adds classes the student did not ask for (D-073) | The student gets a WhatsApp receipt for every collection (BR-WA-41) and a message for every extra class (BR-WA-62); cash stays listed under the instructor until the office marks it received (BR-FEE-17); amount up to the balance, today only, cash or UPI only; the fee per extra class comes from settings; audit rows; the office cancels a wrong entry | `T-FEE-22` to `T-FEE-26`, `T-CLS-14` |
 
 ## 6. Audit log
@@ -113,6 +125,8 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
 | Road Safety | `safety.create` `safety.update` `safety.cancel` `safety.copy` `safety.invitees_add` `safety.invitee_remove` `safety.attendance` |
 | Money | `transaction.create` `transaction.update` `transaction.void` `category.create` `category.update` |
+| Vehicle log | `vehicle_log.create` `vehicle_log.void` |
+| Paperwork jobs | `job.create` `job.update` `job.status` `job.payment` `job.payment_void` |
 | Staff | `staff.create` `staff.update` `staff.permissions` `salary.payable_set` `salary.payment` |
 | Settings | `settings.update` `template.update` |
 | WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
@@ -140,7 +154,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | One schema per request | Zod, in `packages/shared/src/schemas`, strict mode. Used by the API to validate and by the forms to show errors |
 | Text | Trimmed. Names up to 80 characters, notes up to 500, reasons 5 to 200, addresses up to 200 |
 | Email | Trimmed, lower-cased on creation, 3 to 200 characters matching `/^[^\s@]+@[^\s@]+$/` (allows single-label local test addresses such as `owner@test` from `13` §2; D-062) |
-| Labels | Sender label, category name and licence class label 2 to 40 characters; Road Safety Class name 2 to 60; place up to 120; payment reference up to 60 |
+| Labels | Sender label, category name, licence class label, vehicle label and paperwork kind label 2 to 40 characters; Road Safety Class name 2 to 60; place up to 120; payment reference up to 60 |
 | Settings | Ranges in `03`, section 3.1 |
 | Numbers | Integers only for money, counts and IDs. Upper bounds on every amount (100,000,000 paise) |
 | Dates | Must parse as real calendar dates; range rules from `04` |
@@ -205,7 +219,7 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 1. Is `middleware/branch.ts` still the only file that reads a branch binding?
 2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
 3. Can an instructor obtain any fee, payment, note or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise`, the answer of `EP-PAY-09` (D-073) and the standard fees of `enrol_options` (D-094), or any past student, discount or licence number?
-4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items` or `audit_log` other than the void update?
+4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items`, `vehicle_logs` or `audit_log` other than the void update? Can a linked `transactions` row (one with `vehicle_log_id` or `job_id`) be edited, or cancelled through `EP-TXN-03` or `EP-TXN-04`?
 5. Does any code write `students.paid_paise` or `students.completed_classes`?
 6. Can a business action fail because WhatsApp is unavailable?
 7. Can one message be sent twice, or after its cause was withdrawn?
@@ -213,3 +227,5 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 9. Is any secret present in a client bundle or in the repository?
 10. Do month totals equal the sum of their rows, and do both-branch totals equal the sum of the branches?
 11. Can an instructor record a fee for another instructor's student, above the balance, on another date or by a method other than cash or UPI; add extra classes at a fee they type; see the cash list or the hand-overs (D-073); or do any of collecting, adding extra classes or adding a student while its switch is off (D-093)?
+12. Can a Vehicle In-charge call any endpoint other than `EP-AUTH-03`, `EP-AUTH-04` and `EP-VEH-01` to `EP-VEH-03`, read an entry that is not their own, or open any screen but the vehicle log? Does any check, on the server or in either app, treat "not an instructor" as staff (D-109)?
+13. Does the money of a vehicle log entry and of a paperwork job appear exactly once in `transactions`, and do the month's expenses and other income move by exactly that money when an entry or a payment is saved and when it is cancelled (D-108, D-110)?

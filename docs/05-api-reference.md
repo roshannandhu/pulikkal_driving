@@ -15,7 +15,8 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | Dates | Business dates `YYYY-MM-DD`; months `YYYY-MM`; moments UTC ISO with `Z`; times `HH:MM` |
 | Lists | `?limit=` (default 50, max 200; a larger value is `VALIDATION`) and `?cursor=`. Response `{ "items": [...], "next_cursor": string \| null }` |
 | Unknown fields | Rejected (`VALIDATION`). Schemas are strict |
-| Roles | `SA` = super_admin, `ST` = staff, `IN` = instructor. The roles on each endpoint here are the source for `packages/shared/src/permissions.ts` |
+| Roles | `SA` = super_admin, `ST` = staff, `IN` = instructor, `VI` = vehicle_incharge (D-109). The roles on each endpoint here are the source for `packages/shared/src/permissions.ts` |
+| Vehicle In-charge | A `VI` user may call `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, and nothing else: every other endpoint that needs a user session answers `403 FORBIDDEN` (D-109). "SA ST IN" on an endpoint never includes `VI`. Code never takes "not an instructor" to mean staff: a check names the roles it allows (`12` section 2) |
 | Client header | `X-Client: web \| desktop \| android`, stored in `audit_log.client` |
 
 ### Error shape
@@ -35,7 +36,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 400 | `BRANCH_REQUIRED` | Super Admin called a branch route without a valid `X-Branch` |
 | 401 | `UNAUTHENTICATED` | No session, or it is expired or revoked |
 | 401 | `GOOGLE_TOKEN_INVALID` | Google ID token failed verification |
-| 403 | `FORBIDDEN` | The role may not use this endpoint, the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
+| 403 | `FORBIDDEN` | The role may not use this endpoint (a Vehicle In-charge on anything but the five endpoints of section 1, D-109), the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
 | 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
 | 403 | `NOT_REGISTERED` | Google email is not in `users` |
 | 403 | `USER_INACTIVE` | The user is switched off |
@@ -45,17 +46,19 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 404 | `NOT_FOUND` | The record does not exist in this branch. `error.entity` names the table |
 | 409 | `CONFIRM_REQUIRED` | A soft rule needs confirmation |
 | 409 | `IDEMPOTENCY_CONFLICT` | The same key is being processed; retry |
-| 409 | `ALREADY_VOIDED` | Payment or transaction is already cancelled |
+| 409 | `ALREADY_VOIDED` | Payment, transaction or vehicle log entry is already cancelled |
 | 409 | `STUDENT_ARCHIVED` | The action is not allowed for an archived student |
 | 409 | `GROUP_PERIOD_OVERLAP` | BR-GRP-01 |
 | 409 | `HAS_CLASSES` | BR-STU-09 |
 | 409 | `EXISTS` | Unique value already used (`error.fields` names it): user email, branch slug, category name |
 | 409 | `SENDER_IN_USE` | A sender assigned to a branch cannot be deleted |
 | 409 | `LAST_SUPER_ADMIN` | The only active Super Admin cannot be switched off or demoted |
-| 409 | `WRONG_STATUS` | The record's current status does not allow this action (for example retrying a message that is not `failed` or `expired`) |
+| 409 | `WRONG_STATUS` | The record's current status does not allow this action (for example retrying a message that is not `failed` or `expired`; a paperwork job moved back, changed or paid after it was cancelled, or cancelled after it was delivered: BR-JOB-03 to 05) |
+| 409 | `VEHICLE_LOG_EXISTS` | The vehicle already has an entry for that day that is not cancelled (BR-VEH-04, D-110) |
 | 422 | `GROUP_NAME_LOCKED` | A group's name cannot change once its WhatsApp group exists (BR-GRP-09) |
-| 422 | `CATEGORY_NOT_ALLOWED` | A transaction cannot be moved to or from the salary category (BR-TXN-04) |
-| 422 | `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE` `FEE_BELOW_PAID` `BACKDATE_NOTE_REQUIRED` `NO_BALANCE` | Fee rules |
+| 422 | `CATEGORY_NOT_ALLOWED` | A transaction cannot be moved to or from the salary category (BR-TXN-04), and the general endpoints cannot create an entry in the `paperwork` category or move one into it (BR-TXN-03, D-108) |
+| 422 | `LINKED_ENTRY` | The transaction belongs to a vehicle log entry or a paperwork job (`Transaction.link`): it is not edited or cancelled through `EP-TXN-03` and `EP-TXN-04` (BR-VEH-07, BR-JOB-06; D-108, D-110) |
+| 422 | `AMOUNT_EXCEEDS_BALANCE` `REFUND_EXCEEDS_PAID` `VOID_WOULD_GO_NEGATIVE` `VOID_WOULD_EXCEED_FEE` `FEE_BELOW_PAID` `BACKDATE_NOTE_REQUIRED` `NO_BALANCE` | Fee rules. `AMOUNT_EXCEEDS_BALANCE` and `FEE_BELOW_PAID` are also answered for a paperwork job (BR-JOB-03, BR-JOB-04) |
 | 422 | `CLASS_COUNT_OUT_OF_RANGE` `NOT_A_LEARNING_STUDENT` | Class rules |
 | 422 | `APP_NO_REQUIRED` | The student's type has a licence, the student has no application number, and the request sets a test date or a stage that needs it (BR-STU-20, D-105). Bulk requests do not answer it: they skip the student with the reason `no_app_no` |
 | 422 | `USE_SALARY_ENDPOINT` | BR-TXN-03 |
@@ -73,7 +76,7 @@ A database trigger that aborts with one of these codes as its message is mapped 
 ## 3. Shared data shapes
 
 ```ts
-type Role = 'super_admin' | 'staff' | 'instructor'
+type Role = 'super_admin' | 'staff' | 'instructor' | 'vehicle_incharge'   // vehicle_incharge: D-109
 type Method = 'cash' | 'upi' | 'bank' | 'other'
 type Ref = { id: number; name: string }
 type StudentRef = { id: number; code: string; name: string; whatsapp: string }
@@ -160,14 +163,40 @@ type SafetyClass = { id: number; name: string; class_date: string; start_time: s
 type Attendance = { student: StudentRef; status: 'invited' | 'present' | 'absent';
                     marked_at: string | null; marked_by_name: string | null }
 
-type Category = { id: number; name: string; type: 'expense' | 'income'; system_key: 'salary' | 'petrol' | null;
+type Category = { id: number; name: string; type: 'expense' | 'income';
+                 system_key: 'salary' | 'petrol' | 'vehicle' | 'paperwork' | null;   // vehicle, paperwork: D-110, D-108
                   active: boolean; sort_order: number }
 type Transaction = { id: number; type: 'expense' | 'income'; category: Category; amount_paise: number;
                      txn_date: string; method: Method; note: string | null; bill_key: string | null;
                      staff: Ref | null; salary_kind: 'salary' | 'advance' | 'bonus' | null; salary_month: string | null;
                      vehicle_no: string | null; litres_milli: number | null; odometer_km: number | null;
                      station: string | null; created_at: string; created_by_name: string; updated_at: string | null;
-                     voided_at: string | null; voided_by_name: string | null; void_reason: string | null }
+                     voided_at: string | null; voided_by_name: string | null; void_reason: string | null;
+                     link: { kind: 'vehicle_log' | 'job'; id: number } | null }   // a linked row: no Edit, no Cancel (BR-VEH-07, BR-JOB-06)
+
+// Vehicle log (D-110)
+type Fuel = 'petrol' | 'diesel'
+type Vehicle = { vehicle_no: string; label: string; fuel: Fuel; active: boolean }        // an item of settings.vehicles
+type VehicleRef = { vehicle_no: string; label: string }
+type VehicleLog = { id: number; log_date: string; vehicle: VehicleRef; driver: Ref;      // driver: the in-charge's staff row
+                    start_km: number; end_km: number; km: number;                         // km = end_km - start_km
+                    fuel: Fuel;
+                    fuel_entry: { amount_paise: number; litres_milli: number; method: Method; station: string | null } | null;
+                    other_expenses: { amount_paise: number; note: string; method: Method }[];
+                    total_paise: number;                                                  // fuel + other expenses
+                    note: string | null; created_at: string; created_by_name: string;
+                    voided_at: string | null; voided_by_name: string | null; void_reason: string | null }
+type VehicleLogTotals = { entries: number; km: number; fuel_paise: number; litres_milli: number; other_paise: number;
+                          total_paise: number; cost_per_km_paise: number | null }         // null when km is 0 (BR-VEH-08)
+
+// Paperwork jobs (D-108)
+type PaperworkKind = { code: string; label: string; fee_paise: number; active: boolean }  // an item of settings.paperwork_kinds
+type JobStatus = 'received' | 'submitted' | 'finished' | 'delivered' | 'cancelled'
+type Job = { id: number; customer_name: string; phone: string; vehicle_no: string | null;
+             kind: string;                                                                // a code of settings.paperwork_kinds
+             agreed_fee_paise: number; paid_paise: number; balance_paise: number;         // added up when read (BR-JOB-03)
+             status: JobStatus; cancel_reason: string | null; received_on: string; note: string | null;
+             created_at: string; created_by_name: string; updated_at: string | null }
 
 type Staff = { id: number; name: string; phone: string; designation: string; is_instructor: boolean;
                monthly_salary_paise: number; join_date: string | null; address: string | null; notes: string | null;
@@ -230,10 +259,10 @@ Complete the `.exe` hand-off. **Roles** public.
 **Notes** Registered only when the Worker variable `ENV` is `local`. In `staging` and `production` the route does not exist and answers `404 NOT_FOUND`. It is used by the end-to-end tests, the responsive check and the local sign-in panel (`17`). It has no endpoint ID and no row in `permissions.ts`. The mock API answers it in the same way (`17` section 2.6).
 
 ### EP-AUTH-03 · `POST /api/auth/logout`
-**Roles** any signed-in. **204**. Revokes the current session and clears the cookie.
+**Roles** any signed-in (SA ST IN VI). **204**. Revokes the current session and clears the cookie.
 
 ### EP-AUTH-04 · `GET /api/me`
-**Roles** any signed-in. **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles.
+**Roles** any signed-in (SA ST IN VI). **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles. For a Vehicle In-charge `user.role` is `vehicle_incharge`, `user.staff_id` is the linked staff row and `instructor` is `null` (D-109).
 
 ### EP-AUTH-05 · `GET /api/public/branches/:slug`
 Login page branding. **Roles** public. **200** `{ slug, name }`. **Errors** `NOT_FOUND`.
@@ -251,8 +280,8 @@ All **Roles** SA.
 | EP-ADM-02 | `POST /api/admin/branches` | `{ slug, name, code_prefix, db_binding, r2_binding }` | the branch | Slug: 2 to 20 of a-z, 0-9 and hyphen. Prefix: 2 to 4 uppercase letters or digits starting with a capital letter (`/^[A-Z][A-Z0-9]{1,3}$/`, D-063). `UNKNOWN_BINDING` if the Worker has no such binding; `EXISTS` |
 | EP-ADM-03 | `PATCH /api/admin/branches/:id` | `{ name?, wa_sender_id?: number \| null, active? }` | the branch | Slug, prefix and bindings never change |
 | EP-ADM-04 | `GET /api/admin/users` | `?branch_id=&role=&active=` | `{ items: User[] }` | |
-| EP-ADM-05 | `POST /api/admin/users` | `{ email, name, role, branch_id?, staff_id? }` | `User` | Email lower-cased. `branch_id` required unless `super_admin`; `staff_id` required for `instructor` and must exist in that branch with `is_instructor` = 1; sets `staff.user_id`. `EXISTS` |
-| EP-ADM-06 | `PATCH /api/admin/users/:id` | `{ name?, role?, branch_id?, staff_id?, active? }` | `User` | Any change of role, branch or `active` revokes all the user's sessions. A Super Admin cannot switch off or demote the last active Super Admin (`LAST_SUPER_ADMIN`) |
+| EP-ADM-05 | `POST /api/admin/users` | `{ email, name, role, branch_id?, staff_id? }` | `User` | Email lower-cased. `branch_id` required unless `super_admin`; `staff_id` required for `instructor` and must exist in that branch with `is_instructor` = 1; `staff_id` is also required for `vehicle_incharge` (D-109), where it must be an active staff row of that branch that has no login (`staff.user_id` is empty) and need not be an instructor; a missing or wrong `staff_id` is `VALIDATION`; sets `staff.user_id`. `EXISTS` |
+| EP-ADM-06 | `PATCH /api/admin/users/:id` | `{ name?, role?, branch_id?, staff_id?, active? }` | `User` | Any change of role, branch or `active` revokes all the user's sessions. A Super Admin cannot switch off or demote the last active Super Admin (`LAST_SUPER_ADMIN`). A change to `instructor` or `vehicle_incharge`, or a new `staff_id`, follows the `staff_id` rules of EP-ADM-05 (`VALIDATION`) |
 | EP-ADM-07 | `GET /api/admin/overview?month=YYYY-MM` | — | `{ month, branches: [{ branch: BranchRef, month: MonthFigures, now: NowFigures, alerts: Alert[] }], combined: { month: MonthFigures, now: NowFigures }, senders: Sender[], voids: { count, amount_paise } }` | BR-DSH-05. Reads each branch; writes nothing |
 | EP-ADM-08 | `GET /api/admin/audit` | `?from=&to=&action=&cursor=` | list of central audit rows | |
 | EP-ADM-10 | `GET /api/admin/wa/senders` | — | `{ items: Sender[], gateway: { last_pull_at, version, online: boolean } }` | |
@@ -304,8 +333,8 @@ The response lists every sender in the central database, including ones the gate
 
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
-| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, test_reminder, safety_class, welcome, groups, payment_qr }`; an instructor receives only `profile`, `class_defaults` and `payment_qr`, and, when they may add students, `enrol_options: { licence_class: string, label: string, category: StudentCategory, standard_fee_paise: number }[]`: one row for each active licence class and each type whose switch is on, a type with classes being left out where its fee is 0 (BR-STU-19, D-094) | 03 §3.1 |
-| EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after |
+| EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, test_reminder, safety_class, welcome, groups, payment_qr, vehicles, paperwork_kinds }` (`vehicles: Vehicle[]`, `paperwork_kinds: PaperworkKind[]`; D-110, D-108); an instructor receives only `profile`, `class_defaults` and `payment_qr`, and, when they may add students, `enrol_options: { licence_class: string, label: string, category: StudentCategory, standard_fee_paise: number }[]`: one row for each active licence class and each type whose switch is on, a type with classes being left out where its fee is 0 (BR-STU-19, D-094). A Vehicle In-charge may not call it: `EP-VEH-01` gives the vehicles | 03 §3.1 |
+| EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after. `vehicles` and `paperwork_kinds` are saved by staff and the Super Admin; a `vehicle_no` or a `code` that is in use and is changed or left out is `VALIDATION` (BR-VEH-01, BR-JOB-01) |
 | EP-SET-03 | `GET /api/settings/payment-qr` | SA ST IN | — | the picture of `settings.payment_qr`, `Cache-Control: private, max-age=300` | BR-FEE-16 (D-073). `NOT_FOUND` when none is set. Read only from the resolved branch's bucket |
 | EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests: { learners: StudentRow[], driving: StudentRow[] }, activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03, BR-DSH-08 (D-107). `tests` replaces `tests_soon`: each list holds every active student with that test from today to today + 7, with or without a balance, by date and then by name, and has no longest length |
 | EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04. The app builds the instructor's two test lists from `learners_test_date`, `learners_passed_on` and `test_date` of `items` (BR-DSH-08) |
@@ -439,14 +468,38 @@ All **Roles** SA ST.
 
 | ID | Method and path | Body / query | 200 | Rules |
 |---|---|---|---|---|
-| EP-TXN-01 | `GET /api/transactions` | `type, category_id, from, to, staff_id, vehicle_no, voided (yes\|no\|all, default no), q` | list of `Transaction` plus `totals: { expense_paise, income_paise, count }` | |
-| EP-TXN-02 | `POST /api/transactions` · Idem | `{ type, category_id, amount_paise, txn_date, method, note?, bill_key?, vehicle_no?, litres_milli?, odometer_km?, station?, confirm? }` | `{ transaction }` | BR-TXN-01..03 |
-| EP-TXN-03 | `PATCH /api/transactions/:id` | any of the EP-TXN-02 fields except `type`; salary rows also `salary_month` | `{ transaction }` | BR-TXN-04. `ALREADY_VOIDED` `CATEGORY_NOT_ALLOWED` |
-| EP-TXN-04 | `POST /api/transactions/:id/void` | `{ reason }` | `{ transaction }` | BR-TXN-05 |
+| EP-TXN-01 | `GET /api/transactions` | `type, category_id, from, to, staff_id, vehicle_no, voided (yes\|no\|all, default no), q` | list of `Transaction` plus `totals: { expense_paise, income_paise, count }` | Each item carries `link` (BR-VEH-07, BR-JOB-06). Linked rows are listed and counted like any other |
+| EP-TXN-02 | `POST /api/transactions` · Idem | `{ type, category_id, amount_paise, txn_date, method, note?, bill_key?, vehicle_no?, litres_milli?, odometer_km?, station?, confirm? }` | `{ transaction }` | BR-TXN-01..03. `link` is always `null` here: a linked row is never created by this endpoint. `CATEGORY_NOT_ALLOWED` for the `paperwork` category |
+| EP-TXN-03 | `PATCH /api/transactions/:id` | any of the EP-TXN-02 fields except `type`; salary rows also `salary_month` | `{ transaction }` | BR-TXN-04. `ALREADY_VOIDED` `CATEGORY_NOT_ALLOWED` `LINKED_ENTRY` (a row with `link`) |
+| EP-TXN-04 | `POST /api/transactions/:id/void` | `{ reason }` | `{ transaction }` | BR-TXN-05. `ALREADY_VOIDED` `LINKED_ENTRY` (a row with `link`) |
 | EP-TXN-05 | `GET /api/expense-categories` | `?active=` | `{ items: Category[] }` | |
 | EP-TXN-06 | `POST /api/expense-categories` | `{ name, type }` | `Category` | BR-TXN-07. `EXISTS` |
 | EP-TXN-07 | `PATCH /api/expense-categories/:id` | `{ name?, active?, sort_order? }` | `Category` | BR-TXN-07. System categories: `FORBIDDEN` |
-| EP-TXN-08 | `GET /api/vehicles` | — | `{ items: { vehicle_no, last_odometer_km, last_date }[] }` | Distinct petrol vehicles, for the picker |
+| EP-TXN-08 | `GET /api/vehicles` | — | `{ items: { vehicle_no, last_odometer_km, last_date }[] }` | Distinct petrol vehicles, for the picker of the petrol bill. The vehicles of the vehicle log come from `EP-VEH-01` |
+
+### 13.1 Vehicle log (D-110)
+
+| ID | Method and path | Roles | Body / query | 200 | Rules |
+|---|---|---|---|---|---|
+| EP-VEH-01 | `GET /api/vehicle-log/vehicles` | SA ST VI | — | `{ items: { vehicle_no, label, fuel: Fuel, last_end_km: number \| null, last_date: string \| null }[] }` | BR-VEH-01, BR-VEH-08. The active vehicles of `settings.vehicles`, in the order of the list. `last_end_km` and `last_date` are the `end_km` and `log_date` of the vehicle's latest entry that is not cancelled, whoever entered it; `null` when it has none |
+| EP-VEH-02 | `GET /api/vehicle-log` | SA ST VI | `from, to` (on `log_date`), `vehicle_no`, `driver_staff_id`, `voided (yes\|no\|all, default no)` | list of `VehicleLog`, newest `log_date` first, plus `totals: VehicleLogTotals`, `by_vehicle: ({ vehicle: VehicleRef } & VehicleLogTotals)[] \| null`, `by_driver: ({ driver: Ref } & VehicleLogTotals)[] \| null` | BR-VEH-08. The totals and the two lists are for the whole filter, not for the page, and leave out cancelled entries. For `VI`: only the entries whose driver is the user's own staff row, whatever `driver_staff_id` says, and `by_vehicle` and `by_driver` are `null` |
+| EP-VEH-03 | `POST /api/vehicle-log` · Idem | VI | `{ log_date, vehicle_no, start_km, end_km, fuel?: { amount_paise, litres_milli, method, station? }, other_expenses?: { amount_paise, note, method }[] /* 0 to 10 */, note?, confirm? }` | `{ log: VehicleLog }` | BR-VEH-02 to 05. `VALIDATION` (a `log_date` that is not today or yesterday, a vehicle that is not active, `end_km` below `start_km`, fuel without litres, an expense without a note) `VEHICLE_LOG_EXISTS` `CONFIRM_REQUIRED` (`START_KM_MISMATCH`; its item's `data` is `{ last_end_km, last_date }`). Super Admin and Branch Staff get `FORBIDDEN`: only the in-charge enters the log |
+| EP-VEH-04 | `POST /api/vehicle-log/:id/void` | SA ST | `{ reason }` | `{ log: VehicleLog }` | BR-VEH-06. Cancels the entry and its linked transactions in one batch. `ALREADY_VOIDED` |
+
+### 13.2 Paperwork jobs (D-108)
+
+All **Roles** SA ST.
+
+| ID | Method and path | Body / query | 200 | Rules |
+|---|---|---|---|---|
+| EP-JOB-01 | `GET /api/jobs` | `status` (one `JobStatus`), `kind`, `from, to` (on `received_on`), `q` (name contains, phone digits, vehicle number) | list of `Job`, newest `received_on` first, plus `totals: { count, agreed_paise, paid_paise, balance_paise }` for the filter | BR-JOB-08. `agreed_paise` and `balance_paise` leave out cancelled jobs; `paid_paise` counts every job of the filter |
+| EP-JOB-02 | `POST /api/jobs` · Idem | `{ customer_name, phone, kind, vehicle_no?, agreed_fee_paise?, received_on?, note?, payment?: { amount_paise, method } }` | `{ job: Job, payments: Transaction[] }` | BR-JOB-02, BR-JOB-03. `agreed_fee_paise` defaults to the kind's `fee_paise`; `received_on` defaults to today. `payment` is the optional first payment, dated `received_on`. `VALIDATION` `AMOUNT_EXCEEDS_BALANCE` |
+| EP-JOB-03 | `GET /api/jobs/:id` | — | `{ job: Job, payments: Transaction[] }` | Every payment of the job, cancelled ones included, newest first. Each has `link: { kind: "job", id }` |
+| EP-JOB-04 | `PATCH /api/jobs/:id` | any of `customer_name, phone, vehicle_no, kind, agreed_fee_paise, received_on, note, status, cancel_reason` | `{ job: Job }` | BR-JOB-04, BR-JOB-05. `status` `cancelled` needs `cancel_reason` (5 to 200 characters; `VALIDATION` without it). `FEE_BELOW_PAID` `WRONG_STATUS` (a move that BR-JOB-05 does not allow; any change to a cancelled job) |
+| EP-JOB-05 | `POST /api/jobs/:id/payments` · Idem | `{ amount_paise, method, txn_date?, note? }` | `{ job: Job, payment: Transaction }` | BR-JOB-03. `txn_date` defaults to today and is not after today. `AMOUNT_EXCEEDS_BALANCE` `WRONG_STATUS` (a cancelled job) |
+| EP-JOB-06 | `POST /api/jobs/:id/payments/:txnId/void` | `{ reason }` | `{ job: Job, payment: Transaction }` | BR-JOB-06. Allowed in every status of the job. `ALREADY_VOIDED`; `NOT_FOUND` when the transaction is not a payment of this job |
+
+Each write is one batch with its audit row (BR-GEN-02): `job.create`, `job.update`, `job.status` (a request that changes the status, with any other changed fields in the same row), `job.payment`, `job.payment_void`. No job endpoint queues a message (BR-JOB-07).
 
 ## 14. Staff and salary (branch)
 
@@ -475,7 +528,7 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 | `income-statement` | One row per month in the period: fee income, other income, expenses, net | — |
 | `expenses` | Expense totals by category, with the entries | `category_id` |
 | `salary` | Per staff per month: payable, paid, pending, bonus | `staff_id` |
-| `petrol` | Per vehicle: entries, litres, amount, distance between first and last odometer reading, cost per km when both are known | `vehicle_no` |
+| `petrol` | Per vehicle: entries, litres, amount, distance between first and last odometer reading, cost per km when both are known. The fuel rows of vehicle log entries are petrol rows with a reading, so they are counted here with no change (D-110) | `vehicle_no` |
 | `students` | Students enrolled in the period, with category, class, fee, paid, stage | `category` |
 | `classes` | Classes marked in the period per instructor, with counts per student | `instructor_id` |
 | `voids` | Cancelled payments, refunds and cancelled transactions in the period, with who and why | — |
@@ -513,6 +566,6 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **117 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21).
-- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups, 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **127 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly five endpoints.
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

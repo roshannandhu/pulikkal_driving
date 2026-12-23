@@ -98,7 +98,7 @@ The complete dependency list of each app is in its own document: web in `07` and
 │   │       ├── db/             central.schema.ts, branch.schema.ts, client.ts
 │   │       ├── lib/            ids.ts, time.ts, google.ts, session.ts, r2.ts, audit.ts
 │   │       ├── modules/        auth/ admin/ settings/ dashboard/ students/ classes/ payments/
-│   │       │                   groups/ safety/ transactions/ staff/ reports/ files/ audit/
+│   │       │                   groups/ safety/ transactions/ vehicle-log/ jobs/ staff/ reports/ files/ audit/
 │   │       │                   (each: routes.ts, service.ts, queries.ts, *.test.ts)
 │   │       └── wa/             outbox.ts, enqueue.ts, limits.ts, scheduler.ts, gateway.routes.ts, wa.routes.ts
 │   ├── web/
@@ -141,9 +141,9 @@ This is the rule the whole design protects: **a request can reach exactly one br
 
 | Session role | `X-Branch` header | Result |
 |---|---|---|
-| `staff`, `instructor` | absent | The user's own branch |
-| `staff`, `instructor` | equals own slug | The user's own branch |
-| `staff`, `instructor` | any other slug | `403 BRANCH_FORBIDDEN`, and a row in the central `admin_audit_log` |
+| `staff`, `instructor`, `vehicle_incharge` | absent | The user's own branch |
+| `staff`, `instructor`, `vehicle_incharge` | equals own slug | The user's own branch |
+| `staff`, `instructor`, `vehicle_incharge` | any other slug | `403 BRANCH_FORBIDDEN`, and a row in the central `admin_audit_log` |
 | `super_admin` | a valid active slug | That branch |
 | `super_admin` | absent or unknown | `400 BRANCH_REQUIRED` |
 
@@ -173,12 +173,14 @@ request /api/...
   3 session.ts      cookie `sid` or Authorization: Bearer → central `sessions` + `users` → c.var.user
                     (rejects missing, expired, revoked, inactive user)
   4 role.ts         looks up the route ID in permissions.ts → 403 FORBIDDEN if the role is not listed
+                    (four roles, D-109; a check names the roles it allows and never means staff by "not an instructor")
   5 branch.ts       branch routes only → c.var.branch, c.var.db, c.var.files
   6 idempotency.ts  routes marked idempotent → replays return the stored result
   7 route handler   validates input with the shared Zod schema → calls the service
   8 service         business rules; builds one db.batch([...]) so all writes commit together,
                     including the audit row and any outbox row
-  9 response        mapped to the role's data shape (instructors receive no money fields except own students' balance and extra class fee, D-073)
+  9 response        mapped to the role's data shape (instructors receive no money fields except own students' balance and extra class fee, D-073;
+                    a Vehicle In-charge receives only the vehicle log, D-109)
 ```
 
 A `db.batch()` is one SQLite transaction: if any statement fails, none take effect. Every write operation that touches more than one row MUST be a single batch.
@@ -188,15 +190,15 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 ### 6.1 Identity
 
 - Only Google sign-in. No passwords are stored.
-- The Super Admin adds a person's Google email, role and branch in the central `users` table. An email that is not listed, or is inactive, is refused.
+- The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused.
 - The first Super Admin is inserted by a seed command (`15`, section 4).
 
 ### 6.2 Login pages
 
 | URL | Accepts |
 |---|---|
-| `/b/pulikkal/login` | Staff and instructors of `pulikkal`, and Super Admins |
-| `/b/branch2/login` | Staff and instructors of `branch2`, and Super Admins |
+| `/b/pulikkal/login` | Staff, instructors and the Vehicle In-charge of `pulikkal`, and Super Admins |
+| `/b/branch2/login` | Staff, instructors and the Vehicle In-charge of `branch2`, and Super Admins |
 | `/admin/login` | Super Admins only |
 | `/desktop-login` | Opened in the system browser by the `.exe`; shows the same button, then hands off |
 | Android app (no page; `login_slug` = `app`) | Any listed, active user. The server places them in their own branch, so the phone shows one sign-in button and no branch choice |
