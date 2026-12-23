@@ -37,6 +37,8 @@ export interface ProgressDialogProps {
 
 const DATE_MESSAGE = 'Choose a date that is not after today.';
 const FORBIDDEN_MESSAGE = 'You are not allowed to do this. Ask the office.';
+// BR-STU-20, D-105: an instructor cannot type the number.
+const APP_NO_MESSAGE = 'Ask the office to add the application number.';
 
 /**
  * "Progress of {name}" (docs/09 SCR-MY-STUDENTS, BR-STU-17, D-092): the instructor sets the stage of an
@@ -63,6 +65,7 @@ export function ProgressDialog({
   const [issuedOn, setIssuedOn] = useState(today);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [appNoMissing, setAppNoMissing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   // After a pass is saved the dialog stays open to say what became of the group.
   const [outcome, setOutcome] = useState<PassOutcome | null>(null);
@@ -88,6 +91,7 @@ export function ProgressDialog({
     setIssuedOn(today);
     setErrors({});
     setRuleError(null);
+    setAppNoMissing(false);
     setConfirmOpen(false);
   }, [open, student.id, student.stage, student.test_date, today]);
 
@@ -106,6 +110,7 @@ export function ProgressDialog({
     const invalid = validate();
     setErrors(invalid);
     setRuleError(null);
+    setAppNoMissing(false);
     if (Object.keys(invalid).length > 0) return;
 
     const body = {
@@ -146,6 +151,12 @@ export function ProgressDialog({
       }
       if (err instanceof ApiError && err.code === 'FORBIDDEN') {
         setRuleError(FORBIDDEN_MESSAGE);
+        return;
+      }
+      // Nothing was saved and the dialog stays open (docs/09 SCR-MY-STUDENTS).
+      if (err instanceof ApiError && err.code === 'APP_NO_REQUIRED') {
+        setConfirmOpen(false);
+        setAppNoMissing(true);
         return;
       }
       handleApiError(err, {
@@ -218,6 +229,14 @@ export function ProgressDialog({
             >
               {ruleError}
             </div>
+          )}
+          {appNoMissing && (
+            <p
+              role="alert"
+              className="rounded-md border border-warning-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+            >
+              {APP_NO_MESSAGE}
+            </p>
           )}
           <Select
             label="Stage"

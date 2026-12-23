@@ -4,6 +4,7 @@ import type {
   CreateStudentRequest,
   DiscountRequest,
   LearnersPassedRequest,
+  LearnersTestDateRequest,
   StaffQuery,
   StudentsQuery,
   TestDateRequest,
@@ -194,6 +195,21 @@ export function useSetTestDate(slug: string) {
       const bk = queryKeys.branch(slug);
       void queryClient.invalidateQueries({ queryKey: bk.students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+    },
+  });
+}
+
+/** BR-STU-21, D-106: the learner's test date of one or many students. */
+export function useSetLearnersTestDate(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { body: LearnersTestDateRequest; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu21(vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
     },
   });

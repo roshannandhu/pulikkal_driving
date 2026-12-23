@@ -5,6 +5,7 @@ import {
   formatINR,
   isValidIndianPhone,
   studentCategoryLabel,
+  todayIST,
   type CollectFeeMethod,
   type ConfirmItem,
   type EnrolOption,
@@ -14,6 +15,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
 import { MoneyField } from '../../../components/ui/MoneyField';
@@ -27,7 +29,7 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { TypeCards } from '../../students/components/type-cards';
-import { duplicatePhoneMessages } from '../../students/labels';
+import { DOB_MESSAGE, duplicatePhoneMessages } from '../../students/labels';
 import { useEnrolStudent } from '../api';
 
 export interface AddStudentDialogProps {
@@ -73,6 +75,7 @@ export function AddStudentDialog({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [gender, setGender] = useState('');
+  const [dob, setDob] = useState('');
   const [licenceClass, setLicenceClass] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
   const [method, setMethod] = useState<CollectFeeMethod>('cash');
@@ -87,6 +90,7 @@ export function AddStudentDialog({
     setName('');
     setPhone('');
     setGender('');
+    setDob('');
     setLicenceClass('');
     setAmount(null);
     setMethod('cash');
@@ -118,6 +122,7 @@ export function AddStudentDialog({
       next.whatsapp = 'Enter a valid 10-digit Indian mobile number.';
     }
     if (!gender) next.gender = 'Choose Male or Female.';
+    if (!dob) next.dob = DOB_MESSAGE;
     if (!chosen) next.licence_class = 'Choose a licence class.';
     if (amount !== null && (amount < 100 || exceedsPaise(amount, fee))) {
       next.amount = `Enter an amount from ₹1 up to the fee of ${formatINR(fee)}.`;
@@ -136,9 +141,7 @@ export function AddStudentDialog({
       name: name.trim(),
       whatsapp: cleanIndianPhone(phone),
       gender: gender as 'male' | 'female',
-      // D-105: required. The field is built in the web screens step; until then the server refuses
-      // the request (VALIDATION, `dob`).
-      dob: '',
+      dob,
       licence_class: chosen.licence_class,
       ...(taking
         ? {
@@ -257,6 +260,14 @@ export function AddStudentDialog({
             />
             {errors.gender && <p className="text-[12px] text-danger-text">{errors.gender}</p>}
           </div>
+          <DateField
+            label="Date of birth"
+            required
+            max={todayIST()}
+            value={dob}
+            onChange={setDob}
+            error={errors.dob}
+          />
           <Select
             label="Licence class"
             required

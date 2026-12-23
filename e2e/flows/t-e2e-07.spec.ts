@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goInApp, watchErrors } from '../support';
+import { goInApp, tickRow, watchErrors } from '../support';
 import { startFlow } from './start';
 
 test('T-E2E-07: mark a boy and a girl as passed from the list; the group of each is shown first, and both are added on WhatsApp (D-103)', async ({
@@ -10,8 +10,8 @@ test('T-E2E-07: mark a boy and a girl as passed from the list; the group of each
 
   await expect(page.getByRole('heading', { name: /Students/i })).toBeVisible();
   // A01 is a boy and A06 a girl; neither has passed the learner's test yet.
-  await page.getByRole('checkbox', { name: /^Select row 1$/ }).click();
-  await page.getByRole('checkbox', { name: /^Select row 6$/ }).click();
+  await tickRow(page, 1);
+  await tickRow(page, 6);
 
   const selBar = page.getByRole('region', { name: 'Selection actions' });
   await expect(selBar).toBeVisible();

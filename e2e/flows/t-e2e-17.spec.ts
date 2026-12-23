@@ -25,6 +25,7 @@ test('T-E2E-17: the owner switches off Take fees for Arun; Arun adds a student w
   await dialog.getByLabel(/^Name/i).fill('Flow Seventeen');
   await dialog.getByLabel(/WhatsApp number/i).fill('9847066017');
   await dialog.getByRole('radio', { name: 'Male', exact: true }).click();
+  await dialog.getByLabel(/Date of birth/).fill('2004-05-14');
   await expect(dialog.getByTestId('standard-fee')).toContainText('₹9,500');
   await dialog.getByLabel(/Amount taken now/i).fill('2000');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();

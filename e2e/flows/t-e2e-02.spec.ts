@@ -17,6 +17,7 @@ test('T-E2E-02: add a Learning + Licence student with first payment and check pr
   await dialog.getByLabel(/^Name/i).fill('Kiran Das');
   await dialog.getByLabel(/WhatsApp/i).fill('9847999111');
   await dialog.getByRole('radio', { name: /^Male$/i }).click();
+  await dialog.getByLabel(/Date of birth/).fill('2004-05-14');
   await dialog.getByLabel(/^Amount/i).fill('3000');
 
   await dialog.getByRole('button', { name: /Save/i }).click();

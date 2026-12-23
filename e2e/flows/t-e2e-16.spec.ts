@@ -14,6 +14,9 @@ test('T-E2E-16: staff add a student with a discount, issue the licence, and find
   await dialog.getByLabel(/^Name/i).fill('Flow Sixteen');
   await dialog.getByLabel(/WhatsApp number/i).fill('9847066016');
   await dialog.getByRole('radio', { name: 'Male', exact: true }).click();
+  await dialog.getByLabel(/Date of birth/).fill('2004-05-14');
+  // The licence is issued in step 3, and that needs the application number (BR-STU-20, D-105).
+  await dialog.getByLabel(/Licence application number/).fill('KL1020260000016');
   await expect(dialog.getByTestId('standard-fee')).toContainText('₹9,500');
   await dialog.getByLabel('Discount', { exact: true }).fill('500');
   await dialog.getByLabel(/Reason for the discount/).fill('Family discount');

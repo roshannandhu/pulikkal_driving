@@ -15,7 +15,7 @@ describe('SCR-WA-SETTINGS (F11-S13)', () => {
     expect(screen.getByText('Pulikkal - Boys Dec')).toBeInTheDocument();
 
     const saveButtons = screen.getAllByRole('button', { name: 'Save' });
-    fireEvent.click(saveButtons[3]);
+    fireEvent.click(saveButtons[4]);
 
     await waitFor(() => {
       const puts = fetchSpy.mock.calls.filter(
@@ -40,15 +40,22 @@ describe('SCR-WA-SETTINGS (F11-S13)', () => {
         idx: 0,
       },
       {
+        // D-107: the Test reminders card is the second one.
+        key: 'test_reminder',
+        dirty: () =>
+          fireEvent.click(screen.getByRole('switch', { name: 'Remind students the day before their test' })),
+        idx: 1,
+      },
+      {
         key: 'safety_class',
         dirty: () => fireEvent.change(screen.getByLabelText('Default place'), { target: { value: 'Hall B' } }),
-        idx: 1,
+        idx: 2,
       },
       {
         key: 'welcome',
         dirty: () =>
           fireEvent.click(screen.getByRole('switch', { name: 'Send a welcome message when a student is enrolled' })),
-        idx: 2,
+        idx: 3,
       },
     ] as const;
 
@@ -64,6 +71,33 @@ describe('SCR-WA-SETTINGS (F11-S13)', () => {
         expect(String(puts[0]![0])).toContain(`/api/settings/${c.key}`);
       });
     }
+    fetchSpy.mockRestore();
+  });
+
+  it('Test reminders starts at 18:00 and saves the new time under test_reminder (D-107)', async () => {
+    renderAt('/b/pulikkal/whatsapp/settings', 'owner@test');
+    expect(await screen.findByRole('heading', { name: 'Test reminders' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Sent the day before the learner's test and the driving test, to every student who has one, whether or not a fee is due. The wording is under Templates.",
+      ),
+    ).toBeInTheDocument();
+    // "Send at" of Balance reminders is the first, of Test reminders the second.
+    const sendAt = screen.getAllByLabelText('Send at')[1];
+    await waitFor(() => expect(sendAt).toHaveValue('18:00'));
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fireEvent.change(sendAt, { target: { value: '17:30' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+
+    await waitFor(() => {
+      const put = fetchSpy.mock.calls.find(
+        ([u, init]) => String(u).endsWith('/api/settings/test_reminder') && init?.method === 'PUT',
+      );
+      expect(put).toBeTruthy();
+      expect(JSON.parse(String(put![1]?.body))).toMatchObject({ enabled: true, send_time: '17:30' });
+    });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
     fetchSpy.mockRestore();
   });
 

@@ -162,6 +162,14 @@ export function MyStudentDrawer({
                 </dd>
               </div>
             )}
+            {categoryHasLicence(student.category) && !student.learners_passed_on && (
+              <div>
+                <dt className="font-semibold text-text-muted">Learner&apos;s test date</dt>
+                <dd className="tabular mt-0.5 text-text">
+                  {student.learners_test_date ? formatDate(student.learners_test_date) : '—'}
+                </dd>
+              </div>
+            )}
             {categoryHasLicence(student.category) && (
               <div>
                 <dt className="font-semibold text-text-muted">Test date</dt>

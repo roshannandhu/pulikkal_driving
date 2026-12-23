@@ -1,3 +1,4 @@
+import { todayIST, upcomingTests } from '@pulikkal/shared';
 import { CalendarCheck, CheckCircle2, Gauge, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
@@ -16,6 +17,7 @@ import { ReduceClassDialog } from '../../classes/components/reduce-class.dialog'
 import { useInstructorClassActions } from '../../classes/pages/my-students.page';
 import { useSettings } from '../../settings/api';
 import { useInstructorDashboard } from '../api';
+import { TestsCard } from '../components/TestsCard';
 
 /**
  * SCR-DASH-INSTRUCTOR (docs/09 §5): Instructor home with counts and +1/-1 cards.
@@ -40,6 +42,12 @@ export function DashInstructorPage() {
       return a.name.localeCompare(b.name);
     });
   }, [dashQuery.data]);
+
+  // D-107: the same two lists as the office, of own students, with no money and no button.
+  const tests = useMemo(
+    () => upcomingTests(dashQuery.data?.items ?? [], todayIST()),
+    [dashQuery.data],
+  );
 
   const drawerStudent =
     drawerStudentId !== null
@@ -106,6 +114,21 @@ export function DashInstructorPage() {
               icon={<CheckCircle2 className="h-4 w-4" />}
             />
           </div>
+
+          {(tests.learners.length > 0 || tests.driving.length > 0) && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <TestsCard
+                title="Learner's tests"
+                students={tests.learners}
+                dateOf={(s) => s.learners_test_date}
+              />
+              <TestsCard
+                title="Driving tests"
+                students={tests.driving}
+                dateOf={(s) => s.test_date}
+              />
+            </div>
+          )}
 
           {sortedItems.length === 0 ? (
             <EmptyState

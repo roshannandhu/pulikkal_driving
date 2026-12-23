@@ -1,3 +1,4 @@
+import { controls } from '@pulikkal/mock-api';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderAt, setDirectAddsPerDay, setupMockApp } from '../../../test-utils';
@@ -101,5 +102,20 @@ describe('the group in the Progress dialog of an instructor (F21-S04, BR-GRP-12,
     choosePassed(dialog, '2026-12-15');
     expect(dialog.queryByText('WhatsApp group')).not.toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+  }, 30_000);
+
+  it('APP_NO_REQUIRED keeps the dialog open with the warning to ask the office (F22, D-105)', async () => {
+    const dialog = await openProgress('Aarav Nair');
+    choosePassed(dialog, '2026-12-15');
+    expect(await dialog.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
+
+    controls.set({ failNext: { on: 'save', code: 'APP_NO_REQUIRED' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Ask the office to add the application number.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Progress of Aarav Nair' })).toBeInTheDocument();
+    expect(screen.queryByText('Progress saved for Aarav Nair.')).not.toBeInTheDocument();
   }, 30_000);
 });

@@ -6,7 +6,7 @@ import type {
   StudentGender,
   StudentStage,
 } from '@pulikkal/shared';
-import { studentCategoryLabel } from '@pulikkal/shared';
+import { formatDate, studentCategoryLabel } from '@pulikkal/shared';
 
 export const CATEGORY_LABELS: Record<StudentCategory, string> = {
   learning_licence: studentCategoryLabel('learning_licence'),
@@ -52,7 +52,16 @@ export const STUDENT_FORM_RULE_MESSAGES: Record<string, string> = {
   CLASS_COUNT_OUT_OF_RANGE:
     'Total classes cannot be lower than the classes already completed, or more than 100.',
   STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
+  APP_NO_REQUIRED:
+    "Add the licence application number first. It is needed before the learner's test and the driving test.",
 };
+
+export const DOB_MESSAGE = 'Enter the date of birth.';
+
+/** "27 Dec": the short date of the test lists and of the Test date column (docs/09 SCR-DASH, SCR-STUDENTS). */
+export function formatDayMonth(iso: string): string {
+  return formatDate(iso).slice(0, -5);
+}
 
 export function licenceClassLabel(code: string, classes?: LicenceClassItem[]): string {
   const match = classes?.find((c) => c.code === code);

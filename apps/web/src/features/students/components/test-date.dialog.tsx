@@ -1,4 +1,4 @@
-import { ApiError } from '@pulikkal/shared';
+import { ApiError, type TestDateSkipReason } from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Checkbox } from '../../../components/ui/Checkbox';
@@ -8,10 +8,49 @@ import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
-import { useSetTestDate } from '../api';
+import { useSetLearnersTestDate, useSetTestDate } from '../api';
+
+/** The words of the dialog for each test (docs/09 SCR-STUDENTS, SCR-STUDENT-PROFILE). */
+const TEXTS = {
+  driving: {
+    title: 'Set test date',
+    field: 'Test date',
+    clear: 'Clear the test date',
+    required: 'Choose a test date, or tick Clear the test date.',
+    beforeEnrolment: 'The test date cannot be before the enrolment date.',
+    saved: 'Test date saved.',
+    cleared: 'Test date saved.',
+    setFor: 'Test date set for',
+    clearedFor: 'Test date set for',
+    failed: 'Could not save the test date. Try again.',
+  },
+  learners: {
+    title: "Set learner's test date",
+    field: "Learner's test date",
+    clear: "Clear the learner's test date",
+    required: "Choose a learner's test date, or tick Clear the learner's test date.",
+    beforeEnrolment: "The learner's test date cannot be before the enrolment date.",
+    saved: "Learner's test date saved.",
+    cleared: "Learner's test date cleared.",
+    setFor: "Learner's test date set for",
+    clearedFor: "Learner's test date cleared for",
+    failed: "Could not save the learner's test date. Try again.",
+  },
+} as const;
+
+/** The second line of the toast (BR-STU-20, D-105): how many were skipped, and why when a number is missing. */
+export function skippedLine(skipped: { reason: TestDateSkipReason }[]): string {
+  if (skipped.length === 0) return '';
+  const noAppNo = skipped.filter((s) => s.reason === 'no_app_no').length;
+  return noAppNo > 0
+    ? ` ${skipped.length} skipped: ${noAppNo} with no application number. Add the number with Edit on the student's profile.`
+    : ` ${skipped.length} skipped.`;
+}
 
 export interface TestDateDialogProps {
   slug: string;
+  /** Which date is set: the driving test (EP-STU-08) or the learner's test (EP-STU-21, D-106). */
+  kind?: 'driving' | 'learners';
   studentIds: number[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -20,13 +59,17 @@ export interface TestDateDialogProps {
 
 export function TestDateDialog({
   slug,
+  kind = 'driving',
   studentIds,
   open,
   onOpenChange,
   onDone,
 }: TestDateDialogProps) {
   const isOffline = useIsOffline();
-  const mutation = useSetTestDate(slug);
+  const drivingMutation = useSetTestDate(slug);
+  const learnersMutation = useSetLearnersTestDate(slug);
+  const mutation = kind === 'learners' ? learnersMutation : drivingMutation;
+  const texts = TEXTS[kind];
   const idemKeys = useRef<IdempotencyKeys>(new Map());
 
   const [testDate, setTestDate] = useState('');
@@ -45,29 +88,39 @@ export function TestDateDialog({
 
   async function submit(confirmed?: string[]) {
     if (!clearDate && !testDate) {
-      setError('Choose a test date, or tick Clear the test date.');
+      setError(texts.required);
       return;
     }
     setError(undefined);
     try {
-      const body = {
+      const date = clearDate ? null : testDate;
+      const learnersBody = { student_ids: studentIds, learners_test_date: date };
+      const drivingBody = {
         student_ids: studentIds,
-        test_date: clearDate ? null : testDate,
+        test_date: date,
         ...(confirmed ? { confirm: confirmed } : {}),
       };
-      const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
-        mutation.mutateAsync({
-          body,
-          idempotencyKey: key,
-        }),
-      );
-      if (studentIds.length === 1) {
-        toast.success('Test date saved.');
-      } else {
-        const skippedSuffix = res.skipped.length > 0 ? ` ${res.skipped.length} skipped.` : '';
-        toast.success(`Test date set for ${res.updated} students.${skippedSuffix}`);
-      }
+      const res =
+        kind === 'learners'
+          ? await sendWithKey(idemKeys.current, 'learners', learnersBody, (key) =>
+              learnersMutation.mutateAsync({ body: learnersBody, idempotencyKey: key }),
+            )
+          : await sendWithKey(idemKeys.current, 'submit', drivingBody, (key) =>
+              drivingMutation.mutateAsync({ body: drivingBody, idempotencyKey: key }),
+            );
       setConfirmOpen(false);
+      if (studentIds.length === 1) {
+        // One student with no application number: nothing was saved (BR-STU-20).
+        if (res.skipped.some((s) => s.reason === 'no_app_no')) {
+          toast.error('Add the application number first. Use Edit.');
+          return;
+        }
+        toast.success(clearDate ? texts.cleared : texts.saved);
+      } else {
+        toast.success(
+          `${clearDate ? texts.clearedFor : texts.setFor} ${res.updated} students.${skippedLine(res.skipped)}`,
+        );
+      }
       onDone?.();
       onOpenChange(false);
     } catch (err) {
@@ -77,8 +130,11 @@ export function TestDateDialog({
         err.confirm?.some((c) => c.code === 'TEST_BEFORE_30_DAYS')
       ) {
         setConfirmOpen(true);
+      } else if (err instanceof ApiError && err.code === 'VALIDATION') {
+        setConfirmOpen(false);
+        setError(texts.beforeEnrolment);
       } else {
-        toast.error('Could not save the test date. Try again.');
+        toast.error(texts.failed);
       }
     }
   }
@@ -94,7 +150,7 @@ export function TestDateDialog({
         open={open}
         onOpenChange={onOpenChange}
         size="sm"
-        title="Set test date"
+        title={texts.title}
         footer={
           <>
             <Button
@@ -117,7 +173,7 @@ export function TestDateDialog({
       >
         <div className="space-y-4">
           <DateField
-            label="Test date"
+            label={texts.field}
             disabled={clearDate}
             value={testDate}
             onChange={(v) => {
@@ -127,7 +183,7 @@ export function TestDateDialog({
             error={error}
           />
           <Checkbox
-            label="Clear the test date"
+            label={texts.clear}
             checked={clearDate}
             onCheckedChange={(checked) => {
               setClearDate(checked);

@@ -52,7 +52,7 @@ import { useStaff, useStudents } from '../api';
 import { LearnersPassedDialog } from '../components/learners-passed.dialog';
 import { StudentFormDialog } from '../components/student-form.dialog';
 import { TestDateDialog } from '../components/test-date.dialog';
-import { licenceClassLabel, STAGE_LABELS, STAGE_ORDER } from '../labels';
+import { formatDayMonth, licenceClassLabel, STAGE_LABELS, STAGE_ORDER } from '../labels';
 
 const MAX_SELECTION = 200;
 
@@ -87,6 +87,7 @@ export function StudentsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [learnersOpen, setLearnersOpen] = useState(false);
   const [testDateOpen, setTestDateOpen] = useState(false);
+  const [learnersDateOpen, setLearnersDateOpen] = useState(false);
   const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const isOffline = useIsOffline();
@@ -318,15 +319,23 @@ export function StudentsPage() {
       cardRole: 'meta',
       hideBelow: 'xl',
       cell: (row) => (
-        <span className="tabular whitespace-nowrap text-[12px] text-text">
-          {isPhone
-            ? row.test_date
-              ? `Test ${formatDate(row.test_date)}`
-              : 'No test date'
-            : row.test_date
-              ? formatDate(row.test_date)
-              : '—'}
-        </span>
+        <div className="flex flex-col">
+          <span className="tabular whitespace-nowrap text-[12px] text-text">
+            {isPhone
+              ? row.test_date
+                ? `Test ${formatDate(row.test_date)}`
+                : 'No test date'
+              : row.test_date
+                ? formatDate(row.test_date)
+                : '—'}
+          </span>
+          {/* D-106: the learner's test date, until the pass date is recorded. */}
+          {row.learners_test_date && !row.learners_passed_on && (
+            <span className="tabular whitespace-nowrap text-[11px] text-text-muted">
+              Learner&apos;s test {formatDayMonth(row.learners_test_date)}
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -621,6 +630,14 @@ export function StudentsPage() {
                   variant="secondary"
                   size="sm"
                   disabled={isOffline}
+                  onClick={() => setLearnersDateOpen(true)}
+                >
+                  Set learner&apos;s test date
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isOffline}
                   onClick={() => setLearnersOpen(true)}
                 >
                   Mark learner&apos;s test passed
@@ -712,6 +729,15 @@ export function StudentsPage() {
         studentIds={tickedStudentIds}
         open={testDateOpen}
         onOpenChange={setTestDateOpen}
+        onDone={() => setSelectedIds(new Set())}
+      />
+
+      <TestDateDialog
+        slug={slug}
+        kind="learners"
+        studentIds={tickedStudentIds}
+        open={learnersDateOpen}
+        onOpenChange={setLearnersDateOpen}
         onDone={() => setSelectedIds(new Set())}
       />
 

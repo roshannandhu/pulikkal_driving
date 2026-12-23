@@ -70,7 +70,8 @@ test('T-E2E-19: a long batch period; the group shown at the learner test and cho
   // 5. Arun sets one of his students to "Learner's passed": he sees the group and cannot change it.
   await switchUser(page, 'instructor.a@test');
   await goInApp(page, '/b/pulikkal/my-students');
-  await page.getByText('PLK-00012').click();
+  // The dashboard lists Roshan under "Learner's tests" too (D-107), so the card is named by its button.
+  await page.getByRole('button', { name: /Roshan Kumar — open class history/ }).click();
   const drawer = page.getByRole('dialog', { name: /Roshan Kumar/i });
   await expect(drawer).toBeVisible();
   await drawer.getByRole('button', { name: 'Update', exact: true }).click();

@@ -79,7 +79,13 @@ import { LearnersPassedDialog } from '../components/learners-passed.dialog';
 import { LicenceIssuedDialog } from '../components/licence-issued.dialog';
 import { StudentFormDialog } from '../components/student-form.dialog';
 import { TestDateDialog } from '../components/test-date.dialog';
-import { GENDER_LABELS, licenceClassLabel, STAGE_LABELS, STAGE_ORDER } from '../labels';
+import {
+  GENDER_LABELS,
+  licenceClassLabel,
+  STAGE_LABELS,
+  STAGE_ORDER,
+  STUDENT_FORM_RULE_MESSAGES,
+} from '../labels';
 
 function isStaffStudent(val: unknown): val is Student {
   return Boolean(val && typeof val === 'object' && 'money' in val);
@@ -140,6 +146,7 @@ export function StudentProfilePage() {
   const [discountOpen, setDiscountOpen] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
   const [testDateOpen, setTestDateOpen] = useState(false);
+  const [learnersDateOpen, setLearnersDateOpen] = useState(false);
   const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
 
@@ -233,7 +240,8 @@ export function StudentProfilePage() {
       await updateMutation.mutateAsync({ stage: nextStage as StudentStage });
       toast.success(`Stage changed to ${STAGE_LABELS[nextStage as StudentStage]}.`);
     } catch (err) {
-      handleApiError(err);
+      // APP_NO_REQUIRED (BR-STU-20): a toast with the text of SCR-STUDENT-FORM.
+      handleApiError(err, { ruleMessages: STUDENT_FORM_RULE_MESSAGES });
     }
   }
 
@@ -250,7 +258,7 @@ export function StudentProfilePage() {
         `Stage changed to ${STAGE_LABELS.licence_issued}. ${student.name} is now under Past students.`,
       );
     } catch (err) {
-      handleApiError(err);
+      handleApiError(err, { ruleMessages: STUDENT_FORM_RULE_MESSAGES });
     }
   }
 
@@ -517,6 +525,9 @@ export function StudentProfilePage() {
                     }))}
                   />
                   <div className="space-y-1 text-[13px] text-text-secondary">
+                    {student.learners_test_date && (
+                      <p>Learner&apos;s test on {formatDate(student.learners_test_date)}</p>
+                    )}
                     {student.learners_passed_on && (
                       <p>Learner&apos;s test passed on {formatDate(student.learners_passed_on)}</p>
                     )}
@@ -905,6 +916,16 @@ export function StudentProfilePage() {
                   {categoryHasLicence(student.category) && !student.learners_passed_on && (
                     <DropdownMenu.Item
                       disabled={isArchived || isOffline}
+                      onSelect={() => setLearnersDateOpen(true)}
+                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
+                    >
+                      <Calendar className="h-4 w-4" aria-hidden="true" />
+                      <span>Set learner&apos;s test date</span>
+                    </DropdownMenu.Item>
+                  )}
+                  {categoryHasLicence(student.category) && !student.learners_passed_on && (
+                    <DropdownMenu.Item
+                      disabled={isArchived || isOffline}
                       onSelect={() => setLearnersOpen(true)}
                       className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
                     >
@@ -1031,6 +1052,14 @@ export function StudentProfilePage() {
         studentIds={[student.id]}
         open={testDateOpen}
         onOpenChange={setTestDateOpen}
+      />
+
+      <TestDateDialog
+        slug={slug}
+        kind="learners"
+        studentIds={[student.id]}
+        open={learnersDateOpen}
+        onOpenChange={setLearnersDateOpen}
       />
 
       <AddToGroupDialog

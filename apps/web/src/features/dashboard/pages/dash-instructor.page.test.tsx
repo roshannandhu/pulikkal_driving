@@ -24,4 +24,27 @@ describe('SCR-DASH-INSTRUCTOR (F09-S08)', () => {
     }
     expect(container.textContent).not.toContain('_paise');
   });
+
+  // T-DSH-16 (D-107): Arun's own students with a test in the next 7 days, built from EP-DASH-02.
+  it('shows the two test lists of own students with no amount and no button', async () => {
+    renderAt('/b/pulikkal', 'instructor.a@test');
+
+    const learners = within(await screen.findByRole('region', { name: "Learner's tests: Tomorrow" }));
+    expect(learners.getByText('Roshan Kumar')).toBeInTheDocument();
+    // A07 is another instructor's student, and A05 (driving test tomorrow) has no instructor.
+    expect(screen.queryByRole('region', { name: "Learner's tests: Next 7 days" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Driving tests: Tomorrow' })).not.toBeInTheDocument();
+
+    const driving = screen.getByRole('region', { name: 'Driving tests: Next 7 days' });
+    const names = within(driving)
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('p')?.textContent);
+    expect(names).toEqual(['Ananya Krishnan', 'Fathima Beevi', 'Meera Varma']);
+
+    for (const card of [learners, within(driving)]) {
+      expect(card.queryByText(/₹/)).not.toBeInTheDocument();
+      expect(card.queryByRole('button')).not.toBeInTheDocument();
+      expect(card.queryByRole('link')).not.toBeInTheDocument();
+    }
+  });
 });

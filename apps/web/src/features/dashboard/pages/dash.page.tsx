@@ -5,7 +5,6 @@ import {
   monthOf,
   percentChange,
   todayIST,
-  studentMarkVariant,
 } from '@pulikkal/shared';
 import {
   Banknote,
@@ -20,12 +19,12 @@ import {
 import { lazy, Suspense, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
+import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Gauge } from '../../../components/ui/Gauge';
-import { LPlate } from '../../../components/ui/LPlate';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
@@ -36,6 +35,7 @@ import { useMe } from '../../auth/api';
 import { useRemindStudent } from '../../payments/api';
 import { formatReminderToast } from '../../whatsapp/labels';
 import { useDashboard } from '../api';
+import { TestsCard } from '../components/TestsCard';
 
 const LazyDashboardCharts = lazy(() =>
   import('../components/DashboardCharts').then((m) => ({ default: m.DashboardCharts })),
@@ -64,7 +64,7 @@ function formatDelta(current: number, previous: number) {
 /**
  * SCR-DASH in full (docs/09 §5, P6-T11):
  * Four month figures, Collection gauge, lazy Recharts trend + expense breakdown,
- * tests soon with fees due, recent activity, active students, classes this month, salary pending.
+ * the two test lists of the next 7 days (D-107), recent activity, active students, classes this month, salary pending.
  */
 export function DashPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -107,9 +107,6 @@ export function DashPage() {
 
   const branchName = meQuery.data?.branches.find((b) => b.slug === slug)?.name ?? slug;
   const data = dashQuery.data;
-  // F22-S02/S03 compile fix only (`tests` replaces `tests_soon`, D-107): the two cards of BR-DSH-08
-  // are built in the web screens step.
-  const testsWithDues = (data?.tests.driving ?? []).filter((s) => s.money.balance_paise > 0);
 
   const feeDelta = data
     ? formatDelta(data.month.fee_income_paise, data.month.previous.fee_income_paise)
@@ -336,68 +333,40 @@ export function DashPage() {
             <LazyDashboardCharts trend={data.trend} expenseBreakdown={data.expense_breakdown} />
           </Suspense>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <Card className="lg:col-span-7">
-              <CardHeader
-                action={
-                  <Link
-                    to={`/b/${slug}/dues?test_within_days=7`}
-                    className="inline-flex min-h-[44px] items-center text-[13px] font-semibold text-red hover:underline md:min-h-0"
-                  >
-                    View all
-                  </Link>
-                }
-              >
-                <CardTitle as="h2">Tests in the next 7 days with fees due</CardTitle>
-              </CardHeader>
-              <CardBody>
-                {testsWithDues.length === 0 ? (
-                  <p className="text-[14px] text-text-muted">
-                    No tests in the next 7 days with fees due.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {testsWithDues.map((s) => (
-                      <li
-                        key={s.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <LPlate size={16} variant={studentMarkVariant(s.category)} />
-                          <div className="min-w-0">
-                            <Link
-                              to={`/b/${slug}/students/${s.id}`}
-                              className="flex min-h-[44px] min-w-0 items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
-                            >
-                              <span className="truncate">{s.name}</span>
-                            </Link>
-                            <p className="tabular text-[12px] text-text-muted">
-                              {s.test_date ? formatDate(s.test_date) : '—'}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-3">
-                          <span className="tabular text-[14px] font-bold text-danger-text">
-                            {formatINR(s.money.balance_paise)}
-                          </span>
-                          <Button
-                            variant="whatsapp"
-                            size="sm"
-                            icon={<MessageSquare className="h-3.5 w-3.5" />}
-                            disabled={isOffline || remindMutation.isPending}
-                            onClick={() => void handleRemind(s.id, s.name)}
-                          >
-                            Remind
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardBody>
-            </Card>
+          {/* Row D: the tests of the next 7 days, whether or not a fee is due (BR-DSH-08) */}
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <TestsCard
+              title="Learner's tests"
+              students={data.tests.learners}
+              dateOf={(s) => s.learners_test_date}
+              emptyText="No learner's tests in the next 7 days."
+              hrefOf={(s) => `/b/${slug}/students/${s.id}`}
+            />
+            <TestsCard
+              title="Driving tests"
+              students={data.tests.driving}
+              dateOf={(s) => s.test_date}
+              emptyText="No driving tests in the next 7 days."
+              hrefOf={(s) => `/b/${slug}/students/${s.id}`}
+              aside={(s) =>
+                s.money.balance_paise > 0 && (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge tone="danger">{formatINR(s.money.balance_paise)}</Badge>
+                    <Button
+                      variant="whatsapp"
+                      size="sm"
+                      icon={<MessageSquare className="h-3.5 w-3.5" />}
+                      disabled={isOffline || remindMutation.isPending}
+                      onClick={() => void handleRemind(s.id, s.name)}
+                    >
+                      Remind
+                    </Button>
+                  </div>
+                )
+              }
+            />
 
-            <Card className="lg:col-span-5">
+            <Card className="md:col-span-2 xl:col-span-1">
               <CardHeader>
                 <CardTitle as="h2">Recent activity</CardTitle>
               </CardHeader>

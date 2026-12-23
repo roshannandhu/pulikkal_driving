@@ -46,6 +46,7 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api';
 import {
+  DOB_MESSAGE,
   duplicatePhoneMessages,
   STAGE_LABELS,
   STAGE_ORDER,
@@ -347,6 +348,12 @@ export function StudentFormDialog({
       setError('licence_class', { message: 'Choose a licence class.' });
       hasClientError = true;
     }
+    // D-105: asked for when a student is added; an old student without one is saved, and a date of
+    // birth that is set cannot be emptied.
+    if (!values.dob && (mode === 'create' || existingStudent?.dob)) {
+      setError('dob', { message: DOB_MESSAGE });
+      hasClientError = true;
+    }
     if (mode === 'edit' && (values.total_fee_paise === null || values.total_fee_paise < 0)) {
       setError('total_fee_paise', { message: 'Enter the total fee (0 or more).' });
       hasClientError = true;
@@ -393,8 +400,6 @@ export function StudentFormDialog({
         gender: values.gender as StudentGender,
         licence_class: values.licence_class,
         enrol_date: values.enrol_date,
-        // D-105: required. The form's own check and message are built in the web screens step; until
-        // then an empty date is refused by the server (VALIDATION, `dob`).
         dob: values.dob,
         ...(discountPaise > 0
           ? { discount_paise: discountPaise, discount_reason: values.discount_reason.trim() }
@@ -470,7 +475,7 @@ export function StudentFormDialog({
       patch.licence_class = values.licence_class;
     }
     const prevDob = existingStudent.dob ?? '';
-    if (values.dob !== prevDob) patch.dob = values.dob || null;
+    if (values.dob !== prevDob) patch.dob = values.dob;
     const prevAddr = existingStudent.address ?? '';
     if (values.address.trim() !== prevAddr) patch.address = values.address.trim() || null;
     const prevAppNo = existingStudent.licence_app_no ?? '';
@@ -521,8 +526,10 @@ export function StudentFormDialog({
             setError(k as keyof StudentFormValues, { message: msg });
           }
         },
-        onRuleError: (msg) => {
-          setRuleError(msg);
+        onRuleError: (msg, code) => {
+          // BR-STU-20: the text stands under the field that is missing.
+          if (code === 'APP_NO_REQUIRED') setError('licence_app_no', { message: msg });
+          else setRuleError(msg);
         },
       });
     } finally {
@@ -678,6 +685,21 @@ export function StudentFormDialog({
                       </p>
                     )}
                   </div>
+                )}
+              />
+
+              <Controller
+                name="dob"
+                control={control}
+                render={({ field }) => (
+                  <DateField
+                    label="Date of birth"
+                    required={mode === 'create'}
+                    value={field.value}
+                    onChange={field.onChange}
+                    max={today}
+                    error={errors.dob?.message}
+                  />
                 )}
               />
 
@@ -920,19 +942,6 @@ export function StudentFormDialog({
               />
 
               <Controller
-                name="dob"
-                control={control}
-                render={({ field }) => (
-                  <DateField
-                    label="Date of birth"
-                    value={field.value}
-                    onChange={field.onChange}
-                    max={today}
-                  />
-                )}
-              />
-
-              <Controller
                 name="licence_app_no"
                 control={control}
                 render={({ field }) => (
@@ -940,6 +949,8 @@ export function StudentFormDialog({
                     {...field}
                     label="Licence application number"
                     placeholder="Optional"
+                    help="Needed before the learner's test and the driving test"
+                    error={errors.licence_app_no?.message}
                   />
                 )}
               />

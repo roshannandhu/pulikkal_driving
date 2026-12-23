@@ -42,6 +42,28 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('lists and previews the two test reminders (F22, D-107)', async () => {
+    renderAt('/b/pulikkal/whatsapp/templates', 'owner@test');
+    const textarea = (await screen.findByLabelText('Message text')) as HTMLTextAreaElement;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    for (const [label, kind, chip] of [
+      ["Learner's test reminder", 'learners_test_reminder', '{learners_test_date}'],
+      ['Driving test reminder', 'driving_test_reminder', '{test_date}'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }));
+      await waitFor(() => expect(textarea.value).toBe(TEMPLATE_DEFAULTS[kind]));
+      expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: chip })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(
+          fetchSpy.mock.calls.some(([u]) => String(u).includes(`/api/wa/templates/${kind}/preview`)),
+        ).toBe(true);
+      });
+    }
+    fetchSpy.mockRestore();
+  });
+
   it('shows read-only view with no Save button for staff', async () => {
     renderAt('/b/pulikkal/whatsapp/templates', 'staff.a@test');
     expect(

@@ -214,7 +214,9 @@ export function LearnersPassedDialog({
                         ? 'Already marked as passed'
                         : s.reason === 'no_licence'
                           ? 'Learning only: no licence'
-                          : 'Archived'}
+                          : s.reason === 'no_app_no'
+                            ? 'No application number'
+                            : 'Archived'}
                     </span>
                   </li>
                 ))}

@@ -43,6 +43,11 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     fireEvent.change(dialog.getByLabelText(/Amount taken now/i), { target: { value: '2000' } });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    // D-105: the short form asks the date of birth and saves nothing without it.
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Enter the date of birth.')).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/api/students/enrol'))).toBe(false);
+    fireEvent.change(dialog.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
@@ -55,6 +60,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
         name: 'Kiran Nair',
         whatsapp: '9847077777',
         gender: 'male',
+        dob: '2004-05-14',
         licence_class: 'LMV',
         payment: { amount_paise: 200000, method: 'cash' },
       });

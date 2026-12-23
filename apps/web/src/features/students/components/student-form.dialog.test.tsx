@@ -34,6 +34,7 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
       target: { value: '9847055555' },
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Male' }));
+    fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save student' }));
     expect(await screen.findByText('Give a reason of at least 5 characters.')).toBeInTheDocument();
 
@@ -55,6 +56,7 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
       licence_class: 'LMV',
       discount_paise: 50000,
       discount_reason: 'Family discount',
+      dob: '2004-05-14',
     });
     expect(body).not.toHaveProperty('total_fee_paise');
     // The first render loads the route's modules; under a full parallel run 30 s was not enough.
@@ -73,6 +75,7 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
       target: { value: '9847055555' },
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Male' }));
+    fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
     fireEvent.change(screen.getByLabelText(/Licence class/i), { target: { value: 'LMV' } });
 
     controls.set({
@@ -134,5 +137,68 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
     fireEvent.change(dialog.getByLabelText('Stage'), { target: { value: 'licence_issued' } });
     expect(await dialog.findByLabelText('Licence number')).toBeInTheDocument();
     expect(dialog.getByLabelText('Licence issued on')).toBeInTheDocument();
+  }, 30_000);
+
+  // D-105, T-STU-31, T-STU-32: the date of birth is asked for when a student is added, not when one is
+  // edited, and a date that is set cannot be emptied. A08 (Devika S) has none; A01 has one.
+  it('asks the date of birth when a student is added and saves nothing without it', async () => {
+    renderAt('/b/pulikkal/students?new=1', 'staff.a@test');
+    await screen.findByRole('radio', { name: 'Learning + Licence' });
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Kiran Nair' } });
+    fireEvent.change(screen.getByLabelText(/WhatsApp number/i), {
+      target: { value: '9847055555' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Male' }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fireEvent.click(screen.getByRole('button', { name: 'Save student' }));
+
+    expect(await screen.findByText('Enter the date of birth.')).toBeInTheDocument();
+    expect(
+      fetchSpy.mock.calls.some(([u, init]) => String(u).endsWith('/api/students') && init?.method === 'POST'),
+    ).toBe(false);
+    expect(
+      screen.getByText('Needed before the learner\'s test and the driving test'),
+    ).toBeInTheDocument();
+  }, 30_000);
+
+  it('saves an old student who has no date of birth, and does not let a set date be emptied', async () => {
+    const first = renderAt('/b/pulikkal/students?edit=8', 'staff.a@test');
+    const nameInput = await screen.findByLabelText(/^Name/i);
+    expect(nameInput).toHaveValue('Devika S');
+    expect(screen.getByLabelText(/Date of birth/)).toHaveValue('');
+    fireEvent.change(nameInput, { target: { value: 'Devika Suresh' } });
+    // A08 has no gender either, and the form asks for one.
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    first.unmount();
+
+    renderAt('/b/pulikkal/students?edit=1', 'staff.a@test');
+    expect(await screen.findByLabelText(/^Name/i)).toHaveValue('Aarav Nair');
+    const dob = screen.getByLabelText(/Date of birth/);
+    expect(dob).not.toHaveValue('');
+    fireEvent.change(dob, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter the date of birth.')).toBeInTheDocument();
+  }, 30_000);
+
+  it('puts APP_NO_REQUIRED under the application number, and typing the number in the same save is enough', async () => {
+    // A11 (Nikhil Babu) has no application number (BR-STU-20).
+    renderAt('/b/pulikkal/students?edit=11', 'staff.a@test');
+    expect(await screen.findByLabelText(/^Name/i)).toHaveValue('Nikhil Babu');
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Stage'), { target: { value: 'test_passed' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(
+      await dialog.findByText(
+        'Add the licence application number first. It is needed before the learner\'s test and the driving test.',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.change(dialog.getByLabelText(/Licence application number/), {
+      target: { value: 'KL1020260009999' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
   }, 30_000);
 });

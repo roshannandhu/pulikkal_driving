@@ -42,6 +42,7 @@ test('T-E2E-14: owner edits a template and sees the preview; staff changes the c
   await page.getByLabel(/^Name/).fill('Flow Fourteen');
   await page.getByLabel(/WhatsApp number/i).fill('9847077777');
   await page.getByRole('dialog').getByRole('radio', { name: 'Male' }).first().click();
+  await page.getByLabel(/Date of birth/).fill('2004-05-14');
   await page.getByRole('button', { name: 'Save student' }).click();
   await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
   await expect(page.getByText(/\b0\s*\/\s*30\b/).first()).toBeVisible();

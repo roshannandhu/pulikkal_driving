@@ -63,6 +63,20 @@ export async function goInApp(page: Page, to: string): Promise<void> {
   }, to);
 }
 
+/**
+ * Ticks a row of a list. On a phone the selection bar of the students list covers the lower half of
+ * the screen once a row is ticked (five actions since D-106), and Playwright's own scrolling then lands
+ * under it, so the row is first brought up under the top bar.
+ */
+export async function tickRow(page: Page, id: number): Promise<void> {
+  const box = page.getByRole('checkbox', { name: new RegExp(`^Select row ${id}$`) });
+  await box.evaluate((el) => {
+    (el as HTMLElement).style.scrollMarginTop = '96px';
+    el.scrollIntoView({ block: 'start' });
+  });
+  await box.click();
+}
+
 async function setMock(page: Page, values: Record<string, unknown>): Promise<void> {
   await page.evaluate((v) => {
     (window as unknown as MockWindow).__mock?.set(v);

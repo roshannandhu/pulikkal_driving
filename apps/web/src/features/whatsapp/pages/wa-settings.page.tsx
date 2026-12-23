@@ -5,6 +5,7 @@ import {
   type GroupsSetting,
   type Reminder,
   type SafetyClassSetting,
+  type TestReminderSetting,
   type WelcomeSetting,
 } from '@pulikkal/shared';
 import { Plus, RotateCcw, Save, Settings2, Trash2 } from 'lucide-react';
@@ -31,7 +32,7 @@ const DEFAULT_MOCK_TEST_LINK =
 const GROUP_PATTERN_CHIPS = ['{branch}', '{gender}', '{month}', '{year}'] as const;
 
 /**
- * SCR-WA-SETTINGS (docs/09 §5, P5-T13): Four independent WhatsApp automation cards (SA only).
+ * SCR-WA-SETTINGS (docs/09 §5, P5-T13): Five independent WhatsApp automation cards (SA only).
  */
 export function WaSettingsPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -47,6 +48,13 @@ export function WaSettingsPage() {
   const [feeDirty, setFeeDirty] = useState(false);
   const [newDay, setNewDay] = useState('');
   const [feeError, setFeeError] = useState<string | null>(null);
+
+  const [testReminder, setTestReminder] = useState<TestReminderSetting>({
+    enabled: true,
+    send_time: '18:00',
+  });
+  const [testDirty, setTestDirty] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
 
   const [safetyClass, setSafetyClass] = useState<SafetyClassSetting>({
     default_name: 'Road Safety Class',
@@ -74,13 +82,14 @@ export function WaSettingsPage() {
     const s = settingsQuery.data;
     if (!s) return;
     if (!feeDirty && s.fee_reminder) setFeeReminder(s.fee_reminder);
+    if (!testDirty && s.test_reminder) setTestReminder(s.test_reminder);
     if (!safetyDirty && s.safety_class) setSafetyClass(s.safety_class);
     if (!welcomeDirty && s.welcome) setWelcome(s.welcome);
     if (!groupsDirty && s.groups) setGroups(s.groups);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsQuery.data]);
 
-  const hasUnsaved = feeDirty || safetyDirty || welcomeDirty || groupsDirty;
+  const hasUnsaved = feeDirty || testDirty || safetyDirty || welcomeDirty || groupsDirty;
   const blocker = useBlocker(hasUnsaved);
 
   const branchShortName = settingsQuery.data?.profile.short_name ?? slug;
@@ -136,6 +145,21 @@ export function WaSettingsPage() {
       toast.success('Saved.');
     } catch {
       toast.error('Could not save balance reminder settings.');
+    }
+  }
+
+  async function saveTestReminder() {
+    setTestError(null);
+    if (!testReminder.send_time) {
+      setTestError('Enter a time.');
+      return;
+    }
+    try {
+      await saveMutation.mutateAsync({ key: 'test_reminder', value: testReminder });
+      setTestDirty(false);
+      toast.success('Saved.');
+    } catch {
+      toast.error('Could not save test reminder settings.');
     }
   }
 
@@ -330,7 +354,57 @@ export function WaSettingsPage() {
             </CardBody>
           </Card>
 
-          {/* Card 2: Road Safety Class */}
+          {/* Card 2: Test reminders (BR-WA-63, D-107) */}
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">Test reminders</CardTitle>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              {testError && (
+                <div
+                  role="alert"
+                  className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+                >
+                  {testError}
+                </div>
+              )}
+              <Switch
+                label="Remind students the day before their test"
+                checked={testReminder.enabled}
+                onCheckedChange={(checked) => {
+                  setTestReminder((p) => ({ ...p, enabled: checked }));
+                  setTestDirty(true);
+                }}
+              />
+              <DateField
+                label="Send at"
+                variant="time"
+                value={testReminder.send_time}
+                onChange={(v) => {
+                  setTestReminder((p) => ({ ...p, send_time: v }));
+                  setTestDirty(true);
+                }}
+                wrapperClassName="w-[160px]"
+              />
+              <p className="text-[12px] text-text-muted">
+                Sent the day before the learner&apos;s test and the driving test, to every student
+                who has one, whether or not a fee is due. The wording is under Templates.
+              </p>
+              <div className="flex justify-end border-t border-border pt-3">
+                <Button
+                  variant="primary"
+                  icon={<Save className="h-4 w-4" />}
+                  disabled={isOffline || !testDirty}
+                  loading={saveMutation.isPending}
+                  onClick={() => void saveTestReminder()}
+                >
+                  Save
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* Card 3: Road Safety Class */}
           <Card>
             <CardHeader>
               <CardTitle as="h2">Road Safety Class</CardTitle>
@@ -430,7 +504,7 @@ export function WaSettingsPage() {
             </CardBody>
           </Card>
 
-          {/* Card 3: Welcome message */}
+          {/* Card 4: Welcome message */}
           <Card>
             <CardHeader>
               <CardTitle as="h2">Welcome message</CardTitle>
@@ -485,7 +559,7 @@ export function WaSettingsPage() {
             </CardBody>
           </Card>
 
-          {/* Card 4: Groups */}
+          {/* Card 5: Groups */}
           <Card>
             <CardHeader>
               <CardTitle as="h2">Groups</CardTitle>

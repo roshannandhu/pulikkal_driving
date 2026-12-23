@@ -154,6 +154,20 @@ describe('LearnersPassedDialog (F11-S07; the group shown first, F21-S04, D-103)'
     expect(await screen.findByText('Link sent')).toBeInTheDocument();
   });
 
+  it('lists a student with no application number under Skipped (F22, D-105)', async () => {
+    // A11 (id 11, a boy) has no application number (BR-STU-20).
+    signIn('staff.a@test');
+    renderDialog([A01, { id: 11, gender: 'male' }]);
+    fireEvent.change(screen.getByLabelText(/Date passed/i), { target: { value: '2026-12-15' } });
+    expect(await screen.findByLabelText(/WhatsApp group/)).toHaveValue('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('dialog', { name: '1 marked as passed' })).toBeInTheDocument();
+    expect(screen.getByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText('No application number')).toBeInTheDocument();
+    expect(screen.getByText(/Nikhil Babu/)).toBeInTheDocument();
+  });
+
   it('a student who is in a group already is told so and gets no field', async () => {
     signIn('staff.a@test');
     renderDialog([{ id: 4, gender: 'female', group: { id: 2, name: 'Pulikkal Girls Dec 2026' } }]);
