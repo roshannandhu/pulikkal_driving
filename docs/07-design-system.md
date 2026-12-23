@@ -318,7 +318,8 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 | `stage` | Enrolled / Learner's applied / Learner's passed / Test on 27 Dec / Test failed / Test passed / Licence issued | neutral / info / info / dark / danger / success / success |
 | Dues flags `test_soon` / `overdue` | Test in 3 days / Test date passed | warning / danger |
 | Student flags `wa_invalid` / `wa_blocked` / archived / `past` | Not on WhatsApp / Do not message / Archived / Past | warning / neutral / neutral / neutral |
-| Group member, from `wa_added_at` and `invite_sent_at` (BR-GRP-04) | To add / Link sent / In the group | warning / info / whatsapp |
+| Group member, from `wa_added_at`, `add_queued_at` and `invite_sent_at` (BR-GRP-04) | To add / Waiting for the group / Adding / Link sent / In the group | warning / neutral / info / info / whatsapp |
+| Step taken for a student marked as passed (`GroupStep`, BR-GRP-04; the labels of `09` SCR-STUDENTS) | Being added / Link sent / Waiting for the group / Daily limit reached / Needs adding by staff | info / info / neutral / warning / warning |
 | Outbox `pending` / `leased` / `sent` / `sent_manual` / `failed` / `expired` / `cancelled` / `skipped` | Waiting / Sending / Sent / Sent by hand / Failed / Expired / Cancelled / Skipped | neutral / info / whatsapp / whatsapp / danger / warning / neutral / neutral |
 | Sender `unlinked` / `pairing` / `connected` / `disconnected` / `logged_out`; `paused` | Not linked / Linking / Connected / Disconnected / Logged out; Paused | neutral / info / whatsapp / warning / danger; warning |
 | Group `wa_status` `pending` / `creating` / `ready` / `failed` / `manual` | Not created / Creating / Ready / Failed / Link pasted | neutral / info / whatsapp / danger / neutral |

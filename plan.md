@@ -8,10 +8,10 @@ Web software, a Windows `.exe` and a native Android app on one backend, for a dr
 
 - **Two branches, separate databases.** Staff of one branch can never see the other. The Super Admin (owner) sees both.
 - **Three roles.** Super Admin; Branch Staff (everything in their branch, including money); Instructor (their own students: class counting, extra classes at the set fee, and recording the fees they take in cash or by UPI; D-073).
-- **Students** of two types, Licence Only and Learning. Single and bulk add. Learning students get 25 classes of 4 hours, counted with +1 and −1 and a full history.
+- **Students** of three types: Learning + Licence, Learning, and Licence Only. Single and bulk add. Students who learn get 25 classes of 4 hours, counted with +1 and −1 and a full history. Students whose licence is issued move to Past students.
 - **Fees** with part payments, receipts, cancellation with a reason, refunds, and a balance that must be cleared before the driving test.
 - **WhatsApp automation** from a linked number: welcome with the MVD LEADS app link, payment confirmation, cancellation and refund notices, balance reminders before the test date (automatic, manual, bulk), group invites after the learner's test, personal Road Safety Class reminders, announcements. Messages are in Malayalam. Safety limits protect the number.
-- **Groups.** Staff type a start and end date; the software creates a male and a female WhatsApp group; students join after passing the learner's test.
+- **Groups.** Staff type a start and end date. For the Boys group and for the Girls group the software creates the WhatsApp group, or staff paste the link of an existing one. When a student is marked as having passed the learner's test, the person marking sees the group, and the school's number adds the student to it, within a daily limit. When WhatsApp does not allow the add, the student gets the link. At the limit, office staff add the student and are told by an alert.
 - **Road Safety Class** (mandatory, not an exam) with reminders and attendance.
 - **Money.** Expenses, petrol, other income, staff salary with advances and bonuses, monthly income, expenses and net per branch and combined.
 
@@ -48,12 +48,13 @@ Web software, a Windows `.exe` and a native Android app on one backend, for a dr
 | Setup and operations | [`docs/15-setup-deploy-operations.md`](docs/15-setup-deploy-operations.md) |
 | Decisions | [`docs/16-decisions-log.md`](docs/16-decisions-log.md) |
 | Frontend-first track and mock API | [`docs/17-frontend-first.md`](docs/17-frontend-first.md) |
-| Stage prompts for Antigravity | [`frontend-prompt.md`](frontend-prompt.md) |
+| Stage prompts for Antigravity, frontend | [`frontend-prompt.md`](frontend-prompt.md) |
+| Stage prompts for Antigravity, backend | [`backend-prompt.md`](backend-prompt.md) |
 | Agents | [`docs/agents/README.md`](docs/agents/README.md), [`AGENTS.md`](AGENTS.md) |
 
 ## Build phases
 
-The interface is built first, on sample data: the web app at every screen size, then the Android app (19 stages, [`frontend-prompt.md`](frontend-prompt.md)). The phases below then build the backend and connect each screen to it.
+The interface is built first, on sample data: the web app at every screen size, then the Android app (stages F01 to F21; the prompts of F01 to F19 are in [`frontend-prompt.md`](frontend-prompt.md), and F20 and F21 are listed in [`docs/reports/frontend-steps.md`](docs/reports/frontend-steps.md)). The phases below then build the backend and connect each screen to it (11 stages, [`backend-prompt.md`](backend-prompt.md)).
 
 | Phase | Result |
 |---|---|
@@ -81,4 +82,5 @@ Tasks, owners and acceptance checks: [`docs/14-build-plan.md`](docs/14-build-pla
 
 - WhatsApp automation here is unofficial. A number can be logged out or banned; the limits lower the risk and cannot remove it.
 - All apps need an internet connection.
-- Nothing has been built yet. This repository currently holds the specification, the agents and the old demo (`driving-school-demo/`, reference only).
+- The web app and the Android app are built and run on sample data. The backend is not built yet, so nothing is saved for real and no WhatsApp message is sent. The old demo (`driving-school-demo/`) is reference only.
+- Adding students to WhatsApp groups directly carries more risk for a number than sending links. It is tried on a spare number first, and the owner can switch it off for any number.

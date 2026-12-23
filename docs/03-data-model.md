@@ -49,6 +49,7 @@ CREATE TABLE wa_senders (
   last_error           TEXT,
   per_hour             INTEGER NOT NULL DEFAULT 30   CHECK (per_hour BETWEEN 1 AND 200),
   per_day              INTEGER NOT NULL DEFAULT 150  CHECK (per_day BETWEEN 1 AND 1000),
+  adds_per_day         INTEGER NOT NULL DEFAULT 20   CHECK (adds_per_day BETWEEN 0 AND 200),    -- students added to groups directly in one IST day; 0 = never (BR-WA-52)
   gap_min_s            INTEGER NOT NULL DEFAULT 10   CHECK (gap_min_s >= 3),
   gap_max_s            INTEGER NOT NULL DEFAULT 30   CHECK (gap_max_s >= gap_min_s),
   send_from_min        INTEGER NOT NULL DEFAULT 480  CHECK (send_from_min BETWEEN 0 AND 1439),   -- 08:00 IST
@@ -118,6 +119,7 @@ CREATE TABLE wa_send_counts (
   day       TEXT    NOT NULL,                            -- IST business date
   hour      INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23),   -- IST hour
   count     INTEGER NOT NULL DEFAULT 0,
+  adds      INTEGER NOT NULL DEFAULT 0,                  -- `add_member` jobs queued in this hour (BR-WA-52); counted when queued, not when done
   PRIMARY KEY (sender_id, day, hour)
 ) WITHOUT ROWID;
 
@@ -535,7 +537,9 @@ CREATE TABLE group_members (
   added_by       INTEGER NOT NULL,
   added_by_name  TEXT    NOT NULL,
   invite_sent_at TEXT,                                             -- when an invite message was last queued
-  wa_added_at    TEXT                                              -- when staff marked the member as added in WhatsApp; NULL = "To add" (BR-GRP-04, BR-GRP-11)
+  wa_added_at    TEXT,                                             -- when the software added the member, or staff marked them as added; NULL = "To add" (BR-GRP-04, BR-GRP-11)
+  add_queued_at  TEXT,                                             -- when an `add_member` job was queued and has not ended (BR-GRP-04, BR-WA-54)
+  add_error      TEXT    CHECK (add_error IN ('refused','not_admin','failed'))   -- why the last direct add did not add the member
 );
 CREATE INDEX group_members_group ON group_members(group_id);
 ```
@@ -663,12 +667,12 @@ CREATE TABLE wa_templates (
 CREATE TABLE wa_outbox (
   id              INTEGER PRIMARY KEY,
   uid             TEXT    NOT NULL UNIQUE,
-  job             TEXT    NOT NULL DEFAULT 'message' CHECK (job IN ('message','create_group')),
-  template_kind   TEXT    NOT NULL,                     -- a wa_templates.kind, 'announcement' or 'create_group'
+  job             TEXT    NOT NULL DEFAULT 'message' CHECK (job IN ('message','create_group','add_member')),
+  template_kind   TEXT    NOT NULL,                     -- a wa_templates.kind, 'announcement', 'create_group' or 'add_member'
   target_type     TEXT    NOT NULL CHECK (target_type IN ('phone','group')),
-  target          TEXT    NOT NULL,                     -- 10-digit phone, or a group JID; create_group: first member's phone or ''
+  target          TEXT    NOT NULL,                     -- 10-digit phone, or a group JID; create_group: first member's phone or ''; add_member: the student's phone
   student_id      INTEGER REFERENCES students(id),
-  body            TEXT    NOT NULL,                     -- final text; create_group: the group subject
+  body            TEXT    NOT NULL,                     -- final text; create_group: the group subject; add_member: the group's JID, or its invite link for a `manual` group
   priority        INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 5),
   send_after      TEXT    NOT NULL,
   expires_at      TEXT,

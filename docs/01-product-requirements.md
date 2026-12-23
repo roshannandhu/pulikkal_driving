@@ -29,7 +29,7 @@ Exact permissions: `12-security-and-permissions.md`.
 | M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; licence stages; learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
-| M5 | Groups | Batch periods that make a male and a female WhatsApp group, each either created by the software or an existing group whose link staff paste; placement by gender after the learner's test; the link sent to each member by itself; a contacts file and "Mark as added" for the exceptions (D-100, D-096) |
+| M5 | Groups | Batch periods that make a male and a female WhatsApp group, each either created by the software or an existing group whose link staff paste; placement by gender after the learner's test, with the group shown to the person who marks the pass; the student added to the WhatsApp group by the school's number, within a daily limit; the link sent by itself when WhatsApp does not allow the add; "Add on WhatsApp", a contacts file and "Mark as added" for the rest (D-100, D-103, D-096) |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |

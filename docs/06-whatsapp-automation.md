@@ -59,6 +59,7 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Announcement | `ann:{announcement_uid}:{student_id}` or `ann:{announcement_uid}:g{group_id}` |
 | Template resent by hand | `tpl:{kind}:{student_id}:{YYYY-MM-DD}` |
 | Create WhatsApp group | `grpcreate:{group_uid}:{attempt_number}` |
+| Add a student to a WhatsApp group | `grpadd:{group_id}:{student_id}:{YYYY-MM-DD}` |
 
 Dates in keys are IST business dates.
 
@@ -98,7 +99,7 @@ The gateway asks for at most 5 jobs per sender per pull.
 
 ### 4.2 Ack (`EP-GW-02`)
 
-One call per job, straight after the send attempt. The API finds the row by `branch` and `uid`, checks the `lease_token`, and applies BR-WA-14 or BR-WA-15. For a `create_group` job with a `group` object it applies BR-WA-50. An ack with a stale token changes nothing and still answers 200, so the gateway never retries an ack forever.
+One call per job, straight after the send attempt. The API finds the row by `branch` and `uid`, checks the `lease_token`, and applies BR-WA-14 or BR-WA-15. For a `create_group` job with a `group` object it applies BR-WA-50. For an `add_member` job it applies BR-WA-54. An ack with a stale token changes nothing and still answers 200, so the gateway never retries an ack forever.
 
 ### 4.3 Gateway behaviour
 
@@ -110,6 +111,7 @@ One call per job, straight after the send attempt. The API finds the row by `bra
 | Number check | Before the first message to a number, ask WhatsApp whether it exists (`onWhatsApp`). A "no" is acked as `NOT_ON_WHATSAPP`. Positive answers are remembered for 30 days in the journal |
 | Journal | `DATA_DIR/journal.sqlite`, table `sent(uid PRIMARY KEY, branch, wa_message_id, at)`. Written right after a successful send and before the ack. If a leased `uid` is already in the journal the gateway acks `sent` again and does not send. Rows older than 7 days are deleted |
 | Group sends | `cachedGroupMetadata` is implemented so a group message does not fetch the member list each time |
+| Adding to a group | One student for each `add_member` job, never a list. The gateway first asks whether the number is on WhatsApp (as for a message), finds the group (from its JID, or from the invite code of a pasted link, remembered afterwards), and checks in the cached group data that the sender is an admin. Only then does it ask WhatsApp to add the student. It never retries an add that WhatsApp refused |
 | Disconnects | By Baileys status code: 401 logged out → delete keys, report `logged_out`. 440 replaced by another connection → stop, report `disconnected`, do not reconnect by itself. 403 or 411 → stop and report `disconnected` with the code. 408, 428, 500, 503 → reconnect with back-off 5, 15, 45, 120 seconds. 515 → reconnect at once |
 | API unreachable | Keep sessions alive, retry the pull with back-off from 5 to 60 seconds |
 | Logs | JSON lines. Never a message body. Phone numbers masked to the last 4 digits |
@@ -130,6 +132,8 @@ interface WaProvider {
   numberExists(senderId: number, phone: string): Promise<boolean>
   sendText(senderId: number, target: { type: 'phone' | 'group'; value: string }, body: string): Promise<{ messageId: string }>
   createGroup(senderId: number, subject: string, firstMemberPhone: string | null): Promise<{ jid: string; inviteLink: string }>
+  // BR-WA-54. Rejects with ADD_REFUSED, NOT_GROUP_ADMIN or NOT_ON_WHATSAPP when that is WhatsApp's answer.
+  addToGroup(senderId: number, group: { jid: string } | { inviteLink: string }, phone: string): Promise<'added' | 'already_member'>
   logout(senderId: number): Promise<void>
 }
 ```
@@ -157,13 +161,14 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `payment_cancelled` | A payment is cancelled (BR-WA-42) | 1 | 48 hours |
 | `refund_issued` | A refund is recorded (BR-WA-43) | 1 | 48 hours |
 | `fee_reminder` | Before the test date, or by hand (BR-WA-44, 45) | 4 | 36 hours |
-| `group_invite` | A member is placed in a group that has a link, the group becomes usable, or staff send the link (BR-WA-46) | 2 | 72 hours |
+| `group_invite` | Direct adding is switched off or WhatsApp did not allow the add, or staff send the link (BR-WA-46) | 2 | 72 hours |
 | `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
 | `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
 | `safety_class_cancelled` | The class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
 | `extra_classes` | Extra classes are added (BR-WA-62) | 2 | 48 hours |
 | `announcement` (not stored) | Staff send one (BR-WA-49) | 5 | 48 hours |
 | `create_group` (a job, not a message) | A batch period is created (BR-WA-50) | 2 | 24 hours |
+| `add_member` (a job, not a message) | A member is brought into a group that has a link, or staff press "Add on WhatsApp" (BR-WA-54) | 2 | 24 hours |
 
 ### 5.2 Variables
 
@@ -334,7 +339,7 @@ Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappe
 
 | ID | Rule |
 |---|---|
-| BR-WA-30 | Each sender has: `per_hour` (default 30, 1 to 200), `per_day` (150, 1 to 1000), `gap_min_s` and `gap_max_s` (10 and 30, minimum 3), sending hours `send_from_min` to `send_to_min` in minutes after midnight IST (480 to 1260, that is 8 am to 9 pm), `autopause_failures` (5, 1 to 50) and `paused`. Only the Super Admin changes them (`EP-ADM-13`); each change is audited |
+| BR-WA-30 | Each sender has: `per_hour` (default 30, 1 to 200), `per_day` (150, 1 to 1000), `adds_per_day` (20, 0 to 200: the students it may add to groups directly in a day, 0 = never; BR-WA-52), `gap_min_s` and `gap_max_s` (10 and 30, minimum 3), sending hours `send_from_min` to `send_to_min` in minutes after midnight IST (480 to 1260, that is 8 am to 9 pm), `autopause_failures` (5, 1 to 50) and `paused`. Only the Super Admin changes them (`EP-ADM-13`); each change is audited |
 | BR-WA-31 | **Hourly cap.** Sent in the current IST hour plus rows currently leased for this sender must stay below `per_hour` |
 | BR-WA-32 | **Daily cap.** Sent on the current IST date plus rows currently leased must stay below `per_day` |
 | BR-WA-33 | **Gap.** The gateway waits a random time between the two gap values after every send attempt, per sender |
@@ -343,7 +348,7 @@ Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappe
 | BR-WA-36 | **Automatic pause.** When `consecutive_failures` reaches `autopause_failures`, `paused` = 1 with reason `failures`. A `logged_out` state pauses with reason `logged_out`. A paused sender gets no jobs. Only the Super Admin un-pauses |
 | BR-WA-37 | **Pause all.** One switch sets `paused` = 1 (reason `manual`) on every sender. Switching it off un-pauses only the senders whose reason is `manual` |
 | BR-WA-38 | **Time estimate.** Before a send of more than one message the API returns an `Estimate` (7.1) and the screen shows it for confirmation. The same calculation is available for any count through `EP-WA-12` |
-| BR-WA-39 | **Advice shown beside the limits** (not enforced): start a new number at 30 a day for the first week and raise slowly; use a separate SIM that has been on WhatsApp for some time; ask every student at the desk to save the school's number and send "Hi" first; open WhatsApp on the phone at least once a week (WhatsApp logs linked devices out when the phone is unused for 14 days) |
+| BR-WA-39 | **Advice shown beside the limits** (not enforced): start a new number at 30 a day for the first week and raise slowly; use a separate SIM that has been on WhatsApp for some time; ask every student at the desk to save the school's number and send "Hi" first (a student who saved the number can also be added to a group when their own setting lets only contacts add them); keep direct adds at 20 a day or fewer; open WhatsApp on the phone at least once a week (WhatsApp logs linked devices out when the phone is unused for 14 days) |
 
 ### 7.1 Estimate algorithm
 
@@ -369,20 +374,21 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-43 | **Refund issued.** Queued for every refund |
 | BR-WA-44 | **Automatic balance reminder.** The scheduler, once the IST time has reached `settings.fee_reminder.send_time`, selects active students with `test_date` = today + d for each d in `days_before`, a balance above 0, `stage` not `test_passed` or `licence_issued`, not blocked or invalid, and queues `fee_reminder` for each. Off when `enabled` is false |
 | BR-WA-45 | **Manual and bulk balance reminder** use the same template and the same per-day key, so a student already reminded today is reported as `already_today` and not queued again |
-| BR-WA-46 | **Group invite.** Queued by itself when a member is placed, added or moved into a `ready` or `manual` group, and for the waiting members when a group becomes `ready` or `manual` (BR-GRP-04, D-100); and when staff press "Send link" (BR-GRP-06). The text has the group's name and link. `group_members.invite_sent_at` is set when the row is queued. The key `invite:{group_id}:{student_id}:{YYYY-MM-DD}` gives a student one link a day |
+| BR-WA-46 | **Group invite.** Queued by itself in two cases: a member comes into a `ready` or `manual` group, or the group becomes `ready` or `manual`, while the sender's direct adding is switched off (BR-GRP-04 step 3, D-100); and a direct add ended with `ADD_REFUSED` or `NOT_GROUP_ADMIN` (BR-WA-54, D-103). It is also queued when staff press "Send link" (BR-GRP-06). The text has the group's name and link. `group_members.invite_sent_at` is set when the row is queued. The key `invite:{group_id}:{student_id}:{YYYY-MM-DD}` gives a student one link a day |
 | BR-WA-47 | **Road Safety Class reminder.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it for every invitee still `invited` who is active and not blocked or invalid. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
 | BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
 | BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group whose `wa_status` is `ready`, one message is posted in the group chat instead of personal messages (a `manual` group has no chat ID, so `GROUP_NOT_READY`). A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
 | BR-WA-62 | **Extra classes added** (D-073). Queued when extra classes are added (BR-CLS-11), by staff, the Super Admin or the student's instructor, with the count, the fee added and the new totals. The usual checks apply (BR-WA-10): nothing is queued for a student marked "Do not message" or with a number not on WhatsApp |
 
-## 9. Creating WhatsApp groups
+## 9. WhatsApp groups: creating them and adding students
 
 | ID | Rule |
 |---|---|
-| BR-WA-50 | A `create_group` job carries the group name as `body` and the first member's phone as `target`. The gateway creates the group from the sender's number, reads its invite code, and acks with `group: { jid, invite_link }` where the link is `https://chat.whatsapp.com/{code}`. The API sets `wa_status` = `ready`, stores both values, and queues the invite message for every member of the group who has none and is not marked added (BR-GRP-04, D-100). A failed ack sets `wa_status` = `failed` with the error |
+| BR-WA-50 | A `create_group` job carries the group name as `body` and the first member's phone as `target`. The gateway creates the group from the sender's number, reads its invite code, and acks with `group: { jid, invite_link }` where the link is `https://chat.whatsapp.com/{code}`. The API sets `wa_status` = `ready`, stores both values, and brings in every member of the group who is not marked added, has no add queued and has not been sent a link (BR-GRP-04, D-103). A failed ack sets `wa_status` = `failed` with the error |
 | BR-WA-51 | **First member.** `settings.groups.first_member_phone`, usually a staff number. When it is empty the group is created with no other member (V-1). If WhatsApp refuses, the error shown is "Add a first member number in WhatsApp settings, or paste an invite link" |
-| BR-WA-52 | The software never adds a student to a group directly: a program that adds people is what WhatsApp bans. A student reaches the group by tapping the link that the software sends (BR-GRP-04, D-100); staff may also add them in WhatsApp themselves, from the contacts file (BR-GRP-11). Whether the gateway may read a group's member list, to mark members without staff, is open (V-21); whether it may add members itself in a group it created is open (V-22) |
-| BR-WA-53 | **Pasted link.** Staff may create the group on the phone and paste its invite link, when they create the batch period or later; it must start with `https://chat.whatsapp.com/`. The group becomes `manual`, the members waiting for it are sent the link (BR-GRP-04), and the link can be sent again as for a `ready` group (BR-GRP-06) |
+| BR-WA-52 | **Adding a student directly** (D-103). The sender's number adds a student to a group only through an `add_member` job (BR-WA-54), and only a student who is a member of that group in the software (BR-GRP-04, BR-GRP-13): never anyone else, and never a list in one request. `adds_per_day` (BR-WA-30) is the most adds queued for a sender in one IST day, over all its branches. The count is `wa_send_counts.adds`, raised when a job is queued; when it has reached the limit no job is queued and the step is `limit_reached`. The count is kept in the central database, outside the branch's batch, so two saves at the same moment can pass the limit by a few; that is accepted. `adds_per_day` = 0 switches direct adding off, and the link is then the path (BR-GRP-04 step 3). A queued job is paced like a message: the sending hours, the gap, the hourly and daily caps and a pause all apply (BR-WA-31 to 37). Adding many people fast, or people who then report the number, is what WhatsApp bans: direct adding is proved on the spare number before any number of the school (V-22). Whether the gateway may read a group's member list, to mark the members who joined by the link without staff, is open (V-21) |
+| BR-WA-53 | **Pasted link.** Staff may create the group on the phone and paste its invite link, when they create the batch period or later; it must start with `https://chat.whatsapp.com/`. The group becomes `manual`, the members waiting for it are brought in (BR-GRP-04), and the link can be sent again as for a `ready` group (BR-GRP-06) |
+| BR-WA-54 | **The `add_member` job** (D-103). `target` is the student's phone and `student_id` the student; `body` is the group's `wa_group_jid`, or its invite link for a `manual` group, which has no JID; `related_type` = `group`. Priority 2, lifetime 24 hours, key `grpadd:{group_id}:{student_id}:{YYYY-MM-DD}`, so a student is tried at most once a day for a group. The gateway's steps are in 4.3. **Acks:** `sent` with `add` = `added` or `already_member` → `wa_added_at` = now, and the ack counts as one send (BR-WA-14). `failed` with `ADD_REFUSED` (WhatsApp did not allow this number to add the person) → `add_error` = `refused` and the invite is queued (BR-WA-46). `NOT_GROUP_ADMIN` (the sender is not in the group, is not an admin of it, or the pasted link no longer works; V-23) → `add_error` = `not_admin` and the invite is queued. `NOT_ON_WHATSAPP` → BR-WA-19 and `add_error` = `failed`. The retryable codes follow BR-WA-15, and a row that ends `failed` or `expired` sets `add_error` = `failed`. `ADD_REFUSED` and `NOT_GROUP_ADMIN` are final and do not add to `consecutive_failures`. Whenever the row ends, in any status, `add_queued_at` is cleared. `EP-WA-07` to `EP-WA-09` answer `WRONG_STATUS` for an `add_member` row: staff press "Add on WhatsApp" (BR-GRP-13) |
 
 ## 10. Scheduler
 

@@ -133,10 +133,19 @@ type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'openi
 type Group = { id: number; name: string; gender: 'male' | 'female'; start_date: string; end_date: string;
                wa_status: 'pending' | 'creating' | 'ready' | 'failed' | 'manual'; invite_link: string | null;
                wa_error: string | null; archived: boolean; member_count: number; invited_count: number;
-               waiting_count: number }             // members who need a person: not added, no link sent (BR-GRP-04)
+               added_count: number;                // members in the WhatsApp group: wa_added_at is set (D-103)
+               waiting_count: number;              // members who need a person: not added, no add queued, no link sent (BR-GRP-04)
+               direct_add: boolean }               // the group has a link and the sender's adds_per_day is above 0 (BR-WA-52)
 type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual'; added_at: string;
                      added_by_name: string; invite_sent_at: string | null;
-                     wa_added_at: string | null }  // null = "To add" (BR-GRP-11)
+                     wa_added_at: string | null;   // null = "To add" (BR-GRP-11)
+                     add_queued_at: string | null; // a direct add is queued and has not ended (BR-GRP-04)
+                     add_error: 'refused' | 'not_admin' | 'failed' | null }   // why the last direct add did not add them
+type GroupStep = 'adding' | 'link_sent' | 'waiting_for_group' | 'limit_reached' | 'needs_staff'   // BR-GRP-04
+type GroupPlacement = { group: Ref; step: GroupStep }
+type PassedGroupOption = { id: number; name: string; start_date: string; end_date: string;
+                           wa_status: Group['wa_status']; direct_add: boolean }                // BR-GRP-12
+type PassedGroupChoice = { suggested_id: number | null; options: PassedGroupOption[] }
 
 type Reminder = { days_before: number; time: string }
 type SafetyClass = { id: number; name: string; class_date: string; start_time: string; place: string | null;
@@ -180,6 +189,7 @@ type Sender = { id: number; label: string; phone: string | null; status: string;
                 last_error: string | null; per_hour: number; per_day: number; gap_min_s: number; gap_max_s: number;
                 send_from_min: number; send_to_min: number; autopause_failures: number; consecutive_failures: number;
                 paused: boolean; paused_reason: string | null; sent_this_hour: number; sent_today: number;
+                adds_per_day: number; added_today: number;      // direct adds to groups: the day's limit and those queued today (BR-WA-52)
                 branches: BranchRef[] }
 // What a branch's staff see while linking their branch's number (D-097). `status` is the sender's status,
 // or 'none' when the branch has no sender.
@@ -242,7 +252,7 @@ All **Roles** SA.
 | EP-ADM-10 | `GET /api/admin/wa/senders` | — | `{ items: Sender[], gateway: { last_pull_at, version, online: boolean } }` | |
 | EP-ADM-11 | `POST /api/admin/wa/senders` | `{ label }` | `Sender` | Status `unlinked` |
 | EP-ADM-12 | `GET /api/admin/wa/senders/:id` | — | `Sender` | Polled every 2 s while the link dialog is open |
-| EP-ADM-13 | `PATCH /api/admin/wa/senders/:id` | `{ label?, per_hour?, per_day?, gap_min_s?, gap_max_s?, send_from_min?, send_to_min?, autopause_failures?, paused? }` | `Sender` | BR-WA-30. Setting `paused` false clears `consecutive_failures` |
+| EP-ADM-13 | `PATCH /api/admin/wa/senders/:id` | `{ label?, per_hour?, per_day?, adds_per_day?, gap_min_s?, gap_max_s?, send_from_min?, send_to_min?, autopause_failures?, paused? }` | `Sender` | BR-WA-30. `adds_per_day` is 0 to 200; 0 switches direct adding off (BR-WA-52). Setting `paused` false clears `consecutive_failures` |
 | EP-ADM-14 | `POST /api/admin/wa/senders/:id/link` | `{ method: "qr" \| "code", phone?: string }` | `Sender` | BR-WA-02, BR-WA-03. Sets `desired` = `link` |
 | EP-ADM-15 | `POST /api/admin/wa/senders/:id/logout` | — | `Sender` | BR-WA-06. Sets `desired` = `logout` |
 | EP-ADM-16 | `POST /api/admin/wa/pause-all` | `{ paused: boolean }` | `{ items: Sender[] }` | BR-WA-37 |
@@ -275,14 +285,14 @@ Authenticated by the gateway secret. Not reachable with a user session: a user s
 { server_time: string, poll_after_s: number,                       // 15 normally, 2 while any sender is linking
   senders: { sender_id: number, desired: 'idle'|'link'|'logout', link_method: 'qr'|'code'|null, link_phone: string|null,
              gap_min_s: number, gap_max_s: number,
-             jobs: { uid: string, branch: string, lease_token: string, job: 'message'|'create_group',
+             jobs: { uid: string, branch: string, lease_token: string, job: 'message'|'create_group'|'add_member',
                      target_type: 'phone'|'group', target: string, body: string, expires_at: string|null }[] }[] }
 ```
 The response lists every sender in the central database, including ones the gateway did not report.
 
 ### EP-GW-02 · `POST /api/gateway/ack`
-**Body** `{ uid, branch, lease_token, result: "sent" | "failed", wa_message_id?, error_code?: "NOT_ON_WHATSAPP" | "DISCONNECTED" | "TIMEOUT" | "REJECTED" | "EXPIRED" | "UNKNOWN", error?, group?: { jid, invite_link } }`
-**200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200.
+**Body** `{ uid, branch, lease_token, result: "sent" | "failed", wa_message_id?, error_code?: "NOT_ON_WHATSAPP" | "DISCONNECTED" | "TIMEOUT" | "REJECTED" | "EXPIRED" | "UNKNOWN" | "ADD_REFUSED" | "NOT_GROUP_ADMIN", error?, group?: { jid, invite_link }, add?: "added" | "already_member" }`
+**200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200. `add`, `ADD_REFUSED` and `NOT_GROUP_ADMIN` belong to an `add_member` job only (BR-WA-54).
 
 ## 7. Settings, dashboard, search (branch)
 
@@ -324,7 +334,7 @@ The response lists every sender in the central database, including ones the gate
 |---|---|---|---|---|---|
 | EP-STU-05 | `POST /api/students/:id/archive` | SA ST | `{ reason }` | `{ student }` | BR-STU-10 |
 | EP-STU-06 | `POST /api/students/:id/restore` | SA ST | — | `{ student }` | BR-STU-10 |
-| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on }` | `{ updated: number, placed: { student: StudentRef, group: Ref }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" \| "no_licence" }[] }` | BR-STU-11, BR-GRP-03, BR-GRP-04. Each placed student is sent the link of their group by itself, or waits until the group is ready (D-100) |
+| EP-STU-07 | `POST /api/students/learners-passed` · Idem | SA ST | `{ student_ids: number[] (1 to 200), passed_on, male_group_id?, female_group_id? }` | `{ updated: number, placed: { student: StudentRef, group: Ref, step: GroupStep }[], unplaced: { student: StudentRef, reason: "no_group" \| "no_gender" }[], skipped: { student: StudentRef, reason: "already_passed" \| "archived" \| "no_licence" }[] }` | BR-STU-11, BR-GRP-03, BR-GRP-04, BR-GRP-12 (D-103). A group ID places the students of that gender in that group and not in the group of the pass date: it must be a group of that gender that is not archived (`VALIDATION`). Each placed student is brought into the group, and `step` says how: added by the sender's number, sent the link, waiting for the group, or left to staff |
 | EP-STU-08 | `POST /api/students/test-date` · Idem | SA ST | `{ student_ids: number[] (1 to 200), test_date: string \| null, confirm? }` | `{ updated: number, skipped: { student: StudentRef, reason: string }[] }` | BR-STU-12 |
 | EP-STU-09 | `POST /api/students/bulk/validate` | SA ST | `{ category, opening: boolean, rows: ImportRow[] (max 200 per call) }` | `{ rows: { row_no, status: "valid"\|"warning"\|"duplicate"\|"invalid", messages: string[], normalised: ImportRow }[], summary: { valid, warning, duplicate, invalid } }` | BR-IMP-03..05. The time estimate for the welcome messages (BR-IMP-08) comes from EP-WA-12 |
 | EP-STU-10 | `POST /api/students/bulk/commit` | SA ST | `{ import_uid, file_name, category, opening, send_welcome, include_duplicates, total_rows, rows: ImportRow[] (max 50 per call) }` | `{ imported: number, skipped: { row_no, reason }[], queued: number }` | BR-IMP-06..09. Safe to repeat for the same `import_uid` and rows |
@@ -332,8 +342,9 @@ The response lists every sender in the central database, including ones the gate
 | EP-STU-15 | `GET /api/students/:id/messages` | SA ST | `?cursor=` | list of `OutboxItem` | |
 | EP-STU-16 | `GET /api/students/past/folders` | SA ST | — | `{ items: { instructor: Ref \| null, count: number }[], total: number }` | BR-STU-16. Past students that are not archived, counted by instructor; `instructor: null` is the folder of students without one. The students of a folder come from EP-STU-01 with `past=yes` and `instructor_id` |
 | EP-STU-17 | `POST /api/students/:id/discount` · Idem | SA ST | `{ discount_paise: number, reason?: string }` | `{ student: Student }` | BR-FEE-18 (D-095). The whole discount of the student; `reason` (5 to 200 characters) is required when it is above 0. `FEE_BELOW_PAID` `STUDENT_ARCHIVED` `VALIDATION` |
-| EP-STU-18 | `POST /api/students/:id/stage` | IN (own students) | `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on?, confirm? }` | `{ student: StudentLite, past: boolean }` | BR-STU-17 (D-092). `passed_on` is required for `learners_passed`. `past` is true when the student has become a past student and left the instructor's lists. `FORBIDDEN` `VALIDATION` `CONFIRM_REQUIRED` (`TEST_BEFORE_30_DAYS`) |
+| EP-STU-18 | `POST /api/students/:id/stage` | IN (own students) | `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on?, confirm? }` | `{ student: StudentLite, past: boolean, placement: GroupPlacement \| null, unplaced: "no_group" \| "no_gender" \| null }` | BR-STU-17 (D-092). `passed_on` is required for `learners_passed`. `past` is true when the student has become a past student and left the instructor's lists. `placement` and `unplaced` are filled only when this call recorded the pass (BR-GRP-03, BR-GRP-04); the body carries no group, because an instructor cannot choose one (BR-GRP-12). `FORBIDDEN` `VALIDATION` `CONFIRM_REQUIRED` (`TEST_BEFORE_30_DAYS`) |
 | EP-STU-19 | `POST /api/students/enrol` · Idem | IN | `{ category, name, whatsapp, gender, licence_class, payment?: { amount_paise, method: "cash" \| "upi", reference? }, confirm? }` | `{ student: { id, code, name, category }, balance_paise: number, receipt: { receipt_no, amount_paise, method } \| null, message: MessageResult }` | BR-STU-19 (D-094). `FORBIDDEN` when the instructor's switch for that type is off. `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`) `AMOUNT_EXCEEDS_BALANCE` |
+| EP-STU-20 | `GET /api/students/learners-passed/groups` | SA ST IN | `?passed_on=YYYY-MM-DD` | `{ male: PassedGroupChoice, female: PassedGroupChoice }` | BR-GRP-12 (D-103). For each gender: `suggested_id` is the group of BR-GRP-03 for that date, or `null`; `options` are the groups of that gender that are not archived, newest period first. An instructor gets only the suggested group in `options` (an empty list when there is none). `VALIDATION` for a date after today |
 
 ```ts
 type ImportRow = { row_no: number; name: string; whatsapp: string; gender?: string; alt_phone?: string;
@@ -390,12 +401,13 @@ All **Roles** SA ST.
 | EP-GRP-01 | `GET /api/groups` | `?archived=yes\|no (default no)` | `{ items: Group[], unplaced: number }` | Newest period first |
 | EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date, male_invite_link?, female_invite_link? }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-50, BR-WA-53 (D-100). A link makes that group `manual` at once; a group without one is created. A link must start with `https://chat.whatsapp.com/` |
 | EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | |
-| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group, links_queued: number }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual` and queues the link for the members who have none and are not added (BR-GRP-04, D-100); `links_queued` is their number, 0 otherwise. `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
-| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add and are sent the link by themselves when the group has one (D-100) |
+| EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group, brought_in: number }` | BR-GRP-02, BR-GRP-09. Setting `invite_link` sets `wa_status` = `manual` and brings in the members who have no link, no add queued and are not added (BR-GRP-04, D-103); `brought_in` is the number of them for whom an add or the link was queued, 0 otherwise (it was `links_queued` before D-103). `GROUP_NAME_LOCKED` `GROUP_PERIOD_OVERLAP` |
+| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add and are brought into the group by themselves when it has a link (D-103) |
 | EP-GRP-06 | `DELETE /api/groups/:id/members/:studentId` | — | 204 | BR-GRP-05 |
 | EP-GRP-07 | `POST /api/groups/:id/wa-group` | — | `{ group }` | BR-GRP-02. Queues a new `create_group` job. `WA_NO_SENDER` |
 | EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids: number[] (1 to 200), dry_run: boolean }` | `Queued` | BR-GRP-06, BR-WA-46 ("Send link", D-096). Only the members named; one who was sent a link today is skipped (`already_today`). `GROUP_NOT_READY` |
 | EP-GRP-09 | `POST /api/groups/:id/members/mark-added` | `{ student_ids: number[] (1 to 200), added: boolean }` | `{ group: Group, members: GroupMember[] }` | BR-GRP-11 (D-096). Sets `wa_added_at` to now, or clears it, for those members |
+| EP-GRP-10 | `POST /api/groups/:id/wa-add` · Idem | `{ student_ids: number[] (1 to 200) }` | `{ group: Group, members: GroupMember[], queued: number, skipped: { student: StudentRef, reason: "in_group" \| "already_queued" \| "archived" \| "invalid_number" \| "blocked" \| "limit_reached" }[] }` | BR-GRP-13, BR-WA-54 ("Add on WhatsApp", D-103). Queues an `add_member` job for each named member who is not skipped. `VALIDATION` for a student who is not a member. `GROUP_NOT_READY` `WA_NO_SENDER` `WRONG_STATUS` (the sender's `adds_per_day` is 0) |
 
 ## 12. Road Safety Class (branch)
 
@@ -467,7 +479,7 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
-| EP-WA-01 | `GET /api/wa/status` | SA ST | — | `{ sender: { label, phone, status, paused, paused_reason, per_hour, per_day, sent_this_hour, sent_today, send_from_min, send_to_min } \| null, gateway_online: boolean, queue: { pending, failed_24h, expired_24h } }` | |
+| EP-WA-01 | `GET /api/wa/status` | SA ST | — | `{ sender: { label, phone, status, paused, paused_reason, per_hour, per_day, sent_this_hour, sent_today, adds_per_day, added_today, send_from_min, send_to_min } \| null, gateway_online: boolean, queue: { pending, failed_24h, expired_24h } }` | |
 | EP-WA-02 | `GET /api/wa/templates` | SA ST | — | `{ items: { kind, body, enabled, variables: string[], updated_at, updated_by_name }[] }` | BR-WA-20, BR-WA-21 |
 | EP-WA-03 | `PUT /api/wa/templates/:kind` | SA | `{ body, enabled }` | the template | BR-WA-24, BR-WA-26. `TEMPLATE_UNKNOWN_VARIABLE` |
 | EP-WA-04 | `POST /api/wa/templates/:kind/preview` | SA ST | `{ body?: string, student_id?: number }` | `{ text: string }` | BR-WA-25. Sample values when no student is given |
@@ -494,6 +506,6 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 16 students, 3 classes, 12 payments, 9 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **114 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again).
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 17 students, 3 classes, 12 payments, 10 groups, 10 Road Safety, 8 money, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **116 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

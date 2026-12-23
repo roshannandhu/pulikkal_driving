@@ -19,7 +19,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Sign in on `/admin/login`; switch branch | yes | no | no |
 | See both branches' overview | yes | no | no |
 | Manage users, branches | yes | no | no |
-| Link WhatsApp numbers, set limits, pause all, log a number out, choose a branch's number | yes | no | no |
+| Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log a number out, choose a branch's number | yes | no | no |
 | Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no |
 | Switch an instructor's permissions on or off (BR-STU-18, D-093) | yes | read only | no |
 | Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
@@ -31,13 +31,14 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no |
 | Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence |
 | Mark learner's test passed, set test date | yes | yes | no |
+| The WhatsApp group shown before a pass is saved (BR-GRP-12, D-103, `EP-STU-20`) | sees it and may choose another group of the same gender | sees it and may choose another group of the same gender | sees the suggested group only and cannot choose |
 | Classes: +1 and −1 | yes | yes | own students |
 | Classes: correction, change total classes | yes | yes | no |
 | Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee, while `can_add_extra_classes` is on |
 | Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no |
 | Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) |
 | Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no |
-| Groups: members, contacts file, mark as added, send link | yes | yes | no |
+| Groups: members, contacts file, mark as added, send link, add on WhatsApp (BR-GRP-13) | yes | yes | no |
 | Road Safety Class and attendance | yes | yes | no |
 | Expenses, petrol, other income, categories | yes | yes | no |
 | Staff list, salary | yes | yes | no |
@@ -90,6 +91,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S11 | Malicious upload | Type and size checked from the bytes, random key, private bucket, served with `Content-Disposition` and `X-Content-Type-Options: nosniff` | `T-FILE-*` |
 | S12 | Message sent twice or to the wrong student | Unique `dedupe_key`; lease token; gateway journal; target taken from the student row at queue time | `T-WA-*` |
 | S13 | Runaway sending gets the number banned | Safety limits, automatic pause, pause-all switch | `T-WA-LIM-*` |
+| S19 | Adding people to WhatsApp groups gets the number banned (D-103) | One student for each `add_member` job and only a member of that group; the limit `adds_per_day` for each number, with 0 as the switch; the hours, gap and caps of the outbox; an add that WhatsApp refused is never tried again by itself; proved on the spare number before any number of the school (V-22) | `T-GRP-24` to `T-GRP-30`, `T-WA-DEV-17` |
 | S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
@@ -113,7 +115,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Staff | `staff.create` `staff.update` `staff.permissions` `salary.payable_set` `salary.payment` |
 | Settings | `settings.update` `template.update` |
 | WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
-| Groups | `group.members_marked` |
+| Groups | `group.members_marked` `group.members_add_queued` |
 | Other | `import.commit` `reconcile.mismatch` |
 
 ### 6.2 Actions (central `admin_audit_log`)

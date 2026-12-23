@@ -206,3 +206,18 @@ On 2026-12-23 the owner changed the group rule (D-100): staff choose per group "
 - [x] F20-S10 · Android: instructors (progress, add student, gated buttons, permission switches) — 2026-12-23 (not seen on a phone)
 - [x] F20-S11 · Android: groups (D-100) with the contacts file, Past students, Connect with a code — 2026-12-23 (not seen on a phone)
 - [x] F20-S12 · Checks: full tests, screen check at five widths, the responsive checker, stage report, new rows on the owner's phone sheet — 2026-12-23 (typecheck and lint clean; 579 unit tests, the four known load timeouts pass alone; 539 browser cases pass, 3 skipped; web build 239.6 kB first load; Android bundle builds; one responsive review: all 4 must fix fixed, 10 of 15 should fix fixed (2 more partly or not verifiable here, 3 open) and 3 of 12 notes fixed; the Android ones that need a phone are rows F10 and F11 of the owner's sheet; report `frontend-F20.md`)
+
+## F21 · The group at the learner's test: added on WhatsApp, with the group shown first; no longest batch period (D-102 to D-104)
+
+Built by the orchestrator in Claude Code, without any sub-agent (D-104). Order: documents, shared rules, mock API, web, Android, the backend prompt, checks. Each group of steps is committed.
+
+On 2026-12-23 the owner asked for this, after stage F20 was committed: the person who marks "Learner's passed" sees the group first (office staff may choose another, an instructor may not); on saving, the school's number adds the student to the WhatsApp group; when WhatsApp does not allow it the link is sent; at the day's limit office staff take over and are told by the alert; and a batch period no longer has a longest length. The new one-press action is called "Add on WhatsApp", because "Add to group" is already the action that puts a student in a group's list.
+
+- [x] F21-S01 · Documents: D-102 to D-104, V-22 rewritten, V-23, rules, data model, endpoints, WhatsApp job, web and Android screens, permissions, test cases, tasks of stage F21, `plan.md` — 2026-12-23
+- [ ] F21-S02 · Shared rules: schemas, client functions `epStu20` and `epGrp10`, permission rows, `group-rules.ts`, with tests
+- [ ] F21-S03 · Mock API and sample data: one rule for bringing a member in, the two new routes, the daily limit, the timed add, the alert, with tests
+- [ ] F21-S04 · Web: the group in the two "passed" dialogs, the result with each step, the batch form without the 120-day check
+- [ ] F21-S05 · Web: "Add on WhatsApp", "Adding" and the reason on the group page; "Direct adds a day" and the adds count
+- [ ] F21-S06 · Android: the same on the staff and instructor sheets, the batch form, the group screen and the WhatsApp screen
+- [ ] F21-S07 · `backend-prompt.md`: stage B07 and the rows that name the changed endpoints
+- [ ] F21-S08 · Checks: full tests, screen check at five widths, stage report, new rows on the owner's phone sheet
