@@ -104,12 +104,6 @@ function SourceChoice({
   );
 }
 
-function diffDaysInclusive(startIso: string, endIso: string): number {
-  const start = Date.parse(`${startIso}T00:00:00Z`);
-  const end = Date.parse(`${endIso}T00:00:00Z`);
-  return Math.round((end - start) / 86_400_000) + 1;
-}
-
 interface PeriodBucket {
   key: string;
   start_date: string;
@@ -238,14 +232,9 @@ export default function GroupsListScreen() {
       return;
     }
 
-    const span = diffDaysInclusive(startDate, endDate);
-    if (span < 1) {
+    // D-102: a batch period has no longest length; the end must only not be before the start.
+    if (endDate < startDate) {
       setEndError('End date must be on or after the start date.');
-      hapticError();
-      return;
-    }
-    if (span > 120) {
-      setEndError('A batch period can be at most 120 days.');
       hapticError();
       return;
     }
@@ -415,8 +404,8 @@ export default function GroupsListScreen() {
         <View style={styles.sheetStack}>
           <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
             One Boys group and one Girls group for students who pass their learner&apos;s test within
-            these dates (1 to 120 days). Each student goes to the group of their gender and is sent
-            its link by itself.
+            these dates. Each student goes to the group of their gender and is brought into it on
+            WhatsApp: added by the school&apos;s number, or sent its link.
           </Text>
           <DateField
             label="Start date"

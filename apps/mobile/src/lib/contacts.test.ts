@@ -10,6 +10,8 @@ function member(id: number, name: string, whatsapp: string): GroupMember {
     added_by_name: 'Priya',
     invite_sent_at: null,
     wa_added_at: null,
+    add_queued_at: null,
+    add_error: null,
   };
 }
 

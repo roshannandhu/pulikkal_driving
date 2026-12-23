@@ -4,8 +4,11 @@ import {
   groupCountsLine,
   groupMemberState,
   groupWaitingNotice,
+  GROUP_ADD_ERROR_TEXT,
+  GROUP_ADD_SKIP_TEXT,
   GROUP_MEMBER_STATE_LABELS,
   isGroupUsable,
+  type EpGrp10Response,
   type Estimate,
   type GroupMember,
   type GroupMemberState,
@@ -57,12 +60,21 @@ const STATUS_META: Record<GroupWaStatus, { label: string; tone: BadgeTone }> = {
   manual: { label: 'Link pasted', tone: 'success' },
 };
 
-// docs/07 section 8 tones of the member states (D-100).
+// docs/07 section 8 tones of the member states (D-100, D-103).
 const MEMBER_TONE: Record<GroupMemberState, BadgeTone> = {
   in_group: 'success',
+  adding: 'info',
   link_sent: 'info',
   waiting_for_group: 'neutral',
   to_add: 'warning',
+};
+
+// "Add on WhatsApp" (docs/09 SCR-GROUP-DETAIL): what to say when the whole request is refused.
+const ADD_RULE_MESSAGES = {
+  WRONG_STATUS: "Direct adding is switched off for this branch's number. Send the link, or add them by hand.",
+  GROUP_NOT_READY: 'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
+  WA_NO_SENDER:
+    'No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone.',
 };
 
 const SKIP_REASON_LABEL: Record<SkipReason, string> = {
@@ -127,8 +139,9 @@ function RowCheck({ checked }: { checked: boolean }) {
   );
 }
 
-// MOB-GROUPS detail (docs/10 §6, BR-GRP-04 to 06, BR-GRP-11, D-100): who has the link and has still to join
-// ("To add"), who is in the group, "Save contacts", "Mark as added", "Send link" and "Share link".
+// MOB-GROUPS detail (docs/10 §6, BR-GRP-04 to 06, BR-GRP-11, BR-GRP-13, D-100, D-103): who is being added, who
+// has the link and has still to join ("To add"), who is in the group, "Add on WhatsApp", "Save contacts",
+// "Mark as added", "Send link" and "Share link".
 export default function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = Number(id);
@@ -145,6 +158,9 @@ export default function GroupDetailScreen() {
   const [sending, setSending] = useState(false);
   const [marking, setMarking] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // The members "Add on WhatsApp" left out, with the reason for each, read in a sheet.
+  const [addSkipped, setAddSkipped] = useState<EpGrp10Response['skipped'] | null>(null);
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -153,8 +169,14 @@ export default function GroupDetailScreen() {
     queryKey: ['b', branchSlug, 'groups', groupId],
     queryFn: () => api.epGrp03(groupId),
     enabled: Boolean(branchSlug) && Number.isFinite(groupId) && groupId > 0,
-    refetchInterval: (query) =>
-      query.state.data?.group.wa_status === 'creating' ? 15_000 : false,
+    // Read again while something is on its way: the group being created, or a member being added.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      const moving =
+        data.group.wa_status === 'creating' || data.members.some((member) => member.add_queued_at !== null);
+      return moving ? 15_000 : false;
+    },
   });
 
   const group = detailQuery.data?.group ?? null;
@@ -214,6 +236,43 @@ export default function GroupDetailScreen() {
     } finally {
       inFlight.current = false;
       setMarking(false);
+    }
+  }
+
+  // EP-GRP-10 (Idem), "Add on WhatsApp" (BR-GRP-13, D-103): the school's number adds the ticked members,
+  // within the day's limit. The answer is the group as it is now, so the rows show "Adding" at once.
+  async function handleAddOnWhatsApp() {
+    if (!group || inFlight.current || adding || offline || tickedIds.length === 0) return;
+    const body = { student_ids: tickedIds };
+    inFlight.current = true;
+    setAdding(true);
+    try {
+      const answer = await sendWithActionKey(keys.current, `wa-add-${group.id}`, body, (key) =>
+        api.epGrp10(group.id, body, { idempotencyKey: key }),
+      );
+      queryClient.setQueryData(['b', branchSlug, 'groups', groupId], {
+        group: answer.group,
+        members: answer.members,
+      });
+      if (answer.queued > 0) {
+        hapticSuccess();
+        toast.success(
+          `${answer.queued} ${answer.queued === 1 ? 'is' : 'are'} being added to the WhatsApp group`,
+        );
+      }
+      if (answer.skipped.length > 0) setAddSkipped(answer.skipped);
+      setTicked(new Set());
+      refreshGroup();
+    } catch (err) {
+      hapticError();
+      handleMobileApiError(err, {
+        ruleMessages: ADD_RULE_MESSAGES,
+        onRuleError: (message) => toast.error(message),
+        onForbidden: () => router.back(),
+      });
+    } finally {
+      inFlight.current = false;
+      setAdding(false);
     }
   }
 
@@ -337,12 +396,17 @@ export default function GroupDetailScreen() {
 
   const status = STATUS_META[group.wa_status];
   const waitingNotice = groupWaitingNotice(group);
+  // Three buttons stand in the bar when the software can add: the list needs more room under it.
+  const tallBar = segment === 'to_add' && group.direct_add && linkAllowed;
 
   return (
     <View style={styles.screen}>
       {stackTitle}
       <ScrollView
-        contentContainerStyle={[styles.content, tickedIds.length > 0 && styles.contentWithBar]}
+        contentContainerStyle={[
+          styles.content,
+          tickedIds.length > 0 && (tallBar ? styles.contentWithTallBar : styles.contentWithBar),
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={detailQuery.isRefetching}
@@ -481,6 +545,12 @@ export default function GroupDetailScreen() {
                   <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
                     {member.student.code} · {member.student.whatsapp}
                   </Text>
+                  {/* Why the last direct add did not add them, until they are in the group (BR-WA-54). */}
+                  {member.add_error && member.wa_added_at === null ? (
+                    <Text style={styles.reason} maxFontSizeMultiplier={1.3}>
+                      {GROUP_ADD_ERROR_TEXT[member.add_error]}
+                    </Text>
+                  ) : null}
                 </PressScale>
                 <Badge label={badge.label} tone={badge.tone} />
               </View>
@@ -496,9 +566,19 @@ export default function GroupDetailScreen() {
           </Text>
           {segment === 'to_add' ? (
             <>
+              {group.direct_add ? (
+                <Button
+                  label="Add on WhatsApp"
+                  variant="primary"
+                  fullWidth
+                  loading={adding}
+                  disabled={offline || adding}
+                  onPress={() => void handleAddOnWhatsApp()}
+                />
+              ) : null}
               <Button
                 label="Mark as added"
-                variant="primary"
+                variant={group.direct_add ? 'secondary' : 'primary'}
                 fullWidth
                 loading={marking}
                 disabled={offline || marking}
@@ -527,6 +607,24 @@ export default function GroupDetailScreen() {
           )}
         </View>
       ) : null}
+
+      <Sheet
+        visible={addSkipped !== null}
+        onClose={() => setAddSkipped(null)}
+        title="Not added on WhatsApp"
+        footer={<Button label="Done" fullWidth onPress={() => setAddSkipped(null)} />}
+      >
+        <View style={styles.skippedBox}>
+          <Text style={styles.skippedTitle} maxFontSizeMultiplier={1.3}>
+            {addSkipped?.length ?? 0} left out
+          </Text>
+          {addSkipped?.map((entry) => (
+            <Text key={entry.student.id} style={styles.skippedRow} maxFontSizeMultiplier={1.3}>
+              {entry.student.name} ({entry.student.code}): {GROUP_ADD_SKIP_TEXT[entry.reason]}
+            </Text>
+          ))}
+        </View>
+      </Sheet>
 
       <Sheet
         visible={dryRun !== null}
@@ -607,6 +705,9 @@ const styles = StyleSheet.create({
   },
   contentWithBar: {
     paddingBottom: 200,
+  },
+  contentWithTallBar: {
+    paddingBottom: 260,
   },
   headerCard: {
     gap: space[2],
@@ -740,6 +841,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
+  },
+  reason: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.caption.sizePhone,
+    color: colors.textSecondary,
   },
   bar: {
     position: 'absolute',

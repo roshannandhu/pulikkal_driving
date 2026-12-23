@@ -1,5 +1,6 @@
 import {
   ApiError,
+  directAddsLine,
   formatDate,
   formatPhoneDisplay,
   type OutboxItem,
@@ -303,6 +304,10 @@ export default function WhatsAppStatusScreen() {
             </Text>
             <Text style={styles.usageText} maxFontSizeMultiplier={1.3}>
               {sender.sent_this_hour} of {sender.per_hour} this hour
+            </Text>
+            {/* Students this number added to groups itself today (BR-WA-52, D-103). */}
+            <Text style={styles.usageText} maxFontSizeMultiplier={1.3}>
+              {directAddsLine(sender)}
             </Text>
             <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
               Sending hours: {formatMinutesAsClock(sender.send_from_min)} to{' '}

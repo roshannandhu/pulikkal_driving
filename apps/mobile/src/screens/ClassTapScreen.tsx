@@ -6,6 +6,9 @@ import {
   extraClassesSummary,
   formatDate,
   formatINR,
+  officeWillChooseLine,
+  officeWillPlaceLine,
+  stageOutcome,
   todayIST,
   toPaise,
   type ClassEntry,
@@ -13,6 +16,7 @@ import {
   type ConfirmItem,
   type EpCls01Response,
   type EpCls02Request,
+  type PassOutcome,
   type Student,
   type StudentLite,
 } from '@pulikkal/shared';
@@ -40,6 +44,7 @@ import { fontFamily } from '../ui/fonts';
 import { Sheet } from '../ui/Sheet';
 import { Skeleton } from '../ui/Skeleton';
 import { toast } from '../ui/Toast';
+import { PassedGroupField } from './PassedGroupField';
 
 type Viewer = 'instructor' | 'staff';
 type SaveKind = 'complete' | 'reduce' | 'collect' | 'extra' | 'progress';
@@ -219,6 +224,21 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
   const [issuedOn, setIssuedOn] = useState(today);
   const [progressErrors, setProgressErrors] = useState<ProgressErrors>({});
   const [progressConfirm, setProgressConfirm] = useState<ConfirmItem[] | null>(null);
+  // What became of the group, read in the sheet after a pass is saved (D-103).
+  const [progressResult, setProgressResult] = useState<PassOutcome | null>(null);
+
+  // BR-GRP-12, D-103: setting "Learner's passed" for a student with no pass date records the pass now, so
+  // the student is placed in a group now. The instructor is shown that group and cannot change it.
+  const recordsPass = stageValue === 'learners_passed' && student?.learners_passed_on === null;
+  const passDateOk = Boolean(passedOn) && passedOn <= today;
+  const passGender = student?.gender ?? null;
+  const showPassGroup = recordsPass && passDateOk && passGender !== null;
+  const passedGroupsQuery = useQuery({
+    queryKey: ['b', branchSlug, 'groups', 'passed', passedOn],
+    queryFn: () => api.epStu20({ passed_on: passedOn }),
+    enabled: Boolean(branchSlug) && isInstructor && progressOpen && progressResult === null && showPassGroup,
+  });
+  const passChoice = passGender ? passedGroupsQuery.data?.[passGender] : undefined;
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -453,6 +473,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     setIssuedOn(today);
     setProgressErrors({});
     setProgressConfirm(null);
+    setProgressResult(null);
     setProgressOpen(true);
   }
 
@@ -475,11 +496,19 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
           api.epStu18(studentId, body, { idempotencyKey: key }),
         ),
       (answer) => {
-        setProgressOpen(false);
         setProgressConfirm(null);
         hapticSuccess();
         toast.success('Progress saved');
         refreshAll();
+        // After a pass the sheet stays open to say what became of the group: a toast would be gone
+        // before it is read (D-103).
+        const outcome = stageOutcome(answer, student?.name ?? '');
+        if (outcome) {
+          setProgressResult(outcome);
+          setProgressOpen(true);
+        } else {
+          setProgressOpen(false);
+        }
         if (answer.past) goBackOnce();
       },
       (err) => {
@@ -831,14 +860,30 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       </Sheet>
 
       <Sheet
-        visible={progressOpen}
+        visible={progressOpen && progressResult !== null}
+        onClose={() => setProgressOpen(false)}
+        title={`Progress saved for ${student.name}`}
+        footer={<Button label="Done" fullWidth onPress={() => setProgressOpen(false)} />}
+      >
+        {progressResult?.warn ? (
+          <Banner tone="warning" message={progressResult.text} />
+        ) : (
+          <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+            {progressResult?.text ?? ''}
+          </Text>
+        )}
+      </Sheet>
+
+      <Sheet
+        visible={progressOpen && progressResult === null}
         onClose={() => closeUnlessDirty(progressDirty, () => setProgressOpen(false))}
         title={`Progress of ${student.name}`}
         footer={
           <Button
             label="Save"
             fullWidth
-            disabled={saveDisabled}
+            // The group is shown first, so the pass is not saved while it is still being found.
+            disabled={saveDisabled || (showPassGroup && passedGroupsQuery.isLoading)}
             loading={busy === 'progress'}
             onPress={() => saveProgress()}
           />
@@ -862,6 +907,20 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
             onChange={setPassedOn}
             maximumDate={today}
             error={progressErrors.passedOn}
+          />
+        ) : null}
+        {recordsPass && passDateOk && passGender === null ? (
+          <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+            {officeWillChooseLine(student.name)}
+          </Text>
+        ) : null}
+        {showPassGroup ? (
+          <PassedGroupField
+            label="WhatsApp group"
+            choice={passChoice}
+            loadFailed={passedGroupsQuery.isError}
+            value={passChoice?.suggested_id ?? null}
+            noGroupText={officeWillPlaceLine(student.name)}
           />
         ) : null}
         {stageValue === 'test_scheduled' ? (

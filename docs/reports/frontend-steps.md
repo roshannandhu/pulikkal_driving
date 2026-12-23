@@ -218,6 +218,6 @@ On 2026-12-23 the owner asked for this, after stage F20 was committed: the perso
 - [x] F21-S03 · Mock API and sample data: one rule for bringing a member in, the two new routes, the daily limit, the timed add, the alert, with tests — 2026-12-23 (15 test files, 102 tests; typecheck and lint pass; the web and Android apps do not compile until S04 to S06)
 - [x] F21-S04 · Web: the group in the two "passed" dialogs, the result with each step, the batch form without the 120-day check — 2026-12-23 (the instructor's outcome stays in the dialog with "Done", because a toast is gone before it is read; "Change stage" to Learner's passed opens the same dialog; `StudentLite` gained `learners_passed_on`)
 - [x] F21-S05 · Web: "Add on WhatsApp", "Adding" and the reason on the group page; "Direct adds a day" and the adds count — 2026-12-23 (typecheck and lint pass; web unit run 255 tests: 253 passed, `CommandMenu` timed out under load and passes alone, one stale fixture fixed)
-- [ ] F21-S06 · Android: the same on the staff and instructor sheets, the batch form, the group screen and the WhatsApp screen
+- [x] F21-S06 · Android: the same on the staff and instructor sheets, the batch form, the group screen and the WhatsApp screen — 2026-12-23 (typecheck and lint pass; 12 logic test files, 79 tests; the Android bundle builds, 5.3 MB; not seen on a phone)
 - [ ] F21-S07 · `backend-prompt.md`: stage B07 and the rows that name the changed endpoints
 - [ ] F21-S08 · Checks: full tests, screen check at five widths, stage report, new rows on the owner's phone sheet
