@@ -88,6 +88,8 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Group | One WhatsApp group belonging to a batch period |
 | Road Safety Class | A mandatory class (not an exam), mostly on Wednesday or Sunday. Name is editable |
 | Test date | The student's driving test date. The full fee must be cleared before it |
+| Learner's test date | The date of the student's learner's test (D-106). It is not the test date |
+| Application number | The number of the student's licence application (`licence_app_no`). It must be in the software before the learner's test and the driving test (D-105) |
 | Opening figure | Amount already paid or classes already done by a student who existed before go-live |
 | Sender | One WhatsApp number linked to the gateway |
 | Gateway | Node service on a VPS that holds the WhatsApp link and sends messages |

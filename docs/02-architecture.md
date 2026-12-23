@@ -81,7 +81,7 @@ The complete dependency list of each app is in its own document: web in `07` and
 │           ├── dates.ts        todayIST, addDays, monthOf, formatDate
 │           ├── status.ts       paymentStatus (BR-FEE-08), classStatus (BR-CLS-09)
 │           ├── templates.ts    WhatsApp template renderer (BR-WA-21..23)
-│           ├── template-defaults.ts  the ten default Malayalam template bodies (06 §6)
+│           ├── template-defaults.ts  the twelve default Malayalam template bodies (06 §6)
 │           ├── csv.ts          parseCSVText, autoMapHeaders, toCSV
 │           └── tokens.ts       colours, spacing, radii, durations for web and Android
 ├── apps/

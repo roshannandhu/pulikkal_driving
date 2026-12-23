@@ -22,7 +22,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log a number out, choose a branch's number | yes | no | no |
 | Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no |
 | Switch an instructor's permissions on or off (BR-STU-18, D-093) | yes | read only | no |
-| Edit WhatsApp templates and automation settings (`fee_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
+| Edit WhatsApp templates and automation settings (`fee_reminder`, `test_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no |
 | Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`) | yes | yes | no |
 | See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes |
 | Students: list, add, edit, archive, import | yes | yes | own students, read only, limited fields |
@@ -30,7 +30,8 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Give or change a discount (BR-FEE-18, D-095) | yes | yes | no |
 | Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no |
 | Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence |
-| Mark learner's test passed, set test date | yes | yes | no |
+| Mark learner's test passed, set the learner's test date (BR-STU-21) and the test date | yes | yes | no |
+| Type a student's application number (BR-STU-20, D-105) | yes | yes | no: a change that needs it is refused with `APP_NO_REQUIRED` |
 | The WhatsApp group shown before a pass is saved (BR-GRP-12, D-103, `EP-STU-20`) | sees it and may choose another group of the same gender | sees it and may choose another group of the same gender | sees the suggested group only and cannot choose |
 | Classes: +1 and −1 | yes | yes | own students |
 | Classes: correction, change total classes | yes | yes | no |
@@ -42,7 +43,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Road Safety Class and attendance | yes | yes | no |
 | Expenses, petrol, other income, categories | yes | yes | no |
 | Staff list, salary | yes | yes | no |
-| Dashboard, reports | yes | yes (own branch) | own small dashboard |
+| Dashboard, reports | yes | yes (own branch) | own small dashboard, with the test lists of own students and no money (BR-DSH-08) |
 | WhatsApp: status, message log, retry, announce, resend | yes | yes | no |
 | Branch audit log (full) | yes | no | no |
 | Record history on a student's profile | yes | yes | no |
@@ -106,7 +107,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Area | Actions |
 |---|---|
-| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.test_date` `student.wa_blocked` |
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.learners_test_date` `student.test_date` `student.wa_blocked` |
 | Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
 | Fees | `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` |
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |

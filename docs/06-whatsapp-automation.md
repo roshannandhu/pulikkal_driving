@@ -52,6 +52,8 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Refund issued | `refund:{payment_uid}` |
 | Extra classes added | `extra:{change_uid}` (a UUID made for the change and stored in its `student.extra_classes` audit row) |
 | Balance reminder (automatic, manual, bulk) | `fee:{student_id}:{YYYY-MM-DD}` |
+| Learner's test reminder | `ltest:{student_id}:{YYYY-MM-DD}` (the date of the learner's test) |
+| Driving test reminder | `dtest:{student_id}:{YYYY-MM-DD}` (the date of the driving test) |
 | Group invite | `invite:{group_id}:{student_id}:{YYYY-MM-DD}` |
 | Road Safety Class reminder | `safety:{class_id}:{change_stamp}:{reminder_index}:{student_id}` |
 | Road Safety Class changed | `safetychg:{class_id}:{change_stamp}:{student_id}` |
@@ -144,7 +146,7 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 
 | ID | Rule |
 |---|---|
-| BR-WA-20 | There are ten stored templates per branch (5.1). An announcement is free text and has no stored template |
+| BR-WA-20 | There are twelve stored templates per branch (5.1; ten before D-107 added the two test reminders). An announcement is free text and has no stored template |
 | BR-WA-21 | Each template may use only the variables listed for its kind (5.2), written `{name}` |
 | BR-WA-22 | **Rendering.** Replace each variable with its value. Then remove every line that contained at least one variable and whose variables are all empty. Collapse runs of blank lines to one. Trim. The stored body is limited to 1,000 characters. WhatsApp's own marks (`*bold*`, `_italic_`) pass through unchanged |
 | BR-WA-23 | **Values.** Money: `₹5,000`, or `₹5,000.50` when there are paise. Dates: `DD-MM-YYYY`. Times: `9:00 AM`. Payment method: `cash` → പണം, `upi` → UPI, `bank` → ബാങ്ക്, `other` → മറ്റുള്ളവ. Names and places exactly as stored |
@@ -161,6 +163,8 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `payment_cancelled` | A payment is cancelled (BR-WA-42) | 1 | 48 hours |
 | `refund_issued` | A refund is recorded (BR-WA-43) | 1 | 48 hours |
 | `fee_reminder` | Before the test date, or by hand (BR-WA-44, 45) | 4 | 36 hours |
+| `learners_test_reminder` | The day before the learner's test (BR-WA-63) | 3 | 09:00 IST on the test date |
+| `driving_test_reminder` | The day before the driving test (BR-WA-63) | 3 | 09:00 IST on the test date |
 | `group_invite` | Direct adding is switched off or WhatsApp did not allow the add, or staff send the link (BR-WA-46) | 2 | 72 hours |
 | `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
 | `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
@@ -182,7 +186,8 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `{extra_classes}` `{extra_fee}` `{total_classes}` | Classes added now, the fee added for them, and the new total of classes. `{extra_fee}` is empty when it is ₹0, so its line is left out (BR-WA-22) | `extra_classes` |
 | `{amount}` `{receipt_no}` `{paid_on}` `{method}` | This payment or refund | `payment_received`, `payment_cancelled`, `refund_issued` |
 | `{mock_test_link}` | `settings.welcome.mock_test_link` | `welcome` |
-| `{test_date}` | Driving test date, empty when none | `fee_reminder` |
+| `{test_date}` | Driving test date, empty when none | `fee_reminder`, `driving_test_reminder` |
+| `{learners_test_date}` | Learner's test date | `learners_test_reminder` |
 | `{group_name}` `{group_link}` | Group and its invite link | `group_invite` |
 | `{class_name}` `{class_date}` `{class_time}` `{class_place}` | Road Safety Class | the three `safety_class_…` kinds |
 
@@ -266,6 +271,34 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 {branch_phone}
 ```
 
+`learners_test_reminder` (D-107). Owner review needed.
+```
+നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ ലേണേഴ്സ് ടെസ്റ്റിനെക്കുറിച്ച് ഓർമ്മിപ്പിക്കുന്നു.
+
+ടെസ്റ്റ് തീയതി: {learners_test_date}
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+{branch_name}
+```
+
+`driving_test_reminder` (D-107). Owner review needed.
+```
+നമസ്കാരം {student_name},
+
+നിങ്ങളുടെ ഡ്രൈവിംഗ് ടെസ്റ്റിനെക്കുറിച്ച് ഓർമ്മിപ്പിക്കുന്നു.
+
+ടെസ്റ്റ് തീയതി: {test_date}
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
+{branch_name}
+```
+
 `group_invite`
 ```
 നമസ്കാരം {student_name},
@@ -333,7 +366,7 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 സംശയങ്ങൾക്ക് വിളിക്കുക: {branch_phone}
 ```
 
-Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappears from a reminder sent to a student with no test date, and the "സ്ഥലം" line disappears when a class has no place.
+Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappears from a reminder sent to a student with no test date, and the "സ്ഥലം" line disappears when a class has no place. The two test reminders do not say "tomorrow": the text names the date, so it stays right when the message leaves on the morning of the test (BR-WA-63).
 
 ## 7. Safety limits
 
@@ -344,7 +377,7 @@ Because of BR-WA-22, the "ടെസ്റ്റ് തീയതി" line disappe
 | BR-WA-32 | **Daily cap.** Sent on the current IST date plus rows currently leased must stay below `per_day` |
 | BR-WA-33 | **Gap.** The gateway waits a random time between the two gap values after every send attempt, per sender |
 | BR-WA-34 | **Sending hours.** Jobs are handed out only while the IST time of day is at or after `send_from_min` and before `send_to_min`. This includes group creation |
-| BR-WA-35 | **Order.** Lower priority number first, then earlier `send_after`, then lower `id`. So payment messages (1) leave before welcomes and invites (2), class reminders (3), balance reminders (4) and announcements (5) |
+| BR-WA-35 | **Order.** Lower priority number first, then earlier `send_after`, then lower `id`. So payment messages (1) leave before welcomes and invites (2), class and test reminders (3), balance reminders (4) and announcements (5) |
 | BR-WA-36 | **Automatic pause.** When `consecutive_failures` reaches `autopause_failures`, `paused` = 1 with reason `failures`. A `logged_out` state pauses with reason `logged_out`. A paused sender gets no jobs. Only the Super Admin un-pauses |
 | BR-WA-37 | **Pause all.** One switch sets `paused` = 1 (reason `manual`) on every sender. Switching it off un-pauses only the senders whose reason is `manual` |
 | BR-WA-38 | **Time estimate.** Before a send of more than one message the API returns an `Estimate` (7.1) and the screen shows it for confirmation. The same calculation is available for any count through `EP-WA-12` |
@@ -379,6 +412,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
 | BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group whose `wa_status` is `ready`, one message is posted in the group chat instead of personal messages (a `manual` group has no chat ID, so `GROUP_NOT_READY`). A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
 | BR-WA-62 | **Extra classes added** (D-073). Queued when extra classes are added (BR-CLS-11), by staff, the Super Admin or the student's instructor, with the count, the fee added and the new totals. The usual checks apply (BR-WA-10): nothing is queued for a student marked "Do not message" or with a number not on WhatsApp |
+| BR-WA-63 | **Test reminders** (D-107). The scheduler, once the IST time has reached `settings.test_reminder.send_time`, queues `learners_test_reminder` for each active student whose `learners_test_date` is tomorrow and who has no `learners_passed_on`, and `driving_test_reminder` for each active student whose `test_date` is tomorrow and whose `stage` is `test_scheduled`. The keys are `ltest:{student_id}:{date}` and `dtest:{student_id}:{date}`, where the date is the test date: a student gets each reminder once for a date, and a test moved to another day gets a new reminder for the new date. `related_type` = `student`. Priority 3. The message expires at 09:00 IST on the test date. Off when `enabled` is false; each of the two templates also has its own switch (BR-WA-24). The messages go through the outbox like every other message (BR-WA-10, BR-WA-16), so a student marked "Do not message" or whose number is not on WhatsApp gets none, and the sending hours, the gap, the caps and a pause all apply (section 7). A balance is not needed. A student with a balance may so get the balance reminder (BR-WA-44, 10:00 by default) and the test reminder (18:00 by default) on the same day; the one-a-day rule of BR-FEE-13 counts balance reminders only |
 
 ## 9. WhatsApp groups: creating them and adding students
 
@@ -394,7 +428,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 
 | ID | Rule |
 |---|---|
-| BR-WA-60 | Runs every 5 minutes for each active branch, in this order: return stale leases (BR-WA-13); expire old rows (BR-WA-17); queue balance reminders (BR-WA-44); queue Road Safety Class reminders (BR-WA-47). Every step uses `INSERT OR IGNORE` or a guarded `UPDATE`, so running twice changes nothing |
+| BR-WA-60 | Runs every 5 minutes for each active branch, in this order: return stale leases (BR-WA-13); expire old rows (BR-WA-17); queue balance reminders (BR-WA-44); queue Road Safety Class reminders (BR-WA-47); queue test reminders (BR-WA-63). Every step uses `INSERT OR IGNORE` or a guarded `UPDATE`, so running twice changes nothing |
 | BR-WA-61 | Once a day at 03:00 IST: delete `idempotency_keys` older than 48 hours and `wa_send_counts` older than 60 days; run the cache check (BR-DSH-06) |
 
 ## 11. What happens when things go wrong

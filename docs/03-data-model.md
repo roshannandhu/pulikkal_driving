@@ -190,6 +190,7 @@ Setting keys and their JSON shapes:
 | `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073) | staff, super_admin |
 | `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
 | `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
+| `test_reminder` | `{"enabled":true,"send_time":"18:00"}`: the reminder sent the day before a learner's test and a driving test (BR-WA-63, D-107) | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
 | `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
 | `groups` | `{"name_pattern":"{branch} {gender} {month} {year}","first_member_phone":""}` | super_admin |
@@ -221,7 +222,7 @@ Rules for setting values (checked by the API when a setting is saved):
 | `licence_classes[]` fees, including `extra_class_fee_paise` | 0 to 100,000,000 paise |
 | `payment_qr.file_key` | `null`, or a key under `payment_qr/` in the branch's own bucket, uploaded with `EP-FILE-01` (`purpose: payment_qr`) |
 | `fee_reminder.days_before` | Whole numbers 0 to 30, at most 5 values, no repeats |
-| `fee_reminder.send_time`, reminder `time` | `HH:MM`, inside the sender's sending hours is recommended, not enforced |
+| `fee_reminder.send_time`, `test_reminder.send_time`, reminder `time` | `HH:MM`, inside the sender's sending hours is recommended, not enforced |
 | `safety_class.default_name` | 2 to 60 characters |
 | `safety_class.reminders` | At most 4; `days_before` 0 to 7 |
 | `welcome.mock_test_link` | An `https://` address up to 200 characters, or empty |
@@ -271,14 +272,15 @@ CREATE TABLE students (
   whatsapp            TEXT    NOT NULL,                  -- 10 digits
   alt_phone           TEXT,
   gender              TEXT    CHECK (gender IN ('male','female')),   -- NULL only for imported rows
-  dob                 TEXT,
+  dob                 TEXT,                              -- asked for when a student is added by hand (D-105); NULL for older and imported rows
   address             TEXT,
   licence_class       TEXT    NOT NULL,                  -- a code from settings.licence_classes
-  licence_app_no      TEXT,
+  licence_app_no      TEXT,                              -- needed before the tests (BR-STU-20, D-105)
   stage               TEXT    NOT NULL DEFAULT 'enrolled'
                       CHECK (stage IN ('enrolled','learners_applied','learners_passed','test_scheduled',
                                        'test_failed','test_passed','licence_issued')),
   enrol_date          TEXT    NOT NULL,
+  learners_test_date  TEXT,                              -- learner's test date, types with a licence (BR-STU-21, D-106)
   learners_passed_on  TEXT,
   test_date           TEXT,
   licence_no          TEXT,                              -- driving licence number, up to 30 characters (D-091)
@@ -314,6 +316,7 @@ CREATE INDEX students_whatsapp   ON students(whatsapp);
 CREATE INDEX students_licence_no ON students(licence_no) WHERE licence_no IS NOT NULL;
 CREATE INDEX students_instructor ON students(instructor_staff_id, status);
 CREATE INDEX students_test_date  ON students(test_date) WHERE test_date IS NOT NULL AND status = 'active';
+CREATE INDEX students_learners_test_date ON students(learners_test_date) WHERE learners_test_date IS NOT NULL AND status = 'active';
 CREATE UNIQUE INDEX students_import ON students(import_uid, import_row) WHERE import_uid IS NOT NULL;
 
 CREATE TABLE bulk_imports (
@@ -656,7 +659,7 @@ CREATE TABLE wa_templates (
   kind            TEXT PRIMARY KEY
                   CHECK (kind IN ('welcome','payment_received','payment_cancelled','refund_issued','fee_reminder',
                                   'group_invite','safety_class_reminder','safety_class_changed','safety_class_cancelled',
-                                  'extra_classes')),
+                                  'extra_classes','learners_test_reminder','driving_test_reminder')),
   body            TEXT    NOT NULL,
   enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
   updated_at      TEXT    NOT NULL,
@@ -730,9 +733,9 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABO
 | Table | Rows |
 |---|---|
 | `counters` | `('student', 0)`, `('receipt', 0)` |
-| `settings` | The eight keys in section 3.1 with their defaults; `profile.name` set per branch |
+| `settings` | The nine keys in section 3.1 with their defaults; `profile.name` set per branch |
 | `expense_categories` | Expense: Salary (`salary`), Petrol (`petrol`), Vehicle maintenance, Rent, Electricity, Office expenses, Insurance, RTO and government fees, Marketing, Other expense. Income: Other income |
-| `wa_templates` | The ten kinds with the Malayalam default bodies from `06`, section 6, all enabled |
+| `wa_templates` | The twelve kinds with the Malayalam default bodies from `06`, section 6, all enabled |
 
 ## 5. Generated identifiers
 

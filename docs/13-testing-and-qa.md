@@ -46,6 +46,10 @@ Instructor permissions (BR-STU-18, D-093): Arun has all five switches on (`can_c
 
 Types (D-090): the students that were "learning" before D-090 are `learning_licence`; `licence_only` is unchanged. `discount_paise` is 0 unless a row says otherwise.
 
+Date of birth and application number (D-105): every seed student has a `dob`, except A08, which stands for a student imported before D-105 and has none. Every seed student whose type has a licence has a `licence_app_no`, except A11, which has none: A11 is the student for the skip reason `no_app_no` and the error `APP_NO_REQUIRED`. The Learning students A13 and A16 have none and need none.
+
+Learner's test date (D-106): A12 has `learners_test_date` = today + 1 and A07 has today + 5; both are in the stage `learners_applied`. No other seed student has one. The students with a test date that is still to come (A03, A04, A05, A10) are in the stage `test_scheduled`.
+
 | Ref | Code | Category | Gender | Fee | Paid | Classes | Instructor | Pass date | Test date | State |
 |---|---|---|---|---|---|---|---|---|---|---|
 | A01 | `PLK-00001` | learning_licence | male | 10,000 | 0 | 0/25 | Arun | — | — | New |
@@ -54,12 +58,12 @@ Types (D-090): the students that were "learning" before D-090 are `learning_lice
 | A04 | `PLK-00004` | learning_licence | female | 9,500 | 4,000 | 25/25 | Arun | 2026-11-10 | today + 7 | Balance 5,500; attended Road Safety Class on 2026-12-13 |
 | A05 | `PLK-00005` | licence_only | male | 3,500 | 0 | — | — | 2026-11-12 | today + 1 | Balance 3,500 |
 | A06 | `PLK-00006` | licence_only | female | 3,500 | 3,500 | — | — | — | — | Paid |
-| A07 | `PLK-00007` | learning_licence | male | 10,500 | 2,000 | 5/25 | Suresh | — | — | Another instructor's student |
-| A08 | `PLK-00008` | learning_licence | empty | 9,500 | 0 | 0/25 | — | — | — | No gender, no instructor |
+| A07 | `PLK-00007` | learning_licence | male | 10,500 | 2,000 | 5/25 | Suresh | — | — | Another instructor's student; learner's test on today + 5 |
+| A08 | `PLK-00008` | learning_licence | empty | 9,500 | 0 | 0/25 | — | — | — | No gender, no instructor; no `dob` |
 | A09 | `PLK-00009` | licence_only | male | 3,500 | 2,000 | — | — | — | — | Archived, balance 1,500 |
 | A10 | `PLK-00010` | learning_licence | female | 9,500 | 1,000 | 3/25 | Arun | — | today + 3 | `wa_blocked` = 1 |
-| A11 | `PLK-00011` | licence_only | male | 2,800 | 0 | — | — | — | — | `wa_invalid` = 1 |
-| A12 | `PLK-00012` | learning_licence | male | 10,000 | 6,000 (payment 8,000, refund 2,000) | 0/25 | Arun | — | — | For the cancel guards |
+| A11 | `PLK-00011` | licence_only | male | 2,800 | 0 | — | — | — | — | `wa_invalid` = 1; no application number |
+| A12 | `PLK-00012` | learning_licence | male | 10,000 | 6,000 (payment 8,000, refund 2,000) | 0/25 | Arun | — | — | For the cancel guards; learner's test on today + 1 |
 | A13 | `PLK-00013` | learning | female | 6,500 (standard 7,000, discount 500, reason "Family discount", given by Priya) | 0 | 0/25 | Arun | — | — | Classes only, no stage shown; `LMV` |
 | A14 | `PLK-00014` | learning_licence | male | 9,500 | 9,500 | 25/25 | Arun | 2026-08-02 | 2026-09-20 | `licence_issued` on 2026-10-05, licence number `KL1020260001234`: a past student of Arun |
 | A15 | `PLK-00015` | licence_only | female | 3,500 | 3,500 | — | — | 2026-06-01 | 2026-07-15 | `licence_issued` on 2026-08-01, licence number `KL1020260000777`: a past student with no instructor |
@@ -156,7 +160,7 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-STU-12 | BR-STU-11 | A02 | PATCH `learners_passed_on` to null | `stage` `enrolled`; still a group member |
 | T-STU-13 | BR-STU-12 | A02 (passed 2026-12-05), A01 | Set A02's test date to 2026-12-28; resend with `confirm`; clear it; set A01's test date before its enrolment date | `409 CONFIRM_REQUIRED` `TEST_BEFORE_30_DAYS`; `test_scheduled`; back to `learners_passed`; `400 VALIDATION` |
 | T-STU-14 | BR-STU-12 | A05 | PATCH `stage` to `test_failed`, then set a new test date; PATCH `stage` back to `enrolled` | `test_scheduled` after the new date; each move has a `student.stage` audit row |
-| T-STU-15 | BR-STU-13 | The mapper function | Map a full student row | Exactly: `id`, `code`, `name`, `whatsapp`, `alt_phone`, `gender`, `licence_class`, `stage`, `test_date`, `classes` |
+| T-STU-15 | BR-STU-13 | The mapper function | Map a full student row | Exactly the keys of `StudentLite` in `05` section 3, `learners_test_date` included (D-106); no `money`, `notes`, `group`, `safety`, `dob` or `licence_app_no` |
 | T-STU-16 | BR-STU-14 | A02 with two `pending` outbox rows | Set `wa_blocked` true; record a payment | Both rows `cancelled`; payment saved with message `blocked` and no new row |
 | T-STU-17 | `EP-STU-01` | Seed | Filters `payment=due`, `group_id=none`, `learners=pending`, `safety=attended`, `instructor_id=none`, `wa=invalid`, `sort=test_date` | Each returns exactly the seed students that match (for example `safety=attended` returns A04; `wa=invalid` returns A11) |
 | T-STU-19 | `EP-STU-14`, `EP-STU-15` | A02 | Read history and messages | Audit rows with A02's `student_id`, newest first; A02's outbox rows |
@@ -171,6 +175,11 @@ Both suites read `packages/shared/src/permissions.ts` and the list of routes reg
 | T-STU-28 | BR-STU-11, BR-STU-12, D-090, D-100 | A13 (`learning`) and A01 | `EP-STU-07` for both; `EP-STU-08` for A13 | A13 is in `skipped` with the reason `no_licence` in both answers and queues nothing; A01 is placed and, when the group that takes them is `ready` or `manual`, is brought into it (BR-GRP-04): one `add_member` row, or one `group_invite` row when `adds_per_day` is 0 |
 | T-STU-29 | BR-STU-17, D-092 | Arun; A01 (no pass date) | `EP-STU-18` with `learners_passed` and no `passed_on`; with `passed_on` 2026-12-05; with `test_scheduled` and a `test_date` 10 days after that; again with `confirm` | `400 VALIDATION`; A01 placed in the Boys group as by `EP-STU-07`, stage `learners_passed`; `CONFIRM_REQUIRED` with `TEST_BEFORE_30_DAYS`, then saved; every call audited as `student.stage` with Arun's name |
 | T-STU-30 | BR-STU-19, D-094, BR-FEE-15, BR-FEE-17 | Arun with all three types on; `LMV` fees as T-STU-21 | `EP-STU-19` for a Learning + Licence student with a payment of 2,000 in cash; for a Licence Only student with none; with a payment of 10,000; with a `bank` payment; a duplicate number without and with `confirm` | The first: `enrol_date` today, the standard fee 9,500, no discount, instructor Arun, balance 7,500, a receipt, a payment with `collected_by` Arun that is listed by `EP-PAY-10`, the welcome message queued; the second has no instructor and is not in Arun's list; `AMOUNT_EXCEEDS_BALANCE`; `400 VALIDATION`; `CONFIRM_REQUIRED` with `DUPLICATE_PHONE`, then saved; no answer has `total_fee_paise` |
+| T-STU-31 | BR-STU-02, BR-STU-19, D-105 | Arun with the three add-student switches on | `EP-STU-02` without `dob`; with `dob` 2004-05-14 and no `licence_app_no`; `EP-STU-19` as Arun without `dob`; with `dob` | `400 VALIDATION` with `fields.dob` and no row; saved with the `dob` stored and the application number empty; `400 VALIDATION` and no row; saved |
+| T-STU-32 | BR-STU-07, D-105 | A08 (no `dob`); A01 (has one) | PATCH A08 `name`; PATCH A08 `dob` to 2005-01-02; PATCH A08 `dob` to null; PATCH A01 `dob` to null; import one row with no `dob` (`EP-STU-10`) | Saved, `dob` still empty; saved; `400 VALIDATION` and the date stays; `400 VALIDATION`; imported, because bulk import does not ask for `dob` |
+| T-STU-33 | BR-STU-20, BR-STU-11, 12, 21, D-105 | A11 (no application number), A01, A06, A13 (`learning`) | `EP-STU-07` for A01 and A11; `EP-STU-08` with a date and `confirm: ["TEST_BEFORE_30_DAYS"]` for A06 and A11; `EP-STU-21` with a date for A06, A11 and A13; `EP-STU-08` and `EP-STU-21` with `null` for A11 | In each of the first three answers the student who has a number is updated and A11 is in `skipped` with `no_app_no`: no field of A11 changes, A11 gets no audit row and is placed in no group; A13 is skipped with `no_licence`; no answer is `CONFIRM_REQUIRED` or `APP_NO_REQUIRED`. Clearing a date does not skip A11 |
+| T-STU-34 | BR-STU-20, BR-STU-17, D-105 | A11; S, a Learning + Licence student whom Arun added with `EP-STU-19`, so with no application number | `EP-STU-04` on A11 with `stage` `test_passed`; with `learners_passed_on`; with `stage` `learners_applied`; with `stage` `test_passed` and a `licence_app_no` in the same body. `EP-STU-18` as Arun on S with `learners_passed` and `passed_on`; with `test_scheduled` and a `test_date`; with `learners_applied`; then staff add S's number with `EP-STU-04` and Arun repeats the first call | `422 APP_NO_REQUIRED` twice and A11 unchanged; saved; saved with both fields. `422 APP_NO_REQUIRED` twice, S unchanged and in no group; saved; then saved, and S is placed as in T-STU-29 |
+| T-STU-35 | BR-STU-21, D-106 | A01 (`enrolled`), A02 (`learners_passed`), A09 (archived) | `EP-STU-21` with 2026-12-27 for the three; the same call again with the same key; with a date before A01's enrolment date; `EP-STU-07` for A01; `EP-STU-21` with `null` for A01 and A02; `EP-STU-21` as `instructor.a@test`. On a fresh seed: set A01's date, then clear it | A01 `learners_applied`, A02 still `learners_passed`, both with the date, A09 skipped with `archived`; one `student.learners_test_date` audit row for each changed student; the repeat returns the first answer and writes nothing; `400 VALIDATION`; A01 is `learners_passed` and keeps the learner's test date; both dates cleared and no stage moves; `403 FORBIDDEN`. On the fresh seed A01 goes to `learners_applied` and back to `enrolled`. The date is in `Student` (`EP-STU-03`), in `StudentRow` (`EP-STU-01`) and, for Arun, in `StudentLite` |
 
 ### 5.2 Classes
 
@@ -321,7 +330,7 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | ID | Proves | Given | When | Expected |
 |---|---|---|---|---|
 | T-DSH-01 | BR-DSH-01 | Known rows in November and December | `EP-DASH-01` for December | Each month figure and each `previous` figure equals the hand-computed value |
-| T-DSH-02 | BR-DSH-02 | Seed | Same call | Active counts by category; outstanding = sum of active balances; `collection_ratio` = paid ÷ fees of active students; `tests_soon` holds A05, A10, A04 and at most 10 items |
+| T-DSH-02 | BR-DSH-02 | Seed | Same call | Active counts by category; outstanding = sum of active balances; `collection_ratio` = paid ÷ fees of active students; `tests.driving` holds A05, then A03 and A10 in name order, then A04 (A03 has no balance; D-107); `tests.learners` holds A12, then A07 |
 | T-DSH-03 | BR-DSH-03 | 20 audit rows including `settings.update` rows | Same call | 15 newest rows from the visible list of `12` §6.3; no `settings.update` |
 | T-DSH-04 | BR-DSH-04 | Arun marked 2 classes today | `EP-DASH-02` | `students` 6 (A01, A02, A03, A04, A10, A12), `marked_today` 2, `almost_done` 2 (A03 and A04) |
 | T-DSH-05 | BR-DSH-05 | Both branches; one cancelled payment of 2,000 this month | `EP-ADM-07` | Per-branch figures equal each branch's own dashboard; combined = their sum; `voids` = 1 and 200000; senders listed with today's usage |
@@ -333,6 +342,9 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | T-DSH-11 | `EP-AUD-01` | — | Owner filters by action and date; staff calls it | Matching rows; `403 FORBIDDEN` |
 | T-DSH-12 | BR-DSH-07, BR-GRP-04 | The seed (A10, marked Do not message, is a member of the Girls group with no link) | `EP-DASH-03` as staff; mark A10 added with `EP-GRP-09`; `EP-DASH-03` again | An alert `GROUP_TO_ADD` with count 1 and the link `/b/pulikkal/groups`; the alert is gone the second time |
 | T-DSH-13 | BR-DSH-02, BR-STU-15 | The seed | `EP-DASH-01` | `students_active` counts current students only (A14, A15 and A16 are left out); `students_learning_licence`, `students_learning` and `students_licence_only` add up to it |
+| T-DSH-14 | BR-DSH-08, D-107 | The seed; also a student with a learner's test today who is then marked as passed, a student with a test date of today + 8, and 11 more students with a test date of today + 2 | `EP-DASH-01` | `tests.learners` is A12, then A07; the student who passed is not in it. `tests.driving` is A05, then the 11 by name, then A03 and A10 by name, then A04: A03 is there with no balance, nothing is cut at 10, and the student of today + 8 is in neither list. Every item is a `StudentRow` with `learners_test_date` and `learners_passed_on`. The answer has no `tests_soon` |
+| T-DSH-15 | BR-DSH-04, BR-DSH-08, BR-STU-13 | The seed | `EP-DASH-02` as `instructor.a@test` | Every item has `learners_test_date`, `learners_passed_on` and `test_date`; A12 has today + 1; A07 (Suresh's) and A05 (no instructor) are absent; the only money fields are `balance_paise` and `extra_class_fee_paise` |
+| T-DSH-16 | BR-DSH-08 | The day helper of `packages/shared/src/student-rules.ts`, today 2026-12-20; the web screens SCR-DASH and SCR-DASH-INSTRUCTOR on the seed | The helper with 2026-12-19, 12-20, 12-21, 12-22, 12-27, 12-28 and no date; render both screens | No group, "Today", "Tomorrow", "Next 7 days", "Next 7 days", no group, no group. On SCR-DASH the Driving row of A03 has no amount and no "Remind", and the row of A05 has both. On SCR-DASH-INSTRUCTOR Arun reads A12 under "Learner's tests" and A03, A10 and A04 under "Driving tests", with no amount and no button in either card |
 
 ## 6. WhatsApp cases
 
@@ -346,7 +358,7 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | T-WA-04 | BR-WA-05 | A connected sender | Pull reporting `logged_out` | `status` `logged_out`, `paused` 1, reason `logged_out`, `last_seen_at` updated |
 | T-WA-05 | BR-WA-06 | A connected sender | `EP-ADM-15`; pull reporting `idle` | `desired` `logout`; then `status` `unlinked` and `phone` null |
 | T-WA-06 | BR-WA-10 | A branch with no sender; a template switched off; A10; A11; a paused sender | Record a payment in each situation | Message `no_sender`, `off`, `blocked`, `invalid_number` with no outbox row each time; with the paused sender `queued` and one row |
-| T-WA-07 | BR-WA-11 | — | Trigger each of the twelve messages of `06` §3.1; insert one key twice | Each row carries exactly the documented key format; the second insert adds nothing |
+| T-WA-07 | BR-WA-11 | — | Trigger each of the fourteen messages of `06` §3.1; insert one key twice | Each row carries exactly the documented key format; the second insert adds nothing |
 | T-WA-08 | BR-WA-12 | Rows in `sent`, `pending`, `cancelled` | Cancel the `sent` row; retry the `pending` row; mark the `cancelled` row as sent | Each `409 WRONG_STATUS` and the row unchanged |
 | T-WA-09 | BR-WA-13 | Three pending rows | Pull; pull again; scheduler 11 minutes later with no ack | Rows `leased` with a token; second pull returns none of them; rows back to `pending` with `attempts` unchanged |
 | T-WA-10 | BR-WA-14 | A leased row | Ack `sent` with the token; ack another row with a wrong token | `sent`, `sent_at`, `wa_message_id`, `wa_send_counts` +1 for the IST day and hour, `consecutive_failures` 0; the wrong-token ack answers 200 and changes nothing |
@@ -355,7 +367,7 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | T-WA-13 | BR-WA-17 | A pending row past `expires_at` | Scheduler; and separately a pull | `expired` in both cases |
 | T-WA-14 | BR-WA-18 | A `failed` row to a phone; a `sent` row | Read both; `EP-WA-09` on the failed one | `manual_link` = `https://wa.me/91{phone}?text={encoded body}` on the first, null on the second; then `sent_manual` |
 | T-WA-15 | BR-WA-19, BR-STU-14 | A student with three pending rows, one leased | Ack `failed` `NOT_ON_WHATSAPP` | That row `failed`; `wa_invalid` 1; the other rows `cancelled`; a `wa.number_invalid` audit row; `consecutive_failures` unchanged |
-| T-WA-16 | BR-WA-20, 21 | A fresh branch | `EP-WA-02` | Nine kinds, all enabled, each with the variable list of `06` §5.2 |
+| T-WA-16 | BR-WA-20, 21 | A fresh branch | `EP-WA-02` | Twelve kinds, all enabled, each with the variable list of `06` §5.2 |
 | T-WA-17 | BR-WA-22 | A01 (no test date); a class with no place | Render `fee_reminder`; render `safety_class_reminder`; save a body of 1,001 characters | No "ടെസ്റ്റ് തീയതി" line; no "സ്ഥലം" line; no double blank lines; `400 VALIDATION` |
 | T-WA-18 | BR-WA-23 | — | Render values 500000 and 500050 paise, 2026-12-20, 09:00, methods `cash`, `upi`, `bank`, `other` | `₹5,000`, `₹5,000.50`, `20-12-2026`, `9:00 AM`, `പണം`, `UPI`, `ബാങ്ക്`, `മറ്റുള്ളവ` |
 | T-WA-19 | BR-WA-24 | `payment_received` switched off | Record a payment | Saved; message `off`; no row |
@@ -367,11 +379,14 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | T-WA-25 | BR-WA-49 | Seed | Announce to `all_active` with `dry_run` true; then false; to the Boys group with `to_group_chat`; the same for a `manual` group; a 1,001-character body; a body with `{balance}` | Count and estimate with A10, A11 skipped and nothing queued; rows `ann:{uid}:{student}` priority 5; one row with `target_type` `group` and key `ann:{uid}:g{group}`; `422 GROUP_NOT_READY`; `400 VALIDATION`; `422 TEMPLATE_UNKNOWN_VARIABLE` |
 | T-WA-26 | `EP-WA-11` | A01 | Resend `welcome` twice today | First queues `tpl:welcome:{student}:2026-12-20`; second queues nothing |
 | T-WA-27 | BR-WA-52, BR-WA-54 | The gateway source | Static scan | The only call that adds participants to a group is inside `addToGroup` of `baileys-provider.ts`; it takes one phone, and it is reached only from an `add_member` job |
-| T-WA-28 | BR-WA-60 | Stale leases, expired rows, due reminders | Run the scheduler twice with the same clock | The first run does all four steps in order; the second changes nothing |
+| T-WA-28 | BR-WA-60 | Stale leases, expired rows, due reminders | Run the scheduler twice with the same clock | The first run does all five steps in order; the second changes nothing |
 | T-WA-29 | `EP-WA-01`, `EP-WA-06` | Mixed rows | Read status; list with `status=failed` and with a student filter | Sender figures and queue counts are right; the list matches the filter, newest first |
 | T-WA-30 | BR-WA-62, BR-WA-22 (D-073) | A04; A10 (`wa_blocked`) | Staff adds 1 extra class to A04 at the default fee; then 1 at ₹0; then 1 to A10 | The first body has the count, ₹500 and the new totals; the second has no fee line; A10 gets no outbox row and the answer's `message` is `blocked` |
 | T-WA-31 | BR-WA-07, D-097 | `staff.b@test` (branch2 has no sender); `staff.a@test` (sender connected) | `EP-WA-14`; `EP-WA-13` with `qr` as `staff.b@test`; `EP-WA-14` again; `EP-WA-13` as `staff.a@test` | `status` `none`; a sender "Branch 2 number" with the default limits is created and given to branch2 and the answer has `status` `pairing` with a `qr_payload`; the second read shows the QR; `409 WRONG_STATUS` for the connected sender; one `sender.link` audit row with the staff member's name in the central log |
 | T-WA-32 | BR-WA-07, S9 | `instructor.a@test`; `staff.a@test` | `EP-WA-13` and `EP-WA-14` as the instructor; `EP-ADM-13` and `EP-ADM-15` as staff | `403 FORBIDDEN` every time: an instructor never links, and staff never change limits or log a number out |
+| T-WA-33 | BR-WA-63, BR-WA-60, D-107 | The seed (A12: learner's test tomorrow; A05: driving test tomorrow, `test_scheduled`, balance 3,500); `fee_reminder` and `test_reminder` at their defaults | Scheduler at 10:00 IST; at 17:55; at 18:00; at 18:05 | At 10:00 A05 gets the `fee:` row of BR-WA-44 and no test reminder exists; nothing new at 17:55; at 18:00 one row `ltest:{A12}:2026-12-21` (`learners_test_reminder`) and one row `dtest:{A05}:2026-12-21` (`driving_test_reminder`), each with priority 3, `expires_at` 2026-12-21T03:30:00Z (09:00 IST), `related_type` `student`, `created_by` null and a Malayalam body that holds `21-12-2026`; A05 so has a balance reminder and a test reminder on the same day; nothing new at 18:05 |
+| T-WA-34 | BR-WA-63, BR-WA-10 | After 18:00 of T-WA-33: A12's learner's test moved to 2026-12-22 with `EP-STU-21`. Also, each with a test tomorrow on a fresh seed: A10 (`wa_blocked`), A03 with the stage set to `test_passed`, and a student with a learner's test tomorrow who already has a pass date | Scheduler at 18:10; scheduler at 18:00 on 2026-12-21; scheduler at 18:00 on the fresh seed | Nothing new at 18:10; on the next day a second row for A12 with the key `ltest:{A12}:2026-12-22`, the first row left as it was; on the fresh seed no row for A10, for A03 or for the student who has passed |
+| T-WA-35 | BR-WA-63, BR-WA-24, `03` §3.1 | The seed | `staff.a@test` sends `EP-SET-02` for `test_reminder`; `owner@test` saves `{"enabled":false,"send_time":"18:00"}`; scheduler at 18:00; the owner saves `enabled` true and switches the template `driving_test_reminder` off; scheduler at 18:05; the owner saves `send_time` `25:00` | `403 FORBIDDEN`; saved with a `settings.update` audit row; no test reminder queued; then only the `ltest:` row for A12 and no `dtest:` row; `400 VALIDATION` |
 
 ### 6.2 Safety limits
 
@@ -414,7 +429,7 @@ Unless a case says otherwise, T-GRP-01 to T-GRP-22 run with the sender's `adds_p
 | T-FILE-01 | `EP-FILE-01`, S11 | — | Upload a 1 MB JPEG as `bill`; a file of 5,242,880 bytes plus 1 byte; a program renamed `.jpg`; a PDF | Key `bill/2026/12/{uuid}.jpg` in the branch bucket; `422 FILE_TOO_LARGE`; `422 FILE_TYPE`; accepted |
 | T-FILE-02 | `EP-FILE-02` | An uploaded file | Staff downloads; an instructor downloads; an unknown key | Bytes with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and `Content-Disposition`; `403 FORBIDDEN`; `404 NOT_FOUND` |
 | T-FILE-03 | `12` §8 | A 4,000 px photo | Choose it in the bill field | The uploaded image is at most 1600 px on its long side |
-| T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 8 settings keys, 11 categories, 10 templates |
+| T-OPS-01 | `03` §7 | Empty local databases | Apply every migration; select from every Drizzle table | No error; seeds present: 2 counters, 9 settings keys, 11 categories, 12 templates |
 | T-OPS-02 | `02` §11 | The backup workflow on staging | Run it | Three SQL files in `pulikkal-backups`; files older than 12 weeks removed |
 | T-OPS-03 | `02` §11 | The latest export | Restore it into a scratch database | Row count of every table equals the source at export time |
 | T-OPS-04 | `02` §11 | Staging | Time Travel restore to one hour earlier | The database returns to that state |
@@ -504,7 +519,7 @@ Extra things to look for on each screen:
 | `SCR-ADMIN-USERS` | SA | Long emails shorten but can be read in full; role and branch pickers usable at 360 px |
 | `SCR-ADMIN-WA` | SA | QR at least 220 px and fully visible at 360 px; pairing code at least 24 px; limits fields in one column on a phone; pause-all switch reachable |
 | `SCR-ADMIN-AUDIT`, `SCR-AUDIT` | SA | Long summaries wrap; the before and after view scrolls inside its own box |
-| `SCR-DASH` | SA ST | No figure is cut at 360 px; gauge and charts stay inside their cards; "tests soon" as cards on a phone |
+| `SCR-DASH` | SA ST | No figure is cut at 360 px; gauge and charts stay inside their cards; "Learner's tests" and "Driving tests" one under the other on a phone, each row with its name, date, balance and "Remind" fully in view |
 | `SCR-DASH-INSTRUCTOR`, `SCR-MY-STUDENTS` | IN | One student card per row at 360 px; +1 at least 48 px tall; the count is readable from arm's length; the −1 reason sheet works with the keyboard open |
 | `SCR-STUDENTS` | SA ST | Filters never overflow; the bulk-action bar does not cover the last row; the code stays visible beside a long name |
 | `SCR-PAST-STUDENTS` | SA ST | The folder cards scroll inside their own bar; filters never overflow; the licence number and the licence date stay visible beside a long name |
@@ -560,6 +575,8 @@ Two phones: one small (about 5 inches, 360 dp wide) and one large (about 6.7 inc
 | 26 | `MOB-STUDENT-PROFILE` | As staff: press "Mark learner's test passed" for a student with no pass date and keep the date; for a second student choose another group of the same gender; for a third choose "Change stage" and Learner's passed | Before saving, "WhatsApp group" shows the group of the student's gender and pass date already chosen, with the line that says what will happen there; after saving, the sheet stays open with the outcome and "Done", and no chip or button is cut off; on the web app each student is a member of the group that was chosen; "Change stage" opens the same sheet (D-103) |
 | 27 | `MOB-CLASS-TAP` | As instructor with "Update progress" switched on: set a student to Learner's passed | The group is shown as text and cannot be changed; after saving, the sheet shows the outcome with "Done"; on the web app the student is a member of that group, shown as "Adding" and then "In the group" when direct adding is on, and as "Link sent" when it is off |
 | 28 | `MOB-GROUPS`, `MOB-WA-STATUS` | Create a batch period of 200 days; open a group with students under To add and tick two; with direct adding on, press "Add on WhatsApp"; open the WhatsApp status | The long period is accepted (D-102). With direct adding on: the bar shows "Add on WhatsApp", "Mark as added" and "Send link", all fully visible above the phone's navigation bar, and the last member can still be scrolled into view above the bar; each student shows "Adding" and then "In the group", or the reason with "Link sent"; the status shows "Added to groups today N of M". With direct adding off: "Add on WhatsApp" is not offered and the status shows "Direct adding to groups is off" |
+| 29 | `MOB-STUDENT-FORM`, `MOB-ENROL`, `MOB-STUDENT-PROFILE`, `MOB-CLASS-TAP` | As staff: add a student with no date of birth, then with one; edit an old student who has no date of birth; on the profile press "Set learner's test date" for a student who has an application number and for one who has none. As instructor: add a student with the short form, then set that student to Learner's passed | Without the date of birth the form says "Enter the date of birth." and saves nothing; with it the student is saved; the old student is saved without one (D-105). The first student's stage reads Learner's applied and the details show the learner's test date; the second gets "Add the application number first. Use Edit details." (D-106). The instructor's form asks the date of birth, and the Progress sheet stays open with "Ask the office to add the application number." |
+| 30 | `MOB-HOME`, `MOB-MY-STUDENTS` | As staff: open Home with students who have a learner's test and a driving test in the next 7 days, one of them with a balance and one without; press "Remind". As instructor: open My students | Home shows "Learner's tests" and "Driving tests" under "Today", "Tomorrow" and "Next 7 days"; only the row with a balance shows an amount and "Remind", and no row is cut at 360 dp or at 130% font size; the reminder toast appears. The instructor sees the two lists for own students only, with no amount and no button, and the student list is still reached without a long scroll (D-107) |
 
 ## 10. End-to-end flows
 
@@ -586,6 +603,8 @@ Each runs at 360, 768 and 1280 px.
 | T-E2E-17 | D-093, D-094. As owner: switch on Add students for Arun and off Take fees; as instructor: add a student with cash and open an old student's drawer | The student appears in My students; the cash is listed for the office; no Collect button is shown |
 | T-E2E-18 | D-100, D-096, with direct adding switched off (as owner: set "Direct adds a day" to 0 first). As staff: create a batch period with the Boys group on an existing link and the Girls group created; mark a boy and a girl as passed; open each group; mark one added; send the link to one student again | The boy is sent the Boys link at once; the girl waits until her group is ready and is then sent hers; the lists move between To add and In the group; the second link is skipped when it is the same day |
 | T-E2E-19 | D-103, D-102. As staff: create a batch period of 200 days; mark a boy as passed with the suggested group; mark another boy with a different Boys group chosen; on the group page press "Add on WhatsApp" for a To-add member. As instructor: set a student's stage to Learner's passed | The long period is accepted; the dialog shows the group and its join line; the second boy is in the chosen group; the To-add member shows "Adding" and then moves to In the group; the instructor sees the group, cannot change it, and reads the outcome in the toast |
+| T-E2E-20 | D-105, D-106. As staff: press "Save student" with no date of birth, then with one; edit A08, who has no date of birth, and save; tick A01 and A11 and press "Set learner's test date"; tick the same two and press "Mark learner's test passed". As instructor: add a student with "Add student", then set that student's stage to Learner's passed | The form says "Enter the date of birth." and saves nothing, then saves; A08 is saved without a date of birth; the toast says the date was set for 1 student and 1 was skipped with no application number, A01's stage reads Learner's applied and its row shows "Learner's test" with the date; the result dialog lists A11 under Skipped with "No application number"; the instructor's form asks the date of birth, and the Progress dialog stays open with "Ask the office to add the application number." |
+| T-E2E-21 | D-107. As staff: open the dashboard; press "Remind" on a row of "Driving tests". As instructor: open the dashboard. As owner: open Templates and choose "Learner's test reminder" and "Driving test reminder"; open WhatsApp settings, change "Send at" on the "Test reminders" card and save | "Learner's tests" shows A12 under "Tomorrow" and A07 under "Next 7 days"; "Driving tests" shows A05 under "Tomorrow" and A03, A10 and A04 under "Next 7 days"; A03 has no amount and no "Remind", A05 has both, and the toast says a reminder is queued; the instructor sees A12, A03, A10 and A04 in the two cards with no amount anywhere; each of the two templates shows its Malayalam preview with a date; the card saves and shows the new time after a reload of the page data |
 
 ## 11. Owner acceptance script
 
@@ -602,8 +621,8 @@ One working day in the Pulikkal branch on staging, with a test phone as the stud
 9. Sign in on the Android app as the instructor. Only that instructor's students show. No fee appears.
 10. Tap +1 for a student. The ring moves to 1/25. Tap −1 with a reason. Tap +1 again.
 11. As staff, create a batch period that covers today. Two WhatsApp groups appear on the school phone.
-12. Mark both new students as "learner's test passed" today. Each receives the link of the right group.
-13. Give the first student a test date 7 days ahead. Open Dues: the student is at the top, marked "test soon".
+12. Type the application number of both new students (Edit), give each a learner's test date, then mark both as "learner's test passed" today. Each receives the link of the right group. A student with no application number cannot be marked.
+13. Give the first student a test date 7 days ahead. Open Dues: the student is at the top, marked "test soon". The dashboard lists the student under "Driving tests".
 14. Press Remind. A message arrives. Press again: it says the student was already reminded today.
 15. Press "Remind all". The count and the time are shown. Confirm.
 16. Create a Road Safety Class with the boys' group and a reminder a few minutes ahead. The student gets a personal message, not a group message.
@@ -665,8 +684,9 @@ Every rule has at least one case.
 | Rules | Cases |
 |---|---|
 | BR-GEN-01 to 07 | T-DSH-08 · T-FEE-05, T-STU-06 · T-FEE-11, T-CLS-11 · T-STU-04, T-CLS-07 · T-VAL-02 · T-STU-10 · T-FEE-18, T-CLS-08 |
-| BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03, T-STU-21 · T-STU-03 · T-STU-04 · T-STU-01, T-STU-21 · T-STU-05, 06, T-WA-22, T-STU-24 · T-STU-07 · T-STU-08 · T-STU-09, T-STU-22 · T-STU-10 · T-STU-11, 12, T-STU-28 · T-STU-13, 14, T-STU-27 · T-STU-15, T-ROLE-03, 04, T-ROLE-16 · T-STU-16, T-WA-15 |
-| BR-STU-15 to 19 | T-STU-25, 26, T-CLS-15, T-DSH-13 · T-STU-25, T-ROLE-16 · T-STU-29, T-ROLE-17 · T-ROLE-14 · T-STU-30, T-ROLE-15, T-FEE-28 |
+| BR-STU-01 to 14 | T-STU-01 · T-STU-02, T-VAL-03, T-STU-21, T-STU-31 · T-STU-03 · T-STU-04 · T-STU-01, T-STU-21 · T-STU-05, 06, T-WA-22, T-STU-24 · T-STU-07, T-STU-32 · T-STU-08 · T-STU-09, T-STU-22 · T-STU-10 · T-STU-11, 12, T-STU-28 · T-STU-13, 14, T-STU-27 · T-STU-15, T-ROLE-03, 04, T-ROLE-16 · T-STU-16, T-WA-15 |
+| BR-STU-15 to 19 | T-STU-25, 26, T-CLS-15, T-DSH-13 · T-STU-25, T-ROLE-16 · T-STU-29, T-ROLE-17 · T-ROLE-14 · T-STU-30, T-STU-31, T-ROLE-15, T-FEE-28 |
+| BR-STU-20, 21 | T-STU-33, 34 · T-STU-35 |
 | BR-CLS-01 to 11 | T-CLS-01 to T-CLS-10, in order · T-CLS-14 |
 | BR-FEE-01 to 18 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 · T-FEE-22, 23, T-FEE-28 · T-FEE-25 · T-FEE-24, 26 · T-STU-23, 24, T-FEE-27 |
 | BR-GRP-01 to 11 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05, T-GRP-14 · T-GRP-06, T-GRP-14 · T-GRP-07, T-GRP-17 · T-GRP-08, T-GRP-16 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 · T-GRP-15, T-GRP-18 |
@@ -675,6 +695,7 @@ Every rule has at least one case.
 | BR-SAL-01 to 06 | T-SAL-01 to T-SAL-06, in order |
 | BR-IMP-01 to 09 | T-IMP-01 · T-IMP-01 · T-IMP-02 · T-IMP-03, 09 · T-IMP-03 · T-IMP-04 · T-IMP-05, 06 · T-IMP-07 · T-IMP-08 |
 | BR-DSH-01 to 07 | T-DSH-01 to T-DSH-07, in order · T-DSH-12, 13 |
+| BR-DSH-08 | T-DSH-14, 15, 16 |
 | BR-WA-01 to 07 | T-WA-01 · T-WA-02 · T-WA-03 · T-WA-01 · T-WA-04 · T-WA-05 · T-WA-31, 32 |
 | BR-WA-10 to 19 | T-WA-06 to T-WA-15, in order |
 | BR-WA-20 to 26 | T-WA-16 · T-WA-16, 21 · T-WA-17 · T-WA-18 · T-WA-19 · T-WA-20 · T-WA-21 |
@@ -682,6 +703,7 @@ Every rule has at least one case.
 | BR-WA-40 to 49 | T-WA-22 · T-WA-23 · T-FEE-09 · T-FEE-09 · T-FEE-17 · T-FEE-15, 16 · T-GRP-06, T-WA-24 · T-SAF-03, 04, 05 · T-SAF-08, 09 · T-WA-25 |
 | BR-WA-50 to 53 | T-GRP-03, T-GW-09 · T-GRP-13 · T-WA-27 · T-GRP-04 |
 | BR-WA-60, 61, 62 | T-WA-28 · T-DSH-06 · T-WA-30 |
+| BR-WA-63 | T-WA-33, 34, 35 |
 
 ## 15. Mock API cases
 

@@ -297,7 +297,7 @@ Below 768 px CMP-DataTable shows one card per row (radius 12 px, padding 14 px 1
 
 | List (shape in `05`) | Title | Subtitle | Meta | Value / badge | Actions |
 |---|---|---|---|---|---|
-| Students (`StudentRow`) | `name` with CMP-LPlate or licence badge | `code` · `whatsapp` | `licence_class`; stage badge; test date when set | A type with classes: `sm` ring. Payment status badge | Tap opens the profile; overflow: Record payment |
+| Students (`StudentRow`) | `name` with CMP-LPlate or licence badge | `code` · `whatsapp` | `licence_class`; stage badge; test date when set; the learner's test date while it is set and no pass date is recorded (D-106) | A type with classes: `sm` ring. Payment status badge | Tap opens the profile; overflow: Record payment |
 | Dues (`EP-PAY-06`) | `name` | `code` · test date | `test_soon` or `overdue` badge; last reminded | `balance_paise` | Remind, Record payment |
 | Payments (`Payment`) | `student.name` | `receipt_no` · `paid_on` | method; refund or cancelled badge; `created_by_name` | `amount_paise` (struck through when cancelled) | Tap opens the receipt |
 | Money (`Transaction`) | `category.name` | `txn_date` · method | `note`; petrol: `vehicle_no` and litres | `amount_paise` | Tap opens the entry |
