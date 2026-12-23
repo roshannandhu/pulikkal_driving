@@ -7,7 +7,7 @@ What is tested, with what, and the numbered cases that prove each rule. Rules ar
 | Layer | Tool | Runs against | Proves |
 |---|---|---|---|
 | Shared helpers (`packages/shared`) | Vitest (Node) | Pure functions | Money, phone, dates, CSV parsing and header mapping, template rendering, error table, shape of `permissions.ts` |
-| API (`apps/api`) | Vitest in the Workers pool (`@cloudflare/vitest-pool-workers`; the version is confirmed when the API skeleton is built, `P0-T09`) | Local D1 created from the real migration files with triggers and seeds; local R2 | Every rule, every endpoint contract, isolation, roles, scheduler, limits |
+| API (`apps/api`) | Vitest in the Workers pool (`@cloudflare/vitest-pool-workers` `0.12.21` for Vitest `3.2.x`, confirmed at `P0-T09`) | Local D1 created from the real migration files with triggers and seeds; local R2 | Every rule, every endpoint contract, isolation, roles, scheduler, limits |
 | Mock API (`packages/mock-api`) | Vitest (Node) | The request handler with its data sets | Every answer matches its schema; roles and branches are refused as the API refuses them (section 15) |
 | Web components (`apps/web`) | Vitest + Testing Library (jsdom) | Components with the mock API of `packages/mock-api` in place of the network (`17`) | Validation messages, loading / empty / error states, the soft-rule confirm flow, role-based hiding |
 | End to end | Playwright, three projects: 360 × 740, 768 × 1024, 1280 × 800 | `wrangler dev` serving the built web app and the API with the test seed (`pnpm e2e`). During the frontend-first track: mock mode with the `seed` data set (`pnpm e2e:mock`, `17` section 3) | The main flows work in a real browser at phone, tablet and desktop width |

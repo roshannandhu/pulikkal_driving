@@ -57,4 +57,44 @@ describe('T-ISO-06 and S5 custom lint rules', () => {
       computedResult.messages.some((m) => m.ruleId === 'pulikkal/no-dangerously-set-inner-html'),
     ).toBe(true);
   });
+
+  it('T-SEC-04 fails on SQL concatenation or template interpolation in API source', async () => {
+    const [prepResult] = await eslint.lintText(
+      'export const q = (db: D1Database, id: string) => db.prepare(`SELECT * FROM students WHERE id = ${id}`);\n',
+      { filePath: 'apps/api/src/modules/students/queries.ts' },
+    );
+    expect(prepResult.errorCount).toBeGreaterThan(0);
+    expect(prepResult.messages.some((m) => m.ruleId === 'pulikkal/no-unsafe-sql-concat')).toBe(true);
+
+    const [concatResult] = await eslint.lintText(
+      'export const sqlStr = (name: string) => "SELECT * FROM students WHERE name = " + name;\n',
+      { filePath: 'apps/api/src/modules/students/queries.ts' },
+    );
+    expect(concatResult.errorCount).toBeGreaterThan(0);
+    expect(concatResult.messages.some((m) => m.ruleId === 'pulikkal/no-unsafe-sql-concat')).toBe(true);
+
+    const [multilineResult] = await eslint.lintText(
+      'export const query = (id: string) => `SELECT *\nFROM students WHERE id = ${id}`;\n',
+      { filePath: 'apps/api/src/modules/students/queries.ts' },
+    );
+    expect(multilineResult.errorCount).toBeGreaterThan(0);
+    expect(multilineResult.messages.some((m) => m.ruleId === 'pulikkal/no-unsafe-sql-concat')).toBe(
+      true,
+    );
+
+    const [safeResult] = await eslint.lintText(
+      'export const q = (db: D1Database, id: string) => db.prepare("SELECT * FROM students WHERE id = ?").bind(id);\n',
+      { filePath: 'apps/api/src/modules/students/queries.ts' },
+    );
+    expect(safeResult.errorCount).toBe(0);
+  });
+
+  it('fails on GATEWAY_SECRET-format literal in source', async () => {
+    const fakeSecret = ['K7gNU3sdo+OL0wNhqoVWhr', '3g6s1xYv72ol/pe/Unols='].join('');
+    const [result] = await eslint.lintText(`export const s = '${fakeSecret}';\n`, {
+      filePath: 'apps/api/src/index.ts',
+    });
+    expect(result.errorCount).toBeGreaterThan(0);
+    expect(result.messages.some((m) => m.ruleId === 'pulikkal/no-secret-literals')).toBe(true);
+  });
 });

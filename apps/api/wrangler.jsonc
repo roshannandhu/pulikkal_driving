@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pulikkal-erp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-10",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "ENV": "local",
+    "APP_ORIGIN": "http://localhost:5173",
+    "GOOGLE_WEB_CLIENT_ID": "",
+    "SESSION_COOKIE_NAME": "sid"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB_CENTRAL",
+      "database_name": "pulikkal-central",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "binding": "DB_BRANCH_PULIKKAL",
+      "database_name": "pulikkal-branch-pulikkal",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "binding": "DB_BRANCH_BRANCH2",
+      "database_name": "pulikkal-branch-branch2",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES_PULIKKAL", "bucket_name": "pulikkal-files-pulikkal" },
+    { "binding": "FILES_BRANCH2", "bucket_name": "pulikkal-files-branch2" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@pulikkal/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pulikkal/shared": "workspace:*",
+    "hono": "^5.0.5"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.12.21",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "wrangler": "4.72.0"
+  }
+}

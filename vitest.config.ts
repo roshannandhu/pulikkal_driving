@@ -15,6 +15,7 @@ export default defineConfig({
         },
       },
       'apps/web/vitest.config.ts',
+      'apps/api/vitest.config.ts',
     ],
   },
 });

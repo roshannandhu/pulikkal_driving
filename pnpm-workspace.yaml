@@ -6,6 +6,8 @@ nodeLinker: hoisted
 
 allowBuilds:
   esbuild: true
+  sharp: true
+  workerd: true
 
 overrides:
   react: 19.3.0

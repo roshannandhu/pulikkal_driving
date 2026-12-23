@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.21.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint (includes T-ISO-06 and T-SEC-04)
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run all unit and Workers-pool tests
+        run: pnpm test
+
+      - name: Build web bundle
+        run: pnpm --filter web build
+
+      - name: Verify web bundle (T-MOCK-03 and T-OPS-10)
+        run: node ops/check-web-build.mjs
