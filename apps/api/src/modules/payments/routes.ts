@@ -72,6 +72,7 @@ paymentRoutes.post(
     const result = await voidBranchPayment(
       c.var.db!,
       c.var.d1!,
+      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       id,

@@ -10,12 +10,12 @@ import type {
   User,
 } from '@pulikkal/shared/types';
 import type { BranchDb } from '../../db/client';
-import type { IdempotencyContext } from '../../env';
+import type { BranchContext, IdempotencyContext } from '../../env';
 import { AppError, rethrowTriggerAppError } from '../../lib/errors';
 import { buildIdempotencyD1Insert, storeIdempotencySummary } from '../../lib/http';
 import { uid } from '../../lib/ids';
 import { nowISO, todayBusinessDate } from '../../lib/time';
-import { enqueueStub } from '../../wa/enqueue';
+import { prepareEnqueue } from '../../wa/enqueue';
 import { getBranchSettings } from '../settings/service';
 import { computeClassProgress } from '../students/mappers';
 import {
@@ -335,6 +335,7 @@ export async function recordStudentClassAction(
 export async function addExtraStudentClasses(
   db: BranchDb,
   d1: D1Database,
+  branch: BranchContext,
   actor: User,
   client: ClientKind | null,
   idem: IdempotencyContext | undefined,
@@ -385,6 +386,32 @@ export async function addExtraStudentClasses(
   const addedFeePaise = req.count * feePerClass;
   const at = nowISO();
 
+  const extraUid = idem ? `extra:${idem.key}` : `extra:${uid()}`;
+  const nextTotalFeePaise = existing.total_fee_paise + addedFeePaise;
+  const waPrep = await prepareEnqueue({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    kind: 'extra_classes',
+    student: existing,
+    values: {
+      student_name: existing.name,
+      student_code: existing.code,
+      branch_name: settings.profile.name,
+      branch_phone: settings.profile.phone,
+      total_fee_paise: nextTotalFeePaise,
+      total_paid_paise: existing.paid_paise,
+      balance_paise: Math.max(0, nextTotalFeePaise - existing.paid_paise),
+      extra_classes: req.count,
+      extra_fee_paise: addedFeePaise,
+      total_classes: nextTotalClasses,
+    },
+    dedupeKey: extraUid,
+    actor: { id: actor.id, name: actor.name },
+    relatedType: 'student',
+    relatedId: studentId,
+    at,
+  });
+
   await d1.batch([
     d1
       .prepare(
@@ -415,12 +442,13 @@ export async function addExtraStudentClasses(
         }),
         JSON.stringify({
           total_classes: nextTotalClasses,
-          total_fee_paise: existing.total_fee_paise + addedFeePaise,
+          total_fee_paise: nextTotalFeePaise,
           count: req.count,
           fee_per_class_paise: feePerClass,
         }),
         client,
       ),
+    ...(waPrep.statement ? [waPrep.statement] : []),
     ...(idem ? [buildIdempotencyD1Insert(d1, idem, actor.id, null, at)] : []),
   ]);
 
@@ -439,7 +467,7 @@ export async function addExtraStudentClasses(
   }
 
   const balancePaise = Math.max(0, updatedStudent.total_fee_paise - updatedStudent.paid_paise);
-  const message = enqueueStub();
+  const message = waPrep.result;
   const seesTotal = actor.role === 'super_admin' || actor.role === 'staff';
 
   const responseBody = {

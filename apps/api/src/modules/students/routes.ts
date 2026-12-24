@@ -20,6 +20,7 @@ import { branchMiddleware } from '../../middleware/branch';
 import { idempotencyMiddleware } from '../../middleware/idempotency';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
+import { listStudentMessages } from '../../wa/outbox';
 import { commitBulkStudents, validateBulkStudents } from './import.service';
 import {
   archiveBranchStudent,
@@ -291,6 +292,26 @@ studentRoutes.get(
     const id = parsePositiveId(c.req.param('id'));
     const result = await getBranchStudentHistory(
       c.var.db!,
+      id,
+      c.req.query('limit'),
+      c.req.query('cursor'),
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-STU-15: GET /api/students/:id/messages
+registerRouteMetadata('EP-STU-15', 'GET', '/api/students/:id/messages', true);
+studentRoutes.get(
+  '/api/students/:id/messages',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-15'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const result = await listStudentMessages(
+      c.var.db!,
+      c.var.d1!,
       id,
       c.req.query('limit'),
       c.req.query('cursor'),

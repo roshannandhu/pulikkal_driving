@@ -153,6 +153,12 @@ importers:
         specifier: ^5.8.2
         version: 5.9.3
 
+  apps/wa-gateway:
+    dependencies:
+      '@pulikkal/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+
   apps/web:
     dependencies:
       '@fontsource/barlow-condensed':

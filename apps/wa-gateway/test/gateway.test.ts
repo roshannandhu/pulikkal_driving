@@ -1,0 +1,459 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { FakeWaProvider } from '../src/fake-provider';
+import { GatewayJournal } from '../src/journal';
+import { createLogger, maskPhone } from '../src/logger';
+import { GatewayPuller } from '../src/puller';
+import { SessionManager } from '../src/sessions';
+
+function makePullResponse(overrides: Partial<{
+  server_time: string;
+  poll_after_s: number;
+  senders: unknown[];
+}> = {}) {
+  return {
+    server_time: overrides.server_time ?? '2026-12-20T04:30:00.000Z',
+    poll_after_s: overrides.poll_after_s ?? 15,
+    senders: overrides.senders ?? [],
+  };
+}
+
+describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-WA-27)', () => {
+  it('T-GW-03: journal prevents double send after CRASH_AFTER_SEND=1', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-gw-crash-'));
+    const journalPath = path.join(tmpDir, 'journal.sqlite');
+    const now = new Date('2026-12-20T04:30:00.000Z');
+
+    const provider1 = new FakeWaProvider({
+      initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
+    });
+    const journal1 = new GatewayJournal(journalPath);
+    const logs1: string[] = [];
+    const logger1 = createLogger('info', (l) => logs1.push(l));
+    const sessions1 = new SessionManager(provider1, logger1, [1], () => now);
+
+    const ackCalls1: unknown[] = [];
+    const fetch1: typeof fetch = async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (target.endsWith('/gateway/pull')) {
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 10,
+                gap_max_s: 30,
+                jobs: [
+                  {
+                    uid: 'msg-uid-1',
+                    branch: 'pulikkal',
+                    lease_token: 'lease-1',
+                    job: 'message',
+                    target_type: 'phone',
+                    target: '919847000001',
+                    body: 'Secret test body should not log',
+                    expires_at: '2026-12-21T04:30:00.000Z',
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+      }
+      ackCalls1.push(body);
+      return Response.json({ ok: true });
+    };
+
+    let crashed = false;
+    const puller1 = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'test-secret',
+        crashAfterSend: true,
+        fetchImpl: fetch1,
+        nowFn: () => now,
+        sleepFn: async () => {},
+        onCrashAfterSend: () => {
+          crashed = true;
+        },
+      },
+      { provider: provider1, journal: journal1, sessions: sessions1, logger: logger1 },
+    );
+
+    await puller1.tick();
+    expect(crashed).toBe(true);
+    expect(provider1.sentMessages).toHaveLength(1);
+    expect(ackCalls1).toHaveLength(0);
+    expect(journal1.getSent('msg-uid-1')?.wa_message_id).toBe('fake-msg-1');
+    journal1.close();
+
+    // Restart with new provider & same SQLite journal: server re-leases the un-acked row.
+    const provider2 = new FakeWaProvider({
+      initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
+    });
+    const journal2 = new GatewayJournal(journalPath);
+    const sessions2 = new SessionManager(provider2, createLogger('silent'), [1], () => now);
+    const ackCalls2: unknown[] = [];
+    const fetch2: typeof fetch = async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (target.endsWith('/gateway/pull')) {
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 10,
+                gap_max_s: 30,
+                jobs: [
+                  {
+                    uid: 'msg-uid-1',
+                    branch: 'pulikkal',
+                    lease_token: 'lease-2',
+                    job: 'message',
+                    target_type: 'phone',
+                    target: '919847000001',
+                    body: 'Secret test body should not log',
+                    expires_at: '2026-12-21T04:30:00.000Z',
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+      }
+      ackCalls2.push(body);
+      return Response.json({ ok: true });
+    };
+
+    const puller2 = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'test-secret',
+        fetchImpl: fetch2,
+        nowFn: () => now,
+        sleepFn: async () => {},
+      },
+      { provider: provider2, journal: journal2, sessions: sessions2, logger: createLogger('silent') },
+    );
+    await puller2.tick();
+
+    expect(provider2.sentMessages).toHaveLength(0);
+    expect(ackCalls2).toEqual([
+      {
+        uid: 'msg-uid-1',
+        branch: 'pulikkal',
+        lease_token: 'lease-2',
+        result: 'sent',
+        wa_message_id: 'fake-msg-1',
+      },
+    ]);
+
+    // Also confirm 7-day journal retention pruning works cleanly.
+    const eightDaysLater = new Date(now.getTime() + 8 * 86_400_000);
+    expect(journal2.pruneOldEntries(eightDaysLater)).toBe(1);
+    expect(journal2.countSent()).toBe(0);
+    journal2.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('T-GW-04 & T-GW-05: checks WhatsApp number with 30-day cache and skips expired jobs', async () => {
+    const journal = new GatewayJournal(':memory:');
+    const provider = new FakeWaProvider({
+      initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
+    });
+    provider.setPhoneMissing('919999999999', true);
+
+    let now = new Date('2026-12-20T04:30:00.000Z');
+    const logger = createLogger('silent');
+    const sessions = new SessionManager(provider, logger, [1], () => now);
+    const acks: Array<{ uid: string; result: string; error_code?: string }> = [];
+
+    let round = 0;
+    const fetchMock: typeof fetch = async (url, init) => {
+      if (String(url).endsWith('/gateway/pull')) {
+        round += 1;
+        const jobs =
+          round === 1
+            ? [
+                {
+                  uid: 'missing-num',
+                  branch: 'pulikkal',
+                  lease_token: 'l-1',
+                  job: 'message',
+                  target_type: 'phone',
+                  target: '919999999999',
+                  body: 'Hello',
+                  expires_at: '2026-12-21T04:30:00.000Z',
+                },
+                {
+                  uid: 'expired-msg',
+                  branch: 'pulikkal',
+                  lease_token: 'l-2',
+                  job: 'message',
+                  target_type: 'phone',
+                  target: '919847000001',
+                  body: 'Late',
+                  expires_at: '2026-12-20T04:00:00.000Z',
+                },
+                {
+                  uid: 'valid-1',
+                  branch: 'pulikkal',
+                  lease_token: 'l-3',
+                  job: 'message',
+                  target_type: 'phone',
+                  target: '919847000002',
+                  body: 'Hi 1',
+                  expires_at: '2026-12-21T04:30:00.000Z',
+                },
+              ]
+            : [
+                {
+                  uid: 'valid-2',
+                  branch: 'pulikkal',
+                  lease_token: 'l-4',
+                  job: 'message',
+                  target_type: 'phone',
+                  target: '919847000002',
+                  body: 'Hi 2 (cached)',
+                  expires_at: '2026-12-25T04:30:00.000Z',
+                },
+              ];
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 3,
+                gap_max_s: 3,
+                jobs,
+              },
+            ],
+          }),
+        );
+      }
+      acks.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json({ ok: true });
+    };
+
+    const puller = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'secret',
+        fetchImpl: fetchMock,
+        nowFn: () => now,
+        sleepFn: async () => {},
+      },
+      { provider, journal, sessions, logger },
+    );
+
+    await puller.tick();
+    expect(provider.numberChecks.map((c) => c.phone)).toEqual(['919999999999', '919847000002']);
+
+    // Day 2: positive check for 919847000002 should hit journal cache without another provider.numberExists() call.
+    now = new Date(now.getTime() + 86_400_000);
+    await puller.tick();
+    expect(provider.numberChecks.map((c) => c.phone)).toEqual(['919999999999', '919847000002']);
+
+    expect(acks).toEqual([
+      {
+        uid: 'missing-num',
+        branch: 'pulikkal',
+        lease_token: 'l-1',
+        result: 'failed',
+        error_code: 'NOT_ON_WHATSAPP',
+        error: 'Number is not on WhatsApp',
+      },
+      {
+        uid: 'expired-msg',
+        branch: 'pulikkal',
+        lease_token: 'l-2',
+        result: 'failed',
+        error_code: 'EXPIRED',
+        error: 'Message expired before send',
+      },
+      {
+        uid: 'valid-1',
+        branch: 'pulikkal',
+        lease_token: 'l-3',
+        result: 'sent',
+        wa_message_id: 'fake-msg-1',
+      },
+      {
+        uid: 'valid-2',
+        branch: 'pulikkal',
+        lease_token: 'l-4',
+        result: 'sent',
+        wa_message_id: 'fake-msg-2',
+      },
+    ]);
+    journal.close();
+  });
+
+  it('T-GW-07, T-GW-08, T-GW-12, T-WA-LIM-10: API backoff, masked JSON logs, MAX_JOBS default 5, and randomized send gap', async () => {
+    const journal = new GatewayJournal(':memory:');
+    const provider = new FakeWaProvider({
+      initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
+    });
+    const logLines: string[] = [];
+    const logger = createLogger('info', (line) => logLines.push(line));
+    const sessions = new SessionManager(provider, logger, [1]);
+
+    const sleeps: number[] = [];
+    let apiOnline = false;
+    let capturedMaxJobs = 0;
+
+    const fetchMock: typeof fetch = async (url, init) => {
+      if (!apiOnline) {
+        throw new Error('ECONNREFUSED');
+      }
+      const reqBody = JSON.parse(String(init?.body ?? '{}'));
+      if (String(url).endsWith('/gateway/pull')) {
+        capturedMaxJobs = reqBody.max_jobs;
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 10,
+                gap_max_s: 20,
+                jobs: [
+                  {
+                    uid: 'gap-1',
+                    branch: 'pulikkal',
+                    lease_token: 't1',
+                    job: 'message',
+                    target_type: 'phone',
+                    target: '919847000011',
+                    body: 'SUPER_SECRET_PRIVATE_BODY_TEXT',
+                    expires_at: null,
+                  },
+                  {
+                    uid: 'gap-2',
+                    branch: 'pulikkal',
+                    lease_token: 't2',
+                    job: 'message',
+                    target_type: 'phone',
+                    target: '919847000022',
+                    body: 'ANOTHER_SECRET_BODY_TEXT',
+                    expires_at: null,
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+      }
+      return Response.json({ ok: true });
+    };
+
+    const puller = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'secret',
+        fetchImpl: fetchMock,
+        sleepFn: async (ms) => {
+          sleeps.push(ms);
+        },
+        randomFn: () => 0.5, // halfway between 10 and 20 -> 15s
+      },
+      { provider, journal, sessions, logger },
+    );
+
+    const fail1 = await puller.tick();
+    const fail2 = await puller.tick();
+    const fail3 = await puller.tick();
+    expect(fail1.pollAfterMs).toBe(5000);
+    expect(fail2.pollAfterMs).toBe(10000);
+    expect(fail3.pollAfterMs).toBe(20000);
+    expect(provider.state(1)).toEqual({ state: 'connected', phone: '919847000000' });
+
+    apiOnline = true;
+    const okTick = await puller.tick();
+    expect(okTick.ok).toBe(true);
+    expect(capturedMaxJobs).toBe(5);
+    expect(sleeps).toEqual([15_000]);
+    expect(puller.getNextFailureBackoffMs()).toBe(5000);
+
+    // T-GW-08: Every line parses as JSON, no raw phone digits beyond 4, no body text.
+    expect(maskPhone('919847000011')).toBe('***0011');
+    for (const raw of logLines) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      expect(parsed.body).toBeUndefined();
+      expect(raw).not.toContain('SUPER_SECRET_PRIVATE_BODY_TEXT');
+      expect(raw).not.toContain('919847000011');
+      expect(raw).not.toContain('919847000022');
+    }
+
+    journal.close();
+  });
+
+  it('T-GW-10 & T-WA-27: link timeout after 3 minutes and single-phone addToGroup interface', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = new Date('2026-12-20T04:30:00.000Z');
+      const provider = new FakeWaProvider({ autoConnectDelayMs: null });
+      const logger = createLogger('silent');
+      const sessions = new SessionManager(provider, logger, [1], () => now);
+
+      await sessions.applyOrder({
+        sender_id: 1,
+        desired: 'link',
+        link_method: 'qr',
+        link_phone: null,
+        gap_min_s: 10,
+        gap_max_s: 30,
+        jobs: [],
+      });
+
+      let reports = sessions.buildReports();
+      expect(reports[0]!.state).toBe('pairing');
+
+      // Switching from QR to pairing code while already pairing restarts pairing cleanly.
+      await sessions.applyOrder({
+        sender_id: 1,
+        desired: 'link',
+        link_method: 'code',
+        link_phone: '919847000123',
+        gap_min_s: 10,
+        gap_max_s: 30,
+        jobs: [],
+      });
+      reports = sessions.buildReports();
+      expect(reports[0]!.pairing_code).toBe('FAKE1234');
+      expect(reports[0]!.qr).toBeUndefined();
+
+      now = new Date(now.getTime() + 181_000);
+      reports = sessions.buildReports();
+      expect(reports[0]!.state).toBe('idle');
+      expect(reports[0]!.error).toContain('timed out');
+
+      // T-WA-27: FakeWaProvider satisfies WaProvider.addToGroup with one phone per call.
+      provider.completePairing(1, '919847000000');
+      provider.setPhoneRefusesGroupAdd('919847000055', true);
+      const grp = await provider.createGroup(1, 'Batch Dec', '919847000009');
+      expect(await provider.addToGroup(1, { jid: grp.jid }, '919847000001')).toBe('added');
+      expect(await provider.addToGroup(1, { jid: grp.jid }, '919847000001')).toBe('already_member');
+      await expect(
+        provider.addToGroup(1, { jid: grp.jid }, '919847000055'),
+      ).rejects.toMatchObject({ code: 'ADD_REFUSED' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

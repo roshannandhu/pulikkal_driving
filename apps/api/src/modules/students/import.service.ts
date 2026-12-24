@@ -22,7 +22,7 @@ import type { BranchDb } from '../../db/client';
 import type { BranchContext } from '../../env';
 import { uid } from '../../lib/ids';
 import { nowISO, todayBusinessDate } from '../../lib/time';
-import { enqueueStub } from '../../wa/enqueue';
+import { CODE_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { getBranchSettings } from '../settings/service';
 import {
   listActiveInstructorsMap,
@@ -549,9 +549,43 @@ export async function commitBulkStudents(
   // Upsert cumulative import tracking and record audit row when rows were processed in this call.
   const processedAny = toInsert.length > 0 || skipped.length > 0;
   let queued = 0;
-  if (req.send_welcome && !req.opening) {
-    for (const _item of toInsert) {
-      if (enqueueStub() === 'queued') {
+  if (req.send_welcome && !req.opening && settings.welcome.send_on_enrol && toInsert.length > 0) {
+    const welcomeTemplate = await d1
+      .prepare("SELECT body, enabled FROM wa_templates WHERE kind = 'welcome'")
+      .first<{ body: string; enabled: number }>();
+    for (const item of toInsert) {
+      const p = item.parsed;
+      const waPrep = await prepareEnqueue({
+        d1,
+        waSenderId: branch.wa_sender_id,
+        kind: 'welcome',
+        templateOverride: welcomeTemplate ?? null,
+        student: {
+          id: null,
+          uid: item.studentUid,
+          name: p.name,
+          code: CODE_TOKEN,
+          whatsapp: p.whatsapp,
+          wa_blocked: false,
+          wa_invalid: false,
+        },
+        values: {
+          student_name: p.name,
+          student_code: CODE_TOKEN,
+          branch_name: settings.profile.name,
+          branch_phone: settings.profile.phone,
+          total_fee_paise: p.totalFeePaise,
+          total_paid_paise: p.paidPaise,
+          balance_paise: Math.max(0, p.totalFeePaise - p.paidPaise),
+          mock_test_link: settings.welcome.mock_test_link,
+        },
+        dedupeKey: `welcome:${item.studentUid}`,
+        actor: { id: actor.id, name: actor.name },
+        relatedType: 'student',
+        at,
+      });
+      if (waPrep.statement) {
+        statements.push(waPrep.statement);
         queued += 1;
       }
     }

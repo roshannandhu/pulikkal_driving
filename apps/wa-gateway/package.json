@@ -1,0 +1,14 @@
+{
+  "name": "@pulikkal/wa-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types src/index.ts",
+    "start": "node --experimental-strip-types src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pulikkal/shared": "workspace:*"
+  }
+}

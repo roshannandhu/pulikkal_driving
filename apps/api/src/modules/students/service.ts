@@ -40,7 +40,7 @@ import {
 } from '../../lib/http';
 import { uid } from '../../lib/ids';
 import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
-import { enqueueStub } from '../../wa/enqueue';
+import { CODE_TOKEN, RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
 import {
@@ -394,6 +394,76 @@ export async function createBranchStudent(
       ),
   );
 
+  let enqueueResult = await (settings.welcome.send_on_enrol
+    ? prepareEnqueue({
+        d1,
+        waSenderId: branch.wa_sender_id,
+        kind: 'welcome',
+        student: {
+          id: null,
+          uid: studentUid,
+          name: req.name,
+          code: CODE_TOKEN,
+          whatsapp,
+          wa_blocked: false,
+          wa_invalid: false,
+        },
+        values: {
+          student_name: req.name,
+          student_code: CODE_TOKEN,
+          branch_name: settings.profile.name,
+          branch_phone: settings.profile.phone,
+          total_fee_paise: totalFeePaise,
+          total_paid_paise: req.initial_payment?.amount_paise ?? 0,
+          balance_paise: Math.max(0, totalFeePaise - (req.initial_payment?.amount_paise ?? 0)),
+          mock_test_link: settings.welcome.mock_test_link,
+        },
+        dedupeKey: `welcome:${studentUid}`,
+        actor: { id: actor.id, name: actor.name },
+        relatedType: 'student',
+        at,
+      })
+    : Promise.resolve({ result: 'off' as const, outboxUid: null, statement: null }));
+
+  if (enqueueResult.result === 'off' && req.initial_payment && paymentUid) {
+    enqueueResult = await prepareEnqueue({
+      d1,
+      waSenderId: branch.wa_sender_id,
+      kind: 'payment_received',
+      student: {
+        id: null,
+        uid: studentUid,
+        name: req.name,
+        code: CODE_TOKEN,
+        whatsapp,
+        wa_blocked: false,
+        wa_invalid: false,
+      },
+      values: {
+        student_name: req.name,
+        student_code: CODE_TOKEN,
+        branch_name: settings.profile.name,
+        branch_phone: settings.profile.phone,
+        total_fee_paise: totalFeePaise,
+        total_paid_paise: req.initial_payment.amount_paise,
+        balance_paise: Math.max(0, totalFeePaise - req.initial_payment.amount_paise),
+        amount_paise: req.initial_payment.amount_paise,
+        receipt_no: RECEIPT_TOKEN,
+        paid_on: req.enrol_date,
+        method: req.initial_payment.method,
+      },
+      dedupeKey: `pay:${paymentUid}`,
+      actor: { id: actor.id, name: actor.name },
+      relatedType: 'payment',
+      paymentUid,
+      at,
+    });
+  }
+
+  if (enqueueResult.statement) {
+    statements.push(enqueueResult.statement);
+  }
+
   if (idem) {
     statements.push(
       d1
@@ -435,7 +505,7 @@ export async function createBranchStudent(
   const responseBody = {
     student,
     payment,
-    message: enqueueStub(),
+    message: enqueueResult.result,
   };
 
   await storeIdempotencySummary(d1, idem, responseBody);
@@ -1686,6 +1756,76 @@ export async function enrolInstructorStudent(
     );
   }
 
+  let enqueueResult = await (settings.welcome.send_on_enrol
+    ? prepareEnqueue({
+        d1,
+        waSenderId: branch.wa_sender_id,
+        kind: 'welcome',
+        student: {
+          id: null,
+          uid: studentUid,
+          name: req.name.trim(),
+          code: CODE_TOKEN,
+          whatsapp,
+          wa_blocked: false,
+          wa_invalid: false,
+        },
+        values: {
+          student_name: req.name.trim(),
+          student_code: CODE_TOKEN,
+          branch_name: settings.profile.name,
+          branch_phone: settings.profile.phone,
+          total_fee_paise: totalFeePaise,
+          total_paid_paise: req.payment?.amount_paise ?? 0,
+          balance_paise: Math.max(0, totalFeePaise - (req.payment?.amount_paise ?? 0)),
+          mock_test_link: settings.welcome.mock_test_link,
+        },
+        dedupeKey: `welcome:${studentUid}`,
+        actor: { id: actor.id, name: staffRow.name },
+        relatedType: 'student',
+        at,
+      })
+    : Promise.resolve({ result: 'off' as const, outboxUid: null, statement: null }));
+
+  if (enqueueResult.result === 'off' && req.payment && paymentUid) {
+    enqueueResult = await prepareEnqueue({
+      d1,
+      waSenderId: branch.wa_sender_id,
+      kind: 'payment_received',
+      student: {
+        id: null,
+        uid: studentUid,
+        name: req.name.trim(),
+        code: CODE_TOKEN,
+        whatsapp,
+        wa_blocked: false,
+        wa_invalid: false,
+      },
+      values: {
+        student_name: req.name.trim(),
+        student_code: CODE_TOKEN,
+        branch_name: settings.profile.name,
+        branch_phone: settings.profile.phone,
+        total_fee_paise: totalFeePaise,
+        total_paid_paise: req.payment.amount_paise,
+        balance_paise: Math.max(0, totalFeePaise - req.payment.amount_paise),
+        amount_paise: req.payment.amount_paise,
+        receipt_no: RECEIPT_TOKEN,
+        paid_on: today,
+        method: req.payment.method,
+      },
+      dedupeKey: `pay:${paymentUid}`,
+      actor: { id: actor.id, name: staffRow.name },
+      relatedType: 'payment',
+      paymentUid,
+      at,
+    });
+  }
+
+  if (enqueueResult.statement) {
+    statements.push(enqueueResult.statement);
+  }
+
   if (idem) {
     statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, studentUid, at));
   }
@@ -1731,7 +1871,7 @@ export async function enrolInstructorStudent(
     },
     balance_paise: Math.max(0, createdStudent.total_fee_paise - createdStudent.paid_paise),
     receipt,
-    message: enqueueStub(),
+    message: enqueueResult.result,
   };
   await storeIdempotencySummary(d1, idem, responseBody);
   return responseBody;

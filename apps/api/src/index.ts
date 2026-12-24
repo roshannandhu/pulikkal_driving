@@ -18,6 +18,9 @@ import { paymentRoutes } from './modules/payments/routes';
 import { settingsRoutes } from './modules/settings/routes';
 import { staffRoutes } from './modules/staff/routes';
 import { studentRoutes } from './modules/students/routes';
+import { gatewayRoutes } from './wa/gateway.routes';
+import { waRoutes } from './wa/routes';
+import { runScheduledWaHousekeeping } from './wa/scheduler';
 
 export const app = new Hono<AppEnv>();
 
@@ -49,6 +52,8 @@ app.route('/', studentRoutes);
 app.route('/', classRoutes);
 app.route('/', paymentRoutes);
 app.route('/', dashboardRoutes);
+app.route('/', waRoutes);
+app.route('/', gatewayRoutes);
 
 // Local-only test routes (absent in staging/production, T-AUTH-14).
 app.all('/api/test/*', async (c, next) => {
@@ -95,7 +100,7 @@ assertAllRoutesHaveEndpointId(app);
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event: ScheduledEvent, _env: Env, _ctx: ExecutionContext): Promise<void> {
-    // Scheduled steps arrive in Phases 4 and 6 (docs/02 §8).
+  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    await runScheduledWaHousekeeping(env);
   },
 };

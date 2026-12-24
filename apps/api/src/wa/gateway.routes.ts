@@ -1,0 +1,607 @@
+import {
+  epGw01RequestSchema,
+  epGw01ResponseSchema,
+  epGw02RequestSchema,
+  epGw02ResponseSchema,
+  gatewayJobSchema,
+} from '@pulikkal/shared/schemas/gateway';
+import { z } from 'zod';
+
+type EpGw01Response = z.infer<typeof epGw01ResponseSchema>;
+type GatewayJob = z.infer<typeof gatewayJobSchema>;
+import { Hono } from 'hono';
+import { eq } from 'drizzle-orm';
+import { branches, waSenders } from '../db/central.schema';
+import { createCentralDb } from '../db/client';
+import type { AppEnv, Env } from '../env';
+import { AppError, parseWithSchema } from '../lib/errors';
+import { readJsonBody } from '../lib/http';
+import { uid } from '../lib/ids';
+import { now } from '../lib/time';
+import { openBranchD1ByBinding } from '../middleware/branch';
+import { gatewayAuthMiddleware } from '../middleware/gateway-auth';
+import { registerRouteMetadata } from '../middleware/role';
+import { canSendNow, getAllSenderCounts, istDayHourMin } from './limits';
+
+export const gatewayRoutes = new Hono<AppEnv>();
+
+const LINK_QR_TTL_MS = 60_000;
+const RETRY_BASE_DELAY_MS = 5 * 60_000;
+
+interface CandidateOutboxRow {
+  id: number;
+  uid: string;
+  job: string;
+  target_type: string;
+  target: string;
+  student_id: number | null;
+  body: string;
+  priority: number;
+  send_after: string;
+  expires_at: string | null;
+  student_status: string | null;
+  wa_blocked: number | null;
+  wa_invalid: number | null;
+}
+
+function mapGatewayStateToDbStatus(
+  state: 'idle' | 'pairing' | 'connected' | 'disconnected' | 'logged_out',
+): string {
+  return state === 'idle' ? 'unlinked' : state;
+}
+
+async function upsertSystemKv(centralD1: D1Database, key: string, value: string, at: string) {
+  await centralD1
+    .prepare(
+      `INSERT INTO system_kv (key, value, updated_at)
+       VALUES (?1, ?2, ?3)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    )
+    .bind(key, value, at)
+    .run();
+}
+
+// EP-GW-01: POST /api/gateway/pull
+registerRouteMetadata('EP-GW-01', 'POST', '/api/gateway/pull', false);
+gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
+  const req = parseWithSchema(epGw01RequestSchema, await readJsonBody(c));
+  const env = c.env;
+  const currentNow = now();
+  const at = currentNow.toISOString();
+  const linkExpiresAt = new Date(currentNow.getTime() + LINK_QR_TTL_MS).toISOString();
+  const centralDb = createCentralDb(env.DB_CENTRAL);
+
+  await Promise.all([
+    upsertSystemKv(env.DB_CENTRAL, 'gateway.last_pull_at', at, at),
+    upsertSystemKv(env.DB_CENTRAL, 'gateway.version', req.version, at),
+  ]);
+
+  // Apply reported sender states cleanly without overwriting desired unnecessarily.
+  const allSendersBefore = await centralDb.select().from(waSenders);
+  const senderById = new Map(allSendersBefore.map((s) => [s.id, s]));
+
+  for (const report of req.senders) {
+    const existing = senderById.get(report.sender_id);
+    if (!existing) continue;
+
+    const dbStatus = mapGatewayStateToDbStatus(report.state);
+    let nextDesired = existing.desired;
+    let nextPhone = report.phone !== undefined ? report.phone : existing.phone;
+    let nextQr = report.qr ?? existing.qr_payload;
+    let nextCode = report.pairing_code ?? existing.pairing_code;
+    let nextLinkExpires = existing.link_expires_at;
+    let nextConnectedAt = existing.connected_at;
+    let nextPaused = existing.paused;
+    let nextPausedReason = existing.paused_reason;
+    let nextError = report.error ?? null;
+
+    if (report.state === 'connected') {
+      nextDesired = existing.desired === 'logout' ? 'logout' : 'idle';
+      nextQr = null;
+      nextCode = null;
+      nextLinkExpires = null;
+      nextError = null;
+      nextConnectedAt = existing.connected_at ?? at;
+    } else if (report.state === 'pairing') {
+      if (report.qr) {
+        nextQr = report.qr;
+        nextCode = null;
+        nextLinkExpires = linkExpiresAt;
+      } else if (report.pairing_code) {
+        nextCode = report.pairing_code;
+        nextQr = null;
+        nextLinkExpires = linkExpiresAt;
+      }
+    } else if (report.state === 'logged_out') {
+      nextDesired = 'idle';
+      nextQr = null;
+      nextCode = null;
+      nextLinkExpires = null;
+      nextPaused = 1;
+      nextPausedReason = 'logged_out';
+      nextError = report.error ?? 'Logged out by WhatsApp';
+    } else if (report.state === 'idle') {
+      if (existing.desired === 'logout') {
+        nextDesired = 'idle';
+        nextPhone = null;
+      } else if (existing.desired === 'link' && report.error) {
+        nextDesired = 'idle';
+      }
+      nextQr = null;
+      nextCode = null;
+      nextLinkExpires = null;
+    }
+
+    await centralDb
+      .update(waSenders)
+      .set({
+        status: dbStatus,
+        desired: nextDesired,
+        phone: nextPhone,
+        qr_payload: nextQr,
+        pairing_code: nextCode,
+        link_expires_at: nextLinkExpires,
+        connected_at: nextConnectedAt,
+        last_seen_at: at,
+        last_error: nextError,
+        paused: nextPaused,
+        paused_reason: nextPausedReason,
+      })
+      .where(eq(waSenders.id, report.sender_id));
+  }
+
+  const allBranches = await centralDb.select().from(branches);
+  const activeBranchBySlug = new Map(allBranches.filter((b) => b.active === 1).map((b) => [b.slug, b]));
+
+  // Apply delivery receipts if reported.
+  if (req.receipts && req.receipts.length > 0) {
+    const receiptsBySlug = new Map<string, { uid: string; at: string }[]>();
+    for (const r of req.receipts) {
+      const list = receiptsBySlug.get(r.branch) ?? [];
+      list.push({ uid: r.uid, at: r.at });
+      receiptsBySlug.set(r.branch, list);
+    }
+    for (const [slug, list] of receiptsBySlug.entries()) {
+      const branch = activeBranchBySlug.get(slug);
+      if (!branch) continue;
+      const d1 = openBranchD1ByBinding(env, branch.db_binding);
+      if (!d1) continue;
+      await d1.batch(
+        list.map((item) =>
+          d1
+            .prepare(
+              `UPDATE wa_outbox
+                  SET delivered_at = COALESCE(delivered_at, ?1)
+                WHERE uid = ?2`,
+            )
+            .bind(item.at, item.uid),
+        ),
+      );
+    }
+  }
+
+  const [updatedSenders, countsMap] = await Promise.all([
+    centralDb.select().from(waSenders),
+    getAllSenderCounts(env.DB_CENTRAL, currentNow),
+  ]);
+
+  const reportBySenderId = new Map(req.senders.map((r) => [r.sender_id, r]));
+  updatedSenders.sort((a, b) => a.id - b.id);
+
+  let hasLinkingSender = false;
+  for (const s of updatedSenders) {
+    if (s.desired === 'link' || s.status === 'pairing') {
+      hasLinkingSender = true;
+      break;
+    }
+  }
+
+  const senderCommands: EpGw01Response['senders'] = [];
+
+  for (const dbSender of updatedSenders) {
+    const report = reportBySenderId.get(dbSender.id);
+    const jobs: GatewayJob[] = [];
+    const assignedBranches = allBranches.filter(
+      (b) => b.active === 1 && b.wa_sender_id === dbSender.id,
+    );
+
+    if (
+      report?.ready &&
+      dbSender.status === 'connected' &&
+      dbSender.desired === 'idle' &&
+      dbSender.paused === 0 &&
+      assignedBranches.length > 0
+    ) {
+      const counts = countsMap.get(dbSender.id) ?? {
+        sent_this_hour: 0,
+        sent_today: 0,
+        added_today: 0,
+      };
+
+      let leasedAcrossBranches = 0;
+      const branchConnections: { slug: string; d1: D1Database }[] = [];
+      for (const b of assignedBranches) {
+        const branchD1 = openBranchD1ByBinding(env, b.db_binding);
+        if (!branchD1) continue;
+        branchConnections.push({ slug: b.slug, d1: branchD1 });
+        const leasedRow = await branchD1
+          .prepare(`SELECT COUNT(*) AS c FROM wa_outbox WHERE status = 'leased'`)
+          .first<{ c: number }>();
+        leasedAcrossBranches += Number(leasedRow?.c ?? 0);
+      }
+
+      const quota = canSendNow(
+        dbSender,
+        counts.sent_this_hour,
+        counts.sent_today,
+        leasedAcrossBranches,
+        currentNow,
+      );
+      const maxLeasedTotal = Math.max(
+        0,
+        Math.min(dbSender.per_hour - counts.sent_this_hour, dbSender.per_day - counts.sent_today),
+      );
+
+      if (quota.allowed && quota.remaining > 0) {
+        const targetCount = Math.min(req.max_jobs, quota.remaining);
+        const candidates: Array<{
+          slug: string;
+          d1: D1Database;
+          row: CandidateOutboxRow;
+        }> = [];
+
+        for (const conn of branchConnections) {
+          // Expire any stale pending rows before pulling.
+          await conn.d1
+            .prepare(
+              `UPDATE wa_outbox
+                  SET status = 'expired'
+                WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1`,
+            )
+            .bind(at)
+            .run();
+
+          // Stage B05 pulls message jobs only; create_group and add_member arrive in B07.
+          const res = await conn.d1
+            .prepare(
+              `SELECT
+                 o.id, o.uid, o.job, o.target_type, o.target, o.student_id, o.body,
+                 o.priority, o.send_after, o.expires_at,
+                 s.status AS student_status, s.wa_blocked, s.wa_invalid
+               FROM wa_outbox o
+               LEFT JOIN students s ON s.id = o.student_id
+               WHERE o.status = 'pending'
+                 AND o.job = 'message'
+                 AND o.send_after <= ?1
+               ORDER BY o.priority ASC, o.send_after ASC, o.id ASC
+               LIMIT 50`,
+            )
+            .bind(at)
+            .all<CandidateOutboxRow>();
+
+          const skipStmts: D1PreparedStatement[] = [];
+          for (const row of res.results) {
+            if (row.target_type === 'phone' && row.student_id !== null) {
+              if (row.student_status === 'archived' || row.wa_blocked === 1 || row.wa_invalid === 1) {
+                const skipReason =
+                  row.student_status === 'archived'
+                    ? 'Student archived'
+                    : row.wa_blocked === 1
+                      ? 'Do not message is on'
+                      : 'Invalid WhatsApp number';
+                skipStmts.push(
+                  conn.d1
+                    .prepare(
+                      `UPDATE wa_outbox
+                          SET status = 'skipped',
+                              last_error = ?1
+                        WHERE id = ?2 AND status = 'pending'`,
+                    )
+                    .bind(skipReason, row.id),
+                );
+                continue;
+              }
+            }
+            candidates.push({ slug: conn.slug, d1: conn.d1, row });
+          }
+          if (skipStmts.length > 0) {
+            await conn.d1.batch(skipStmts);
+          }
+        }
+
+        candidates.sort((a, b) => {
+          if (a.row.priority !== b.row.priority) return a.row.priority - b.row.priority;
+          if (a.row.send_after !== b.row.send_after) {
+            return a.row.send_after < b.row.send_after ? -1 : 1;
+          }
+          return a.row.id - b.row.id;
+        });
+
+        for (const cand of candidates) {
+          if (jobs.length >= targetCount) break;
+          const leaseToken = uid();
+          const updateRes = await cand.d1
+            .prepare(
+              `UPDATE wa_outbox
+                  SET status = 'leased',
+                      lease_token = ?1,
+                      leased_at = ?2
+                WHERE id = ?3
+                  AND status = 'pending'
+                  AND (SELECT COUNT(*) FROM wa_outbox WHERE status = 'leased') < ?4`,
+            )
+            .bind(leaseToken, at, cand.row.id, maxLeasedTotal)
+            .run();
+
+          if ((updateRes.meta?.changes ?? 0) === 1) {
+            jobs.push({
+              uid: cand.row.uid,
+              branch: cand.slug,
+              lease_token: leaseToken,
+              job: 'message',
+              target_type: cand.row.target_type === 'group' ? 'group' : 'phone',
+              target: cand.row.target,
+              body: cand.row.body,
+              expires_at: cand.row.expires_at,
+            });
+          }
+        }
+      }
+    }
+
+    senderCommands.push({
+      sender_id: dbSender.id,
+      desired: dbSender.desired as 'idle' | 'link' | 'logout',
+      link_method: dbSender.link_method as 'qr' | 'code' | null,
+      link_phone: dbSender.link_phone,
+      gap_min_s: dbSender.gap_min_s,
+      gap_max_s: dbSender.gap_max_s,
+      jobs,
+    });
+  }
+
+  return c.json(
+    epGw01ResponseSchema.parse({
+      server_time: at,
+      poll_after_s: hasLinkingSender ? 2 : 15,
+      senders: senderCommands,
+    }),
+    200,
+  );
+});
+
+async function handleSenderFailureCount(
+  env: Env,
+  senderId: number | null,
+  increment: boolean,
+): Promise<void> {
+  if (senderId === null) return;
+  if (!increment) return;
+
+  const sender = await env.DB_CENTRAL.prepare(
+    'SELECT id, consecutive_failures, autopause_failures FROM wa_senders WHERE id = ?1',
+  )
+    .bind(senderId)
+    .first<{ id: number; consecutive_failures: number; autopause_failures: number }>();
+
+  if (!sender) return;
+  const nextFailures = sender.consecutive_failures + 1;
+  const shouldPause = nextFailures >= sender.autopause_failures ? 1 : 0;
+
+  await env.DB_CENTRAL.prepare(
+    `UPDATE wa_senders
+        SET consecutive_failures = ?1,
+            paused = CASE WHEN ?2 = 1 THEN 1 ELSE paused END,
+            paused_reason = CASE
+              WHEN ?2 = 1 AND paused = 0 THEN 'failures'
+              WHEN ?2 = 1 AND paused = 1 AND paused_reason IS NULL THEN 'failures'
+              ELSE paused_reason
+            END
+      WHERE id = ?3`,
+  )
+    .bind(nextFailures, shouldPause, sender.id)
+    .run();
+}
+
+// EP-GW-02: POST /api/gateway/ack
+registerRouteMetadata('EP-GW-02', 'POST', '/api/gateway/ack', false);
+gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
+  const req = parseWithSchema(epGw02RequestSchema, await readJsonBody(c));
+  const env = c.env;
+  const currentNow = now();
+  const at = currentNow.toISOString();
+  const centralDb = createCentralDb(env.DB_CENTRAL);
+
+  const branchRows = await centralDb
+    .select()
+    .from(branches)
+    .where(eq(branches.slug, req.branch))
+    .limit(1);
+  const branch = branchRows[0];
+  if (!branch) {
+    throw new AppError('NOT_FOUND', { entity: 'branch' });
+  }
+  const branchD1 = openBranchD1ByBinding(env, branch.db_binding);
+  if (!branchD1) {
+    throw new AppError('UNKNOWN_BINDING');
+  }
+
+  const outboxRow = await branchD1
+    .prepare(
+      `SELECT id, uid, status, attempts, lease_token, student_id, template_kind
+       FROM wa_outbox
+       WHERE uid = ?1`,
+    )
+    .bind(req.uid)
+    .first<{
+      id: number;
+      uid: string;
+      status: string;
+      attempts: number;
+      lease_token: string | null;
+      student_id: number | null;
+      template_kind: string;
+    }>();
+
+  // Stale lease or already acknowledged: ignore safely with 200 { ok: true } (BR-WA-16).
+  if (!outboxRow || outboxRow.status !== 'leased' || outboxRow.lease_token !== req.lease_token) {
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  if (req.result === 'sent') {
+    const res = await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'sent',
+                sent_at = COALESCE(sent_at, ?1),
+                wa_message_id = COALESCE(?2, wa_message_id),
+                last_error = NULL,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+      )
+      .bind(at, req.wa_message_id ?? null, outboxRow.id, req.lease_token)
+      .run();
+
+    if ((res.meta?.changes ?? 0) === 1 && branch.wa_sender_id !== null) {
+      const { day, hour } = istDayHourMin(currentNow);
+      await env.DB_CENTRAL.batch([
+        env.DB_CENTRAL.prepare(
+          `INSERT INTO wa_send_counts (sender_id, day, hour, count, adds)
+           VALUES (?1, ?2, ?3, 1, 0)
+           ON CONFLICT(sender_id, day, hour) DO UPDATE SET count = wa_send_counts.count + 1`,
+        ).bind(branch.wa_sender_id, day, hour),
+        env.DB_CENTRAL.prepare(
+          `UPDATE wa_senders
+              SET consecutive_failures = 0
+            WHERE id = ?1`,
+        ).bind(branch.wa_sender_id),
+      ]);
+    }
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  // Handle failed result according to error_code (docs/06 §4.2, BR-WA-15, BR-WA-19).
+  const errCode = req.error_code ?? 'UNKNOWN';
+  const errText = req.error?.trim() || errCode;
+  const nextAttempts = outboxRow.attempts + 1;
+
+  if (errCode === 'NOT_ON_WHATSAPP') {
+    const stmts: D1PreparedStatement[] = [
+      branchD1
+        .prepare(
+          `UPDATE wa_outbox
+              SET status = 'failed',
+                  attempts = ?1,
+                  last_error = ?2,
+                  lease_token = NULL,
+                  leased_at = NULL
+            WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+        )
+        .bind(nextAttempts, errText, outboxRow.id, req.lease_token),
+    ];
+
+    if (outboxRow.student_id !== null) {
+      stmts.push(
+        branchD1
+          .prepare(`UPDATE students SET wa_invalid = 1, updated_at = ?1 WHERE id = ?2`)
+          .bind(at, outboxRow.student_id),
+        branchD1
+          .prepare(
+            `UPDATE wa_outbox
+                SET status = 'cancelled',
+                    last_error = 'Invalid WhatsApp number'
+              WHERE student_id = ?1 AND status = 'pending' AND id != ?2`,
+          )
+          .bind(outboxRow.student_id, outboxRow.id),
+        branchD1
+          .prepare(
+            `INSERT INTO audit_log (
+              at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+              summary, before_json, after_json, client
+            ) VALUES (
+              ?1, NULL, 'WhatsApp Gateway', 'gateway', 'wa.number_invalid', 'students',
+              ?2, ?2, ?3, ?4, ?5, NULL
+            )`,
+          )
+          .bind(
+            at,
+            outboxRow.student_id,
+            `Marked WhatsApp number invalid after NOT_ON_WHATSAPP (${outboxRow.uid})`,
+            JSON.stringify({ wa_invalid: false }),
+            JSON.stringify({ wa_invalid: true, outbox_uid: outboxRow.uid }),
+          ),
+      );
+    }
+
+    await branchD1.batch(stmts);
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  if (errCode === 'EXPIRED') {
+    await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'expired',
+                attempts = ?1,
+                last_error = ?2,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+      )
+      .bind(nextAttempts, errText, outboxRow.id, req.lease_token)
+      .run();
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  if (errCode === 'REJECTED') {
+    await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'failed',
+                attempts = ?1,
+                last_error = ?2,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+      )
+      .bind(nextAttempts, errText, outboxRow.id, req.lease_token)
+      .run();
+    await handleSenderFailureCount(env, branch.wa_sender_id, true);
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  // Retryable codes: DISCONNECTED, TIMEOUT, UNKNOWN (BR-WA-15: up to 3 attempts total).
+  if (nextAttempts < 3) {
+    const nextSendAfter = new Date(currentNow.getTime() + nextAttempts * RETRY_BASE_DELAY_MS).toISOString();
+    await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'pending',
+                attempts = ?1,
+                last_error = ?2,
+                send_after = ?3,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?4 AND status = 'leased' AND lease_token = ?5`,
+      )
+      .bind(nextAttempts, errText, nextSendAfter, outboxRow.id, req.lease_token)
+      .run();
+  } else {
+    await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'failed',
+                attempts = ?1,
+                last_error = ?2,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+      )
+      .bind(nextAttempts, errText, outboxRow.id, req.lease_token)
+      .run();
+  }
+
+  await handleSenderFailureCount(env, branch.wa_sender_id, true);
+  return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+});

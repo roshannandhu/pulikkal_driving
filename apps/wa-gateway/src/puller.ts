@@ -1,0 +1,315 @@
+import {
+  epGw01ResponseSchema,
+  epGw02ResponseSchema,
+  type gatewayJobSchema,
+} from '@pulikkal/shared/schemas/gateway';
+import { z } from 'zod';
+import type { GatewayJournal } from './journal';
+import type { GatewayLogger } from './logger';
+import { ProviderError, type WaProvider } from './provider';
+import type { GatewaySenderCommand, SessionManager } from './sessions';
+
+type GatewayJob = z.infer<typeof gatewayJobSchema>;
+
+export interface PullerConfig {
+  apiBaseUrl: string;
+  gatewaySecret: string;
+  version?: string;
+  maxJobs?: number;
+  crashAfterSend?: boolean;
+  fetchImpl?: typeof fetch;
+  nowFn?: () => Date;
+  sleepFn?: (ms: number) => Promise<void>;
+  randomFn?: () => number;
+  onCrashAfterSend?: () => never | void;
+}
+
+const API_BACKOFF_MIN_MS = 5_000;
+const API_BACKOFF_MAX_MS = 60_000;
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export class GatewayPuller {
+  private readonly apiBaseUrl: string;
+  private readonly gatewaySecret: string;
+  private readonly version: string;
+  private readonly maxJobs: number;
+  private readonly crashAfterSend: boolean;
+  private readonly fetchImpl: typeof fetch;
+  private readonly nowFn: () => Date;
+  private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly randomFn: () => number;
+  private readonly onCrashAfterSend: () => never | void;
+  private readonly provider: WaProvider;
+  private readonly journal: GatewayJournal;
+  private readonly sessions: SessionManager;
+  private readonly logger: GatewayLogger;
+
+  private apiFailureBackoffMs = API_BACKOFF_MIN_MS;
+  private running = false;
+
+  constructor(
+    config: PullerConfig,
+    deps: {
+      provider: WaProvider;
+      journal: GatewayJournal;
+      sessions: SessionManager;
+      logger: GatewayLogger;
+    },
+  ) {
+    this.apiBaseUrl = config.apiBaseUrl.replace(/\/+$/, '');
+    this.gatewaySecret = config.gatewaySecret;
+    this.version = config.version ?? '0.1.0';
+    this.maxJobs = Math.min(10, Math.max(1, config.maxJobs ?? 5));
+    this.crashAfterSend = Boolean(config.crashAfterSend);
+    this.fetchImpl = config.fetchImpl ?? fetch;
+    this.nowFn = config.nowFn ?? (() => new Date());
+    this.sleepFn = config.sleepFn ?? defaultSleep;
+    this.randomFn = config.randomFn ?? Math.random;
+    this.onCrashAfterSend =
+      config.onCrashAfterSend ??
+      (() => {
+        process.exit(1);
+      });
+    this.provider = deps.provider;
+    this.journal = deps.journal;
+    this.sessions = deps.sessions;
+    this.logger = deps.logger;
+  }
+
+  getNextFailureBackoffMs(): number {
+    return this.apiFailureBackoffMs;
+  }
+
+  private async postJson(path: string, body: unknown): Promise<unknown> {
+    const res = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.gatewaySecret}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} on ${path}`);
+    }
+    return res.json();
+  }
+
+  private async sendAck(payload: {
+    uid: string;
+    branch: string;
+    lease_token: string;
+    result: 'sent' | 'failed';
+    wa_message_id?: string;
+    error_code?:
+      | 'NOT_ON_WHATSAPP'
+      | 'DISCONNECTED'
+      | 'TIMEOUT'
+      | 'REJECTED'
+      | 'EXPIRED'
+      | 'UNKNOWN';
+    error?: string;
+  }): Promise<void> {
+    const raw = await this.postJson('/gateway/ack', payload);
+    epGw02ResponseSchema.parse(raw);
+  }
+
+  private pickGapSeconds(gapMinS: number, gapMaxS: number): number {
+    const min = Math.max(0, Math.floor(gapMinS));
+    const max = Math.max(min, Math.floor(gapMaxS));
+    return min + Math.floor(this.randomFn() * (max - min + 1));
+  }
+
+  /**
+   * Executes one pull + sequential job delivery + ack cycle.
+   * Returns recommended wait milliseconds before the next pull.
+   */
+  async tick(): Promise<{ pollAfterMs: number; pulledJobs: number; ok: boolean }> {
+    const now = this.nowFn();
+    this.journal.pruneOldEntries(now);
+
+    let pulledJobs = 0;
+    let pollAfterMs = 15_000;
+
+    try {
+      const senderReports = this.sessions.buildReports();
+      const rawPull = await this.postJson('/gateway/pull', {
+        version: this.version,
+        max_jobs: this.maxJobs,
+        senders: senderReports,
+      });
+      const pull = epGw01ResponseSchema.parse(rawPull);
+      this.apiFailureBackoffMs = API_BACKOFF_MIN_MS;
+      pollAfterMs = pull.poll_after_s * 1000;
+
+      for (const cmd of pull.senders) {
+        await this.sessions.applyOrder(cmd);
+        if (cmd.jobs.length > 0) {
+          pulledJobs += cmd.jobs.length;
+          await this.processSenderJobs(cmd);
+        }
+      }
+
+      return { pollAfterMs, pulledJobs, ok: true };
+    } catch (err) {
+      const waitMs = this.apiFailureBackoffMs;
+      this.logger.warn('pull.failed', {
+        backoff_ms: waitMs,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      this.apiFailureBackoffMs = Math.min(API_BACKOFF_MAX_MS, this.apiFailureBackoffMs * 2);
+      return { pollAfterMs: waitMs, pulledJobs, ok: false };
+    }
+  }
+
+  private async processSenderJobs(cmd: GatewaySenderCommand): Promise<void> {
+    this.sessions.setBusy(cmd.sender_id, true);
+    try {
+      for (let i = 0; i < cmd.jobs.length; i += 1) {
+        const job = cmd.jobs[i]!;
+        await this.executeOneJob(cmd.sender_id, job);
+        if (i + 1 < cmd.jobs.length) {
+          const gapSec = this.pickGapSeconds(cmd.gap_min_s, cmd.gap_max_s);
+          await this.sleepFn(gapSec * 1000);
+        }
+      }
+    } finally {
+      this.sessions.setBusy(cmd.sender_id, false);
+    }
+  }
+
+  private async executeOneJob(senderId: number, job: GatewayJob): Promise<void> {
+    const now = this.nowFn();
+
+    // Check expiry before sending.
+    if (job.expires_at && Date.parse(job.expires_at) <= now.getTime()) {
+      this.logger.info('job.expired', { uid: job.uid, branch: job.branch });
+      await this.sendAck({
+        uid: job.uid,
+        branch: job.branch,
+        lease_token: job.lease_token,
+        result: 'failed',
+        error_code: 'EXPIRED',
+        error: 'Message expired before send',
+      });
+      return;
+    }
+
+    // Check idempotent local journal before sending (T-GW-03).
+    const existingSent = this.journal.getSent(job.uid);
+    if (existingSent) {
+      this.logger.info('job.journal_hit', { uid: job.uid, branch: job.branch });
+      await this.sendAck({
+        uid: job.uid,
+        branch: job.branch,
+        lease_token: job.lease_token,
+        result: 'sent',
+        wa_message_id: existingSent.wa_message_id,
+      });
+      return;
+    }
+
+    // Verify phone number exists (with 30-day positive cache, T-GW-04).
+    if (job.target_type === 'phone') {
+      const cached = this.journal.getCachedNumberExists(job.target, now);
+      let exists = cached;
+      if (exists === null) {
+        exists = await this.provider.numberExists(senderId, job.target);
+        if (exists) {
+          this.journal.setCachedNumberExists(job.target, true, now);
+        }
+      }
+      if (!exists) {
+        this.logger.warn('job.not_on_whatsapp', {
+          uid: job.uid,
+          branch: job.branch,
+          target: job.target,
+        });
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'failed',
+          error_code: 'NOT_ON_WHATSAPP',
+          error: 'Number is not on WhatsApp',
+        });
+        return;
+      }
+    }
+
+    try {
+      const sent = await this.provider.sendText(
+        senderId,
+        { type: job.target_type, value: job.target },
+        job.body,
+      );
+      this.journal.recordSent(job.uid, job.branch, sent.messageId, now.toISOString());
+      this.logger.info('job.sent', {
+        uid: job.uid,
+        branch: job.branch,
+        target: job.target,
+        wa_message_id: sent.messageId,
+      });
+
+      if (this.crashAfterSend) {
+        this.onCrashAfterSend();
+        return;
+      }
+
+      await this.sendAck({
+        uid: job.uid,
+        branch: job.branch,
+        lease_token: job.lease_token,
+        result: 'sent',
+        wa_message_id: sent.messageId,
+      });
+    } catch (err) {
+      let errorCode:
+        | 'NOT_ON_WHATSAPP'
+        | 'DISCONNECTED'
+        | 'TIMEOUT'
+        | 'REJECTED'
+        | 'UNKNOWN' = 'UNKNOWN';
+      if (err instanceof ProviderError) {
+        if (
+          err.code === 'NOT_ON_WHATSAPP' ||
+          err.code === 'DISCONNECTED' ||
+          err.code === 'TIMEOUT' ||
+          err.code === 'REJECTED'
+        ) {
+          errorCode = err.code;
+        }
+      }
+      this.logger.warn('job.failed', {
+        uid: job.uid,
+        branch: job.branch,
+        target: job.target,
+        error_code: errorCode,
+      });
+      await this.sendAck({
+        uid: job.uid,
+        branch: job.branch,
+        lease_token: job.lease_token,
+        result: 'failed',
+        error_code: errorCode,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  async startLoop(): Promise<void> {
+    this.running = true;
+    while (this.running) {
+      const res = await this.tick();
+      if (!this.running) break;
+      await this.sleepFn(res.pollAfterMs);
+    }
+  }
+
+  stop(): void {
+    this.running = false;
+  }
+}

@@ -32,6 +32,10 @@ export function hasWorkerBindings(env: Env, dbBinding: string, r2Binding: string
   return resolveD1Binding(env, dbBinding) !== null && resolveR2Binding(env, r2Binding) !== null;
 }
 
+export function openBranchD1ByBinding(env: Env, dbBinding: string): D1Database | null {
+  return resolveD1Binding(env, dbBinding);
+}
+
 export function openBranchDbByBinding(env: Env, dbBinding: string): BranchDb | null {
   const d1 = resolveD1Binding(env, dbBinding);
   return d1 ? createBranchDb(d1) : null;

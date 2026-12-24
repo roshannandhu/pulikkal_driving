@@ -22,7 +22,7 @@ function startFailureText(err: unknown): string {
 }
 
 /** What the dialog needs of a number: a `Sender` (owner) or the `LinkState` of a branch (D-097). */
-type LinkView = Pick<Sender, 'qr_payload' | 'pairing_code' | 'link_expires_at' | 'phone'> & {
+type LinkView = Pick<Sender, 'qr_payload' | 'pairing_code' | 'link_expires_at' | 'phone' | 'last_error'> & {
   status: Sender['status'] | 'none';
 };
 
@@ -61,6 +61,7 @@ export function LinkSenderDialog({
   const [pollFailures, setPollFailures] = useState(0);
   const [startedQr, setStartedQr] = useState(false);
   const [startedCode, setStartedCode] = useState(false);
+  const [sawPairing, setSawPairing] = useState(false);
   const [latestSender, setLatestSender] = useState<LinkView | null>(sender);
   const closeTimerRef = useRef<number | null>(null);
   const lastPayloadRef = useRef<string | null>(null);
@@ -101,6 +102,7 @@ export function LinkSenderDialog({
       setPollFailures(0);
       setStartedQr(false);
       setStartedCode(false);
+      setSawPairing(false);
       setLatestSender(null);
       lastPayloadRef.current = null;
       return;
@@ -114,6 +116,7 @@ export function LinkSenderDialog({
       void start({ method: 'qr' })
         .then((res) => {
           setLatestSender(res);
+          if (res.status === 'pairing') setSawPairing(true);
           lastPayloadRef.current = res.qr_payload;
         })
         .catch((err: unknown) => {
@@ -127,6 +130,9 @@ export function LinkSenderDialog({
     if (senderPoll.data) {
       setPollFailures(0);
       setLatestSender(senderPoll.data);
+      if (senderPoll.data.status === 'pairing') {
+        setSawPairing(true);
+      }
       if (senderPoll.data.status === 'connected' && closeTimerRef.current === null) {
         onConnected?.();
         closeTimerRef.current = window.setTimeout(() => {
@@ -146,9 +152,11 @@ export function LinkSenderDialog({
     if (!canLink || !gatewayOnline) return;
     setStartError(null);
     setPollFailures(0);
+    setSawPairing(false);
     try {
       const res = await start({ method: 'qr' });
       setLatestSender(res);
+      if (res.status === 'pairing') setSawPairing(true);
       setStartedQr(true);
     } catch (err) {
       setStartError(startFailureText(err));
@@ -165,9 +173,11 @@ export function LinkSenderDialog({
     setPhoneError(undefined);
     setStartError(null);
     setPollFailures(0);
+    setSawPairing(false);
     try {
       const res = await start({ method: 'code', phone: digits });
       setLatestSender(res);
+      if (res.status === 'pairing') setSawPairing(true);
       setStartedCode(true);
     } catch (err) {
       setStartError(startFailureText(err));
@@ -178,7 +188,9 @@ export function LinkSenderDialog({
   const qrState: QrCodeState = (() => {
     if (!current) return 'waiting';
     if (current.status === 'connected') return 'connected';
-    if (current.status === 'unlinked' && (startedQr || startedCode)) return 'timed_out';
+    if (current.status === 'unlinked' && (Boolean(current.last_error) || sawPairing)) {
+      return 'timed_out';
+    }
     if (current.status === 'pairing' && current.qr_payload) {
       const isRefresh =
         lastPayloadRef.current !== null && lastPayloadRef.current !== current.qr_payload;
@@ -191,7 +203,9 @@ export function LinkSenderDialog({
   const codeState: QrCodeState = (() => {
     if (!current) return 'waiting';
     if (current.status === 'connected') return 'connected';
-    if (current.status === 'unlinked' && startedCode) return 'timed_out';
+    if (current.status === 'unlinked' && (Boolean(current.last_error) || (startedCode && sawPairing))) {
+      return 'timed_out';
+    }
     if (current.status === 'pairing' && current.pairing_code) return 'showing';
     return 'waiting';
   })();

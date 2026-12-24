@@ -26,7 +26,7 @@ import {
 } from '../../lib/http';
 import { uid } from '../../lib/ids';
 import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
-import { enqueueStub } from '../../wa/enqueue';
+import { RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
 import { findStaffById } from '../staff/queries';
@@ -180,6 +180,36 @@ export async function recordStudentPayment(
       ),
   ];
 
+  const settings = await getBranchSettings(db);
+  const nextPaidPaise = student.paid_paise + req.amount_paise;
+  const waPrep = await prepareEnqueue({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    kind: 'payment_received',
+    student,
+    values: {
+      student_name: student.name,
+      student_code: student.code,
+      branch_name: settings.profile.name,
+      branch_phone: settings.profile.phone,
+      total_fee_paise: student.total_fee_paise,
+      total_paid_paise: nextPaidPaise,
+      balance_paise: Math.max(0, student.total_fee_paise - nextPaidPaise),
+      amount_paise: req.amount_paise,
+      receipt_no: RECEIPT_TOKEN,
+      paid_on: paidOn,
+      method: req.method,
+    },
+    dedupeKey: `pay:${paymentUid}`,
+    actor: { id: actor.id, name: actor.name },
+    relatedType: 'payment',
+    paymentUid,
+    at,
+  });
+  if (waPrep.statement) {
+    statements.push(waPrep.statement);
+  }
+
   if (idem) {
     statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, paymentUid, at));
   }
@@ -203,7 +233,7 @@ export async function recordStudentPayment(
   const responseBody = {
     payment: savedPayment,
     money: computeStudentMoney(updatedStudent.total_fee_paise, updatedStudent.paid_paise),
-    message: enqueueStub(),
+    message: waPrep.result,
   };
   await storeIdempotencySummary(d1, idem, responseBody);
   return responseBody;
@@ -296,6 +326,36 @@ export async function recordStudentRefund(
       ),
   ];
 
+  const settings = await getBranchSettings(db);
+  const nextPaidPaise = Math.max(0, student.paid_paise - req.amount_paise);
+  const waPrep = await prepareEnqueue({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    kind: 'refund_issued',
+    student,
+    values: {
+      student_name: student.name,
+      student_code: student.code,
+      branch_name: settings.profile.name,
+      branch_phone: settings.profile.phone,
+      total_fee_paise: student.total_fee_paise,
+      total_paid_paise: nextPaidPaise,
+      balance_paise: Math.max(0, student.total_fee_paise - nextPaidPaise),
+      amount_paise: req.amount_paise,
+      receipt_no: RECEIPT_TOKEN,
+      paid_on: paidOn,
+      method: req.method,
+    },
+    dedupeKey: `refund:${paymentUid}`,
+    actor: { id: actor.id, name: actor.name },
+    relatedType: 'payment',
+    paymentUid,
+    at,
+  });
+  if (waPrep.statement) {
+    statements.push(waPrep.statement);
+  }
+
   if (idem) {
     statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, paymentUid, at));
   }
@@ -319,7 +379,7 @@ export async function recordStudentRefund(
   const responseBody = {
     payment: savedPayment,
     money: computeStudentMoney(updatedStudent.total_fee_paise, updatedStudent.paid_paise),
-    message: enqueueStub(),
+    message: waPrep.result,
   };
   await storeIdempotencySummary(d1, idem, responseBody);
   return responseBody;
@@ -356,6 +416,7 @@ export async function getPaymentReceipt(db: BranchDb, d1: D1Database, paymentId:
 export async function voidBranchPayment(
   db: BranchDb,
   d1: D1Database,
+  branch: BranchContext,
   actor: User,
   client: ClientKind | null,
   paymentId: number,
@@ -431,6 +492,47 @@ export async function voidBranchPayment(
       ),
   );
 
+  let voidWaResult: 'queued' | 'blocked' | 'invalid_number' | 'off' | 'no_sender' = 'off';
+  if (!payment.opening && pendingOutboxIds.length === 0) {
+    const paymentUidRow = await d1
+      .prepare('SELECT uid FROM payments WHERE id = ?1')
+      .bind(paymentId)
+      .first<{ uid: string }>();
+    const settings = await getBranchSettings(db);
+    const nextPaidPaise =
+      payment.kind === 'payment'
+        ? Math.max(0, student.paid_paise - payment.amount_paise)
+        : student.paid_paise + payment.amount_paise;
+    const waPrep = await prepareEnqueue({
+      d1,
+      waSenderId: branch.wa_sender_id,
+      kind: 'payment_cancelled',
+      student,
+      values: {
+        student_name: student.name,
+        student_code: student.code,
+        branch_name: settings.profile.name,
+        branch_phone: settings.profile.phone,
+        total_fee_paise: student.total_fee_paise,
+        total_paid_paise: nextPaidPaise,
+        balance_paise: Math.max(0, student.total_fee_paise - nextPaidPaise),
+        amount_paise: payment.amount_paise,
+        receipt_no: payment.receipt_no,
+        paid_on: payment.paid_on,
+        method: payment.method,
+      },
+      dedupeKey: `void:${paymentUidRow?.uid ?? paymentId}`,
+      actor: { id: actor.id, name: actor.name },
+      relatedType: 'payment',
+      relatedId: paymentId,
+      at,
+    });
+    voidWaResult = waPrep.result;
+    if (waPrep.statement) {
+      statements.push(waPrep.statement);
+    }
+  }
+
   try {
     await d1.batch(statements);
   } catch (err) {
@@ -451,7 +553,7 @@ export async function voidBranchPayment(
     ? ('none' as const)
     : pendingOutboxIds.length > 0
       ? ('original_cancelled' as const)
-      : enqueueStub();
+      : voidWaResult;
 
   return {
     payment: updatedPayment,
@@ -591,6 +693,36 @@ export async function collectInstructorFee(
       ),
   ];
 
+  const settings = await getBranchSettings(db);
+  const nextPaidPaise = student.paid_paise + req.amount_paise;
+  const waPrep = await prepareEnqueue({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    kind: 'payment_received',
+    student,
+    values: {
+      student_name: student.name,
+      student_code: student.code,
+      branch_name: settings.profile.name,
+      branch_phone: settings.profile.phone,
+      total_fee_paise: student.total_fee_paise,
+      total_paid_paise: nextPaidPaise,
+      balance_paise: Math.max(0, student.total_fee_paise - nextPaidPaise),
+      amount_paise: req.amount_paise,
+      receipt_no: RECEIPT_TOKEN,
+      paid_on: today,
+      method: req.method,
+    },
+    dedupeKey: `pay:${paymentUid}`,
+    actor: { id: actor.id, name: staffRow.name },
+    relatedType: 'payment',
+    paymentUid,
+    at,
+  });
+  if (waPrep.statement) {
+    statements.push(waPrep.statement);
+  }
+
   if (idem) {
     statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, paymentUid, at));
   }
@@ -617,7 +749,7 @@ export async function collectInstructorFee(
     method: req.method,
     paid_on: savedPayment.paid_on,
     balance_paise: Math.max(0, updatedStudent.total_fee_paise - updatedStudent.paid_paise),
-    message: enqueueStub(),
+    message: waPrep.result,
   };
   await storeIdempotencySummary(d1, idem, responseBody);
   return responseBody;

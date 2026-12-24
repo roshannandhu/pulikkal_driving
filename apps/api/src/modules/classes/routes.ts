@@ -67,6 +67,7 @@ classRoutes.post(
     const result = await addExtraStudentClasses(
       c.var.db!,
       c.var.d1!,
+      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,

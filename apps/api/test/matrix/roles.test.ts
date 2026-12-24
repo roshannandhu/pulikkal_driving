@@ -11,29 +11,6 @@ import { authHeaders, seedTestDatabases, signInAs } from '../seed';
  * Any registered concrete route outside /api/test/* MUST be in PERMISSIONS and NOT in this set.
  */
 const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
-  // B05
-  'EP-ADM-10',
-  'EP-ADM-11',
-  'EP-ADM-12',
-  'EP-ADM-13',
-  'EP-ADM-14',
-  'EP-ADM-15',
-  'EP-ADM-16',
-  'EP-ADM-17',
-  'EP-GW-01',
-  'EP-GW-02',
-  'EP-STU-15',
-  'EP-WA-01',
-  'EP-WA-02',
-  'EP-WA-03',
-  'EP-WA-04',
-  'EP-WA-06',
-  'EP-WA-07',
-  'EP-WA-08',
-  'EP-WA-09',
-  'EP-WA-12',
-  'EP-WA-13',
-  'EP-WA-14',
   // B07
   'EP-STU-07',
   'EP-STU-20',
@@ -222,5 +199,34 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
       headers: authHeaders(session),
     });
     expect(logout.status).toBe(204);
+  });
+
+  it('T-ROLE-12 refuses gateway routes without valid GATEWAY_SECRET (including signed-in user sessions)', async () => {
+    const owner = await signInAs('owner@test', 'web');
+    for (const path of ['/api/gateway/pull', '/api/gateway/ack']) {
+      const noAuth = await SELF.fetch(`http://example.com${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      expect(noAuth.status, `${path} no auth`).toBe(401);
+
+      const userSession = await SELF.fetch(`http://example.com${path}`, {
+        method: 'POST',
+        headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({}),
+      });
+      expect(userSession.status, `${path} user session`).toBe(401);
+
+      const badSecret = await SELF.fetch(`http://example.com${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer wrong-gateway-secret',
+        },
+        body: JSON.stringify({}),
+      });
+      expect(badSecret.status, `${path} wrong secret`).toBe(401);
+    }
   });
 });
