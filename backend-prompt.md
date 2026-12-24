@@ -297,6 +297,19 @@ Cloudflare account; a Google Cloud project; a private GitHub repository; a web a
 the free workers.dev one); the second branch's name; your own Gmail address (docs/14 §14, docs/15 §1).
 If any of these is missing, stop at the matching task and report blocked with exactly what is needed.
 
+CLOUDFLARE ACCESS (decided by the owner)
+The owner's Cloudflare account is "Pulikkalmotors@gmail.com's Account", account id
+458542126119633149caeb517bcf3f71. Use ONLY this account. Do not use any OAuth login of `wrangler login`
+(an old session may be signed in to another account: run `npx wrangler logout` first). Wrangler reads
+CLOUDFLARE_API_TOKEN from `apps/api/.env`, which the owner creates by hand and git ignores; set
+CLOUDFLARE_ACCOUNT_ID=458542126119633149caeb517bcf3f71 there too, or export it for the session. Check with
+`npx wrangler whoami` that it names that account before creating anything. Never print, log, copy or
+commit the token, never put it in `wrangler.jsonc`, a test, a report or a client bundle (section 5 rule 6).
+If `apps/api/.env` or the token is missing, stop and report blocked. R2 must be enabled once in the
+Cloudflare dashboard by the owner (it may ask for a payment method); if `wrangler r2 bucket list` says R2 is
+not enabled, stop at that task and report blocked. For the CI secret (P1-T15) the owner adds the token to
+the GitHub repository secrets by hand; the agent only says where.
+
 AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 4)
 1. orchestrator             Confirm every item above is in hand before starting.
 2. devops-release with the owner   P1-T01 accounts and cloud resources
