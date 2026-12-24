@@ -1,0 +1,1273 @@
+# Backend prompts for Antigravity
+
+Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
+
+There are 11 stages. Each stage has one prompt. Run them in order, one per conversation.
+
+The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
+
+## 1. How to use this file in Antigravity
+
+1. Open the folder `E:\IMP PROJECT 2\driving` in Antigravity.
+2. Start a **new conversation** for each stage, so the agent begins with a clean memory. If your version offers a planning mode, choose it.
+3. Give the agent the stage in one of two ways:
+   - copy the whole prompt block of the stage and paste it, or
+   - type this one line, with the stage number changed: `Read backend-prompt.md and run stage B03 exactly as written there, following its section 5.`
+4. The agent will ask to run commands such as `pnpm`, `git`, `npx` and `wrangler`. Allow them.
+5. Several stages need something only you can give: an account, a secret, a phone, a sheet. Section 3 below says what and before which stage. Have it ready before you start that stage, or the agent will stop and ask for it.
+6. The agent must never invent an account, a password, a secret value or a real phone number. If it offers to guess one, answer no and tell it to read section 5, rule 6.
+7. When the stage ends the agent prints a stage report. Open the address under "Look at" (where there is one) and go through the stage's "Look at it yourself" list.
+8. Start the next stage only when the report says `done`. One task never holds a stage back: the seven-day test of direct adding to groups (`P5-T21`). It starts in B07 and is closed in whichever stage is open when the seven days end (section 8).
+
+| If this happens | Do this |
+|---|---|
+| The agent stops with `blocked` and a question about wording, money, an account or something only you can choose | Answer the question |
+| It stops with `blocked` because two documents disagree or say nothing | Reply: `Act as architect, settle it with the doc-change skill, then continue the stage.` |
+| The conversation gets too long, or the agent loses track | New conversation, then: `Read backend-prompt.md and continue stage B04. Read docs/reports/backend-B04.md and docs/14-build-plan.md first to see what is already done.` |
+| The report says `partial` | Read "Not verified" and "Needs from the owner". Give what is asked, then tell it to continue the same stage |
+| The agent wants to build a web or Android screen, or skip a check | Reply: `Not in this stage. Read backend-prompt.md section 5.` |
+| You want something changed in a finished stage | Say what, in a new conversation. The agent must change the document first (`doc-change` skill), then the code |
+
+## 2. What must be on the computer
+
+Node 22 or later, pnpm, and git (all already in use for the frontend track). Stage B00 adds `wrangler` and the Workers test pool to the workspace; nothing else needs installing by hand before then.
+
+## 3. The track at a glance
+
+| Stage | Phase in `docs/14` | When it is done you can see | Needed from you before this stage |
+|---|---|---|---|
+| B00 | 0 (rest) | `GET /api/health` answers for real, from a Workers-pool test; CI runs on a push | nothing |
+| B01 | 1 (local half) | The two databases, sign-in sessions, the role and branch guards, idempotency and the admin endpoints all pass their tests locally | nothing |
+| B02 | 1 (cloud half) | A real Google sign-in works on staging; the `.exe` sign-in hand-off is proved | Cloudflare account; Google Cloud project; private GitHub repo; web address; branch 2's name; your Gmail |
+| B03 | 2 | The web and Android apps list, add, edit and bulk-import students against the real API; branch settings save | default fee per licence class and student type; each branch's address and phone as printed |
+| B04 | 3 | Classes, payments, refunds, receipts, instructor fee collection and the dashboard work against the real API | nothing |
+| B05 | 4 (API half) | The outbox, templates, limits and the gateway protocol exist, proved against a fake WhatsApp provider | nothing |
+| B06 | 4 (real half) | A real WhatsApp number is linked on staging and a real message reaches a phone | a VPS; a WhatsApp SIM; a spare number; two test phones |
+| B07 | 5 | Batch periods create real WhatsApp groups; marking the learner's test passed places a student and adds them to the group (the link when WhatsApp does not allow it); Road Safety reminders go out | a staff phone per branch for new groups; the usual place and time of the class; the reminder days before a test; the time of day for the test reminders (18:00 unless you say another); a Malayalam speaker to read the two test-reminder templates (P5-T23); the spare number and the two test phones again, one phone set so that only its contacts may add it to groups |
+| B08 | 6 | Expenses, salary, the full dashboard, reports and the branch audit log work against the real API | staff salaries; expense categories actually used; the vehicles of each branch (number, name, petrol or diesel); the kinds of paperwork with the fee of each; the Gmail address of each Vehicle In-charge |
+| B09 | 7 | The Android app, built on the mock, now runs against staging and passes the device script on two phones | one small and one large Android phone |
+| B10 | 8 | The `.exe` is installed, backups work, the owner's own students are imported, and the system goes live | a Windows PC; the existing student sheets; everyone's Gmail; a go-live date |
+
+The same tasks, with owners, dependencies and marks, are in `docs/14-build-plan.md`. That copy is the authority.
+
+## 4. The agents
+
+Backend work uses agents the frontend track left idle, plus the usual checkers.
+
+| Agent | What it does in this track | Stages |
+|---|---|---|
+| `orchestrator` | Runs each stage: hands out the tasks, checks the evidence, marks the plan, writes the stage report | All |
+| `architect` | Settles any disagreement between documents; records decisions the owner makes | When needed |
+| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08 |
+| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log | B01, B02, B04, B05, B08 |
+| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10 |
+| `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07 |
+| `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07 |
+| `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10 |
+| `desktop-packager` | The Windows `.exe` | B02 (proof only), B10 |
+| `content-writer` | Malayalam wording review | B05, B07, B10 |
+| `data-migration` | Importing the school's existing students | B10 |
+| `web-builder`, `mobile-builder` | Fix a screen only where a stage's recheck finds a real difference from the mock | Recheck steps only |
+| `qa-tester` | Matrix suites, phase suites, real-phone tests with the owner | Every stage |
+| `isolation-and-money-reviewer` | Branch separation, roles, money, WhatsApp safety | Every phase gate |
+| `code-reviewer` | Code against the documents; nothing extra | Every stage |
+| `responsive-checker` | The full pass at each phase gate; rechecks a screen when a recheck step changes it | Every phase gate, B09, B10 |
+
+## 5. Standing rules for every stage
+
+These add to `AGENTS.md`; they do not replace it.
+
+1. **Read first, every time:** `AGENTS.md`, `docs/02-architecture.md`, `docs/17-frontend-first.md` section 6, and the rows of the stage's tasks in `docs/14-build-plan.md`. Each row lists more to read under "Read first".
+2. **You are the `orchestrator` for the stage.** Hand each task to the agent named. If this tool lists sub-agents with these names (`.agents/agents/`), use them. If it does not, do the step yourself: read `docs/agents/<name>.md` in full, say "Acting as `<name>`", and keep to that agent's folders (`docs/agents/README.md` section 2).
+3. **One task at a time**, with `.agents/skills/build-task/SKILL.md`: read, check what the task depends on, plan in five lines, write the named tests first, build, run, self-check, report. A new endpoint follows `.agents/skills/add-endpoint/SKILL.md` in order: `05` first, then shared schema and client, then the `permissions.ts` row, then tests, then queries, service and routes. A new table or trigger follows `.agents/skills/add-migration/SKILL.md`: the document first, one new numbered SQL file, never an edit to an earlier one. The one exception (`docs/03` section 7, D-112): while no database existed outside developers' machines, the first files were edited in place for stage F23 only (the role CHECKs of `P1-T21`, which SQLite cannot change with `ALTER TABLE`), and `P6-T18` was allowed to fold its tables into them in the same way. That time is over at the first staging deploy (`P1-T15`, B02). From then on rule 3 of `03` section 7 holds without exception: every change, including `P2-T21` and `P6-T18`, is a new numbered migration, applied to every branch database.
+4. **The documents decide.** Never take a table name, column, endpoint, status code, role or error text from memory when `03`, `04`, `05` or `12` states it. There are four roles: Super Admin, Branch Staff, Instructor and Vehicle In-charge (D-109). A role check names the roles it allows; it is never written as "not an instructor" or "any other role". A new endpoint has its row in `permissions.ts` and is in the generated role and isolation matrices (T-ROLE-01, T-ISO-01) with all four roles.
+5. **When two documents disagree or say nothing:** act as `architect`, settle it with the `doc-change` skill, and continue. Stop and ask the owner only when the choice is the owner's, costs money, or needs an account, a real phone or a real secret.
+6. **Never create an account, a payment, a real secret value or a real phone link by yourself.** When a stage needs one, stop, show exactly what is needed (the list in section 3), and wait. Once the owner gives it, use it; never invent a placeholder and carry on as if it were real.
+7. **No new dependency** beyond `hono`, `drizzle-orm`, `wrangler`, `@cloudflare/vitest-pool-workers`, `@cloudflare/workers-types` (added in B00), `baileys` and a SQLite auth store (added in B05/B06), and anything already in `docs/02` section 2. Check a version against its own documentation or `npm view` before pinning it; never from memory. Anything else needs the `architect`'s approval first.
+8. **Stay in your folders** (`docs/agents/README.md` section 2). A builder that needs a change in another agent's folder writes it under "Needs"; the orchestrator gives that change to the owner inside the same stage.
+9. **Branch isolation is absolute.** Only `middleware/branch.ts` and `env.ts` may read a `DB_BRANCH_*` or `FILES_*` binding (T-ISO-06, already enforced by the lint rule). Feature code uses `c.var.db` and `c.var.files` only.
+10. **Money and class rows are permanent.** Never write an `UPDATE` or `DELETE` against `payments`, `class_log`, `vehicle_logs`, `cash_handovers`, `cash_handover_items` or `audit_log`, except the one documented void update. A `transactions` row linked to a vehicle log entry or to a paperwork job is never edited or voided on its own (`LINKED_ENTRY`): it changes only with its entry (`EP-VEH-04`) or through `EP-JOB-06`. Never write `students.paid_paise` or `students.completed_classes` from application code; the triggers of `03` own them.
+11. **One batch per change.** Every write that touches more than one row is a single `db.batch()`, including its audit row and any outbox row (`AGENTS.md` rules 4 to 6).
+12. **WhatsApp never blocks work.** Only `enqueue()` inserts into `wa_outbox`, inside the caller's batch, with a unique `dedupe_key`. A payment is saved even when the gateway is down.
+13. **Real databases in tests, always.** API tests run the Workers pool against local D1 built from the real migration files, never a mocked database (`13` section 1, rule 1). The default test clock is `2026-12-20T04:30:00Z` unless a case sets another.
+14. **`[m]` becomes `[x]` through evidence, not assumption.** For a screen task the frontend track marked `[m]`, follow `docs/17` section 6: run the app against the real API, repeat the task's acceptance line, fix any real difference in the screen or the mock (schema changes only through `doc-change`), then re-run the same end-to-end spec with `pnpm e2e`. Only then does the mark change to `[x]`.
+15. **Check for real.** Run the commands and give the numbers. Call the endpoint (`curl`, or the built app against `wrangler dev` or staging) and show the answer. Write what you could not verify under "Not verified"; never write that something works when you did not run it. The cases a task must pass are in the "Acceptance" column of its row in `docs/14-build-plan.md`. A stage's CHECKS list repeats them; where the two differ, `docs/14` is right. A case that needs an endpoint of a later stage is run in that later stage: never build an endpoint early to make a case pass.
+16. **Keep the stage report up to date.** After each task append its result to `docs/reports/backend-B##.md`, so a new conversation can continue the stage.
+17. **Ending a stage.** `pnpm lint`, `pnpm typecheck` and `pnpm test` pass for the whole workspace (the `13` section 13 definition of done, items 1 to 8). Every checker named has reported in `docs/reports/backend-B##-<agent>.md`. Every `must fix` finding is closed and re-checked. The orchestrator marks the tasks in `docs/14-build-plan.md` with today's date. Commit locally with the task IDs in the subjects (`P1-T07: branch resolver`).
+18. **Stop after the stage.** Do not start the next one.
+
+The stage report, printed at the end and saved as `docs/reports/backend-B##.md`:
+
+```text
+Stage:            B03
+Result:           done | partial | blocked
+Tasks:            P2-T02 [x] 2027-01-10
+Built:            what now exists, in plain words
+Commands:         pnpm test → 412 passed, 0 failed · pnpm lint → clean · pnpm typecheck → clean
+Verified live:    endpoints actually called, against what (wrangler dev / staging), and the result
+Checker findings: must fix 2 (closed 2) · should fix 4 (open 1, listed)
+Decisions:        none | the new D- numbers, one line each
+Not verified:     what could not be run or seen, and why
+Needs from owner: nothing | exactly what
+Look at:          http://127.0.0.1:8787/api/health (after `wrangler dev`), or the staging address
+```
+
+## 6. The stage prompts
+
+### B00 · API skeleton, CI, Phase 0 gate
+
+**You will see:** `pnpm dev` starts a real API beside the web app; the placeholder page shows `/api/health`'s real answer instead of the mock's; a push to GitHub runs install, lint, typecheck and test.
+
+```text
+STAGE B00 · API skeleton, CI, Phase 0 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/02-architecture.md.
+
+GOAL
+A Hono app on Cloudflare Workers that answers one real endpoint, tested with the Workers pool against
+local D1, plus continuous integration. This closes Phase 0.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 3)
+1. orchestrator      Read docs/14 sections 1 to 3. State the plan in five lines.
+2. api-builder        P0-T09 API skeleton
+3. devops-release     P0-T03 CI and the secret pre-commit check
+4. web-builder         Re-check P0-T10 against the real API (docs/17 section 6)
+5. code-reviewer       P0-GATE
+6. orchestrator        Marks, stage report, local commit
+
+READ FIRST
+docs/02 §3, §5 · docs/05 EP-AUTH-06 · docs/13 §1 · docs/12 §9 · docs/15 §5
+
+BUILD, IN DETAIL
+P0-T09 (api-builder)
+- apps/api/package.json (@pulikkal/api), apps/api/wrangler.jsonc with the three database bindings
+  (DB_CENTRAL, DB_BRANCH_PULIKKAL, DB_BRANCH_BRANCH2), two bucket bindings (FILES_PULIKKAL,
+  FILES_BRANCH2) and the static-assets settings of docs/02 §4.1 and docs/15 §5 — this was deferred
+  from P0-T01 (docs/14 note on F01).
+- vitest.config.ts using @cloudflare/vitest-pool-workers; confirm its version against the installed
+  Vitest (workspace is on 3.2.x) before pinning it, and record the chosen version in docs/13 §1.
+- src/index.ts (the Hono app, route mounting, a stub scheduled()), src/env.ts (binding types),
+  src/lib/time.ts (a clock the tests can set, default 2026-12-20T04:30:00Z), src/lib/ids.ts (the uid
+  helper), and EP-AUTH-06 (GET /api/health, public, { ok: true, time }).
+- Add the api package to the root vitest.config.ts projects list; make pnpm dev also run wrangler dev
+  beside the web dev server (AGENTS.md "Commands").
+P0-T03 (devops-release)
+- .github/workflows/ci.yml: install, lint, typecheck, test on every push.
+- A pre-commit hook that refuses a commit containing a string in the GATEWAY_SECRET format (docs/12 §9).
+- The static secret scan of T-SEC-04 runs as a lint step.
+- If this repository has no GitHub remote yet, build and test the hook locally and report the "push"
+  half as not verified; do not create a remote yourself (rule 6).
+
+RECHECK (docs/17 §6)
+- P0-T10: with wrangler dev and the web dev server both running, open the placeholder page and confirm
+  it shows the real /api/health answer, not the mock's. Mark P0-T10 [x].
+
+CHECKS
+- pnpm --filter api test (Workers pool, local D1) passes with no migrations yet (the skeleton has none).
+- curl http://127.0.0.1:8787/api/health answers { "ok": true, "time": "..." }.
+- pnpm lint, pnpm typecheck for the whole workspace.
+- code-reviewer: wrangler.jsonc bindings match docs/02 §4.1 exactly; no file outside middleware/branch.ts
+  and env.ts references a binding name yet (none exist to misuse). Report: docs/reports/backend-B00-code-reviewer.md.
+
+DO NOT
+- Add a database, a migration, or sign-in in this stage. Those are B01 and B02.
+- Create a Cloudflare or GitHub account. If none exists, report what is needed and stop at that point.
+
+DONE WHEN
+Every check passes and no must fix is open. P0-T09, P0-T03 are marked [x]; P0-T10 is marked [x] with
+today's date; P0-GATE is marked [x]. docs/reports/backend-B00.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Run `pnpm dev` (now starting both `wrangler dev` and the web server). Open the placeholder page: it shows the real health answer.
+- `curl http://127.0.0.1:8787/api/health` from a terminal.
+
+**Needed before this stage:** nothing.
+
+### B01 · Databases, sessions, guards, idempotency, admin endpoints (local)
+
+**You will see:** nothing new in a browser yet — this stage is tested entirely with commands and `curl`. It proves sign-in, roles, branch isolation and idempotency all work against real local databases, without needing Google or Cloudflare accounts.
+
+```text
+STAGE B01 · Databases, sessions, guards, idempotency, admin endpoints (local)
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/02-architecture.md.
+
+GOAL
+Every request is tied to one branch and one role, read from a real local database built by the real
+migration files. The Super Admin can add users through the central admin endpoints. Nothing here needs
+an account.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 4)
+1. orchestrator            Read docs/14 section 4 (P1-T02 to P1-T04, T06 to T08, T13, T14).
+2. database-builder        P1-T02 central database
+3. database-builder        P1-T03 branch database
+4. auth-security-builder   P1-T04 sessions and guards
+5. auth-security-builder   P1-T06 role guard
+6. auth-security-builder   P1-T07 branch resolver
+7. auth-security-builder   P1-T08 idempotency
+8. api-builder             P1-T13 central admin endpoints
+9. qa-tester                P1-T14 matrix suites and the test seed
+10. code-reviewer
+11. orchestrator            Marks, stage report, local commit
+
+READ FIRST
+docs/03 §2 to §7 · docs/02 §4 to §6.6 · docs/05 §1, §2, §5, EP-AUTH-03 to 05 · docs/06 §6 (template
+bodies for the branch seed) · docs/12 §1, §2, §4, §5, §6, S1, S9 · docs/13 §1, §2, §3
+
+BUILD, IN DETAIL
+P1-T02 (database-builder)
+- apps/api/migrations/central/0001_init.sql and 0002_seed.sql from docs/03 §2 and §7, src/db/central.schema.ts
+  (Drizzle, hand-reviewed SQL, no migration generator), scripts/ with seed:super-admin.
+P1-T03 (database-builder)
+- apps/api/migrations/branch/0001_init.sql, 0002_triggers.sql, 0003_seed.sql (template bodies generated
+  from packages/shared/src/template-defaults.ts, not retyped), src/db/branch.schema.ts, from docs/03 §3
+  to §7. docs/03 already carries the columns and tables of D-073 and of D-090 to D-103; write them in now rather
+  than leaving them for a later migration, and tell architect this folds P2-T15 and P3-T18 into 0001_init
+  so those later tasks can be marked as already done when their stage is reached.
+P1-T04 (auth-security-builder)
+- lib/session.ts (token and hash, sliding expiry), middleware/error.ts (thrown AppError → the shared
+  error shape), headers.ts (security headers, cross-site check for cookie-authenticated non-GET),
+  session.ts (cookie sid or Authorization: Bearer → c.var.user), modules/auth/ with EP-AUTH-03 to 05 and
+  the test-only sign-in route (registered only when ENV is local).
+P1-T06 (auth-security-builder)
+- middleware/role.ts: looks up the route's endpoint ID in packages/shared/src/permissions.ts; a route
+  that registers with no ID fails at startup, not silently.
+P1-T07 (auth-security-builder)
+- middleware/branch.ts, the only file that reads a DB_BRANCH_* or FILES_* binding: the X-Branch rules of
+  docs/02 §4.2, setting c.var.db and c.var.files; a central admin_audit_log row on a forbidden attempt.
+P1-T08 (auth-security-builder)
+- middleware/idempotency.ts: the Idempotency-Key header, an idempotency_keys row written inside the
+  caller's batch, replay (Idempotent-Replay: true), and the conflict answer for two different bodies
+  under one key.
+P1-T13 (api-builder)
+- modules/admin/ with EP-ADM-01 to 06 and 08; lib/audit.ts (the shared helper every module's batch calls).
+P1-T14 (qa-tester)
+- apps/api/test/seed.ts matching docs/13 §2 exactly (both branches, all named users); test/matrix/isolation.test.ts
+  and roles.test.ts, generated from permissions.ts so a route added later without a row fails the suite.
+
+CHECKS
+- pnpm --filter api test: T-OPS-01 (both halves), the API part of T-OPS-07, T-AUTH-05 to 07, 10 to 14,
+  T-SEC-02, T-VAL-01, 05, T-CLS-11, T-FEE-11, T-ROLE-01, 02, 09, T-ISO-01 to 03, 06, 10, and T-ISO/T-ROLE
+  generated over every route that exists.
+- scripts/seed:super-admin run against a local D1 actually adds a row; show it.
+- curl against wrangler dev: a request with no session → 401 UNAUTHENTICATED; the test sign-in route
+  signs in owner@test, staff.a@test and instructor.a@test (docs/13 §2); an admin route as staff.a@test →
+  403 FORBIDDEN; a branch route with the wrong X-Branch as staff.a@test → 403 BRANCH_FORBIDDEN, and the
+  central audit log gets a row.
+- isolation-and-money-reviewer is not run as a separate pass here; its checks are inside P1-T14's suites
+  and are repeated in full at P1-GATE (B02).
+- code-reviewer: no file outside middleware/branch.ts and env.ts references a branch binding (T-ISO-06);
+  every write in P1-T13 is one db.batch() with its audit row. Report: docs/reports/backend-B01-code-reviewer.md.
+
+DO NOT
+- Call Google, or write anything that assumes a Cloudflare account exists. Everything here runs against
+  local D1 with wrangler dev or the Workers-pool test runner.
+- Build EP-AUTH-01/02 (real Google sign-in) — that is B02.
+
+DONE WHEN
+Every check passes and no must fix is open. P1-T02, T03, T04, T06, T07, T08, T13, T14 are marked [x]
+with today's date. docs/reports/backend-B01.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Run `pnpm --filter api test` and read the counts.
+- With `wrangler dev` running, `curl` the admin branches endpoint as different test users and see the 401/403 answers change correctly.
+
+**Needed before this stage:** nothing.
+
+### B02 · Accounts, Google sign-in, staging, the `.exe` proof, Phase 1 gate
+
+**You will see:** a real Google sign-in on the staging web address; the web and Android apps (already built) now sign in for real; a minimal `.exe` opens the system browser and ends up signed in.
+
+```text
+STAGE B02 · Accounts, Google sign-in, staging, the .exe proof, Phase 1 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/15-setup-deploy-operations.md.
+
+GOAL
+People sign in with their own Google account. Staging exists and the owner can reach it. The Windows
+sign-in hand-off is proved once in a minimal shell (V-6). This closes Phase 1.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+Cloudflare account; a Google Cloud project; a private GitHub repository; a web address (own domain or
+the free workers.dev one); the second branch's name; your own Gmail address (docs/14 §14, docs/15 §1).
+If any of these is missing, stop at the matching task and report blocked with exactly what is needed.
+
+CLOUDFLARE ACCESS (decided by the owner)
+The owner's Cloudflare account is "Pulikkalmotors@gmail.com's Account", account id
+458542126119633149caeb517bcf3f71. Use ONLY this account. Do not use any OAuth login of `wrangler login`
+(an old session may be signed in to another account: run `npx wrangler logout` first). Wrangler reads
+CLOUDFLARE_API_TOKEN from `apps/api/.env`, which the owner creates by hand and git ignores; set
+CLOUDFLARE_ACCOUNT_ID=458542126119633149caeb517bcf3f71 there too, or export it for the session. Check with
+`npx wrangler whoami` that it names that account before creating anything. Never print, log, copy or
+commit the token, never put it in `wrangler.jsonc`, a test, a report or a client bundle (section 5 rule 6).
+If `apps/api/.env` or the token is missing, stop and report blocked. R2 must be enabled once in the
+Cloudflare dashboard by the owner (it may ask for a payment method); if `wrangler r2 bucket list` says R2 is
+not enabled, stop at that task and report blocked. For the CI secret (P1-T15) the owner adds the token to
+the GitHub repository secrets by hand; the agent only says where.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 4)
+1. orchestrator             Confirm every item above is in hand before starting.
+2. devops-release with the owner   P1-T01 accounts and cloud resources
+3. auth-security-builder    P1-T05 (API half) Google sign-in
+4. desktop-packager         P1-T12 minimal .exe sign-in proof
+5. devops-release           P1-T15 staging deploy
+6. web-builder               Re-check P1-T16, P1-T17, P1-T19 against the real API
+7. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P1-GATE
+8. orchestrator              Marks, stage report, local commit
+
+READ FIRST
+docs/15 §1, §3, §4, §6 · docs/02 §6, §9 · docs/12 §4, §9 · docs/05 EP-AUTH-01, EP-AUTH-02 · docs/11 §5, §13
+
+BUILD, IN DETAIL
+P1-T01 (devops-release, with the owner doing the interactive steps)
+- The owner creates the Google OAuth client of type "Web application" (docs/15 §3) and the GitHub repo;
+  the agent runs npx wrangler login (interactive, the owner signs in), then creates the staging and
+  production D1 databases and R2 buckets of docs/15 §4.2 and adds their bindings, variables and the
+  GATEWAY_SECRET to apps/api/wrangler.jsonc and via wrangler secret put.
+- Verify with wrangler d1 list and wrangler r2 bucket list that every resource named in docs/15 §4 exists.
+P1-T05, API half (auth-security-builder)
+- lib/google.ts (token verification against Google's key set), modules/auth/ EP-AUTH-01 for web, Android
+  and desktop, EP-AUTH-02. Check the Google lines of the Content-Security-Policy against Google's current
+  sign-in guidance before fixing them (do not copy a CSP line from memory).
+P1-T12 (desktop-packager)
+- A minimal apps/desktop/ shell: the loader page, the system-browser hand-off of docs/11 §5, nothing else.
+  On a Windows test PC, open it, complete a real Google sign-in against staging, and confirm the window
+  ends signed in. Report the result for V-6 to architect.
+P1-T15 (devops-release)
+- ops/ deploy script; migrations run on the three staging databases; the first Super Admin seeded with
+  the owner's Gmail. This is the first deploy: from now on every database change is a new numbered
+  migration (section 5, rule 3).
+P1-T21 (already done)
+- The fourth role in the API (D-109, D-112) was built in stage F23, in commits bc5a54a and 5ec4f01:
+  vehicle_incharge in the role CHECKs, EP-ADM-05 and EP-ADM-06 with the staff_id rules, the test seed
+  (vehicle.a@test), the role matrix. Do not build it again. Confirm it by running T-ROLE-20 and T-ROLE-01.
+  The test sign-in route and every matrix now know four roles; the Vehicle In-charge's own Google sign-in
+  (EP-AUTH-01) must work like any other role.
+
+RECHECK (docs/17 §6)
+- P1-T16 (app shell, route guards, branch switcher), P1-T17 (Super Admin screens), P1-T19 (developer
+  pages): open each against staging signed in as each test role; fix any real difference; re-run the
+  matching e2e spec with pnpm e2e (not e2e:mock). Mark each [x].
+
+CHECKS
+- wrangler d1 list and wrangler r2 bucket list show every resource of docs/15 §4.
+- T-AUTH-01 to 04, 08, 09; T-E2E-01; a real Google sign-in completes on a local run against staging.
+- T-ROLE-20 and T-ROLE-01 with four roles. Every endpoint added from B03 on is also in the generated
+  role and isolation matrices (section 5, rule 4).
+- T-OPS-01 in apps/api/test/db/migrations.test.ts still lists the old seed (8 settings keys, 11 expense
+  categories, 10 templates). docs/13 now sets 11 settings keys, 12 expense categories and 12 templates.
+  The test is updated in the same task as the migration that changes the seed: P2-T21 (B03) gives
+  9 settings keys and 12 templates, P6-T18 (B08) gives 11 settings keys and 12 categories. Never earlier,
+  and never by loosening the test.
+- T-OPS-06 on staging; the owner signs in with Google at the staging /admin/login.
+- isolation-and-money-reviewer and responsive-checker run their full phase-gate pass now (not just the
+  matrix suites of B01): branch switching, role visibility, and every screen at 360/768/1280/1920 px
+  against the real staging API. Reports: docs/reports/backend-B02-isolation-and-money-reviewer.md,
+  backend-B02-responsive-checker.md.
+
+DO NOT
+- Guess a Google Cloud project ID, client ID, Cloudflare account ID or any secret value. Ask the owner
+  for the exact value, or ask them to run the interactive command themselves and report back what it
+  produced.
+- Build the full Windows shell (apps/desktop in full) — that is B10. This is a proof only.
+
+DONE WHEN
+Every check passes and no must fix is open. P1-T01, T05 (API), T12, T15 are marked [x]; P1-T21 is
+marked [x] (done in F23, confirmed here); T16, T17, T19 are marked [x] with today's date; P1-GATE
+(P1-T01 to P1-T21) is marked [x]. docs/reports/backend-B02.md is written and the
+work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Open the staging web address and sign in with your own Google account.
+- Run the minimal `.exe` shell on a Windows PC and watch it open your browser, then return signed in.
+
+**Needed before this stage:** Cloudflare account, Google Cloud project, private GitHub repo, web address, branch 2's name, your Gmail.
+
+### B03 · Students, import, files, settings, Phase 2 gate
+
+**You will see:** the student list, form, profile, bulk import and branch settings — all already built on the mock — now read and write a real branch database.
+
+```text
+STAGE B03 · Students, import, files, settings, Phase 2 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/04-business-rules.md.
+
+GOAL
+Staff can add, find, edit, archive and bulk-import students, and change branch settings, for real. This
+closes Phase 2.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+Default fee for each licence class and each student type; each branch's address and phone as they
+should print (docs/14 §14).
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 5)
+1. orchestrator        Read docs/14 section 5 (P2-T02 to T05, T07, T08, T14 to T16, T19 to T21).
+2. database-builder     P2-T21 — run first: a new numbered migration (D-105 to D-107)
+3. api-builder          P2-T02 settings endpoints
+4. api-builder          P2-T03 staff records
+5. api-builder          P2-T04 students: create, read, update
+6. api-builder          P2-T05 students: list, search, archive, history, stages, test date
+7. api-builder          P2-T07 import validate and commit
+8. api-builder          P2-T08 files
+9. database-builder     P2-T15 — report as already satisfied by 0001_init (B01), with the exact rows
+10. api-builder         P2-T16 student types, standard fee, discount, past students
+11. qa-tester           P2-T14 Phase 2 suites
+12. web-builder          Re-check P2-T09 to T13, T17, T18 against the real API; P2-T19 is confirmed
+                         (below); P2-T20 is rechecked for the date-of-birth fields only
+13. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P2-GATE
+14. orchestrator         Marks, stage report, local commit
+
+READ FIRST
+docs/03 §3.1 to §3.4, §3.9, §4, §5, §7 · docs/04 §0, §1, §8, BR-STU-15, 16, BR-STU-20, 21, BR-FEE-18 ·
+docs/05 §3, §7, §8, §14, §17 · docs/12 §3, §8 · docs/13 §2, §4 · docs/16 D-105 to D-107, D-112
+
+BUILD, IN DETAIL
+P2-T21 (database-builder) — FIRST, before any endpoint. A new numbered migration in migrations/branch/
+  (section 5, rule 3; never an edit to 0001_init): students.learners_test_date with its index; the
+  setting test_reminder with its default (enabled, send_time 18:00); the two new template kinds in the
+  check of wa_templates, with their seeded bodies generated from template-defaults.ts; the seed of
+  docs/13 §2 for D-105 to D-107 (dates of birth, application numbers, A08 with no date of birth, A11
+  with no application number, the learner's test dates of A07 and A12). Update T-OPS-01 in the same
+  task: 9 settings keys and 12 templates. Run the migrations on an empty and on a seeded database.
+  Student answers (Student, StudentRow, StudentLite) carry learners_test_date from this stage, null
+  until EP-STU-21 exists (B07, P5-T22); the shared schema is strict and the apps already read it.
+  Every test request that adds a student now sends dob (BR-STU-02, D-105), because the shared schema
+  of P2-T19 already requires it. docs/14 places the API rules of D-105 and D-106 in P5-T22, which is B07
+  (Phase 5), although EP-STU-02, 04 and 08 are built here: build those endpoints here as the tasks say,
+  and leave no_app_no, APP_NO_REQUIRED, the dob rules of EP-STU-04 and EP-STU-21 to B07; do not build
+  them early.
+P2-T19 is the contracts and the mock, built in stage F22; nothing to build, only confirm that the API's
+  answers match the shared schemas.
+P2-T02 (api-builder) — EP-SET-01, EP-SET-02 with the per-key roles of docs/03 §3.1.
+P2-T03 (api-builder) — EP-STF-01 to 04 (salary comes in B08).
+P2-T04 (api-builder) — EP-STU-02 to 04, the student-code counter pattern, the initial payment in one batch.
+P2-T05 (api-builder) — EP-STU-01, 05, 06, 08, 14, EP-DASH-04, and the instructor's cut-down shape of
+  docs/12 §3 (BR-STU-13, 15 — no fee total, discount, payment, note or message, D-101 removed documents too).
+P2-T07 (api-builder) — EP-STU-09, EP-STU-10, opening mode, the repeat-safe chunk (settles V-2: report the
+  chunk size D1 actually accepts to architect).
+P2-T08 (api-builder) — EP-FILE-01, EP-FILE-02, lib/r2.ts. Student documents were removed (D-101): purpose
+  is bill or payment_qr only. Do not add a document purpose or a student_documents table.
+P2-T15 (database-builder) — check: docs/03 already has the three student types, licence_no,
+  licence_issued_on, discount_paise/reason, the five instructor switches, wa_added_at, the class trigger
+  and the licence index, all written into 0001_init at B01. Confirm by grep and by running the migration
+  on an empty database; if anything is missing, add it now in a new numbered migration, never by editing
+  0001_init. Seed rows A13 to A16 and the permission seed (docs/13 §2) go in here if not already seeded.
+P2-T16 (api-builder) — EP-STU-01/02/04 changed for the three types and discount; EP-STU-16, EP-STU-17 new
+  (BR-STU-15, 16, BR-FEE-18).
+P2-T14 (qa-tester) — apps/api/test/students/, e2e/students.spec.ts covering every case named in this phase.
+
+RECHECK (docs/17 §6)
+- P2-T20 (stage F22, the web screens for D-105 to D-107) is built on the mock and stays [m]. Here
+  recheck only its date-of-birth fields (the student form and the instructor's "Add student") against
+  the real API. Its other parts need EP-STU-21 and the test lists (B07, B08), so P2-T20 is closed
+  together with T-E2E-21 in B08. Name it in the stage report as the one open recheck.
+- P2-T09 to T13 (students list, form, profile, bulk import, settings screens) and P2-T17/T18 (the D-090
+  to D-097 contracts, mock and screens from stage F20): against the real API now. The profile's Documents
+  tab no longer exists (D-101) — confirm the real API agrees (P2-T08 has no document endpoints) rather
+  than re-adding anything.
+- "Mark learner's test passed" on the list and on the profile needs EP-STU-07 and EP-STU-20, which are
+  B07. It cannot work yet: leave it for the recheck of P5-T11 and P5-T20 there.
+
+CHECKS
+- pnpm --filter api test: T-STU-01 to 10, 13 to 15, 17, 20 to 28, the history part of T-STU-19, T-VAL-02
+  to 04, T-IMP-02 to 06, 08, 09, T-FILE-01, 02, T-ISO-04, 05, T-ROLE-03, 04, 07, 10, 11, T-SAL-08,
+  T-DSH-10, 13, T-OPS-01 with 9 settings keys and 12 templates (P2-T21), the migrations on an empty
+  and on a seeded database.
+- Not in this stage, because their endpoints come later: T-STU-11, 12 and T-STU-31 to 35 (B07);
+  T-STU-16, the messages part of T-STU-19 and T-IMP-07 (B05); T-STU-29, 30 (B04); T-DSH-14 (B08).
+- Bulk-import a real .csv and .xlsx through the built app against the real API end to end.
+- pnpm e2e (not e2e:mock): T-E2E-06 and T-E2E-16; T-E2E-02 without its Messages-tab check and the staff
+  part of T-E2E-14 (the rest of both is B05).
+
+DO NOT
+- Reintroduce EP-STU-11/12/13 or a student_documents table (D-101).
+- Guess a default fee or branch address — stop and ask if the owner has not given it yet.
+
+DONE WHEN
+Every check passes and no must fix is open. P2-T02 to T05, T07, T08, T14 to T16, T21 are marked [x];
+T09 to T13, T17, T18 are marked [x] with today's date; P2-T19 is confirmed as built in F22; P2-T20 stays
+[m] until B08 and the report says so. P2-GATE covers P2-T01 to P2-T21: every check of the gate is run
+here and the gate is marked [x] here, so B04 can start; P2-T20 is the one task carried to B08 as [m], and
+the B03 report names it as the open item. docs/reports/backend-B03.md is written and the
+work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Add a student in the built app against staging; refresh the page; it is still there.
+- Bulk-import a real spreadsheet and watch the rows appear.
+
+**Needed before this stage:** default fees, branch address and phone.
+
+### B04 · Classes, fees, instructor collection, dashboard, Phase 3 gate
+
+**You will see:** the +1 class tick, a real payment and receipt, cancel and refund, instructors collecting their own students' fees and adding extra classes, and the first dashboard — all against the real API.
+
+```text
+STAGE B04 · Classes, fees, instructor collection, dashboard, Phase 3 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/04-business-rules.md.
+
+GOAL
+Instructors count classes; staff take payments, cancel, refund and print receipts; instructors collect
+their own students' fees and extra-class fees in cash; the dashboard shows fee income. This closes Phase 3.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 6)
+1. orchestrator        Read docs/14 section 6 (P3-T02 to T07, T16, T18 to T20, T23).
+2. api-builder          P3-T02 class log
+3. api-builder          P3-T03 instructor dashboard
+4. api-builder          P3-T04 payment list, receipt data, dues
+5. api-builder          P3-T05 record a payment
+6. api-builder          P3-T06 cancel and refund
+7. api-builder          P3-T07 dashboard, first version
+8. database-builder     P3-T18 — report as already satisfied by 0001_init (B01), with the exact rows
+9. api-builder          P3-T19 fees taken by instructors, cash hand-overs
+10. api-builder, auth-security-builder   P3-T20 extra classes, branch QR
+11. api-builder, auth-security-builder   P3-T23 instructor permissions, stage, enrolment
+12. qa-tester           P3-T16 Phase 3 suites
+13. web-builder          Re-check P3-T09 to T15, T21, T22, T24 against the real API
+14. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P3-GATE
+15. orchestrator         Marks, stage report, local commit
+
+READ FIRST
+docs/04 §2, §3, BR-CLS-11, BR-FEE-15 to 18, BR-STU-13, 17 to 19 · docs/05 §9, §10, §17 · docs/03 §3.1,
+§3.4, §3.5, §3.9, §4 · docs/12 §2, §6, S17 · docs/13 §5.2, §5.3
+
+BUILD, IN DETAIL
+P3-T02 (api-builder) — EP-CLS-01, EP-CLS-02; the total-classes change goes through EP-STU-04.
+P3-T03 (api-builder) — EP-DASH-02 (BR-DSH-04).
+P3-T04 (api-builder) — EP-PAY-01, EP-PAY-04, EP-PAY-06 (BR-FEE-08, 14).
+P3-T05 (api-builder) — EP-PAY-02 (BR-FEE-01 to 05); the one-batch rule is load-bearing here.
+P3-T06 (api-builder) — EP-PAY-05, EP-PAY-03 (BR-FEE-06, 07, 09); never update or delete a payment row,
+  only append a cancel/refund row that the balance trigger accounts for.
+P3-T07 (api-builder) — EP-DASH-01 first version: fee income, student counts, outstanding and recent
+  activity (BR-DSH-01 to 03, BR-FEE-09). There is no "tests soon": the two test lists that replaced it
+  (D-107) are P6-T16, B08.
+P3-T18 (database-builder) — check: docs/03 already has payments.collected_by_staff_id with its guard,
+  cash_handovers and cash_handover_items with their triggers, the extra_classes template kind and the
+  new setting defaults, all written into 0001_init at B01. Confirm by grep and by running the migration;
+  add only what is genuinely missing, in a new numbered migration.
+P3-T19 (api-builder) — EP-PAY-09 to EP-PAY-12 (BR-FEE-15, 17); the collected_by_staff_id filter of EP-PAY-01.
+P3-T20 (api-builder + auth-security-builder for the permission rows) — EP-CLS-03, EP-SET-03, StudentLite
+  with balance_paise and extra_class_fee_paise, payment_qr in EP-SET-01 and EP-FILE-01 (BR-CLS-11,
+  BR-FEE-16, BR-STU-13).
+P3-T23 (api-builder + auth-security-builder for the permission checks) — the five instructor switches in
+  EP-STF-04 (Super Admin only), instructor in EP-AUTH-04, the switch checks in EP-PAY-09 and EP-CLS-03,
+  EP-STU-18, EP-STU-19, enrol_options in EP-SET-01, the instructor's list without past students
+  (BR-STU-17 to 19). StudentLite carries learners_passed_on (docs/05 §3). The answer of EP-STU-18 has
+  `placement` and `unplaced` (D-103); groups do not exist until B07, so in this stage both are always
+  null. Do not leave the two fields out: the shared schema is strict and the apps already read them.
+  APP_NO_REQUIRED on EP-STU-18 (BR-STU-20, D-105) comes with P5-T22 in B07, not here.
+P3-T16 (qa-tester) — apps/api/test/classes/, test/payments/, e2e specs; T-E2E-03 to 05, 15 and 17 at
+  three widths.
+
+RECHECK (docs/17 §6)
+- P3-T09 to T15 (instructor screens, classes tab, payment form, payments list, receipt, dues, dashboard)
+  and P3-T21, T22, T24 (D-073 and D-092 to D-094 screens: Collect, Add extra class, Cash with
+  instructors, the permissions card) against the real API now.
+- SCR-DASH now shows the two test lists (D-107) in place of "tests soon", which the screen of P3-T15 once
+  showed. They come from P6-T16 (B08): here recheck the fee and student cards and the recent activity
+  only, and do not build the lists early.
+- The instructor's Progress dialog reads EP-STU-20 when "Learner's passed" is chosen. That endpoint is
+  B07 (P5-T04). Until then the dialog says that the WhatsApp groups could not be loaded and still saves,
+  and the answer of EP-STU-18 carries no placement. This is expected here: do not build EP-STU-20 or
+  EP-STU-07 in this stage, and do not change the dialog.
+
+CHECKS
+- pnpm --filter api test: T-CLS-01 to 15, T-DSH-02 without its test lists, T-DSH-03, 04 and the fee
+  figures of T-DSH-01, T-FEE-01 to 08,
+  10 to 14, 18 to 28, T-VAL-06, T-ROLE-04 to 06, 10, 13 to 17, T-STU-29, 30, and T-OPS-01 again.
+- Not in this stage: T-FEE-09 (it needs the outbox, B05) and T-FEE-15 to 17 (reminders, B07).
+- Record a real payment, open the receipt, print-preview it (T-E2E-03); cancel it with a reason and see
+  the balance return (T-E2E-04); as an instructor collect a student's own fee and add an extra class,
+  and confirm no other money field reaches that session (isolation-and-money-reviewer, network tab).
+- Double-submit "Save payment" against the real API: one payment, confirmed by idempotency (P1-T08).
+
+DO NOT
+- Let any code outside the triggers of 03 change paid_paise or completed_classes.
+- Let an instructor's answer carry any money field beyond balance_paise and extra_class_fee_paise, or
+  any note, discount, past-student flag or licence number.
+
+DONE WHEN
+Every check passes and no must fix is open. P3-T02 to T07, T16, T18 to T20, T23 are marked [x]; T09 to
+T15, T21, T22, T24 are marked [x] with today's date; P3-GATE is marked [x]. docs/reports/backend-B04.md
+is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- As the instructor, tap +1 on a real student and watch the ring and the server's count agree after a refresh.
+- Record a payment, print the receipt, then cancel it and see the balance return.
+
+**Needed before this stage:** nothing.
+
+### B05 · WhatsApp core, API half
+
+**You will see:** nothing on a real phone yet. This stage proves the whole outbox, template and gateway-protocol machinery against a fake provider, so B06 only has to swap in the real one.
+
+```text
+STAGE B05 · WhatsApp core, API half
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/06-whatsapp-automation.md.
+
+GOAL
+Every message a student or payment action should queue does queue, with the right template, dedupe key
+and priority, and can be pulled and acknowledged through the gateway protocol by a fake provider. No real
+WhatsApp account is needed for this stage.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 7)
+1. orchestrator           Read docs/14 section 7 (P4-T03 to T09, T13, T14, T18, T19, T21, T22).
+2. whatsapp-automation     P4-T03 senders and limits
+3. whatsapp-automation     P4-T13 templates
+4. whatsapp-automation     P4-T04 enqueue()
+5. whatsapp-automation     P4-T06 limits and the estimate endpoint
+6. auth-security-builder   P4-T07 gateway authentication
+7. whatsapp-automation     P4-T08 pull and acknowledge
+8. gateway-builder         P4-T09 gateway service (fake provider only)
+9. whatsapp-automation     P4-T14 outbox endpoints and scheduler steps 1 and 2
+10. api-builder            P4-T05 messages wired into students and payments
+11. whatsapp-automation, content-writer   P4-T21 the extra_classes message
+12. whatsapp-automation, auth-security-builder   P4-T22 branch staff link their own number
+13. content-writer          P4-T18 Malayalam templates review, pass 1
+14. qa-tester               P4-T19 Phase 4 suites, the part that needs no real provider (closed in B06)
+15. web-builder              Re-check P4-T15 to T17, T23 against the real API and the fake gateway
+16. code-reviewer
+17. orchestrator             Marks, stage report, local commit
+
+READ FIRST
+docs/06 (all of it) · docs/05 §1, §5, §6, §16 · docs/03 §2, §3.9, §5 · docs/02 §8 · docs/04 BR-STU-14,
+BR-FEE-06, BR-IMP-08 · docs/12 §5 S9
+
+BUILD, IN DETAIL
+P4-T03 (whatsapp-automation) — EP-ADM-10 to EP-ADM-17; a link or log-out request sets `desired`, never
+  the real connection state directly. A sender also has adds_per_day (0 to 200, 20 at first) and answers
+  added_today (BR-WA-30, BR-WA-52, D-103); nothing uses them before B07.
+P4-T13 (whatsapp-automation) — EP-WA-02 to EP-WA-04 (docs/06 §5).
+P4-T04 (whatsapp-automation) — enqueue(): results, dedupe keys, priorities, lifetimes, the in-batch
+  token replacement (docs/06 §3, §5.1). Only this function inserts into wa_outbox.
+P4-T06 (whatsapp-automation) — what a sender may send now, estimate(), EP-WA-12 (docs/06 §7).
+P4-T07 (auth-security-builder) — middleware/gateway-auth.ts for /api/gateway/*.
+P4-T08 (whatsapp-automation) — EP-GW-01, EP-GW-02 with leases, results, retries, skips, expiry, counts
+  and automatic pause (docs/06 §3, §4.1, §4.2, §7).
+P4-T09 (gateway-builder) — apps/wa-gateway/: puller, session manager, the provider interface, the fake
+  provider, the journal, logs, configuration, and the test-only CRASH_AFTER_SEND switch. Build and test
+  only against the fake provider in this stage; Baileys itself is B06. The interface is the one of
+  docs/06 §4.4, addToGroup included, and the fake provider answers it; the puller does not handle an
+  `add_member` job before B07 (P5-T19).
+P4-T14 (whatsapp-automation) — EP-WA-01, EP-WA-06 to EP-WA-09, and the scheduler's first two steps
+  (the scheduled() hook in index.ts is api-builder's; the step logic is whatsapp-automation's).
+P4-T05 (api-builder) — welcome, payment received, payment cancelled, refund, the "Do not message"
+  switch, the import's welcome tick, EP-STU-15 (BR-WA-40 to 43, BR-STU-14, BR-FEE-06, BR-IMP-08).
+P4-T21 (whatsapp-automation + content-writer) — the extra_classes message (BR-WA-62), seeded body already
+  in template-defaults.ts from the frontend track; queue it from EP-CLS-03; have the owner read the
+  Malayalam text once it reaches a real template preview.
+P4-T22 (whatsapp-automation + auth-security-builder) — EP-WA-13, EP-WA-14 (BR-WA-07): creates a sender
+  for a branch with none, refuses while already connected.
+P4-T18 (content-writer) — a wording review pass of every template against docs/06 §5, §6; any change
+  goes through doc-change into 06 §6 and template-defaults.ts together.
+P4-T19 (qa-tester) — apps/api/test/wa/, e2e/whatsapp.spec.ts. docs/14 makes this task wait for P4-T11
+  and P4-T12, which are B06: write and run everything that needs no real provider now, and leave the
+  mark open. B06 adds T-GW-06 and closes it.
+
+RECHECK (docs/17 §6)
+- P4-T15 (admin WhatsApp screen), P4-T16 (templates screen), P4-T17 (message log), P4-T23 (branch staff
+  "Connect WhatsApp"): against the real API and the fake-provider gateway running locally.
+
+CHECKS
+- pnpm --filter api test: T-WA-01 to 16, 19 to 23, 29 to 32, steps 1 and 2 of T-WA-28, T-WA-LIM-01 to 09,
+  11, T-GW-01, 02, 11, T-ISO-07, T-ROLE-08, 12, T-FEE-09, T-STU-16, the messages part of T-STU-19,
+  T-IMP-07.
+- pnpm --filter wa-gateway test (Vitest, Node, fake-provider.ts, fake timers): T-GW-03 to 05, 07, 08, 10,
+  12, T-WA-LIM-10, T-WA-27.
+- T-WA-16 now counts twelve kinds (the two test-reminder kinds were added by P2-T21 in B03); the two
+  test-reminder messages themselves are queued in B07 (P5-T23), not here. T-WA-07 (docs/13 lists
+  fourteen messages) is run here for the messages built so far and passes in full in B07.
+- Not in this stage: T-WA-24 to 26 and T-GW-09 (groups, B07), and T-WA-28 in full (B07). T-WA-17, 18 are
+  unit tests of the shared renderer and pass already; T-WA-LIM-12 is checked on the screen (P4-T15).
+- pnpm e2e with the fake-provider gateway running: T-E2E-11 at three widths; T-E2E-02 and T-E2E-14 now
+  in full.
+- Run the gateway against a local wrangler dev with the fake provider; trigger a welcome message and
+  watch it move through queued → pulled → sent in the outbox.
+
+DO NOT
+- Install Baileys or attempt a real WhatsApp connection in this stage — that needs the owner's VPS and
+  SIM, and is B06.
+- Let any code path other than enqueue() write to wa_outbox.
+
+DONE WHEN
+Every check passes and no must fix is open. P4-T03 to T09, T13, T14, T18, T21, T22 are marked [x]; T15 to
+T17, T23 are marked [x] with today's date; P4-T19 stays [ ] until B06. docs/reports/backend-B05.md is
+written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Open the WhatsApp admin screen against staging; link a "number" with the fake provider and watch the outbox move messages through.
+
+**Needed before this stage:** nothing.
+
+### B06 · WhatsApp core, real half; Phase 4 gate
+
+**You will see:** a real WhatsApp number linked on staging, and a real welcome or payment message reaching a real phone.
+
+```text
+STAGE B06 · WhatsApp core, real half; Phase 4 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/06-whatsapp-automation.md.
+
+GOAL
+The gateway runs on a real VPS and talks to a real WhatsApp number through Baileys. This closes Phase 4.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+A VPS (1 GB, Ubuntu 24.04); a WhatsApp SIM or SIMs; a spare number and two test phones for the
+real-phone tests (docs/14 §14, docs/15 §1).
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 7)
+1. orchestrator          Confirm the VPS and SIM are in hand before starting.
+2. devops-release        P4-T12 VPS set-up
+3. gateway-builder        P4-T11 Baileys provider
+4. qa-tester              P4-T19 closed: T-GW-06, and the Phase 4 suites of B05 run again in full
+5. qa-tester with the owner   P4-T20 real-phone tests on staging
+6. devops-release         P4-T10 WhatsApp linking runbook (written from what T20 found)
+7. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P4-GATE
+8. orchestrator           Marks, stage report, local commit
+
+READ FIRST
+docs/15 §7 · docs/06 §2, §4.3, §4.4, §7, §11, §12 · docs/12 §5 S10 · docs/00 §7 (V-8)
+
+BUILD, IN DETAIL
+P4-T12 (devops-release) — Node 22, a service user, the systemd unit, firewall rules (no inbound port
+  open except SSH), nightly copy of the session files, an update command (docs/15 §7).
+P4-T11 (gateway-builder) — apps/wa-gateway/src/baileys-provider.ts: link by QR and by code, state, number
+  check, send, disconnect codes, a SQLite session store, proved against real disconnect/reconnect cases.
+P4-T20 (qa-tester, with the owner) — T-WA-DEV-01 to 05 and 09 to 14, 16: link a real number on staging,
+  send a real welcome and payment message to the spare number and the two test phones, record each result
+  with the time.
+P4-T10 (devops-release) — docs/15 §11 (linking, pausing, relinking, what each alert means), written from
+  what P4-T20 actually found, not from the Baileys documentation alone. Settles V-8; report to architect.
+
+CHECKS
+- T-GW-06 with simulated disconnects; T-WA-DEV-01, 02 on staging.
+- pnpm --filter api test and pnpm --filter wa-gateway test: every Phase 4 case of B05 still passes.
+- The firewall check of T-OPS-09 shows no inbound port open except SSH.
+- Every case of P4-T20 passes with the time recorded in docs/reports/phase-4-qa-tester.md.
+
+DO NOT
+- Send a real WhatsApp message to anyone other than the owner's spare number and the two test phones
+  named for this purpose.
+- Send more than 30 real messages a day from a newly linked number. The table's default is 150 a day:
+  set the daily limit to 30 when the number is linked (docs/15 §12, item 6) and raise it only on the
+  owner's instruction.
+
+DONE WHEN
+Every check passes and no must fix is open. P4-T10 to T12, T19, T20 are marked [x] with today's date;
+P4-GATE is marked [x]. docs/reports/backend-B06.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Watch a real WhatsApp message arrive on the spare number after a test payment.
+
+**Needed before this stage:** VPS, WhatsApp SIM, spare number, two test phones.
+
+### B07 · Groups, Road Safety Class, reminders; Phase 5 gate
+
+**You will see:** a batch period creates two real WhatsApp groups; marking the learner's test passed shows the group first, places the student and adds them to that WhatsApp group from the school's number (the link goes when WhatsApp does not allow the add, and office staff are told when the day's limit is used up); Road Safety reminders and balance reminders go out by rule and by hand.
+
+```text
+STAGE B07 · Groups, Road Safety Class, reminders; Phase 5 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/04-business-rules.md.
+
+GOAL
+Batch periods create WhatsApp groups that fill themselves by gender (D-100). A student who is marked as
+having passed the learner's test is added to the group by the sender's number, with the group shown to
+the person who marks it; the link is what happens when WhatsApp does not allow the add or direct adding
+is switched off (D-103). A batch period has no longest length (D-102). The Road Safety Class reminds and
+records attendance; balance reminders go out automatically and by hand. This closes Phase 5.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+A staff phone number per branch to be the first member of new groups; the usual place and time of the
+Road Safety Class; the reminder days before a test; the time of day for the test reminders (18:00 unless
+the owner says another); a Malayalam speaker to read the two test-reminder templates (docs/14 §14). For the test of direct adding (V-22,
+V-23): the spare number of B06 and the two test phones, one of them with WhatsApp's "Who can add me to
+groups" set to "My contacts" and without the spare number saved on it.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 8)
+1. orchestrator                      Read docs/14 section 8 (P5-T02 to T09, T15 to T17, T19, T21 to T23).
+2. api-builder                        P5-T03 batch periods and members
+3. whatsapp-automation, gateway-builder   P5-T02 WhatsApp group creation job
+4. api-builder                        P5-T04 learner's test passed and placement
+5. api-builder                        P5-T05 Road Safety Class
+6. whatsapp-automation                P5-T06 Road Safety reminders and notices
+7. whatsapp-automation                P5-T07 automatic balance reminders
+8. api-builder                        P5-T08 manual and bulk balance reminders
+9. whatsapp-automation                P5-T09 announcements
+10. api-builder, gateway-builder      P5-T17 groups that fill themselves (D-100, D-103)
+11. whatsapp-automation, api-builder, gateway-builder   P5-T19 adding students directly (D-103)
+12. api-builder                       P5-T22 compulsory fields and the learner's test date (D-105, D-106)
+13. whatsapp-automation, api-builder, content-writer   P5-T23 test reminders (D-107)
+14. qa-tester                         P5-T15 Phase 5 suites
+15. qa-tester with the owner          P5-T16 real-phone tests on staging, T-WA-DEV-17 on the spare number
+16. web-builder                        Re-check P5-T10 to T14, T18, T20 against the real API
+17. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P5-GATE
+18. qa-tester with the owner          P5-T21 is started (T-WA-DEV-18, seven days); it is not closed here
+19. orchestrator                       Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-100, D-102, D-103, D-105 to D-107 · docs/04 §4, §5, BR-STU-02, 07, 09, 11, 12, 17, 19, 20, 21,
+BR-GRP-01 to 13, BR-SAF-06 to 09 · docs/06 §3.1, §4.2 to §4.4, §5, §6, §7 (BR-WA-30), §9, §10, BR-WA-20,
+44 to 54, 60, 63 · docs/05 §2, §3, §7, §8 (EP-STU-02, 04, 07, 08, 18, 19, 20, 21), §10 to §12, §16 ·
+docs/03 §2, §3.1, §3.6, §3.7, §3.9 · docs/12 §5 (S13, S19) · docs/00 §7 (V-1, V-7, V-21,
+V-22, V-23) · docs/13 §7
+
+BUILD, IN DETAIL
+P5-T03 (api-builder) — EP-GRP-01 to 06 (BR-GRP-01, 05, 07 to 10). A period needs only an end date on or
+  after its start date and no overlap: there is no longest length (D-102).
+P5-T02 (whatsapp-automation for the API job, gateway-builder for createGroup) — the job on batch creation
+  and on EP-GRP-07, the first member, the answer that makes a group ready or failed, the pasted-link
+  path, the invite code and group metadata cache in the gateway. Settles V-1 and V-7.
+P5-T04 (api-builder) — EP-STU-07 with the group chosen for each gender (male_group_id, female_group_id;
+  a group of the other gender, an archived one or a missing one is VALIDATION) and the `step` of each
+  placed student; EP-STU-20, which shows the group before a pass is saved and gives an instructor the
+  suggested group only (BR-GRP-12); the `placement` and `unplaced` of EP-STU-18, null until now;
+  EP-GRP-08 for chosen members; EP-WA-11. A placed member is brought into the group by the one rule
+  BR-GRP-04: write it once and call it from every place that puts a member into a usable group.
+P5-T05 (api-builder) — EP-SAF-01 to 10.
+P5-T06 (whatsapp-automation) — scheduler step 4, the change stamp, changed/cancelled messages (BR-WA-47, 48).
+P5-T07 (whatsapp-automation) — scheduler step 3, automatic balance reminders (BR-WA-44, BR-FEE-10, 13).
+P5-T08 (api-builder) — EP-PAY-07, EP-PAY-08 with the dry run and estimate (BR-FEE-11 to 13).
+P5-T09 (whatsapp-automation) — EP-WA-10, including the post to a group chat (BR-WA-49).
+P5-T17 (api-builder for the endpoints, gateway-builder for V-21) — the source chosen per group; BR-GRP-04
+  for a member who is placed, added or moved and for a group that becomes usable, here the steps that
+  wait, that leave the member to staff, and that queue the link while adds_per_day is 0; wa_added_at,
+  waiting_count (not added, no add queued, no link sent), added_count, direct_add, brought_in of
+  EP-GRP-04, EP-GRP-08 for chosen members, EP-GRP-09, the GROUP_TO_ADD alert (BR-GRP-01 to 06, 08, 11).
+P5-T19 (whatsapp-automation for the job and its acks, api-builder for EP-GRP-10, gateway-builder for the
+  gateway) — adding students directly (D-103, BR-WA-52, BR-WA-54, BR-GRP-13):
+  - the step of BR-GRP-04 that queues an `add_member` job and sets add_queued_at, and no link then;
+  - adds_per_day with the count wa_send_counts.adds, raised when a job is queued. At the limit nothing
+    is queued, the step is `limit_reached`, and the member is counted by GROUP_TO_ADD. The count is in
+    the central database, outside the branch's batch: read it, queue in the branch batch, then raise it;
+  - the acks of EP-GW-02 for the job: added or already_member → wa_added_at; ADD_REFUSED or
+    NOT_GROUP_ADMIN → add_error and the invite queued (BR-WA-46); NOT_ON_WHATSAPP → BR-WA-19; the
+    retryable codes by BR-WA-15; add_queued_at cleared whenever the row ends;
+  - EP-GRP-10 ("Add on WhatsApp"), with its skip reasons and its three refusals;
+  - a job still waiting for a member who is moved or removed is cancelled (BR-GRP-05);
+  - in the gateway, addToGroup in baileys-provider.ts as docs/06 §4.3 says: one student for each job, the
+    number checked first, the group found from its JID or from the pasted link, the sender checked to
+    be an admin in the cached group data, and only then the add. Never retry an add WhatsApp refused.
+  The columns of D-103 (wa_senders.adds_per_day, wa_send_counts.adds, group_members.add_queued_at and
+  add_error, the job `add_member`) are in docs/03 and so in 0001_init since B01. Confirm by grep and by
+  running the migration; add only what is genuinely missing, in a new numbered migration.
+  Settles V-23, and for V-22 whether a refused add is told apart, with T-WA-DEV-17 on the spare number
+  only. Report the result to `architect`, who writes it into docs/00 §7.
+P5-T21 (qa-tester with the owner) — T-WA-DEV-18: when T-WA-DEV-17 has passed, the spare number keeps
+  adds_per_day = 20 with real adds for seven days. Write the day it started into the stage report and
+  into docs/reports/phase-5-qa-tester.md. This task does not hold back P5-GATE, this stage or B08: it is
+  closed in whichever stage is open when the seven days end (backend-prompt.md section 8).
+IF DIRECT ADDING DOES NOT WORK on the spare number (WhatsApp does not allow the add at all, a refused
+  add cannot be told apart, or the number is logged out, restricted or banned): take the fallback of
+  V-22 as docs/13 §7 says. Set adds_per_day to 0 on every sender, have `architect` write the result
+  into docs/00 §7, tell the owner, record the cases as "not passed, fallback taken", and go on. The
+  link is then the path, and P5-T16, P5-T19 and P5-T21 are closed with that result. Do not try again
+  on another number without the owner.
+P5-T22 (api-builder) — the API rules of D-105 and D-106, in apps/api/src/modules/students/. EP-STU-02,
+  04 and 08 were built in B03; they are changed here:
+  - dob is required in EP-STU-02 and EP-STU-19 and is never removed by EP-STU-04 (BR-STU-02, 07);
+  - the application number rule BR-STU-20: skip reason no_app_no in EP-STU-07 and EP-STU-08, error
+    APP_NO_REQUIRED in EP-STU-04 and EP-STU-18;
+  - EP-STU-21 (the learner's test date) with its stage moves and its audit row (BR-STU-21, D-106);
+  - learners_test_date in Student, StudentRow and StudentLite now carries the real value (null before);
+  - T-STU-31 to 35 · T-DSH-15 · T-ISO-01 and T-ROLE-01 for EP-STU-21 (the row in permissions.ts is
+    there from F22; the generated matrices must pass with it).
+P5-T23 (whatsapp-automation for the scheduler, api-builder for the setting, content-writer for wording) —
+  test reminders (D-107, BR-WA-63): scheduler step 5, after the Road Safety Class reminders, with the
+  dedupe keys ltest: and dtest: and the expiry at 09:00 IST on the test date; the setting test_reminder
+  in EP-SET-01 and EP-SET-02, saved by the Super Admin only; the two new kinds in EP-WA-02 to EP-WA-04.
+  The owner, or a Malayalam speaker the owner names, reads the two Malayalam texts in a real template
+  preview; any change goes through doc-change into 06 §6 and template-defaults.ts together. T-WA-07,
+  T-WA-16 and T-WA-28 pass with their new counts (fourteen messages, twelve kinds, five steps).
+P5-T15 (qa-tester) — apps/api/test/groups/, test/safety/, test/reminders/, the matching e2e specs.
+
+RECHECK (docs/17 §6)
+- The parts of P2-T20 that need EP-STU-21 and the test reminders ("Set learner's test date", the skipped
+  line and APP_NO_REQUIRED texts, the two new kinds on SCR-WA-TEMPLATES, the "Test reminders" card on
+  SCR-WA-SETTINGS) against the real API now; P2-T20 is closed in B08 with its dashboard part.
+- P5-T10 to T14 (groups screens, learner's-test action, Road Safety screens, reminders on dues, the
+  announcement composer), P5-T18 (the by-hand group screen from stage F20) and P5-T20 (stage F21, the
+  web app: the group shown in the two "passed" dialogs, the step in the result, "Add on WhatsApp",
+  "Adding" and the reason on the group page, "Direct adds a day") against the real API. The mock settles
+  an add 5 seconds after it is queued; the real gateway takes its gap times, so check that the screens
+  read again until the member is in the group. The Android screens of stage F21 are P7-T17 and are
+  checked on the phones in B09.
+
+CHECKS
+- pnpm --filter api test: T-GRP-01 to 31, T-SAF-01 to 13, T-FEE-15 to 17, T-STU-11, 12, T-STU-31 to 35,
+  T-WA-24 to 26, T-WA-33 to 35, T-WA-07, 16 and 28 with the new counts, T-DSH-12, T-DSH-15, T-ISO-09,
+  and T-ISO-01 and T-ROLE-01 for EP-STU-21. T-GRP-01 to 22 run with adds_per_day = 0 and T-GRP-23 onwards with 20 (docs/13 §5.4).
+- pnpm --filter wa-gateway test: T-GW-09 (the create_group job) and T-WA-27 (the only call that adds
+  participants is inside addToGroup, takes one phone, and is reached only from an add_member job).
+- T-WA-28 passes in full (all scheduler steps together).
+- pnpm e2e: T-E2E-07, 08, 18, 19, 20 at three widths (T-E2E-21, the dashboard and the templates, is B08).
+- qa-tester with the owner: T-WA-DEV-06, 07, 08, 15 on staging, with the time recorded; T-WA-DEV-17 on
+  the spare number; T-WA-DEV-18 started, with its first day written down.
+
+DO NOT
+- Create a WhatsApp group with any member other than the branch's own staff/first-member phone and the
+  students actually being placed.
+- Add anyone to a WhatsApp group who is not a member of that group in the software, add from a list in
+  one request, or queue an add above adds_per_day.
+- Try direct adding on a number of the school before T-WA-DEV-18 (the seven days, P5-T21) has passed on
+  the spare number. Until then every sender of the school keeps adds_per_day = 0 on staging and in
+  production, so the link is the path. If the spare number is logged out, restricted or banned, take the
+  fallback above; do not raise a limit or try again.
+- Mark V-22 or V-23 as settled from the fake provider. Only the real number settles them.
+
+DONE WHEN
+Every check passes and no must fix is open. P5-T02 to T09, T15 to T17, T19, T22, T23 are marked [x]; T10
+to T14, T18, T20 are marked [x] with today's date; P5-GATE (P5-T01 to T20, T22, T23) is marked [x]. docs/reports/backend-B07.md is written
+and the work is committed locally. P5-T21 stays [ ], with the day T-WA-DEV-18 started written in the
+stage report under "Not verified": it needs seven days and does not keep this stage from `done`. If the
+fallback of V-22 was taken, P5-T21 is marked [x] with that result instead.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Create a batch period on staging and watch the two WhatsApp groups appear for real.
+- Mark a student's learner's test passed: the dialog shows the group, and a minute later the test phone is in that WhatsApp group without tapping anything.
+- Mark the student whose phone lets only its contacts add it: the phone is not added, receives the link, and the group page shows "WhatsApp did not allow adding."
+- Set "Direct adds a day" to 1, mark two students passed, and see the second one under "To add" with the alert in the bell.
+- Set a learner's test date for tomorrow on a test student, open "Test reminders" in WhatsApp settings, and see the reminder queue at the set time (18:00 unless you changed it); read the two Malayalam templates yourself.
+
+**Needed before this stage:** a first-member phone per branch, the safety class's place and time, reminder days, the test-reminder time (default 18:00), a Malayalam speaker for the two test-reminder templates, and for the test of direct adding the spare number and two test phones (one set to "My contacts" for group adds).
+
+### B08 · Money, staff, dashboards, reports; Phase 6 gate
+
+**You will see:** expenses, petrol and salary recorded once and counted once; the owner's overview across both branches; exportable, printable reports.
+
+```text
+STAGE B08 · Money, staff, dashboards, reports; Phase 6 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/04-business-rules.md.
+
+GOAL
+Every remaining money and reporting endpoint exists and is counted once. This closes Phase 6.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+The staff list with monthly salaries; the expense categories actually used; the vehicles of each branch
+(number, name, petrol or diesel); the kinds of paperwork with the fee of each; the Gmail address of each
+Vehicle In-charge (docs/14 §14). Until the owner gives them, the vehicles and kinds are the sample values of
+docs/13 §2: say so in the report.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 9)
+1. orchestrator      Read docs/14 section 9 (P6-T02 to T08, T15, T16, T18 to T21, T24). P6-T17 is done
+                     (stage F23: contracts, mock, permission rows); P6-T22, T23, T25, T26 are [m].
+2. api-builder        P6-T02 transactions and categories
+3. api-builder        P6-T03 salary
+4. api-builder        P6-T04 dashboard in full and alerts
+5. api-builder        P6-T16 the test lists of the dashboard (D-107)
+6. api-builder        P6-T05 Super Admin overview
+7. api-builder        P6-T06 reports (the eleven first kinds)
+8. database-builder   P6-T07 nightly check and clean-up
+9. api-builder        P6-T08 branch audit endpoint
+10. database-builder  P6-T18 vehicle log and paperwork tables, categories, settings, seed (D-108, D-110)
+11. api-builder       P6-T19 the settings vehicles and paperwork_kinds
+12. api-builder, auth-security-builder   P6-T20 vehicle log API, LINKED_ENTRY
+13. api-builder       P6-T21 paperwork jobs API
+14. api-builder       P6-T24 the four new report kinds (D-111)
+15. qa-tester         P6-T15 Phase 6 suites
+16. web-builder       Re-check P6-T09 to T13, P6-T22, P6-T23, P6-T25, P6-T26 and close P2-T20 against the real API
+17. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P6-GATE
+18. orchestrator      Marks, stage report, local commit
+
+READ FIRST
+docs/04 §6, §7, §9, §11, §12, BR-DSH-01 to 06, 08, BR-FEE-09, BR-TXN-06 · docs/05 §1, §3, §5, §7, §13 to §15,
+§17 · docs/03 §3.1, §3.8, §3.11, §3.12, §4, §6, §7 · docs/06 BR-WA-61 · docs/02 §4.3, §8 · docs/12 §2, §3,
+§6 · docs/13 §2, §15 · docs/16 D-107 to D-112
+
+BUILD, IN DETAIL
+P6-T02 (api-builder) — EP-TXN-01 to 08 (docs/04 §6, docs/03 §3.8).
+P6-T03 (api-builder) — EP-STF-05 to 08 (docs/04 §7).
+P6-T04 (api-builder) — every figure of EP-DASH-01 in full, the trend, the expense breakdown, EP-DASH-03
+  (docs/04 §9).
+P6-T05 (api-builder) — EP-ADM-07, the one place allowed to read more than one branch (docs/02 §4.3):
+  read-only, Super Admin only, no cross-branch write.
+P6-T06 (api-builder) — EP-REP-01 with its eleven kinds (docs/05 §15). The four kinds of D-111 are P6-T24.
+P6-T07 (database-builder) — the two cache queries, the mismatch row, deletion of old keys, counts,
+  sessions and hand-offs, called from the scheduler's daily step (docs/03 §6, BR-WA-61).
+P6-T08 (api-builder) — EP-AUD-01 (docs/05 §17, docs/12 §6).
+P6-T16 (api-builder) — EP-DASH-01 gains tests: { learners, driving } in place of tests_soon: every active
+  student with a test from today to today + 7, by date and then by name, with no longest length (BR-DSH-02,
+  08). T-DSH-14 and the test lists of T-DSH-02.
+P6-T18 (database-builder) — vehicle_logs and paperwork_jobs with their indexes and triggers;
+  transactions.vehicle_log_id and job_id with their CHECKs, indexes and the two guards; the system_key
+  values vehicle (on Vehicle maintenance) and paperwork (the new income category Paperwork); the settings
+  vehicles and paperwork_kinds; the typed schema; the vehicles, entries L01 to L08 and jobs J01 to J06 of
+  the test seed. B02 has run, so a database exists on staging: this is a new numbered migration, never an
+  edit of the first files (section 5, rule 3). Update T-OPS-01 in this task: 11 settings keys and 12
+  categories. The SQL parts of T-VEH-04, T-VEH-06, T-TXN-09 and T-JOB-04; the migrations apply to an empty
+  and to a seeded database.
+P6-T19 (api-builder) — vehicles and paperwork_kinds in EP-SET-01 (Super Admin and Branch Staff only) and
+  EP-SET-02, with the rules for a number or a code that is in use (BR-VEH-01, BR-JOB-01). T-VEH-01, T-JOB-01.
+P6-T20 (api-builder, auth-security-builder for the role rows and the own-entries reach) — EP-VEH-01 to
+  EP-VEH-04: the entry, its money rows and its audit row in one batch; the cancellation of an entry with its
+  rows; link in Transaction; LINKED_ENTRY in EP-TXN-03 and EP-TXN-04; CATEGORY_NOT_ALLOWED for the Paperwork
+  category. A Vehicle In-charge sees only their own entries and nothing else (docs/05 §1, D-109). T-VEH-02
+  to 08, T-TXN-09, 10, T-ROLE-18, 19, 21, T-ISO-11, T-ISO-01 and T-ROLE-01 for the four endpoints.
+P6-T21 (api-builder) — EP-JOB-01 to EP-JOB-06: the status moves, the payments as linked income rows, paid
+  and balance added up when read, the audit rows. T-JOB-02 to 08, T-ISO-01 and T-ROLE-01 for the six endpoints.
+P6-T24 (api-builder) — EP-REP-01 gains other-income, vehicle-log, driver-expense and paperwork, each built
+  from the same rows as the Money list, EP-VEH-02 and EP-JOB-01, so that its totals are the same figures;
+  no new endpoint and no new parameter; the whole year in one answer. T-REP-01 to 07 (T-REP-06: the 15
+  kinds; T-REP-07: one branch only).
+P6-T15 (qa-tester) — apps/api/test/money/, test/dashboard/, test/vehicle-log/, test/jobs/, test/reports/,
+  the matching e2e specs.
+
+RECHECK (docs/17 §6)
+- P6-T09 to T13 (money screens, staff screens, full dashboard, Super Admin screens, reports screen)
+  against the real API.
+- P2-T20 (stage F22, the web screens for D-105 to D-107; rechecked in part in B03 and B07): now that the
+  test lists exist, run T-E2E-21 as staff, instructor and owner, repeat its acceptance and close P2-T20 [x].
+- P6-T22 and P6-T23 (stage F23, [m]: the fourth role in the shell, SCR-VEHICLE-LOG, the Vehicle log tab
+  and linked-row badges on SCR-MONEY, the Vehicles and Paperwork kinds cards on SCR-SETTINGS, SCR-JOBS,
+  SCR-JOB-FORM): sign in as vehicle.a@test, staff.a@test, instructor.a@test and owner@test against the
+  real API; T-E2E-22, 23, 24; each role sees only its own navigation items.
+- P6-T25 and P6-T26 (stage F24, [m]): P6-T25 is the shared kinds and mock builders. Compare the mock's four
+  report answers with the real EP-REP-01 for the same figures and fix any real difference (schema changes
+  only through doc-change). P6-T26 is the Excel download: T-XLS-01 to 09 and T-E2E-25 against the real API,
+  and T-OPS-10 (the write-excel-file chunk is lazy). These are rechecks, not rebuilds.
+
+CHECKS
+- pnpm --filter api test: T-TXN-01 to 10, T-SAL-01 to 08, T-DSH-01 to 09, 11, 14, T-ISO-08, T-ISO-11,
+  T-VEH-01 to 08, T-JOB-01 to 08, T-REP-01 to 07, T-ROLE-18, 19, 21, T-ISO-01 and T-ROLE-01 over every
+  route that now exists (four roles), and T-OPS-01 with 11 settings keys, 12 categories and 12 templates.
+- pnpm e2e: T-E2E-09, 10, 13 at three widths; T-E2E-21, 22, 23, 24 and 25; T-FILE-03 in the bill field of
+  the expense form.
+- The Excel checks: T-XLS-01 to 09 in apps/web and T-E2E-25; T-OPS-10.
+- Export a report as CSV and as .xlsx and open both; print-preview a report.
+- The nightly reconcile job, run once by hand against local data, produces no mismatch row on correct data.
+
+DO NOT
+- Let EP-ADM-07 write anything. It reads and adds numbers in memory only.
+- Edit or cancel a transactions row that carries a vehicle log entry or a paperwork job through
+  EP-TXN-03 or EP-TXN-04 (LINKED_ENTRY), or update or delete a vehicle_logs row except its one void update.
+- Write a role check as "not an instructor". Name the roles (section 5, rule 4).
+
+DONE WHEN
+Every check passes and no must fix is open. P6-T02 to T08, T15, T16, T18 to T21, T24 are marked [x]; T09 to
+T13, T22, T23, T25, T26 and P2-T20 are marked [x] with today's date; P6-GATE (P6-T01 to T26) is marked [x].
+docs/reports/backend-B08.md is written and the work is
+committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Record a real expense with a bill photo; see it in the dashboard's breakdown.
+- Export a report and open the CSV; press "Download Excel" on a Money tab and open the .xlsx.
+- As the Vehicle In-charge, save one vehicle log entry; as staff see its petrol and expense rows in Money, marked as linked, and cancel the entry.
+- As staff, add a paperwork job with a payment and see the payment in Money.
+- As staff, open the dashboard and see the two test lists.
+
+**Needed before this stage:** staff salaries, expense categories, the vehicles of each branch (number, name, petrol or diesel), the kinds of paperwork with their fees, the Gmail of each Vehicle In-charge.
+
+### B09 · Android app against the real API; Phase 7 gate
+
+**You will see:** the Android app, already built on the mock, now runs against staging and passes every step of the device script on two real phones.
+
+```text
+STAGE B09 · Android app against the real API; Phase 7 gate
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/10-mobile-app.md.
+
+GOAL
+Staff and instructors do their daily work from the Android app against the real API. This closes Phase 7.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+One small and one large Android phone for the tests (docs/14 §14).
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 10)
+1. orchestrator                         Read docs/14 section 10.
+2. mobile-builder                        Point the development build at staging; re-run each screen's
+                                          device-script step (P7-T01 to T13 are marked [ ] in docs/14
+                                          because their acceptance line is the device script itself —
+                                          running it now is what turns each one [x], not a rebuild)
+3. devops-release                        P7-T14 Android build and update channel
+4. qa-tester, responsive-checker         P7-T15 device tests on both phones, steps 1 to 18
+5. mobile-builder, qa-tester             P7-T16 device script steps 19 to 25; P7-T17 steps 26 to 28;
+                                          P7-T18 steps 29 and 30; P7-T19 steps 31 to 33
+6. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P7-GATE
+7. orchestrator                          Marks, stage report, local commit
+
+READ FIRST
+docs/10 (all of it) · docs/13 §9 · docs/15 §8
+
+BUILD, IN DETAIL
+- P7-T01 to T13: no new screens are built here (they exist from the frontend track). Point the Expo
+  development build's API base at staging, sign in for real, and run the device script step named in
+  each task's "Acceptance" column in docs/14 on both phones. Fix any real difference found (a genuine
+  bug, not a style choice) under the owning screen's own rules. Mark a task [x] only once its own device
+  script step passes against staging on both phones — not on the strength of the mock build.
+P7-T14 (devops-release) — build profiles and the APK; confirm it installs on both test phones; publish
+  one update afterwards and confirm the installed app receives it (docs/15 §8).
+P7-T15 (qa-tester, responsive-checker) — steps 1 to 18 of the device script (docs/13 §9) on both phones.
+P7-T16, P7-T17 (mobile-builder, with qa-tester) — the Android screens of stages F20 and F21 exist and
+  are marked [m]. Run steps 19 to 25 (P7-T16) and 26 to 28 (P7-T17) on both phones against staging.
+  Steps 27 and 28 show direct adding only where the number's adds_per_day is above 0, which on staging
+  is the spare number; with 0 they show the link path. Write down which of the two was seen.
+P7-T18, P7-T19 (mobile-builder, with qa-tester) — the Android screens of stages F22 and F23 exist and are
+  marked [m]. Run step 29 (dates of birth, the learner's test date, the no_app_no text, the APP_NO_REQUIRED
+  banner) and step 30 (the two test lists on MOB-HOME and MOB-MY-STUDENTS) for P7-T18, and steps 31 (the
+  Vehicle In-charge signs in and sees the vehicle log and More), 32 (MOB-MONEY with the "Vehicle log" view
+  and the linked-row badges) and 33 (MOB-JOBS and MOB-JOB) for P7-T19, on both phones against staging.
+  Sign in as the Vehicle In-charge with a real Gmail given by the owner; the screens read the real
+  EP-VEH-01 to 04 and EP-JOB-01 to 06 of B08.
+
+CHECKS
+- The APK installs and signs in on both phones.
+- T-UI-18: all 33 steps of the device script pass on both phones, screenshotted into
+  docs/reports/screens/.
+
+DO NOT
+- Treat a mock-mode pass as sufficient evidence for any P7 task. The acceptance line for every one of
+  them is the device script against the real API.
+
+DONE WHEN
+Every check passes and no must fix is open. P7-T01 to T19 are marked [x] with today's date; P7-GATE
+(P7-T01 to P7-T19) is marked [x]. docs/reports/backend-B09.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Hand both test phones to someone and watch them do a real day's work: sign in, tap classes, take a payment, record an expense.
+
+**Needed before this stage:** one small and one large Android phone.
+
+### B10 · Windows app, polish, go-live
+
+**You will see:** the `.exe` installed on an office PC, backups proved, the school's real students imported, and the system live.
+
+```text
+STAGE B10 · Windows app, polish, go-live
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/15-setup-deploy-operations.md.
+
+GOAL
+The full Windows shell exists and is installed; every screen passes the full check on the real API;
+backups and restore are proved; the owner's existing students are imported; the system goes live. This
+closes Phase 8 and the project.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+A Windows office PC for the installer test; the existing student sheets with fee paid and classes done;
+the Google email of every staff member and instructor; a go-live date; time to read every Malayalam
+message (docs/14 §14).
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 11)
+1. orchestrator                           Read docs/14 section 11 (all of it) and docs/15 §12.
+2. desktop-packager                        P8-T01 full Windows shell and installer
+3. responsive-checker, web-builder, design-system-builder, api-builder   Re-check/fix P8-T02 to T04
+4. devops-release                          P8-T05 backups and restore drill
+5. devops-release                          P8-T06 usage and free-limit check (V-9)
+6. devops-release with the owner           P8-T07 production deploy
+7. content-writer with the owner           P8-T08 final Malayalam and wording review
+8. qa-tester with the owner                P8-T09 staging trial, 30 steps
+9. data-migration                          P8-T10 import dry run on staging
+10. data-migration                         P8-T11 real import into production
+11. devops-release with the owner          P8-T12 production set-up in the app
+12. devops-release with the owner          P8-T13 apps installed and signed in
+13. qa-tester, isolation-and-money-reviewer, code-reviewer, responsive-checker   P8-GATE
+14. orchestrator                           P8-T14 go-live checklist and hand-over
+
+READ FIRST
+docs/11 (all of it) · docs/15 §4, §6, §9 to §12 · docs/13 §8, §11, §12 · docs/02 §10, §11 · docs/12 §4, §9
+
+BUILD, IN DETAIL
+P8-T01 (desktop-packager) — the full shell: loader page, sign-in hand-off (built on the B02 proof),
+  window settings, the allowed calls, icons, the set-up file (docs/11 §2 to §13). Install and sign in on
+  a PC that never had developer tools on it.
+P8-T02 to T04 (responsive-checker, web-builder, design-system-builder, api-builder) — these ran on the
+  mock in the frontend track (docs/14 marks them [m], web half). Repeat the full responsive and
+  accessibility pass, the fixes, and the performance budget against the real, deployed API and real data
+  volumes, not the mock.
+P8-T05 (devops-release) — the weekly export job, retention, a restore into a scratch database, Time
+  Travel (docs/15 §9).
+P8-T06 (devops-release) — one scripted working day on staging read against the Workers free-plan
+  limits; settles V-9, reported to architect (docs/00 §7).
+P8-T07 (devops-release, with the owner for the account-level steps) — production databases migrated and
+  seeded, the production address, secrets, the sign-in rate rule, the first Super Admin (docs/15 §4, §6, §12).
+P8-T08 (content-writer, with the owner reading every message) — the final pass of docs/06 §6 and the
+  interface wording of docs/07 §12; save only what the owner actually agreed to.
+P8-T09 (qa-tester, with the owner running it) — the 30-step acceptance script of docs/13 §11 on staging.
+P8-T10 (data-migration) — import the school's own sheets on staging in opening mode; compare branch
+  totals for fees, paid and classes done against the sheet; explain every skipped row.
+P8-T11 (data-migration) — the real import into production, both branches, following the notes of T10.
+P8-T12 (devops-release, with the owner) — each branch's profile, licence classes and fees, class
+  defaults, staff records and logins; the WhatsApp number linked with warm-up limits; one test payment
+  sent and cancelled. "Direct adds a day" follows the result of V-22 in docs/00 §7: 20 when T-WA-DEV-18
+  (P5-T21) passed on the spare number, otherwise 0, so that students get the group link (D-103). If
+  P5-T21 is still open, close it first.
+P8-T13 (devops-release, with the owner) — the .exe on each office PC, the APK on each phone, everyone
+  signed in.
+P8-T14 (orchestrator) — the go-live checklist of docs/15 §12 and docs/13 §12, all 20 items ticked.
+
+CHECKS
+- T-UI-19 for the Windows shell; every line of docs/11 §12.
+- T-OPS-02, 03, 04 (backups); T-OPS-05, 06 on production; T-SEC-03 on the production bundles.
+- T-UI-01 to 17 for every screen and role at 360, 768, 1280 and 1920 px on the deployed app (P8-T02);
+  T-OPS-10 to 14 (P8-T04); T-OPS-08 on staging (P8-T06).
+- Branch totals after import match the owner's sheets exactly, with every skipped row explained.
+- P8-GATE's four checkers find no open must fix before P8-T14 runs (docs/14 note: "P8-GATE runs before
+  P8-T14").
+
+DO NOT
+- Import real student data anywhere but production and the staging dry run, and never without comparing
+  totals against the owner's sheet first.
+- Raise WhatsApp sending limits past the first week's step without the owner's say-so (docs/15 §12,
+  item 11). The same holds for "Direct adds a day": never above 20, and never above 0 while V-22 is
+  not settled.
+
+DONE WHEN
+Every check passes and no must fix is open. P8-T01 to T13 are marked [x] with today's date; P8-GATE is
+marked [x]; P8-T14 is marked [x] — the last tick of the project. docs/reports/backend-B10.md and
+docs/reports/phase-8-summary.md are written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Open the `.exe` on the office PC and sign in.
+- On the go-live day, compare the dashboard's cash figure with the till at closing.
+
+**Needed before this stage:** a Windows PC, the student sheets, everyone's Gmail, a go-live date, time to read the Malayalam messages.
+
+## 7. After the backend
+
+The project is finished when `docs/14-build-plan.md` section 11 shows `P8-T14` ticked. `docs/15-setup-deploy-operations.md` section 11 (runbooks) and section 10 (monitoring) are what the owner uses afterwards. Any further change goes through the `doc-change` skill first, exactly as during the build.
+
+## 8. If something goes wrong
+
+| If this happens | Do this |
+|---|---|
+| A stage needs an account, secret or phone the owner has not given yet | Stop at that exact task, report `blocked` naming the one thing missing, and wait |
+| A migration task (B01, B03, B04) finds the columns or tables already in `0001_init` | Report it as already satisfied, do not write an empty or duplicate migration, and tell `architect` so the task's note in `docs/14` can say so |
+| The gateway or a real WhatsApp send fails during B06 or B07 | Read `docs/15` section 11 (runbooks) before guessing; report the exact symptom to the owner rather than raising limits or retrying blindly |
+| `pnpm typecheck` or `pnpm test` is red at the start of a stage for a reason unrelated to this stage | Report it under "Not verified", fix only what this stage's own tasks touch, and tell the owner the pre-existing failure needs its own task |
+| The staging and production environments start to differ in a way no document explains | Stop, report `blocked`, and ask the owner before touching production |
+| The seven days of T-WA-DEV-18 end while B08, B09 or B10 is open | The orchestrator of that stage asks the owner whether the spare number was logged out, restricted or banned, has `architect` write the result into `docs/00` section 7 (V-22), marks `P5-T21`, and goes on with its own stage. A number of the school gets "Direct adds a day" above 0 only after that, and only on the owner's word |
+| WhatsApp does not allow direct adding on the spare number, or logs it out, restricts or bans it | Take the fallback of V-22 (`docs/13` section 7): "Direct adds a day" is 0 on every number, students get the group link, and the stage goes on. Tell the owner; do not try another number |
