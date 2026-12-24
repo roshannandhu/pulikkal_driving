@@ -880,6 +880,7 @@ export function StudentProfilePage() {
             <Button
               variant="secondary"
               icon={<Pencil className="h-4 w-4" />}
+              className="hidden md:inline-flex"
               disabled={isArchived || isOffline}
               onClick={() => setEditOpen(true)}
             >
@@ -897,6 +898,14 @@ export function StudentProfilePage() {
                   sideOffset={4}
                   className="z-(--z-dropdown) min-w-[200px] rounded-sm border border-border bg-surface p-1 shadow-sm"
                 >
+                  <DropdownMenu.Item
+                    disabled={isArchived || isOffline}
+                    onSelect={() => setEditOpen(true)}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:hidden"
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                    <span>Edit</span>
+                  </DropdownMenu.Item>
                   <DropdownMenu.Item
                     disabled={isOffline || student.money.paid_paise <= 0}
                     onSelect={() => setRefundOpen(true)}

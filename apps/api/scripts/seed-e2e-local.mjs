@@ -78,4 +78,21 @@ function seedBranchStaffSql(prefix, staffUserId, instructorUserId, vehicleInchar
 executeSql('pulikkal-branch-pulikkal', seedBranchStaffSql('PLK', 2, 3, 7));
 executeSql('pulikkal-branch-branch2', seedBranchStaffSql('PM2', 4, 5, null));
 
+executeSql(
+  'pulikkal-branch-pulikkal',
+  `
+INSERT INTO students (
+  id, uid, code, category, name, whatsapp, gender, dob, licence_class, licence_app_no, stage,
+  enrol_date, learners_passed_on, test_date, instructor_staff_id,
+  total_fee_paise, discount_paise, total_classes, hours_per_class,
+  licence_no, licence_issued_on, created_at, created_by, created_by_name
+) VALUES
+  (1, 'PLK-stu-1', 'PLK-00001', 'learning_licence', 'Rahul Kumar', '9847011201', 'male', '2001-04-12', 'LMV', 'PLK-APP-0001', 'enrolled', '2026-12-01', NULL, NULL, 1, 950000, 0, 25, 4, NULL, NULL, '${SEED_AT}', 1, 'Owner'),
+  (2, 'PLK-stu-2', 'PLK-00002', 'learning_licence', 'Ananya Krishnan', '9847011202', 'female', '2002-01-19', 'LMV', NULL, 'enrolled', '2026-12-02', NULL, NULL, 1, 950000, 0, 25, 4, NULL, NULL, '${SEED_AT}', 1, 'Owner'),
+  (3, 'PLK-stu-3', 'PLK-00003', 'learning_licence', 'Devika S', '9847011208', NULL, NULL, 'LMV', 'PLK-APP-0003', 'enrolled', '2026-12-04', NULL, NULL, NULL, 950000, 0, 25, 4, NULL, NULL, '${SEED_AT}', 1, 'Owner'),
+  (4, 'PLK-stu-4', 'PLK-00004', 'learning_licence', 'Rohan Lal', '9847011214', 'male', '1999-03-15', 'LMV', 'PLK-APP-0014', 'licence_issued', '2026-07-15', '2026-08-02', '2026-09-20', 1, 950000, 0, 25, 4, 'KL1020260001234', '2026-10-05', '${SEED_AT}', 1, 'Owner');
+UPDATE counters SET value = 4 WHERE name = 'student';
+`,
+);
+
 console.log('Local E2E D1 databases migrated and seeded.');

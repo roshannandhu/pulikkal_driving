@@ -11,6 +11,10 @@ import { assertAllRoutesHaveEndpointId, registerRouteMetadata, requireRole } fro
 import { sessionMiddleware } from './middleware/session';
 import { adminRoutes } from './modules/admin/routes';
 import { authRoutes } from './modules/auth/routes';
+import { fileRoutes } from './modules/files/routes';
+import { settingsRoutes } from './modules/settings/routes';
+import { staffRoutes } from './modules/staff/routes';
+import { studentRoutes } from './modules/students/routes';
 
 export const app = new Hono<AppEnv>();
 
@@ -35,6 +39,10 @@ app.get('/api/health', requireRole('EP-AUTH-06'), (c) => {
 
 app.route('/', authRoutes);
 app.route('/', adminRoutes);
+app.route('/', settingsRoutes);
+app.route('/', staffRoutes);
+app.route('/', fileRoutes);
+app.route('/', studentRoutes);
 
 // Local-only test routes (absent in staging/production, T-AUTH-14).
 app.all('/api/test/*', async (c, next) => {

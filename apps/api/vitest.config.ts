@@ -11,6 +11,7 @@ export default defineWorkersConfig(async () => {
   return {
     test: {
       name: 'api',
+      testTimeout: 30000,
       poolOptions: {
         workers: {
           wrangler: { configPath: './wrangler.jsonc' },

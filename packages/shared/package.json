@@ -8,6 +8,7 @@
     "./money": "./src/money.ts",
     "./phone": "./src/phone.ts",
     "./dates": "./src/dates.ts",
+    "./student-rules": "./src/student-rules.ts",
     "./csv": "./src/csv.ts",
     "./tokens": "./src/tokens.ts",
     "./permissions": "./src/permissions.ts",

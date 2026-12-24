@@ -158,8 +158,8 @@ export function ListEditorCard<T extends object>({
             ))}
           </div>
         ) : (
-          <div className="min-w-0 max-w-full">
-            <table className="w-full table-fixed border-collapse" aria-label={title}>
+          <div className="min-w-0 max-w-full overflow-x-auto">
+            <table className="w-full min-w-[600px] table-fixed border-collapse" aria-label={title}>
               <colgroup>
                 {columns.map((col) => (
                   <col key={col.key} className={col.width} />

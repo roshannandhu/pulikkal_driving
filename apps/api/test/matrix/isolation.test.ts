@@ -36,7 +36,11 @@ const BRANCH_TABLES_LIST = [
 ];
 
 function samplePath(path: string): string {
-  return path.replace(':id', '999999').replace(':slug', 'pulikkal');
+  return path
+    .replace(':id', '999999')
+    .replace(':slug', 'pulikkal')
+    .replace(':key', 'profile')
+    .replace('*', 'bill/test.jpg');
 }
 
 describe('Isolation matrix (T-ISO-01 to T-ISO-03, T-ISO-10)', () => {

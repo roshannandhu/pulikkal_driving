@@ -41,6 +41,7 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
         'payment_qr',
         'profile',
         'safety_class',
+        'test_reminder',
         'welcome',
       ]);
 
@@ -48,7 +49,7 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
       expect(categoryRows).toHaveLength(11);
 
       const templateRows = await branchDb.select().from(BRANCH_TABLES.waTemplates);
-      expect(templateRows).toHaveLength(10);
+      expect(templateRows).toHaveLength(12);
       for (const row of templateRows) {
         // A Windows checkout reads the SQL seed with CRLF line ends; the comparison is on LF.
         expect(row.body.replace(/\r\n/g, '\n')).toBe(
@@ -195,5 +196,22 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
       .prepare(`EXPLAIN QUERY PLAN SELECT id FROM wa_outbox WHERE status = 'pending' AND send_after <= '2026-12-20T04:30:00Z' ORDER BY priority, send_after, id`)
       .all<{ detail: string }>();
     expect(waPlan.results.some((r) => /USING INDEX|USING COVERING INDEX/i.test(r.detail))).toBe(true);
+
+    const learnersTestPlan = await db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT id FROM students WHERE status = 'active' AND learners_test_date IS NOT NULL AND learners_test_date = '2026-12-20'`,
+      )
+      .all<{ detail: string }>();
+    expect(learnersTestPlan.results.map((r) => r.detail).join(' | ')).toMatch(
+      /students_learners_test_date/i,
+    );
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO wa_templates (kind, body, enabled, updated_at) VALUES ('unknown_kind', 'hi', 1, '2026-12-20T00:00:00Z')`,
+        )
+        .run(),
+    ).rejects.toThrow();
   });
 });

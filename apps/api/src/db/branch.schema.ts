@@ -61,6 +61,7 @@ export const students = sqliteTable('students', {
   licence_app_no: text('licence_app_no'),
   stage: text('stage').notNull().default('enrolled'),
   enrol_date: text('enrol_date').notNull(),
+  learners_test_date: text('learners_test_date'),
   learners_passed_on: text('learners_passed_on'),
   test_date: text('test_date'),
   licence_no: text('licence_no'),

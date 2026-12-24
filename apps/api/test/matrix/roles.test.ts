@@ -11,29 +11,6 @@ import { authHeaders, seedTestDatabases, signInAs } from '../seed';
  * Any registered concrete route outside /api/test/* MUST be in PERMISSIONS and NOT in this set.
  */
 const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
-  // B03
-  'EP-SET-01',
-  'EP-SET-02',
-  'EP-DASH-04',
-  'EP-STU-01',
-  'EP-STU-02',
-  'EP-STU-03',
-  'EP-STU-04',
-  'EP-STU-05',
-  'EP-STU-06',
-  'EP-STU-08',
-  'EP-STU-21', // the learner's test date (D-106); added to permissions.ts in stage F22
-  'EP-STU-09',
-  'EP-STU-10',
-  'EP-STU-14',
-  'EP-STU-16',
-  'EP-STU-17',
-  'EP-STF-01',
-  'EP-STF-02',
-  'EP-STF-03',
-  'EP-STF-04',
-  'EP-FILE-01',
-  'EP-FILE-02',
   // B04
   'EP-SET-03',
   'EP-DASH-01',
@@ -135,7 +112,11 @@ const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
 ]);
 
 function samplePath(path: string): string {
-  return path.replace(':id', '999999').replace(':slug', 'pulikkal');
+  return path
+    .replace(':id', '999999')
+    .replace(':slug', 'pulikkal')
+    .replace(':key', 'profile')
+    .replace('*', 'bill/test.jpg');
 }
 
 describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {

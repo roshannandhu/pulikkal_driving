@@ -1,0 +1,1304 @@
+import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
+import { exceedsPaise, feeAfterDiscount, feeBeforeDiscount, formatINR } from '@pulikkal/shared/money';
+import { cleanIndianPhone, isValidIndianPhone } from '@pulikkal/shared/phone';
+import {
+  categoryHasClasses,
+  categoryHasLicence,
+  isCategoryOffered,
+  needsAppNo,
+  standardFeePaise,
+} from '@pulikkal/shared/student-rules';
+import type {
+  ArchiveStudentRequest,
+  ClientKind,
+  CreateStudentRequest,
+  DiscountRequest,
+  LearnersTestDateRequest,
+  SearchQuery,
+  StudentCategory,
+  StudentStage,
+  StudentsQuery,
+  TestDateRequest,
+  UpdateStudentRequest,
+  User,
+} from '@pulikkal/shared/types';
+import { and, eq } from 'drizzle-orm';
+import type { BranchDb } from '../../db/client';
+import { groupMembers, payments, students, waOutbox } from '../../db/branch.schema';
+import type { BranchContext, IdempotencyContext } from '../../env';
+import { insertBranchAuditQuery } from '../../lib/audit';
+import { AppError } from '../../lib/errors';
+import { buildIdempotencyInsertQuery } from '../../lib/http';
+import { uid } from '../../lib/ids';
+import { nowISO, todayBusinessDate } from '../../lib/time';
+import { enqueueStub } from '../../wa/enqueue';
+import { getBranchSettings } from '../settings/service';
+import {
+  toPublicAuditEntry,
+  toPublicPayment,
+  toSearchResultItem,
+  toStudent,
+  toStudentLite,
+  toStudentRef,
+  toStudentRow,
+} from './mappers';
+import {
+  extraClassFeeForCategory,
+  findActiveDuplicatePhones,
+  findInstructorStaffById,
+  findStudentJoinedById,
+  findStudentRawById,
+  findStudentsRawByIds,
+  listInstructorStudents,
+  listPastFolders,
+  listStaffStudents,
+  listStudentHistory,
+  searchStudents,
+} from './queries';
+
+function validateCalendarDate(
+  raw: string,
+  field: string,
+  opts: { maxToday?: string; minDate?: string; label?: string } = {},
+): void {
+  if (!isValidCalendarDate(raw)) {
+    throw new AppError('VALIDATION', { fields: { [field]: 'Enter a valid date.' } });
+  }
+  if (opts.maxToday && raw > opts.maxToday) {
+    throw new AppError('VALIDATION', {
+      fields: { [field]: `${opts.label ?? 'Date'} cannot be after today.` },
+    });
+  }
+  if (opts.minDate && raw < opts.minDate) {
+    throw new AppError('VALIDATION', {
+      fields: { [field]: `${opts.label ?? 'Date'} is too early.` },
+    });
+  }
+}
+
+function normalizeRequiredPhone(raw: string, field = 'whatsapp'): string {
+  const cleaned = cleanIndianPhone(raw);
+  if (!isValidIndianPhone(cleaned)) {
+    throw new AppError('VALIDATION', {
+      fields: { [field]: 'Enter a valid 10-digit Indian mobile number.' },
+    });
+  }
+  return cleaned;
+}
+
+function normalizeOptionalPhone(raw: string | null | undefined, field: string): string | null {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return normalizeRequiredPhone(trimmed, field);
+}
+
+function parseOffsetCursor(raw: string | undefined): number {
+  if (raw === undefined) return 0;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new AppError('VALIDATION', { fields: { cursor: 'Invalid cursor' } });
+  }
+  return Number(raw);
+}
+
+async function storeIdempotencySummary(
+  d1: D1Database,
+  idem: IdempotencyContext | undefined,
+  responseBody: unknown,
+): Promise<void> {
+  if (!idem) return;
+  await d1
+    .prepare('UPDATE idempotency_keys SET summary_json = ?1 WHERE key = ?2')
+    .bind(
+      JSON.stringify({
+        body_hash: idem.bodyHash,
+        status: 200,
+        body: responseBody,
+      }),
+      idem.key,
+    )
+    .run();
+}
+
+export async function searchBranchStudents(
+  db: BranchDb,
+  actor: User,
+  query: SearchQuery,
+) {
+  if (actor.role === 'instructor') {
+    if (actor.staff_id === null) return { items: [] };
+    const rows = await searchStudents(db, query.q, actor.staff_id);
+    return { items: rows.map(toSearchResultItem) };
+  }
+  const rows = await searchStudents(db, query.q, null);
+  return { items: rows.map(toSearchResultItem) };
+}
+
+export async function listBranchStudents(
+  db: BranchDb,
+  actor: User,
+  query: StudentsQuery,
+) {
+  const limit = query.limit ? Number(query.limit) : 50;
+  const offset = parseOffsetCursor(query.cursor);
+
+  if (actor.role === 'instructor') {
+    if (actor.staff_id === null) {
+      return { items: [], next_cursor: null };
+    }
+    const [settings, result] = await Promise.all([
+      getBranchSettings(db),
+      listInstructorStudents(db, actor.staff_id, query.q, limit, offset),
+    ]);
+    const items = result.rows.map((row) =>
+      toStudentLite(
+        row,
+        extraClassFeeForCategory(
+          settings.licence_classes,
+          row.licence_class,
+          row.category as StudentCategory,
+        ),
+      ),
+    );
+    return {
+      items,
+      next_cursor: result.hasMore ? String(offset + items.length) : null,
+    };
+  }
+
+  const result = await listStaffStudents(db, query, limit, offset);
+  const items = result.rows.map(toStudentRow);
+  return {
+    items,
+    next_cursor: result.hasMore ? String(offset + items.length) : null,
+  };
+}
+
+export async function getBranchStudentDetail(db: BranchDb, actor: User, studentId: number) {
+  const row = await findStudentJoinedById(db, studentId);
+  if (!row) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  const student = toStudent(row);
+
+  if (actor.role === 'instructor') {
+    if (
+      actor.staff_id === null ||
+      row.status !== 'active' ||
+      row.instructor_staff_id !== actor.staff_id ||
+      !categoryHasClasses(student.category) ||
+      student.past
+    ) {
+      throw new AppError('FORBIDDEN');
+    }
+    const settings = await getBranchSettings(db);
+    return {
+      student: toStudentLite(
+        row,
+        extraClassFeeForCategory(settings.licence_classes, row.licence_class, student.category),
+      ),
+    };
+  }
+
+  return { student };
+}
+
+export async function createBranchStudent(
+  db: BranchDb,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: CreateStudentRequest,
+) {
+  const today = todayBusinessDate();
+  const minEnrolDate = addDays(today, -365);
+
+  const whatsapp = normalizeRequiredPhone(req.whatsapp, 'whatsapp');
+  const altPhone = normalizeOptionalPhone(req.alt_phone, 'alt_phone');
+
+  validateCalendarDate(req.enrol_date, 'enrol_date', {
+    maxToday: today,
+    minDate: minEnrolDate,
+    label: 'Enrolment date',
+  });
+  validateCalendarDate(req.dob, 'dob', {
+    maxToday: today,
+    label: 'Date of birth',
+  });
+
+  const settings = await getBranchSettings(db);
+  const cls = settings.licence_classes.find((item) => item.code === req.licence_class);
+  if (!cls || !isCategoryOffered(cls, req.category)) {
+    throw new AppError('VALIDATION', {
+      fields: { licence_class: 'Choose an active licence class offered for this student type.' },
+    });
+  }
+
+  const standard = standardFeePaise(cls, req.category);
+  const discount = req.discount_paise ?? 0;
+  if (exceedsPaise(discount, standard)) {
+    throw new AppError('VALIDATION', {
+      fields: {
+        discount_paise: `Enter a discount from ₹0 up to the standard fee of ${formatINR(standard)}.`,
+      },
+    });
+  }
+  const totalFeePaise = feeAfterDiscount(standard, discount);
+  const discountReason = discount > 0 ? (req.discount_reason?.trim() ?? null) : null;
+
+  if (req.initial_payment) {
+    if (req.initial_payment.amount_paise < 100) {
+      throw new AppError('VALIDATION', {
+        fields: { 'initial_payment.amount_paise': 'Minimum payment is ₹1.' },
+      });
+    }
+    if (exceedsPaise(req.initial_payment.amount_paise, totalFeePaise)) {
+      throw new AppError('AMOUNT_EXCEEDS_BALANCE');
+    }
+  }
+
+  const takesClasses = categoryHasClasses(req.category);
+  let instructorId: number | null = req.instructor_staff_id ?? null;
+  if (instructorId !== null) {
+    if (!takesClasses) {
+      throw new AppError('VALIDATION', {
+        fields: { instructor_staff_id: 'Licence Only students cannot have an instructor.' },
+      });
+    }
+    const inst = await findInstructorStaffById(db, instructorId);
+    if (!inst || inst.active !== 1 || inst.is_instructor !== 1) {
+      throw new AppError('VALIDATION', {
+        fields: { instructor_staff_id: 'Choose an active instructor.' },
+      });
+    }
+  } else {
+    instructorId = null;
+  }
+
+  if (!req.confirm?.includes('DUPLICATE_PHONE')) {
+    const dupes = await findActiveDuplicatePhones(db, whatsapp);
+    if (dupes.length > 0) {
+      throw new AppError('CONFIRM_REQUIRED', {
+        confirm: [
+          {
+            code: 'DUPLICATE_PHONE',
+            message: `Another active student already uses ${whatsapp}.`,
+            data: { students: dupes },
+          },
+        ],
+      });
+    }
+  }
+
+  const at = nowISO();
+  const studentUid = uid();
+  const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
+  const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
+  const paymentUid = req.initial_payment ? uid() : null;
+  const licenceAppNo = req.licence_app_no?.trim() ? req.licence_app_no.trim() : null;
+  const address = req.address?.trim() ? req.address.trim() : null;
+  const notes = req.notes?.trim() ? req.notes.trim() : null;
+
+  const statements: D1PreparedStatement[] = [
+    d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'student'"),
+    d1
+      .prepare(
+        `INSERT INTO students (
+          uid, code, category, name, whatsapp, alt_phone, gender, dob, address,
+          licence_class, licence_app_no, stage, enrol_date, instructor_staff_id,
+          total_fee_paise, discount_paise, discount_reason,
+          total_classes, hours_per_class, notes,
+          created_at, created_by, created_by_name
+        )
+        SELECT
+          ?1,
+          printf('%s-%05d', ?2, (SELECT value FROM counters WHERE name = 'student')),
+          ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+          ?10, ?11, 'enrolled', ?12, ?13,
+          ?14, ?15, ?16,
+          ?17, ?18, ?19,
+          ?20, ?21, ?22`,
+      )
+      .bind(
+        studentUid,
+        branch.code_prefix,
+        req.category,
+        req.name,
+        whatsapp,
+        altPhone,
+        req.gender,
+        req.dob,
+        address,
+        req.licence_class,
+        licenceAppNo,
+        req.enrol_date,
+        instructorId,
+        totalFeePaise,
+        discount,
+        discountReason,
+        totalClasses,
+        hoursPerClass,
+        notes,
+        at,
+        actor.id,
+        actor.name,
+      ),
+  ];
+
+  if (req.initial_payment && paymentUid) {
+    const ref = req.initial_payment.reference?.trim()
+      ? req.initial_payment.reference.trim()
+      : null;
+    statements.push(
+      d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'receipt'"),
+      d1
+        .prepare(
+          `INSERT INTO payments (
+            uid, student_id, kind, receipt_no, amount_paise, method, reference,
+            paid_on, opening, created_at, created_by, created_by_name
+          )
+          SELECT
+            ?1,
+            (SELECT id FROM students WHERE uid = ?2),
+            'payment',
+            printf('%s-R-%06d', ?3, (SELECT value FROM counters WHERE name = 'receipt')),
+            ?4, ?5, ?6,
+            ?7, 0, ?8, ?9, ?10`,
+        )
+        .bind(
+          paymentUid,
+          studentUid,
+          branch.code_prefix,
+          req.initial_payment.amount_paise,
+          req.initial_payment.method,
+          ref,
+          req.enrol_date,
+          at,
+          actor.id,
+          actor.name,
+        ),
+    );
+  }
+
+  statements.push(
+    d1
+      .prepare(
+        `INSERT INTO audit_log (
+          at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+          summary, before_json, after_json, client
+        )
+        SELECT
+          ?1, ?2, ?3, ?4, 'student.create', 'students', s.id, s.id,
+          ?5, NULL, ?6, ?7
+        FROM students s WHERE s.uid = ?8`,
+      )
+      .bind(
+        at,
+        actor.id,
+        actor.name,
+        actor.role,
+        `Added student ${req.name}`,
+        JSON.stringify({
+          category: req.category,
+          licence_class: req.licence_class,
+          total_fee_paise: totalFeePaise,
+          ...(discount > 0 ? { discount_paise: discount, discount_reason: discountReason } : {}),
+        }),
+        client,
+        studentUid,
+      ),
+  );
+
+  if (idem) {
+    statements.push(
+      d1
+        .prepare(
+          `INSERT INTO idempotency_keys (key, route, user_id, ref_uid, summary_json, created_at)
+           VALUES (?1, ?2, ?3, ?4, NULL, ?5)`,
+        )
+        .bind(idem.key, idem.route, actor.id, studentUid, at),
+    );
+  }
+
+  await d1.batch(statements);
+
+  const createdRow = await d1
+    .prepare('SELECT id FROM students WHERE uid = ?1')
+    .bind(studentUid)
+    .first<{ id: number }>();
+  if (!createdRow) {
+    throw new AppError('INTERNAL');
+  }
+  const joined = await findStudentJoinedById(db, createdRow.id);
+  if (!joined) {
+    throw new AppError('INTERNAL');
+  }
+  const student = toStudent(joined);
+
+  let payment = null;
+  if (paymentUid) {
+    const paymentRows = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.uid, paymentUid))
+      .limit(1);
+    if (paymentRows[0]) {
+      payment = toPublicPayment(paymentRows[0], toStudentRef(joined));
+    }
+  }
+
+  const responseBody = {
+    student,
+    payment,
+    message: enqueueStub(),
+  };
+
+  await storeIdempotencySummary(d1, idem, responseBody);
+  return responseBody;
+}
+
+export async function updateBranchStudent(
+  db: BranchDb,
+  d1: D1Database,
+  actor: User,
+  client: ClientKind | null,
+  studentId: number,
+  req: UpdateStudentRequest,
+) {
+  const existing = await findStudentRawById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  if (existing.status === 'archived') {
+    throw new AppError('STUDENT_ARCHIVED');
+  }
+
+  const today = todayBusinessDate();
+
+  // D-105: a date of birth that is set may be corrected but not removed.
+  if (req.dob === null && existing.dob !== null) {
+    throw new AppError('VALIDATION', { fields: { dob: 'Enter the date of birth.' } });
+  }
+  if (typeof req.dob === 'string') {
+    validateCalendarDate(req.dob, 'dob', { maxToday: today, label: 'Date of birth' });
+  }
+
+  const targetCategory = (req.category ?? existing.category) as StudentCategory;
+  const isMovingToLearning = req.category === 'learning' && existing.category !== 'learning';
+
+  if (
+    !isMovingToLearning &&
+    needsAppNo(
+      { category: targetCategory, licence_app_no: existing.licence_app_no },
+      {
+        licence_app_no: req.licence_app_no,
+        learners_passed_on:
+          req.learners_passed_on !== undefined &&
+          req.learners_passed_on !== existing.learners_passed_on
+            ? req.learners_passed_on
+            : undefined,
+        stage:
+          req.stage !== undefined && req.stage !== existing.stage ? req.stage : undefined,
+      },
+    )
+  ) {
+    throw new AppError('APP_NO_REQUIRED');
+  }
+
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+
+  let nextName = existing.name;
+  if (req.name !== undefined && req.name !== existing.name) {
+    before.name = existing.name;
+    after.name = req.name;
+    nextName = req.name;
+  }
+
+  let nextWhatsapp = existing.whatsapp;
+  let nextWaInvalid = existing.wa_invalid;
+  if (req.whatsapp !== undefined) {
+    const cleaned = normalizeRequiredPhone(req.whatsapp, 'whatsapp');
+    if (cleaned !== existing.whatsapp) {
+      if (!req.confirm?.includes('DUPLICATE_PHONE')) {
+        const dupes = await findActiveDuplicatePhones(db, cleaned, studentId);
+        if (dupes.length > 0) {
+          throw new AppError('CONFIRM_REQUIRED', {
+            confirm: [
+              {
+                code: 'DUPLICATE_PHONE',
+                message: `Another active student already uses ${cleaned}.`,
+                data: { students: dupes },
+              },
+            ],
+          });
+        }
+      }
+      before.whatsapp = existing.whatsapp;
+      after.whatsapp = cleaned;
+      nextWhatsapp = cleaned;
+      nextWaInvalid = 0;
+    }
+  }
+
+  let nextAltPhone = existing.alt_phone;
+  if (req.alt_phone !== undefined) {
+    const cleanedAlt = normalizeOptionalPhone(req.alt_phone, 'alt_phone');
+    if (cleanedAlt !== existing.alt_phone) {
+      before.alt_phone = existing.alt_phone;
+      after.alt_phone = cleanedAlt;
+      nextAltPhone = cleanedAlt;
+    }
+  }
+
+  let nextGender = existing.gender;
+  if (req.gender !== undefined && req.gender !== existing.gender) {
+    before.gender = existing.gender;
+    after.gender = req.gender;
+    nextGender = req.gender;
+  }
+
+  let nextDob = existing.dob;
+  if (req.dob !== undefined && req.dob !== existing.dob) {
+    before.dob = existing.dob;
+    after.dob = req.dob;
+    nextDob = req.dob;
+  }
+
+  let nextAddress = existing.address;
+  if (req.address !== undefined) {
+    const normalizedAddress = req.address?.trim() ? req.address.trim() : null;
+    if (normalizedAddress !== existing.address) {
+      before.address = existing.address;
+      after.address = normalizedAddress;
+      nextAddress = normalizedAddress;
+    }
+  }
+
+  const settings = await getBranchSettings(db);
+  let nextLicenceClass = existing.licence_class;
+  if (req.licence_class !== undefined || (req.category !== undefined && req.category !== existing.category)) {
+    const candidateClass = req.licence_class ?? existing.licence_class;
+    const cls = settings.licence_classes.find((item) => item.code === candidateClass);
+    if (!cls || !isCategoryOffered(cls, targetCategory)) {
+      throw new AppError('VALIDATION', {
+        fields: { licence_class: 'Choose an active licence class offered for this student type.' },
+      });
+    }
+    if (req.licence_class !== undefined && req.licence_class !== existing.licence_class) {
+      before.licence_class = existing.licence_class;
+      after.licence_class = req.licence_class;
+      nextLicenceClass = req.licence_class;
+    }
+  }
+
+  let nextAppNo = existing.licence_app_no;
+  if (req.licence_app_no !== undefined) {
+    const normalizedAppNo = req.licence_app_no?.trim() ? req.licence_app_no.trim() : null;
+    if (normalizedAppNo !== existing.licence_app_no) {
+      before.licence_app_no = existing.licence_app_no;
+      after.licence_app_no = normalizedAppNo;
+      nextAppNo = normalizedAppNo;
+    }
+  }
+
+  let nextLicenceNo = existing.licence_no;
+  if (req.licence_no !== undefined && req.licence_no !== existing.licence_no) {
+    before.licence_no = existing.licence_no;
+    after.licence_no = req.licence_no;
+    nextLicenceNo = req.licence_no;
+  }
+
+  let nextLicenceIssuedOn = existing.licence_issued_on;
+  if (req.licence_issued_on !== undefined && req.licence_issued_on !== existing.licence_issued_on) {
+    if (req.licence_issued_on !== null) {
+      validateCalendarDate(req.licence_issued_on, 'licence_issued_on', {
+        maxToday: today,
+        minDate: existing.enrol_date,
+        label: 'Licence issue date',
+      });
+    }
+    before.licence_issued_on = existing.licence_issued_on;
+    after.licence_issued_on = req.licence_issued_on;
+    nextLicenceIssuedOn = req.licence_issued_on;
+  }
+
+  let nextCategory = existing.category as StudentCategory;
+  let nextTotalClasses = existing.total_classes;
+  let nextHoursPerClass = existing.hours_per_class;
+  let nextInstructorStaffId = existing.instructor_staff_id;
+  let nextStage = existing.stage as StudentStage;
+  let nextLearnersTestDate = existing.learners_test_date;
+  let nextLearnersPassedOn = existing.learners_passed_on;
+  let nextTestDate = existing.test_date;
+  let clearGroupMembership = false;
+
+  if (req.category !== undefined && req.category !== existing.category) {
+    const fromCategory = existing.category as StudentCategory;
+    if (categoryHasClasses(fromCategory) && !categoryHasClasses(req.category)) {
+      if (existing.completed_classes > 0) {
+        throw new AppError('HAS_CLASSES');
+      }
+      nextTotalClasses = 0;
+      nextHoursPerClass = 0;
+      nextInstructorStaffId = null;
+    } else if (!categoryHasClasses(fromCategory) && categoryHasClasses(req.category)) {
+      nextTotalClasses = settings.class_defaults.total_classes;
+      nextHoursPerClass = settings.class_defaults.hours_per_class;
+    }
+
+    if (categoryHasLicence(fromCategory) && !categoryHasLicence(req.category)) {
+      nextStage = 'enrolled';
+      nextLearnersTestDate = null;
+      nextLearnersPassedOn = null;
+      nextTestDate = null;
+      clearGroupMembership = true;
+    }
+
+    before.category = fromCategory;
+    after.category = req.category;
+    nextCategory = req.category;
+  }
+
+  if (req.instructor_staff_id !== undefined) {
+    if (req.instructor_staff_id === null) {
+      if (nextInstructorStaffId !== null) {
+        before.instructor_staff_id = existing.instructor_staff_id;
+        after.instructor_staff_id = null;
+        nextInstructorStaffId = null;
+      }
+    } else {
+      if (!categoryHasClasses(nextCategory)) {
+        throw new AppError('VALIDATION', {
+          fields: { instructor_staff_id: 'Licence Only students cannot have an instructor.' },
+        });
+      }
+      const inst = await findInstructorStaffById(db, req.instructor_staff_id);
+      if (!inst || inst.active !== 1 || inst.is_instructor !== 1) {
+        throw new AppError('VALIDATION', {
+          fields: { instructor_staff_id: 'Choose an active instructor.' },
+        });
+      }
+      if (req.instructor_staff_id !== existing.instructor_staff_id) {
+        before.instructor_staff_id = existing.instructor_staff_id;
+        after.instructor_staff_id = req.instructor_staff_id;
+        nextInstructorStaffId = req.instructor_staff_id;
+      }
+    }
+  }
+
+  if (
+    req.learners_passed_on !== undefined &&
+    !isMovingToLearning &&
+    req.learners_passed_on !== existing.learners_passed_on
+  ) {
+    if (req.learners_passed_on !== null) {
+      if (!categoryHasLicence(nextCategory)) {
+        throw new AppError('VALIDATION', {
+          fields: { learners_passed_on: 'Learning students do not take the learner test.' },
+        });
+      }
+      validateCalendarDate(req.learners_passed_on, 'learners_passed_on', {
+        maxToday: today,
+        minDate: existing.enrol_date,
+        label: "Learner's pass date",
+      });
+    }
+    before.learners_passed_on = existing.learners_passed_on;
+    after.learners_passed_on = req.learners_passed_on;
+    nextLearnersPassedOn = req.learners_passed_on;
+    if (req.learners_passed_on === null && nextStage === 'learners_passed' && !req.stage) {
+      nextStage = 'enrolled';
+    }
+  }
+
+  if (req.stage !== undefined && !isMovingToLearning && req.stage !== nextStage) {
+    if (!categoryHasLicence(nextCategory) && req.stage !== 'enrolled') {
+      throw new AppError('VALIDATION', {
+        fields: { stage: 'Learning students stay at enrolled.' },
+      });
+    }
+    before.stage = existing.stage;
+    after.stage = req.stage;
+    nextStage = req.stage;
+    if (req.stage === 'licence_issued' && nextLicenceIssuedOn === null) {
+      nextLicenceIssuedOn = today;
+      after.licence_issued_on = nextLicenceIssuedOn;
+    }
+  }
+
+  let nextNotes = existing.notes;
+  if (req.notes !== undefined) {
+    const normalizedNotes = req.notes?.trim() ? req.notes.trim() : null;
+    if (normalizedNotes !== existing.notes) {
+      before.notes = existing.notes;
+      after.notes = normalizedNotes;
+      nextNotes = normalizedNotes;
+    }
+  }
+
+  let nextWaBlocked = existing.wa_blocked;
+  let cancelPendingOutbox = false;
+  if (req.wa_blocked !== undefined) {
+    const desiredBlocked = req.wa_blocked ? 1 : 0;
+    if (desiredBlocked !== existing.wa_blocked) {
+      before.wa_blocked = existing.wa_blocked === 1;
+      after.wa_blocked = desiredBlocked === 1;
+      nextWaBlocked = desiredBlocked;
+      if (desiredBlocked === 1) {
+        cancelPendingOutbox = true;
+      }
+    }
+  }
+
+  let nextTotalFeePaise = existing.total_fee_paise;
+  if (req.total_fee_paise !== undefined) {
+    if (!req.fee_change_reason) {
+      throw new AppError('VALIDATION', {
+        fields: { fee_change_reason: 'Enter a reason of at least 5 characters.' },
+      });
+    }
+    if (req.total_fee_paise < existing.paid_paise) {
+      throw new AppError('FEE_BELOW_PAID');
+    }
+    if (req.total_fee_paise !== existing.total_fee_paise) {
+      before.total_fee_paise = existing.total_fee_paise;
+      after.total_fee_paise = req.total_fee_paise;
+      after.fee_change_reason = req.fee_change_reason;
+      nextTotalFeePaise = req.total_fee_paise;
+    }
+  }
+
+  if (req.total_classes !== undefined) {
+    if (!categoryHasClasses(nextCategory)) {
+      throw new AppError('NOT_A_LEARNING_STUDENT');
+    }
+    if (!req.classes_change_reason) {
+      throw new AppError('VALIDATION', {
+        fields: { classes_change_reason: 'Enter a reason of at least 5 characters.' },
+      });
+    }
+    if (req.total_classes < existing.completed_classes) {
+      throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
+    }
+    if (req.total_classes !== nextTotalClasses) {
+      before.total_classes = existing.total_classes;
+      after.total_classes = req.total_classes;
+      after.classes_change_reason = req.classes_change_reason;
+      nextTotalClasses = req.total_classes;
+    }
+  }
+
+  const at = nowISO();
+  const auditAction =
+    req.category !== undefined && req.category !== existing.category
+      ? 'student.category_change'
+      : req.total_fee_paise !== undefined && req.total_fee_paise !== existing.total_fee_paise
+        ? 'student.fee_change'
+        : req.total_classes !== undefined && req.total_classes !== existing.total_classes
+          ? 'student.classes_total_change'
+          : req.stage !== undefined && req.stage !== existing.stage
+            ? 'student.stage'
+            : 'student.update';
+
+  const batchOps = [
+    db
+      .update(students)
+      .set({
+        name: nextName,
+        whatsapp: nextWhatsapp,
+        alt_phone: nextAltPhone,
+        gender: nextGender,
+        dob: nextDob,
+        address: nextAddress,
+        licence_class: nextLicenceClass,
+        licence_app_no: nextAppNo,
+        licence_no: nextLicenceNo,
+        licence_issued_on: nextLicenceIssuedOn,
+        category: nextCategory,
+        total_classes: nextTotalClasses,
+        hours_per_class: nextHoursPerClass,
+        instructor_staff_id: nextInstructorStaffId,
+        stage: nextStage,
+        learners_test_date: nextLearnersTestDate,
+        learners_passed_on: nextLearnersPassedOn,
+        test_date: nextTestDate,
+        notes: nextNotes,
+        wa_blocked: nextWaBlocked,
+        wa_invalid: nextWaInvalid,
+        total_fee_paise: nextTotalFeePaise,
+        updated_at: at,
+      })
+      .where(eq(students.id, studentId)),
+    ...(clearGroupMembership
+      ? [db.delete(groupMembers).where(eq(groupMembers.student_id, studentId))]
+      : []),
+    ...(cancelPendingOutbox
+      ? [
+          db
+            .update(waOutbox)
+            .set({ status: 'cancelled' })
+            .where(and(eq(waOutbox.student_id, studentId), eq(waOutbox.status, 'pending'))),
+        ]
+      : []),
+    insertBranchAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: auditAction,
+      entity: 'students',
+      entityId: studentId,
+      studentId,
+      summary: `Updated student ${nextName} (${existing.code})`,
+      before: Object.keys(before).length > 0 ? before : null,
+      after: Object.keys(after).length > 0 ? after : null,
+      client,
+      at,
+    }),
+  ];
+
+  await db.batch(batchOps as [typeof batchOps[0], ...typeof batchOps]);
+
+  const updated = await findStudentJoinedById(db, studentId);
+  if (!updated) {
+    throw new AppError('INTERNAL');
+  }
+  return { student: toStudent(updated) };
+}
+
+export async function archiveBranchStudent(
+  db: BranchDb,
+  actor: User,
+  client: ClientKind | null,
+  studentId: number,
+  req: ArchiveStudentRequest,
+) {
+  const existing = await findStudentRawById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  const at = nowISO();
+  await db.batch([
+    db
+      .update(students)
+      .set({
+        status: 'archived',
+        archived_at: at,
+        archived_reason: req.reason,
+        updated_at: at,
+      })
+      .where(eq(students.id, studentId)),
+    db
+      .update(waOutbox)
+      .set({ status: 'cancelled' })
+      .where(and(eq(waOutbox.student_id, studentId), eq(waOutbox.status, 'pending'))),
+    insertBranchAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'student.archive',
+      entity: 'students',
+      entityId: studentId,
+      studentId,
+      summary: `Archived ${existing.name} (${existing.code}): ${req.reason}`,
+      before: { status: existing.status },
+      after: { status: 'archived', archived_reason: req.reason },
+      client,
+      at,
+    }),
+  ]);
+
+  const updated = await findStudentJoinedById(db, studentId);
+  if (!updated) throw new AppError('INTERNAL');
+  return { student: toStudent(updated) };
+}
+
+export async function restoreBranchStudent(
+  db: BranchDb,
+  actor: User,
+  client: ClientKind | null,
+  studentId: number,
+) {
+  const existing = await findStudentRawById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  const at = nowISO();
+  await db.batch([
+    db
+      .update(students)
+      .set({
+        status: 'active',
+        archived_at: null,
+        archived_reason: null,
+        updated_at: at,
+      })
+      .where(eq(students.id, studentId)),
+    insertBranchAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'student.restore',
+      entity: 'students',
+      entityId: studentId,
+      studentId,
+      summary: `Restored ${existing.name} (${existing.code})`,
+      before: { status: existing.status },
+      after: { status: 'active' },
+      client,
+      at,
+    }),
+  ]);
+
+  const updated = await findStudentJoinedById(db, studentId);
+  if (!updated) throw new AppError('INTERNAL');
+  return { student: toStudent(updated) };
+}
+
+export async function setBranchTestDates(
+  db: BranchDb,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: TestDateRequest,
+) {
+  if (req.test_date !== null) {
+    validateCalendarDate(req.test_date, 'test_date', { label: 'Test date' });
+  }
+
+  const uniqueIds = Array.from(new Set(req.student_ids));
+  const rows = await findStudentsRawByIds(db, uniqueIds);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const skipped: {
+    student: { id: number; code: string; name: string; whatsapp: string };
+    reason: 'archived' | 'no_licence' | 'no_app_no';
+  }[] = [];
+  const eligible: typeof rows = [];
+
+  for (const id of uniqueIds) {
+    const s = byId.get(id);
+    if (!s) continue;
+    const ref = toStudentRef(s);
+    if (s.status === 'archived') {
+      skipped.push({ student: ref, reason: 'archived' });
+      continue;
+    }
+    const category = s.category as StudentCategory;
+    if (!categoryHasLicence(category)) {
+      skipped.push({ student: ref, reason: 'no_licence' });
+      continue;
+    }
+    if (
+      needsAppNo(
+        { category, licence_app_no: s.licence_app_no },
+        { test_date: req.test_date },
+      )
+    ) {
+      skipped.push({ student: ref, reason: 'no_app_no' });
+      continue;
+    }
+    if (req.test_date !== null && req.test_date < s.enrol_date) {
+      throw new AppError('VALIDATION', {
+        fields: { test_date: `Test date cannot be before enrolment date (${s.enrol_date}).` },
+      });
+    }
+    eligible.push(s);
+  }
+
+  if (req.test_date !== null && !req.confirm?.includes('TEST_BEFORE_30_DAYS')) {
+    const needsWarning = eligible.filter(
+      (s) => !s.learners_passed_on || req.test_date! < addDays(s.learners_passed_on, 30),
+    );
+    if (needsWarning.length > 0) {
+      throw new AppError('CONFIRM_REQUIRED', {
+        confirm: [
+          {
+            code: 'TEST_BEFORE_30_DAYS',
+            message:
+              'One or more students have no learner pass date or are within 30 days of passing.',
+            data: { count: needsWarning.length },
+          },
+        ],
+      });
+    }
+  }
+
+  const at = nowISO();
+  const batchOps = [];
+  for (const s of eligible) {
+    let nextStage = s.stage as StudentStage;
+    if (req.test_date !== null) {
+      if (
+        nextStage === 'enrolled' ||
+        nextStage === 'learners_applied' ||
+        nextStage === 'learners_passed' ||
+        nextStage === 'test_failed'
+      ) {
+        nextStage = 'test_scheduled';
+      }
+    } else if (nextStage === 'test_scheduled') {
+      nextStage = s.learners_passed_on ? 'learners_passed' : 'enrolled';
+    }
+
+    batchOps.push(
+      db
+        .update(students)
+        .set({ test_date: req.test_date, stage: nextStage, updated_at: at })
+        .where(eq(students.id, s.id)),
+      insertBranchAuditQuery(db, {
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'student.test_date',
+        entity: 'students',
+        entityId: s.id,
+        studentId: s.id,
+        summary: req.test_date
+          ? `Set test date to ${req.test_date} for ${s.name}`
+          : `Cleared test date for ${s.name}`,
+        before: { test_date: s.test_date, stage: s.stage },
+        after: { test_date: req.test_date, stage: nextStage },
+        client,
+        at,
+      }),
+    );
+  }
+
+  const responseBody = { updated: eligible.length, skipped };
+  if (idem) {
+    batchOps.push(buildIdempotencyInsertQuery(db, idem, actor.id, responseBody, 200, null, at));
+  }
+  if (batchOps.length > 0) {
+    await db.batch(batchOps as [typeof batchOps[0], ...typeof batchOps]);
+  }
+  return responseBody;
+}
+
+export async function setBranchLearnersTestDates(
+  db: BranchDb,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: LearnersTestDateRequest,
+) {
+  if (req.learners_test_date !== null) {
+    validateCalendarDate(req.learners_test_date, 'learners_test_date', {
+      label: "Learner's test date",
+    });
+  }
+
+  const uniqueIds = Array.from(new Set(req.student_ids));
+  const rows = await findStudentsRawByIds(db, uniqueIds);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const skipped: {
+    student: { id: number; code: string; name: string; whatsapp: string };
+    reason: 'archived' | 'no_licence' | 'no_app_no';
+  }[] = [];
+  const eligible: typeof rows = [];
+
+  for (const id of uniqueIds) {
+    const s = byId.get(id);
+    if (!s) continue;
+    const ref = toStudentRef(s);
+    if (s.status === 'archived') {
+      skipped.push({ student: ref, reason: 'archived' });
+      continue;
+    }
+    const category = s.category as StudentCategory;
+    if (!categoryHasLicence(category)) {
+      skipped.push({ student: ref, reason: 'no_licence' });
+      continue;
+    }
+    if (
+      needsAppNo(
+        { category, licence_app_no: s.licence_app_no },
+        { learners_test_date: req.learners_test_date },
+      )
+    ) {
+      skipped.push({ student: ref, reason: 'no_app_no' });
+      continue;
+    }
+    if (req.learners_test_date !== null && req.learners_test_date < s.enrol_date) {
+      throw new AppError('VALIDATION', {
+        fields: {
+          learners_test_date: `Learner's test date cannot be before enrolment date (${s.enrol_date}).`,
+        },
+      });
+    }
+    eligible.push(s);
+  }
+
+  const at = nowISO();
+  const batchOps = [];
+  for (const s of eligible) {
+    let nextStage = s.stage as StudentStage;
+    if (req.learners_test_date !== null && nextStage === 'enrolled') {
+      nextStage = 'learners_applied';
+    } else if (req.learners_test_date === null && nextStage === 'learners_applied') {
+      nextStage = 'enrolled';
+    }
+
+    batchOps.push(
+      db
+        .update(students)
+        .set({
+          learners_test_date: req.learners_test_date,
+          stage: nextStage,
+          updated_at: at,
+        })
+        .where(eq(students.id, s.id)),
+      insertBranchAuditQuery(db, {
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'student.learners_test_date',
+        entity: 'students',
+        entityId: s.id,
+        studentId: s.id,
+        summary: req.learners_test_date
+          ? `Set learner's test date to ${req.learners_test_date} for ${s.name}`
+          : `Cleared learner's test date for ${s.name}`,
+        before: { learners_test_date: s.learners_test_date, stage: s.stage },
+        after: { learners_test_date: req.learners_test_date, stage: nextStage },
+        client,
+        at,
+      }),
+    );
+  }
+
+  const responseBody = { updated: eligible.length, skipped };
+  if (idem) {
+    batchOps.push(buildIdempotencyInsertQuery(db, idem, actor.id, responseBody, 200, null, at));
+  }
+  if (batchOps.length > 0) {
+    await db.batch(batchOps as [typeof batchOps[0], ...typeof batchOps]);
+  }
+  return responseBody;
+}
+
+export async function getBranchStudentHistory(
+  db: BranchDb,
+  studentId: number,
+  rawLimit: string | undefined,
+  rawCursor: string | undefined,
+) {
+  const existing = await findStudentJoinedById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  let limit = 50;
+  if (rawLimit !== undefined) {
+    if (!/^[1-9]\d*$/.test(rawLimit) || Number(rawLimit) > 200) {
+      throw new AppError('VALIDATION', { fields: { limit: 'Invalid limit' } });
+    }
+    limit = Number(rawLimit);
+  }
+  let cursorId: number | null = null;
+  if (rawCursor !== undefined) {
+    if (!/^[1-9]\d*$/.test(rawCursor)) {
+      throw new AppError('VALIDATION', { fields: { cursor: 'Invalid cursor' } });
+    }
+    cursorId = Number(rawCursor);
+  }
+
+  const result = await listStudentHistory(db, studentId, limit, cursorId);
+  const studentRef = toStudentRef(existing);
+  const items = result.rows.map((row) => toPublicAuditEntry(row, studentRef));
+  const last = items[items.length - 1];
+  return {
+    items,
+    next_cursor: result.hasMore && last ? String(last.id) : null,
+  };
+}
+
+export async function getBranchPastFolders(db: BranchDb) {
+  const rows = await listPastFolders(db);
+  const items = rows.map((row) => ({
+    instructor:
+      row.instructor_staff_id === null
+        ? null
+        : { id: row.instructor_staff_id, name: row.instructor_name ?? '' },
+    count: Number(row.count),
+  }));
+  const total = items.reduce((sum, item) => sum + item.count, 0);
+  return { items, total };
+}
+
+export async function setBranchStudentDiscount(
+  db: BranchDb,
+  d1: D1Database,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  studentId: number,
+  req: DiscountRequest,
+) {
+  const existing = await findStudentRawById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  if (existing.status === 'archived') {
+    throw new AppError('STUDENT_ARCHIVED');
+  }
+
+  const feeBefore = feeBeforeDiscount(existing.total_fee_paise, existing.discount_paise);
+  if (exceedsPaise(req.discount_paise, feeBefore)) {
+    throw new AppError('VALIDATION', {
+      fields: { discount_paise: `Enter a discount from ₹0 up to ${formatINR(feeBefore)}.` },
+    });
+  }
+  const newFee = feeAfterDiscount(feeBefore, req.discount_paise);
+  if (exceedsPaise(existing.paid_paise, newFee)) {
+    throw new AppError('FEE_BELOW_PAID');
+  }
+
+  const nextReason = req.discount_paise > 0 ? (req.reason?.trim() ?? null) : null;
+  const at = nowISO();
+
+  await db.batch([
+    db
+      .update(students)
+      .set({
+        total_fee_paise: newFee,
+        discount_paise: req.discount_paise,
+        discount_reason: nextReason,
+        updated_at: at,
+      })
+      .where(eq(students.id, studentId)),
+    insertBranchAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'student.discount',
+      entity: 'students',
+      entityId: studentId,
+      studentId,
+      summary:
+        req.discount_paise > 0
+          ? `Gave ${existing.name} a discount of ${formatINR(req.discount_paise)}`
+          : `Removed the discount of ${existing.name}`,
+      before: {
+        discount_paise: existing.discount_paise,
+        total_fee_paise: existing.total_fee_paise,
+      },
+      after: {
+        discount_paise: req.discount_paise,
+        discount_reason: nextReason,
+        total_fee_paise: newFee,
+      },
+      client,
+      at,
+    }),
+    ...(idem ? [buildIdempotencyInsertQuery(db, idem, actor.id, null, 200, null, at)] : []),
+  ]);
+
+  const updated = await findStudentJoinedById(db, studentId);
+  if (!updated) throw new AppError('INTERNAL');
+  const responseBody = { student: toStudent(updated) };
+  await storeIdempotencySummary(d1, idem, responseBody);
+  return responseBody;
+}

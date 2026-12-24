@@ -581,16 +581,16 @@ export function SettingsPage() {
               })}
             </div>
           ) : (
-            <div className="min-w-0 max-w-full">
-              <table className="w-full table-fixed border-collapse">
+            <div className="min-w-0 max-w-full overflow-x-auto">
+              <table className="w-full min-w-[860px] table-fixed border-collapse">
                 <colgroup>
-                  <col className="w-[14%]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[8%]" />
+                  <col className="w-[125px]" />
+                  <col className="w-[185px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[70px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left text-[12px] font-bold uppercase tracking-[0.04em] text-text-secondary">

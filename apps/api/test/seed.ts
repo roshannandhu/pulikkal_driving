@@ -20,6 +20,7 @@ async function seedBranchData(
   const today = todayIST(new Date(DEFAULT_TEST_CLOCK)); // 2026-12-20
   const todayPlus1 = addDays(today, 1);
   const todayPlus3 = addDays(today, 3);
+  const todayPlus5 = addDays(today, 5);
   const todayPlus7 = addDays(today, 7);
 
   // Staff 1: Arun (instructor, all 5 switches ON), Staff 2: Suresh (instructor, all OFF), Staff 3: Priya (office staff)
@@ -63,36 +64,36 @@ async function seedBranchData(
   }
 
   const studentsSeed = [
-    // id, code, cat, name, phone, gender, cls, stage, enrol, pass, test, inst, fee, disc, discReason, totalCls, hrs, blocked, invalid, status, licNo, licIssued
-    [1, `${prefix}-00001`, 'learning_licence', 'Rahul Kumar', '9847011201', 'male', 'LMV', 'enrolled', '2026-12-01', null, null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [2, `${prefix}-00002`, 'learning_licence', 'Arjun Nair', '9847011202', 'male', 'LMV', 'learners_passed', '2026-11-20', '2026-12-05', null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [3, `${prefix}-00003`, 'learning_licence', 'Meera Nair', '9847011203', 'female', 'LMV', 'test_scheduled', '2026-11-15', '2026-12-03', todayPlus3, 1, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [4, `${prefix}-00004`, 'learning_licence', 'Anjali Menon', '9847011204', 'female', 'LMV', 'test_scheduled', '2026-11-01', '2026-11-10', todayPlus7, 1, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [5, `${prefix}-00005`, 'licence_only', 'Kiran Das', '9847011205', 'male', 'LMV', 'test_scheduled', '2026-11-05', '2026-11-12', todayPlus1, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
-    [6, `${prefix}-00006`, 'licence_only', 'Divya Raj', '9847011206', 'female', 'LMV', 'enrolled', '2026-12-02', null, null, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
-    [7, `${prefix}-00007`, 'learning_licence', 'Vishnu P', '9847011207', 'male', 'LMV_MCWG', 'enrolled', '2026-12-03', null, null, 2, 1050000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [8, `${prefix}-00008`, 'learning_licence', 'Sam Thomas', '9847011208', null, 'LMV', 'enrolled', '2026-12-04', null, null, null, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [9, `${prefix}-00009`, 'licence_only', 'Nikhil V', '9847011209', 'male', 'LMV', 'enrolled', '2026-11-18', null, null, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
-    [10, `${prefix}-00010`, 'learning_licence', 'Sneha Jose', '9847011210', 'female', 'LMV', 'test_scheduled', '2026-11-25', '2026-12-04', todayPlus3, 1, 950000, 0, null, 25, 4, 1, 0, 'active', null, null],
-    [11, `${prefix}-00011`, 'licence_only', 'Manoj K', '9847011211', 'male', 'MCWG', 'enrolled', '2026-12-06', null, null, null, 280000, 0, null, 0, 0, 0, 1, 'active', null, null],
-    [12, `${prefix}-00012`, 'learning_licence', 'Deepak S', '9847011212', 'male', 'LMV', 'enrolled', '2026-12-07', null, null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
-    [13, `${prefix}-00013`, 'learning', 'Fathima K', '9847011213', 'female', 'LMV', 'enrolled', '2026-12-08', null, null, 1, 650000, 50000, 'Family discount', 25, 4, 0, 0, 'active', null, null],
-    [14, `${prefix}-00014`, 'learning_licence', 'Rohan Lal', '9847011214', 'male', 'LMV', 'licence_issued', '2026-07-15', '2026-08-02', '2026-09-20', 1, 950000, 0, null, 25, 4, 0, 0, 'active', 'KL1020260001234', '2026-10-05'],
-    [15, `${prefix}-00015`, 'licence_only', 'Lakshmi R', '9847011215', 'female', 'LMV', 'licence_issued', '2026-05-15', '2026-06-01', '2026-07-15', null, 350000, 0, null, 0, 0, 0, 0, 'active', 'KL1020260000777', '2026-08-01'],
-    [16, `${prefix}-00016`, 'learning', 'Nithin M', '9847011216', 'male', 'LMV', 'enrolled', '2026-10-01', null, null, 1, 700000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    // id, code, cat, name, phone, gender, dob, cls, appNo, stage, enrol, learnersTestDate, pass, test, inst, fee, disc, discReason, totalCls, hrs, blocked, invalid, status, licNo, licIssued
+    [1, `${prefix}-00001`, 'learning_licence', 'Rahul Kumar', '9847011201', 'male', '2001-04-12', 'LMV', `${prefix}-APP-0001`, 'enrolled', '2026-12-01', null, null, null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [2, `${prefix}-00002`, 'learning_licence', 'Arjun Nair', '9847011202', 'male', '2000-08-22', 'LMV', `${prefix}-APP-0002`, 'learners_passed', '2026-11-20', null, '2026-12-05', null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [3, `${prefix}-00003`, 'learning_licence', 'Meera Nair', '9847011203', 'female', '2002-01-19', 'LMV', `${prefix}-APP-0003`, 'test_scheduled', '2026-11-15', null, '2026-12-03', todayPlus3, 1, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [4, `${prefix}-00004`, 'learning_licence', 'Anjali Menon', '9847011204', 'female', '1999-11-05', 'LMV', `${prefix}-APP-0004`, 'test_scheduled', '2026-11-01', null, '2026-11-10', todayPlus7, 1, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [5, `${prefix}-00005`, 'licence_only', 'Kiran Das', '9847011205', 'male', '1998-06-18', 'LMV', `${prefix}-APP-0005`, 'test_scheduled', '2026-11-05', null, '2026-11-12', todayPlus1, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
+    [6, `${prefix}-00006`, 'licence_only', 'Divya Raj', '9847011206', 'female', '2001-09-14', 'LMV', `${prefix}-APP-0006`, 'enrolled', '2026-12-02', null, null, null, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
+    [7, `${prefix}-00007`, 'learning_licence', 'Vishnu P', '9847011207', 'male', '2003-02-27', 'LMV_MCWG', `${prefix}-APP-0007`, 'learners_applied', '2026-12-03', todayPlus5, null, null, 2, 1050000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [8, `${prefix}-00008`, 'learning_licence', 'Sam Thomas', '9847011208', null, null, 'LMV', `${prefix}-APP-0008`, 'enrolled', '2026-12-04', null, null, null, null, 950000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [9, `${prefix}-00009`, 'licence_only', 'Nikhil V', '9847011209', 'male', '1997-12-03', 'LMV', `${prefix}-APP-0009`, 'enrolled', '2026-11-18', null, null, null, null, 350000, 0, null, 0, 0, 0, 0, 'active', null, null],
+    [10, `${prefix}-00010`, 'learning_licence', 'Sneha Jose', '9847011210', 'female', '2000-05-09', 'LMV', `${prefix}-APP-0010`, 'test_scheduled', '2026-11-25', null, '2026-12-04', todayPlus3, 1, 950000, 0, null, 25, 4, 1, 0, 'active', null, null],
+    [11, `${prefix}-00011`, 'licence_only', 'Manoj K', '9847011211', 'male', '1996-07-30', 'MCWG', null, 'enrolled', '2026-12-06', null, null, null, null, 280000, 0, null, 0, 0, 0, 1, 'active', null, null],
+    [12, `${prefix}-00012`, 'learning_licence', 'Deepak S', '9847011212', 'male', '2002-03-11', 'LMV', `${prefix}-APP-0012`, 'learners_applied', '2026-12-07', todayPlus1, null, null, 1, 1000000, 0, null, 25, 4, 0, 0, 'active', null, null],
+    [13, `${prefix}-00013`, 'learning', 'Fathima K', '9847011213', 'female', '2001-10-21', 'LMV', null, 'enrolled', '2026-12-08', null, null, null, 1, 650000, 50000, 'Family discount', 25, 4, 0, 0, 'active', null, null],
+    [14, `${prefix}-00014`, 'learning_licence', 'Rohan Lal', '9847011214', 'male', '1999-03-15', 'LMV', `${prefix}-APP-0014`, 'licence_issued', '2026-07-15', null, '2026-08-02', '2026-09-20', 1, 950000, 0, null, 25, 4, 0, 0, 'active', 'KL1020260001234', '2026-10-05'],
+    [15, `${prefix}-00015`, 'licence_only', 'Lakshmi R', '9847011215', 'female', '1995-08-19', 'LMV', `${prefix}-APP-0015`, 'licence_issued', '2026-05-15', null, '2026-06-01', '2026-07-15', null, 350000, 0, null, 0, 0, 0, 0, 'active', 'KL1020260000777', '2026-08-01'],
+    [16, `${prefix}-00016`, 'learning', 'Nithin M', '9847011216', 'male', '1998-01-25', 'LMV', null, 'enrolled', '2026-10-01', null, null, null, 1, 700000, 0, null, 25, 4, 0, 0, 'active', null, null],
   ] as const;
 
   const studentStmts = studentsSeed.map((s) =>
     db
       .prepare(
         `INSERT INTO students (
-          id, uid, code, category, name, whatsapp, gender, licence_class, stage,
-          enrol_date, learners_passed_on, test_date, instructor_staff_id,
+          id, uid, code, category, name, whatsapp, gender, dob, licence_class, licence_app_no, stage,
+          enrol_date, learners_test_date, learners_passed_on, test_date, instructor_staff_id,
           total_fee_paise, discount_paise, discount_reason,
           total_classes, hours_per_class, wa_blocked, wa_invalid, status,
           archived_at, archived_reason, licence_no, licence_issued_on,
           created_at, created_by, created_by_name
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       )
       .bind(
         s[0],
@@ -116,10 +117,13 @@ async function seedBranchData(
         s[17],
         s[18],
         s[19],
-        null,
-        null,
         s[20],
         s[21],
+        s[22],
+        null,
+        null,
+        s[23],
+        s[24],
         SEED_AT,
         s[0] === 13 ? 'Priya' : 'Owner',
       ),

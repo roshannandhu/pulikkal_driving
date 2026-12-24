@@ -1,3 +1,5 @@
+import { todayIST } from '@pulikkal/shared/dates';
+
 export const DEFAULT_TEST_CLOCK = '2026-12-20T04:30:00Z';
 
 let fixedNowMs: number | null = null;
@@ -27,4 +29,8 @@ export function now(): Date {
 
 export function nowISO(): string {
   return now().toISOString();
+}
+
+export function todayBusinessDate(): string {
+  return todayIST(now());
 }
