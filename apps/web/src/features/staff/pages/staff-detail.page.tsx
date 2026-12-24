@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -275,6 +276,12 @@ export function StaffDetailPage() {
             <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditStaffOpen(true)}>
               Edit
             </Button>
+            <ExportExcelButton
+              slug={slug}
+              kind="salary"
+              filters={{ staff_id: String(staff.id) }}
+              defaultPeriod={{ mode: 'year', year: Number(year) }}
+            />
           </div>
         </CardBody>
       </Card>

@@ -77,6 +77,30 @@ export const REPORT_META: readonly ReportMetaItem[] = [
     line: 'Invited, present and absent by class',
     hasDates: true,
   },
+  {
+    kind: 'other-income',
+    title: 'Other income',
+    line: 'Income that is not student fees, paperwork payments included',
+    hasDates: true,
+  },
+  {
+    kind: 'vehicle-log',
+    title: 'Vehicle log',
+    line: 'The vehicle log entries of a period',
+    hasDates: true,
+  },
+  {
+    kind: 'driver-expense',
+    title: 'Driver expense',
+    line: 'Km, fuel and other expenses by driver and vehicle',
+    hasDates: true,
+  },
+  {
+    kind: 'paperwork',
+    title: 'Paperwork',
+    line: 'Jobs received in a period with agreed fee, paid and balance',
+    hasDates: true,
+  },
 ] as const;
 
 export function getReportMeta(kind: string): ReportMetaItem | undefined {

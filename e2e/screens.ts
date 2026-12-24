@@ -597,6 +597,18 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  // Stage F24 (D-111): the four report kinds added, each with the "Download Excel" control
+  ...(['other-income', 'vehicle-log', 'driver-expense', 'paperwork'] as const).map(
+    (kind): ScreenCase => ({
+      id: 'SCR-REPORTS',
+      name: kind,
+      path: `/b/pulikkal/reports/${kind}`,
+      as: 'staff',
+      data: 'demo',
+      ready: '#main-content h1',
+      frame: true,
+    }),
+  ),
   // Stage F13
   {
     id: 'SCR-ADMIN-BRANCHES',

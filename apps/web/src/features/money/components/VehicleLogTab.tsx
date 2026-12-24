@@ -15,6 +15,7 @@ import { LoadMore } from '../../../components/ui/LoadMore';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { useSettings } from '../../settings/api';
 import { useVehicleLog } from '../../vehicle-log/api';
 import { VehicleLogTable } from '../../vehicle-log/components/VehicleLogTable';
@@ -255,7 +256,19 @@ export function VehicleLogTab({ slug, range }: { slug: string; range: { from: st
               </CardBody>
             </Card>
             <Card>
-              <CardHeader>
+              <CardHeader
+                action={
+                  <ExportExcelButton
+                    slug={slug}
+                    kind="driver-expense"
+                    filters={{
+                      ...(vehicleNo ? { vehicle_no: vehicleNo } : {}),
+                      ...(/^[1-9]\d*$/.test(driverId) ? { staff_id: driverId } : {}),
+                    }}
+                    defaultPeriod={{ mode: 'month', month: range.from.slice(0, 7) }}
+                  />
+                }
+              >
                 <CardTitle as="h2">Driver expense</CardTitle>
               </CardHeader>
               <CardBody>

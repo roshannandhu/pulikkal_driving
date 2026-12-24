@@ -10,6 +10,7 @@ import {
 import { ClipboardList, Hash, IndianRupee, Plus, Scale, Wallet } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Badge } from '../../../components/ui/Badge';
 import { JOB_STATUS_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
@@ -250,14 +251,17 @@ export function JobsPage() {
           )}
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Button
-            variant="primary"
-            icon={<Plus className="h-4 w-4" />}
-            disabled={!hasActiveKind}
-            onClick={openNew}
-          >
-            Add job
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ExportExcelButton slug={slug} kind="paperwork" />
+            <Button
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              disabled={!hasActiveKind}
+              onClick={openNew}
+            >
+              Add job
+            </Button>
+          </div>
           {settingsQuery.isSuccess && !hasActiveKind && (
             <p className="text-[12px] text-text-muted">Add a kind of paperwork in Settings first.</p>
           )}

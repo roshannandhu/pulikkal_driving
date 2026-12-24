@@ -21,6 +21,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Button } from '../../../components/ui/Button';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
@@ -50,6 +51,13 @@ import {
 } from '../labels';
 
 const FILTER_KEYS = ['q', 'category_id', 'vehicle_no', 'voided'] as const;
+
+const EXCEL_KIND = {
+  expenses: 'expenses',
+  petrol: 'petrol',
+  income: 'other-income',
+  'vehicle-log': 'vehicle-log',
+} as const;
 
 /** The three tabs of money rows, and the Vehicle log tab (D-110). */
 type PageTab = MoneyTab | 'vehicle-log';
@@ -106,6 +114,20 @@ export function MoneyPage() {
     }
     return q;
   }, [tab, range, searchParams, petrolCategory]);
+
+  // The file of the tab: the kind and the filters the tab has (docs/05 §15, D-111).
+  const excelFilters = useMemo(() => {
+    const get = (key: string) => searchParams.get(key) ?? '';
+    const f: { category_id?: string; vehicle_no?: string; staff_id?: string } = {};
+    if (pageTab === 'expenses' && /^[1-9]\d*$/.test(get('category_id'))) f.category_id = get('category_id');
+    if ((pageTab === 'petrol' || pageTab === 'vehicle-log') && get('vehicle_no')) {
+      f.vehicle_no = get('vehicle_no');
+    }
+    if (pageTab === 'vehicle-log' && /^[1-9]\d*$/.test(get('driver_staff_id'))) {
+      f.staff_id = get('driver_staff_id');
+    }
+    return f;
+  }, [pageTab, searchParams]);
 
   const txnsEnabled = !isVehicleLog && (tab !== 'petrol' || Boolean(petrolCategory));
   const txnsQuery = useTransactions(slug, filters, txnsEnabled);
@@ -550,6 +572,12 @@ export function MoneyPage() {
           >
             Categories
           </Button>
+          <ExportExcelButton
+            slug={slug}
+            kind={EXCEL_KIND[pageTab]}
+            filters={excelFilters}
+            defaultPeriod={{ mode: 'month', month }}
+          />
           {/* Only the Vehicle In-charge adds a vehicle log entry (EP-VEH-03). */}
           {!isVehicleLog && (
             <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNew}>

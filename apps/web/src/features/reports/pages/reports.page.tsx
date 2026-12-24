@@ -6,7 +6,7 @@ import { REPORT_META } from '../labels';
 
 /**
  * SCR-REPORTS grid (/b/:slug/reports, docs/09 §5).
- * Eleven cards: 3 per row on desktop, 1 column on phone, M-list-stagger entrance.
+ * Fifteen cards: 3 per row on desktop, 1 column on phone, M-list-stagger entrance.
  */
 export function ReportsPage() {
   const { slug = '' } = useParams<{ slug: string }>();

@@ -8,6 +8,7 @@ import {
 } from '@pulikkal/shared';
 import { ArrowLeft, Download, FileBarChart2, Printer } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
@@ -22,6 +23,7 @@ import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGroups } from '../../groups/api';
 import { useCategories, useVehicles } from '../../money/api';
 import { useStaffList } from '../../staff/api';
+import { useSettings } from '../../settings/api';
 import { useReport } from '../api';
 import {
   CATEGORY_FILTER_OPTIONS,
@@ -85,34 +87,43 @@ export function ReportKindPage() {
   const vehicleNo = searchParams.get('vehicle_no') ?? '';
   const instructorId = searchParams.get('instructor_id') ?? '';
 
+  const isVehicleLogKind = kind === 'vehicle-log' || kind === 'driver-expense';
+
   const isDateRangeInvalid =
     Boolean(meta?.hasDates) &&
     Boolean(effectiveBounds.from) &&
     Boolean(effectiveBounds.to) &&
     effectiveBounds.to < effectiveBounds.from;
 
-  const query: EpRep01Query = {
-    ...(meta?.hasDates ? { from: effectiveBounds.from, to: effectiveBounds.to } : {}),
+  // The kind's own filters; the Excel file carries them too (D-111).
+  const filters: Omit<EpRep01Query, 'from' | 'to'> = {
     ...(kind === 'collections' && method ? { method: method as EpRep01Query['method'] } : {}),
     ...(kind === 'dues' && groupId ? { group_id: groupId } : {}),
     ...((kind === 'dues' || kind === 'students') && category
       ? { category: category as EpRep01Query['category'] }
       : {}),
-    ...(kind === 'expenses' && categoryId ? { category_id: categoryId } : {}),
-    ...(kind === 'salary' && staffId ? { staff_id: staffId } : {}),
-    ...(kind === 'petrol' && vehicleNo ? { vehicle_no: vehicleNo } : {}),
+    ...((kind === 'expenses' || kind === 'other-income') && categoryId
+      ? { category_id: categoryId }
+      : {}),
+    ...((kind === 'salary' || isVehicleLogKind) && staffId ? { staff_id: staffId } : {}),
+    ...((kind === 'petrol' || isVehicleLogKind) && vehicleNo ? { vehicle_no: vehicleNo } : {}),
     ...(kind === 'classes' && instructorId ? { instructor_id: instructorId } : {}),
+  };
+  const query: EpRep01Query = {
+    ...(meta?.hasDates ? { from: effectiveBounds.from, to: effectiveBounds.to } : {}),
+    ...filters,
   };
 
   const reportQuery = useReport(slug, kind, query, kind !== null && !isDateRangeInvalid);
 
   // Filter option sources (enabled only for the matching report kind)
   const groupsQuery = useGroups(kind === 'dues' ? slug : '', false);
-  const categoriesQuery = useCategories(kind === 'expenses' ? slug : '');
+  const categoriesQuery = useCategories(kind === 'expenses' || kind === 'other-income' ? slug : '');
   const staffQuery = useStaffList(
-    kind === 'salary' || kind === 'classes' ? slug : '',
+    kind === 'salary' || kind === 'classes' || isVehicleLogKind ? slug : '',
     kind === 'classes' ? { instructors: '1' } : undefined,
   );
+  const settingsQuery = useSettings(isVehicleLogKind ? slug : '');
   const vehiclesQuery = useVehicles(kind === 'petrol' ? slug : '', kind === 'petrol');
 
   if (!kind || !meta) {
@@ -194,18 +205,24 @@ export function ReportKindPage() {
   const expenseCategoryOptions = [
     { value: '', label: 'All categories' },
     ...(categoriesQuery.data?.items ?? [])
-      .filter((c) => c.type === 'expense')
+      .filter((c) => c.type === (kind === 'other-income' ? 'income' : 'expense'))
       .map((c) => ({ value: String(c.id), label: c.name })),
   ];
 
   const staffOptions = [
-    { value: '', label: kind === 'classes' ? 'All instructors' : 'All staff' },
+    {
+      value: '',
+      label: kind === 'classes' ? 'All instructors' : isVehicleLogKind ? 'All drivers' : 'All staff',
+    },
     ...(staffQuery.data?.items ?? []).map((s) => ({ value: String(s.id), label: s.name })),
   ];
 
   const vehicleOptions = [
     { value: '', label: 'All vehicles' },
-    ...(vehiclesQuery.data?.items ?? []).map((v) => ({ value: v.vehicle_no, label: v.vehicle_no })),
+    ...(isVehicleLogKind
+      ? (settingsQuery.data?.vehicles ?? [])
+      : (vehiclesQuery.data?.items ?? [])
+    ).map((v) => ({ value: v.vehicle_no, label: v.vehicle_no })),
   ];
 
   function handleExportCsv() {
@@ -257,6 +274,12 @@ export function ReportKindPage() {
           >
             Export CSV
           </Button>
+          <ExportExcelButton
+            slug={slug}
+            kind={kind}
+            filters={filters}
+            defaultPeriod={{ mode: 'month', month: effectiveBounds.from.slice(0, 7) }}
+          />
           <Button
             variant="secondary"
             icon={<Printer className="h-4 w-4" />}
@@ -331,7 +354,7 @@ export function ReportKindPage() {
             />
           )}
 
-          {kind === 'expenses' && (
+          {(kind === 'expenses' || kind === 'other-income') && (
             <Select
               label="Category"
               value={categoryId}
@@ -341,9 +364,9 @@ export function ReportKindPage() {
             />
           )}
 
-          {kind === 'salary' && (
+          {(kind === 'salary' || isVehicleLogKind) && (
             <Select
-              label="Staff member"
+              label={isVehicleLogKind ? 'Driver' : 'Staff member'}
               value={staffId}
               onChange={(v) => updateParam('staff_id', v)}
               options={staffOptions}
@@ -351,7 +374,7 @@ export function ReportKindPage() {
             />
           )}
 
-          {kind === 'petrol' && (
+          {(kind === 'petrol' || isVehicleLogKind) && (
             <Select
               label="Vehicle"
               value={vehicleNo}

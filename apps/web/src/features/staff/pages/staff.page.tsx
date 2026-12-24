@@ -8,6 +8,7 @@ import {
 import { Banknote, CheckCircle2, Clock, Gift, Plus, Users, Wallet } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
@@ -188,6 +189,7 @@ export function StaffPage() {
             ]}
             wrapperClassName="w-[130px]"
           />
+          <ExportExcelButton slug={slug} kind="salary" defaultPeriod={{ mode: 'month', month }} />
           <Button
             variant="primary"
             icon={<Plus className="h-4 w-4" />}
