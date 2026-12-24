@@ -2,9 +2,11 @@ import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
 import { exceedsPaise, feeAfterDiscount, feeBeforeDiscount, formatINR } from '@pulikkal/shared/money';
 import { cleanIndianPhone, isValidIndianPhone } from '@pulikkal/shared/phone';
 import {
+  canAddCategory,
   categoryHasClasses,
   categoryHasLicence,
   isCategoryOffered,
+  isPastStudent,
   needsAppNo,
   standardFeePaise,
 } from '@pulikkal/shared/student-rules';
@@ -13,6 +15,8 @@ import type {
   ClientKind,
   CreateStudentRequest,
   DiscountRequest,
+  EnrolRequest,
+  InstructorStageRequest,
   LearnersTestDateRequest,
   SearchQuery,
   StudentCategory,
@@ -27,11 +31,17 @@ import type { BranchDb } from '../../db/client';
 import { groupMembers, payments, students, waOutbox } from '../../db/branch.schema';
 import type { BranchContext, IdempotencyContext } from '../../env';
 import { insertBranchAuditQuery } from '../../lib/audit';
-import { AppError } from '../../lib/errors';
-import { buildIdempotencyInsertQuery } from '../../lib/http';
+import { AppError, rethrowTriggerAppError } from '../../lib/errors';
+import {
+  buildIdempotencyD1Insert,
+  buildIdempotencyInsertQuery,
+  parseOffsetCursor,
+  storeIdempotencySummary,
+} from '../../lib/http';
 import { uid } from '../../lib/ids';
-import { nowISO, todayBusinessDate } from '../../lib/time';
+import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
 import { enqueueStub } from '../../wa/enqueue';
+import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
 import {
   toPublicAuditEntry,
@@ -91,33 +101,6 @@ function normalizeOptionalPhone(raw: string | null | undefined, field: string): 
   const trimmed = raw.trim();
   if (!trimmed) return null;
   return normalizeRequiredPhone(trimmed, field);
-}
-
-function parseOffsetCursor(raw: string | undefined): number {
-  if (raw === undefined) return 0;
-  if (!/^[1-9]\d*$/.test(raw)) {
-    throw new AppError('VALIDATION', { fields: { cursor: 'Invalid cursor' } });
-  }
-  return Number(raw);
-}
-
-async function storeIdempotencySummary(
-  d1: D1Database,
-  idem: IdempotencyContext | undefined,
-  responseBody: unknown,
-): Promise<void> {
-  if (!idem) return;
-  await d1
-    .prepare('UPDATE idempotency_keys SET summary_json = ?1 WHERE key = ?2')
-    .bind(
-      JSON.stringify({
-        body_hash: idem.bodyHash,
-        status: 200,
-        body: responseBody,
-      }),
-      idem.key,
-    )
-    .run();
 }
 
 export async function searchBranchStudents(
@@ -1299,6 +1282,457 @@ export async function setBranchStudentDiscount(
   const updated = await findStudentJoinedById(db, studentId);
   if (!updated) throw new AppError('INTERNAL');
   const responseBody = { student: toStudent(updated) };
+  await storeIdempotencySummary(d1, idem, responseBody);
+  return responseBody;
+}
+
+export async function setInstructorStudentStage(
+  db: BranchDb,
+  actor: User,
+  client: ClientKind | null,
+  studentId: number,
+  req: InstructorStageRequest,
+) {
+  const existing = await findStudentJoinedById(db, studentId);
+  if (!existing) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  if (actor.staff_id === null || existing.instructor_staff_id !== actor.staff_id) {
+    throw new AppError('FORBIDDEN');
+  }
+  const category = existing.category as StudentCategory;
+  if (!categoryHasLicence(category)) {
+    throw new AppError('VALIDATION', {
+      fields: { stage: 'Learning students do not have licence stages.' },
+    });
+  }
+  if (existing.status === 'archived') {
+    throw new AppError('STUDENT_ARCHIVED');
+  }
+
+  const wasPast = isPastStudent({
+    category,
+    stage: existing.stage as StudentStage,
+    classes: categoryHasClasses(category)
+      ? { total_classes: existing.total_classes, completed_classes: existing.completed_classes }
+      : null,
+  });
+  if (wasPast) {
+    throw new AppError('FORBIDDEN');
+  }
+
+  const today = todayBusinessDate();
+  if (req.stage === 'learners_passed' && !req.passed_on) {
+    throw new AppError('VALIDATION', {
+      fields: { passed_on: "Enter the learner's pass date." },
+    });
+  }
+  if (req.passed_on !== undefined) {
+    validateCalendarDate(req.passed_on, 'passed_on', {
+      maxToday: today,
+      minDate: existing.enrol_date,
+      label: "Learner's pass date",
+    });
+  }
+  if (req.test_date !== undefined) {
+    validateCalendarDate(req.test_date, 'test_date', {
+      minDate: existing.enrol_date,
+      label: 'Driving test date',
+    });
+  }
+  if (req.licence_issued_on !== undefined) {
+    validateCalendarDate(req.licence_issued_on, 'licence_issued_on', {
+      maxToday: today,
+      minDate: existing.enrol_date,
+      label: 'Licence issue date',
+    });
+  }
+
+  if (
+    needsAppNo(
+      { category, licence_app_no: existing.licence_app_no },
+      {
+        stage: req.stage,
+        learners_passed_on: req.passed_on,
+        test_date: req.test_date,
+      },
+    )
+  ) {
+    throw new AppError('APP_NO_REQUIRED');
+  }
+
+  const effectivePassedOn = req.passed_on ?? existing.learners_passed_on;
+  if (req.test_date !== undefined) {
+    if (effectivePassedOn && req.test_date < effectivePassedOn) {
+      throw new AppError('VALIDATION', {
+        fields: { test_date: "Driving test date cannot be before learner's pass date." },
+      });
+    }
+    if (
+      (!effectivePassedOn || diffDays(effectivePassedOn, req.test_date) < 30) &&
+      !req.confirm?.includes('TEST_BEFORE_30_DAYS')
+    ) {
+      throw new AppError('CONFIRM_REQUIRED', {
+        confirm: [
+          {
+            code: 'TEST_BEFORE_30_DAYS',
+            message: effectivePassedOn
+              ? `Test date is less than 30 days after learner's pass date (${effectivePassedOn}).`
+              : "Driving test date is set without a learner's test pass date.",
+          },
+        ],
+      });
+    }
+  }
+
+  const nextLearnersPassedOn =
+    req.passed_on !== undefined ? req.passed_on : existing.learners_passed_on;
+  const nextTestDate = req.test_date !== undefined ? req.test_date : existing.test_date;
+  const nextLicenceNo =
+    req.licence_no !== undefined
+      ? req.licence_no.trim() || null
+      : existing.licence_no;
+  const nextLicenceIssuedOn =
+    req.stage === 'licence_issued'
+      ? req.licence_issued_on ?? existing.licence_issued_on ?? today
+      : req.licence_issued_on !== undefined
+        ? req.licence_issued_on
+        : existing.licence_issued_on;
+
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  if (req.stage !== existing.stage) {
+    before.stage = existing.stage;
+    after.stage = req.stage;
+  }
+  if (nextLearnersPassedOn !== existing.learners_passed_on) {
+    before.learners_passed_on = existing.learners_passed_on;
+    after.learners_passed_on = nextLearnersPassedOn;
+  }
+  if (nextTestDate !== existing.test_date) {
+    before.test_date = existing.test_date;
+    after.test_date = nextTestDate;
+  }
+  if (nextLicenceNo !== existing.licence_no) {
+    before.licence_no = existing.licence_no;
+    after.licence_no = nextLicenceNo;
+  }
+  if (nextLicenceIssuedOn !== existing.licence_issued_on) {
+    before.licence_issued_on = existing.licence_issued_on;
+    after.licence_issued_on = nextLicenceIssuedOn;
+  }
+
+  const at = nowISO();
+  await db.batch([
+    db
+      .update(students)
+      .set({
+        stage: req.stage,
+        learners_passed_on: nextLearnersPassedOn,
+        test_date: nextTestDate,
+        licence_no: nextLicenceNo,
+        licence_issued_on: nextLicenceIssuedOn,
+        updated_at: at,
+      })
+      .where(eq(students.id, studentId)),
+    insertBranchAuditQuery(db, {
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'student.stage',
+      entity: 'students',
+      entityId: studentId,
+      studentId,
+      summary: `${actor.name} updated stage of ${existing.name} (${existing.code}) to ${req.stage}`,
+      before: Object.keys(before).length > 0 ? before : null,
+      after: Object.keys(after).length > 0 ? after : null,
+      client,
+      at,
+    }),
+  ]);
+
+  const updated = await findStudentJoinedById(db, studentId);
+  if (!updated) throw new AppError('INTERNAL');
+  const settings = await getBranchSettings(db);
+  const extraClassFeePaise = extraClassFeeForCategory(
+    settings.licence_classes,
+    updated.licence_class,
+    updated.category as StudentCategory,
+  );
+  const studentLite = toStudentLite(updated, extraClassFeePaise);
+  const past = isPastStudent({
+    category: studentLite.category,
+    stage: studentLite.stage,
+    classes: categoryHasClasses(studentLite.category)
+      ? {
+          total_classes: studentLite.classes.total_classes,
+          completed_classes: studentLite.classes.completed_classes,
+        }
+      : null,
+  });
+
+  // Groups arrive in B07 (`P5-T04`); `placement` and `unplaced` remain null in Stage B04.
+  return {
+    student: studentLite,
+    past,
+    placement: null,
+    unplaced: null,
+  };
+}
+
+export async function enrolInstructorStudent(
+  db: BranchDb,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: EnrolRequest,
+) {
+  if (actor.staff_id === null) {
+    throw new AppError('FORBIDDEN');
+  }
+  const staffRow = await findStaffPermissionRow(db, actor.staff_id);
+  if (!staffRow || staffRow.active !== 1 || staffRow.is_instructor !== 1) {
+    throw new AppError('FORBIDDEN');
+  }
+  const perms = {
+    add_students: [
+      ...(staffRow.can_add_learning_licence === 1 ? (['learning_licence'] as const) : []),
+      ...(staffRow.can_add_learning === 1 ? (['learning'] as const) : []),
+      ...(staffRow.can_add_licence_only === 1 ? (['licence_only'] as const) : []),
+    ],
+  };
+  if (!canAddCategory(perms, req.category)) {
+    throw new AppError('FORBIDDEN');
+  }
+
+  const today = todayBusinessDate();
+  validateCalendarDate(req.dob, 'dob', { maxToday: today, label: 'Date of birth' });
+  const whatsapp = normalizeRequiredPhone(req.whatsapp, 'whatsapp');
+
+  const settings = await getBranchSettings(db);
+  const licenceClassItem = settings.licence_classes.find((c) => c.code === req.licence_class);
+  if (!licenceClassItem || !isCategoryOffered(licenceClassItem, req.category)) {
+    throw new AppError('VALIDATION', {
+      fields: { licence_class: 'Selected licence class is not offered for this type.' },
+    });
+  }
+
+  const totalFeePaise = standardFeePaise(licenceClassItem, req.category);
+  if (req.payment) {
+    if (req.payment.amount_paise < 100) {
+      throw new AppError('VALIDATION', {
+        fields: { 'payment.amount_paise': 'Minimum payment is ₹1.' },
+      });
+    }
+    if (exceedsPaise(req.payment.amount_paise, totalFeePaise)) {
+      throw new AppError('AMOUNT_EXCEEDS_BALANCE');
+    }
+  }
+
+  if (!req.confirm?.includes('DUPLICATE_PHONE')) {
+    const dupes = await findActiveDuplicatePhones(db, whatsapp);
+    if (dupes.length > 0) {
+      throw new AppError('CONFIRM_REQUIRED', {
+        confirm: [
+          {
+            code: 'DUPLICATE_PHONE',
+            message: `Another active student already uses ${whatsapp}.`,
+            data: { students: dupes },
+          },
+        ],
+      });
+    }
+  }
+
+  const takesClasses = categoryHasClasses(req.category);
+  const instructorId = takesClasses ? actor.staff_id : null;
+  const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
+  const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
+  const studentUid = uid();
+  const paymentUid = req.payment ? uid() : null;
+  const at = nowISO();
+
+  const statements: D1PreparedStatement[] = [
+    d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'student'"),
+    d1
+      .prepare(
+        `INSERT INTO students (
+          uid, code, category, name, whatsapp, gender, dob,
+          licence_class, stage, enrol_date, instructor_staff_id,
+          total_fee_paise, discount_paise, discount_reason,
+          total_classes, hours_per_class,
+          created_at, created_by, created_by_name
+        )
+        SELECT
+          ?1,
+          printf('%s-%05d', ?2, (SELECT value FROM counters WHERE name = 'student')),
+          ?3, ?4, ?5, ?6, ?7,
+          ?8, 'enrolled', ?9, ?10,
+          ?11, 0, NULL,
+          ?12, ?13,
+          ?14, ?15, ?16`,
+      )
+      .bind(
+        studentUid,
+        branch.code_prefix,
+        req.category,
+        req.name.trim(),
+        whatsapp,
+        req.gender,
+        req.dob,
+        req.licence_class,
+        today,
+        instructorId,
+        totalFeePaise,
+        totalClasses,
+        hoursPerClass,
+        at,
+        actor.id,
+        staffRow.name,
+      ),
+  ];
+
+  if (req.payment && paymentUid) {
+    const ref = req.payment.reference?.trim() ? req.payment.reference.trim() : null;
+    statements.push(
+      d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'receipt'"),
+      d1
+        .prepare(
+          `INSERT INTO payments (
+            uid, student_id, kind, receipt_no, amount_paise, method, reference, note,
+            paid_on, opening, created_at, created_by, created_by_name, collected_by_staff_id
+          )
+          SELECT
+            ?1,
+            (SELECT id FROM students WHERE uid = ?2),
+            'payment',
+            printf('%s-R-%06d', ?3, (SELECT value FROM counters WHERE name = 'receipt')),
+            ?4, ?5, ?6, NULL, ?7, 0, ?8, ?9, ?10, ?11`,
+        )
+        .bind(
+          paymentUid,
+          studentUid,
+          branch.code_prefix,
+          req.payment.amount_paise,
+          req.payment.method,
+          ref,
+          today,
+          at,
+          actor.id,
+          staffRow.name,
+          actor.staff_id,
+        ),
+    );
+  }
+
+  statements.push(
+    d1
+      .prepare(
+        `INSERT INTO audit_log (
+          at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+          summary, before_json, after_json, client
+        )
+        SELECT
+          ?1, ?2, ?3, ?4, 'student.create', 'students', s.id, s.id,
+          ?5, NULL, ?6, ?7
+        FROM students s WHERE s.uid = ?8`,
+      )
+      .bind(
+        at,
+        actor.id,
+        staffRow.name,
+        actor.role,
+        `${staffRow.name} enrolled ${req.name.trim()}`,
+        JSON.stringify({
+          category: req.category,
+          licence_class: req.licence_class,
+          total_fee_paise: totalFeePaise,
+        }),
+        client,
+        studentUid,
+      ),
+  );
+
+  if (req.payment && paymentUid) {
+    statements.push(
+      d1
+        .prepare(
+          `INSERT INTO audit_log (
+            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+            summary, before_json, after_json, client
+          )
+          SELECT
+            ?1, ?2, ?3, ?4, 'payment.collect', 'payments', p.id, p.student_id,
+            printf('%s collected %s (%s) from %s', ?5, ?6, p.receipt_no, ?7),
+            NULL,
+            json_object('receipt_no', p.receipt_no, 'amount_paise', p.amount_paise, 'method', p.method, 'collected_by_staff_id', ?8),
+            ?9
+          FROM payments p WHERE p.uid = ?10`,
+        )
+        .bind(
+          at,
+          actor.id,
+          staffRow.name,
+          actor.role,
+          staffRow.name,
+          formatINR(req.payment.amount_paise),
+          req.name.trim(),
+          actor.staff_id,
+          client,
+          paymentUid,
+        ),
+    );
+  }
+
+  if (idem) {
+    statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, studentUid, at));
+  }
+
+  try {
+    await d1.batch(statements);
+  } catch (err) {
+    rethrowTriggerAppError(err);
+  }
+
+  const createdStudent = await d1
+    .prepare('SELECT id, code, name, category, total_fee_paise, paid_paise FROM students WHERE uid = ?1')
+    .bind(studentUid)
+    .first<{
+      id: number;
+      code: string;
+      name: string;
+      category: string;
+      total_fee_paise: number;
+      paid_paise: number;
+    }>();
+  if (!createdStudent) {
+    throw new AppError('INTERNAL');
+  }
+
+  let receipt: { receipt_no: string; amount_paise: number; method: 'cash' | 'upi' } | null = null;
+  if (paymentUid) {
+    const payRow = await d1
+      .prepare('SELECT receipt_no, amount_paise, method FROM payments WHERE uid = ?1')
+      .bind(paymentUid)
+      .first<{ receipt_no: string; amount_paise: number; method: 'cash' | 'upi' }>();
+    if (payRow) {
+      receipt = payRow;
+    }
+  }
+
+  const responseBody = {
+    student: {
+      id: createdStudent.id,
+      code: createdStudent.code,
+      name: createdStudent.name,
+      category: createdStudent.category as StudentCategory,
+    },
+    balance_paise: Math.max(0, createdStudent.total_fee_paise - createdStudent.paid_paise),
+    receipt,
+    message: enqueueStub(),
+  };
   await storeIdempotencySummary(d1, idem, responseBody);
   return responseBody;
 }

@@ -11,7 +11,10 @@ import { assertAllRoutesHaveEndpointId, registerRouteMetadata, requireRole } fro
 import { sessionMiddleware } from './middleware/session';
 import { adminRoutes } from './modules/admin/routes';
 import { authRoutes } from './modules/auth/routes';
+import { classRoutes } from './modules/classes/routes';
+import { dashboardRoutes } from './modules/dashboard/routes';
 import { fileRoutes } from './modules/files/routes';
+import { paymentRoutes } from './modules/payments/routes';
 import { settingsRoutes } from './modules/settings/routes';
 import { staffRoutes } from './modules/staff/routes';
 import { studentRoutes } from './modules/students/routes';
@@ -43,6 +46,9 @@ app.route('/', settingsRoutes);
 app.route('/', staffRoutes);
 app.route('/', fileRoutes);
 app.route('/', studentRoutes);
+app.route('/', classRoutes);
+app.route('/', paymentRoutes);
+app.route('/', dashboardRoutes);
 
 // Local-only test routes (absent in staging/production, T-AUTH-14).
 app.all('/api/test/*', async (c, next) => {

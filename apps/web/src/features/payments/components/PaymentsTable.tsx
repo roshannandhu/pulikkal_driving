@@ -39,6 +39,7 @@ export function PaymentsTable({
     {
       id: 'date',
       header: 'Date',
+      hideBelow: 'xl',
       cardRole: 'meta',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[13px] text-text-secondary">
@@ -70,6 +71,7 @@ export function PaymentsTable({
     {
       id: 'kind',
       header: 'Type',
+      hideBelow: '2xl',
       cardRole: 'badge',
       cell: (row) => (
         <div className="flex flex-wrap items-center gap-1">
@@ -110,6 +112,7 @@ export function PaymentsTable({
     {
       id: 'method',
       header: 'Method',
+      hideBelow: 'xl',
       cardRole: 'meta',
       cell: (row) => (
         <div className="text-[13px] text-text-secondary">
@@ -123,6 +126,7 @@ export function PaymentsTable({
     {
       id: 'recorded_by',
       header: 'Recorded by',
+      hideBelow: '2xl',
       cardRole: 'meta',
       cell: (row) => <PaymentRecordedBy payment={row} />,
     },
@@ -153,7 +157,6 @@ export function PaymentsTable({
       columns={columns}
       rows={rows}
       getRowId={(r) => String(r.id)}
-      getRowClassName={(r) => (r.voided_at ? 'opacity-70' : undefined)}
       rowActions={(r) => [
         {
           id: 'receipt',

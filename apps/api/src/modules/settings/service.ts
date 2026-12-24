@@ -5,7 +5,6 @@ import {
   settingValueSchemas,
 } from '@pulikkal/shared/schemas/settings';
 import {
-  categoryHasClasses,
   isCategoryOffered,
   standardFeePaise,
   STUDENT_CATEGORIES,
@@ -30,7 +29,7 @@ import type {
 import type { BranchDb } from '../../db/client';
 import { insertBranchAuditQuery } from '../../lib/audit';
 import { AppError, zodErrorToAppError } from '../../lib/errors';
-import { isValidBranchFileKey } from '../../lib/r2';
+import { getBranchFileResponse, isValidBranchFileKey } from '../../lib/r2';
 import { nowISO } from '../../lib/time';
 import {
   findInstructorSwitchRow,
@@ -222,8 +221,6 @@ export async function updateBranchSetting(
         },
       });
     }
-    // Also verify no active student category becomes invalid? Covered by BR-STU-02 on new adds.
-    void categoryHasClasses;
   } else if (key === 'vehicles') {
     const nextVehicles = parsedValue as Vehicle[];
     const nextNos = new Set(nextVehicles.map((v) => v.vehicle_no));
@@ -291,4 +288,20 @@ export async function updateBranchSetting(
   ]);
 
   return parsedValue;
+}
+
+export async function getBranchPaymentQrResponse(
+  db: BranchDb,
+  files: R2Bucket,
+): Promise<Response> {
+  const row = await findSettingRow(db, 'payment_qr');
+  const qr = row ? (parseSettingJson('payment_qr', row.value_json) as PaymentQrSetting) : DEFAULT_SETTINGS.payment_qr;
+  if (!qr.file_key || !isValidBranchFileKey(qr.file_key)) {
+    throw new AppError('NOT_FOUND', { entity: 'payment_qr' });
+  }
+  const res = await getBranchFileResponse(files, qr.file_key);
+  if (!res) {
+    throw new AppError('NOT_FOUND', { entity: 'payment_qr' });
+  }
+  return res;
 }

@@ -72,3 +72,32 @@ export function parseWithSchema<T>(
   }
   return result.data;
 }
+
+const TRIGGER_ABORT_CODES: readonly ErrorCode[] = [
+  'STUDENT_ARCHIVED',
+  'AMOUNT_EXCEEDS_BALANCE',
+  'REFUND_EXCEEDS_PAID',
+  'VOID_WOULD_GO_NEGATIVE',
+  'VOID_WOULD_EXCEED_FEE',
+  'NOT_A_LEARNING_STUDENT',
+  'CLASS_COUNT_OUT_OF_RANGE',
+  'WRONG_STATUS',
+];
+
+/**
+ * Maps SQLite trigger RAISE(ABORT, 'CODE') errors into typed AppErrors (word-boundary match).
+ */
+export function rethrowTriggerAppError(err: unknown): never {
+  if (err instanceof AppError) throw err;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/UNIQUE constraint failed:\s*cash_handover_items\.payment_id/i.test(msg)) {
+    throw new AppError('WRONG_STATUS');
+  }
+  for (const code of TRIGGER_ABORT_CODES) {
+    const re = new RegExp(`\\b${code}\\b`);
+    if (re.test(msg)) {
+      throw new AppError(code);
+    }
+  }
+  throw err;
+}

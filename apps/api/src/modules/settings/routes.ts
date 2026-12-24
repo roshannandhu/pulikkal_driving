@@ -4,7 +4,7 @@ import { readJsonBody } from '../../lib/http';
 import { branchMiddleware } from '../../middleware/branch';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
-import { getSettingsForUser, updateBranchSetting } from './service';
+import { getBranchPaymentQrResponse, getSettingsForUser, updateBranchSetting } from './service';
 
 export const settingsRoutes = new Hono<AppEnv>();
 
@@ -39,5 +39,17 @@ settingsRoutes.put(
       body,
     );
     return c.json(saved, 200);
+  },
+);
+
+// EP-SET-03: GET /api/settings/payment-qr
+registerRouteMetadata('EP-SET-03', 'GET', '/api/settings/payment-qr', true);
+settingsRoutes.get(
+  '/api/settings/payment-qr',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-SET-03'),
+  async (c) => {
+    return getBranchPaymentQrResponse(c.var.db!, c.var.files!);
   },
 );

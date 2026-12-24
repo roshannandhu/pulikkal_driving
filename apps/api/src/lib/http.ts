@@ -57,3 +57,50 @@ export function buildIdempotencyInsertQuery(
     created_at: at,
   });
 }
+
+export function buildIdempotencyD1Insert(
+  d1: D1Database,
+  idem: IdempotencyContext,
+  userId: number,
+  refUid: string | null = null,
+  at = nowISO(),
+): D1PreparedStatement {
+  return d1
+    .prepare(
+      `INSERT INTO idempotency_keys (key, route, user_id, ref_uid, summary_json, created_at)
+       VALUES (?1, ?2, ?3, ?4, NULL, ?5)`,
+    )
+    .bind(idem.key, idem.route, userId, refUid, at);
+}
+
+export async function storeIdempotencySummary(
+  d1: D1Database,
+  idem: IdempotencyContext | undefined,
+  responseBody: unknown,
+  status = 200,
+): Promise<void> {
+  if (!idem) return;
+  await d1
+    .prepare('UPDATE idempotency_keys SET summary_json = ?1 WHERE key = ?2')
+    .bind(
+      JSON.stringify({
+        body_hash: idem.bodyHash,
+        status,
+        body: responseBody,
+      }),
+      idem.key,
+    )
+    .run();
+}
+
+export function parseOffsetCursor(raw: string | undefined): number {
+  if (raw === undefined) return 0;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new AppError('VALIDATION', { fields: { cursor: 'Invalid cursor' } });
+  }
+  return Number(raw);
+}
+
+export function escapeLike(raw: string): string {
+  return raw.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}

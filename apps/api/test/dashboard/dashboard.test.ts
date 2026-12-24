@@ -1,0 +1,313 @@
+﻿import { env, SELF } from 'cloudflare:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_TEST_CLOCK, resetTestClock, setTestClock } from '../../src/lib/time';
+import { authHeaders, seedTestDatabases, signInAs } from '../seed';
+
+describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/19, EP-STF-04)', () => {
+  beforeAll(async () => {
+    setTestClock(DEFAULT_TEST_CLOCK);
+    await seedTestDatabases(env);
+  });
+
+  beforeEach(() => {
+    setTestClock(DEFAULT_TEST_CLOCK);
+  });
+
+  afterAll(() => {
+    resetTestClock();
+  });
+
+  it('T-DSH-01..03, T-DSH-13..15: staff & instructor dashboards with month/previous/tests/activity', async () => {
+    const staffCookie = await signInAs('staff.a@test');
+    const arunCookie = await signInAs('instructor.a@test');
+
+    // Add a settings.update row & a visible audit row to verify T-DSH-03 filtering
+    await SELF.fetch('http://localhost/api/settings/class_defaults', {
+      method: 'PUT',
+      headers: authHeaders(staffCookie),
+      body: JSON.stringify({ total_classes: 25, hours_per_class: 4 }),
+    });
+    await SELF.fetch('http://localhost/api/students/1/classes', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'dsh-cls-1' }),
+      body: JSON.stringify({ action: 'complete' }),
+    });
+    await SELF.fetch('http://localhost/api/students/1/classes', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'dsh-cls-2' }),
+      body: JSON.stringify({ action: 'complete', confirm: ['SAME_DAY_CLASS'] }),
+    });
+
+    const dashRes = await SELF.fetch('http://localhost/api/dashboard?month=2026-12', {
+      headers: authHeaders(staffCookie),
+    });
+    expect(dashRes.status).toBe(200);
+    const dash = (await dashRes.json()) as {
+      month: {
+        fee_income_paise: number;
+        previous: { fee_income_paise: number };
+      };
+      now: {
+        students_active: number;
+        students_learning_licence: number;
+        students_learning: number;
+        students_licence_only: number;
+      };
+      tests: {
+        learners: { id: number }[];
+        driving: { id: number }[];
+      };
+      activity: { action: string }[];
+      tests_soon?: unknown;
+    };
+    expect(dash.tests_soon).toBeUndefined();
+    // Dec 2026 seed fee income: pay2 (200k) + pay5 (350k) + pay6 (200k) + pay9 (800k) - refund10 (200k) = 1,350,000
+    expect(dash.month.fee_income_paise).toBe(1350000);
+    // Nov 2026 seed fee income: pay1 (300k) + pay3 (950k) + pay4 (400k) + pay7 (200k) + pay8 (100k) = 1,950,000
+    expect(dash.month.previous.fee_income_paise).toBe(1950000);
+    // Current active students exclude A09 (archived) & A14/A15/A16 (past) -> 12
+    expect(dash.now.students_active).toBe(12);
+    expect(
+      dash.now.students_learning_licence +
+        dash.now.students_learning +
+        dash.now.students_licence_only,
+    ).toBe(dash.now.students_active);
+    // T-DSH-02 / T-DSH-14 test lists: learners A12 (today+1), A07 (today+5); driving A05 (+1), A04 (+7) & A03/A10 (+3)
+    expect(dash.tests.learners.map((s) => s.id)).toEqual([12, 7]);
+    expect(dash.tests.driving.map((s) => s.id)).toEqual([5, 3, 10, 4]);
+    // T-DSH-03: settings.update is absent from recent activity
+    expect(dash.activity.some((a) => a.action === 'settings.update')).toBe(false);
+    expect(dash.activity.length).toBeGreaterThanOrEqual(2);
+
+    // T-DSH-04 + T-DSH-15: Instructor dashboard
+    const instRes = await SELF.fetch('http://localhost/api/dashboard/instructor', {
+      headers: authHeaders(arunCookie),
+    });
+    expect(instRes.status).toBe(200);
+    const inst = (await instRes.json()) as {
+      students: number;
+      marked_today: number;
+      almost_done: number;
+      items: Record<string, unknown>[];
+    };
+    expect(inst.students).toBe(7); // A01, A02, A03, A04, A10, A12, A13
+    expect(inst.marked_today).toBe(2);
+    expect(inst.almost_done).toBe(2); // A03 (24/25) & A04 (25/25)
+    for (const item of inst.items) {
+      expect(item).not.toHaveProperty('total_fee_paise');
+      expect(item).not.toHaveProperty('discount_paise');
+      expect(item).not.toHaveProperty('notes');
+    }
+  });
+
+  it('T-STU-29, T-STU-30, T-STU-31, T-ROLE-14..17: EP-STU-18, EP-STU-19, EP-AUTH-04 & EP-STF-04 switches', async () => {
+    const ownerCookie = await signInAs('owner@test');
+    const staffCookie = await signInAs('staff.a@test');
+    const arunCookie = await signInAs('instructor.a@test');
+
+    // T-ROLE-14: Staff cannot change instructor permission switches on EP-STF-04
+    const rStaffPerm = await SELF.fetch('http://localhost/api/staff/1', {
+      method: 'PATCH',
+      headers: authHeaders(staffCookie),
+      body: JSON.stringify({ permissions: { collect_fees: false } }),
+    });
+    expect(rStaffPerm.status).toBe(403);
+
+    // Owner flips switches -> EP-AUTH-04 reflects them and audit logs staff.permissions
+    const rOwnerPerm = await SELF.fetch('http://localhost/api/staff/1', {
+      method: 'PATCH',
+      headers: authHeaders(ownerCookie, { 'Content-Type': 'application/json', 'X-Branch': 'pulikkal' }),
+      body: JSON.stringify({ permissions: { add_students: ['learning_licence'] } }),
+    });
+    expect(rOwnerPerm.status).toBe(200);
+
+    const meRes = await SELF.fetch('http://localhost/api/me', { headers: authHeaders(arunCookie) });
+    const me = (await meRes.json()) as {
+      instructor: { add_students: string[]; collect_fees: boolean; add_extra_classes: boolean };
+    };
+    expect(me.instructor.add_students).toEqual(['learning_licence']);
+
+    // Switched-off type refused with 403 on EP-STU-19
+    expect(
+      (
+        await SELF.fetch('http://localhost/api/students/enrol', {
+          method: 'POST',
+          headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'role-16-off' }),
+          body: JSON.stringify({
+            category: 'licence_only',
+            name: 'Disallowed Type',
+            whatsapp: '9847066111',
+            gender: 'male',
+            dob: '2001-01-01',
+            licence_class: 'LMV',
+          }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Turn all 3 types back on for Arun
+    await SELF.fetch('http://localhost/api/staff/1', {
+      method: 'PATCH',
+      headers: authHeaders(ownerCookie, { 'Content-Type': 'application/json', 'X-Branch': 'pulikkal' }),
+      body: JSON.stringify({
+        permissions: { add_students: ['learning_licence', 'learning', 'licence_only'] },
+      }),
+    });
+
+    // T-STU-29 & T-ROLE-17: EP-STU-18 passed_on required, placement/unplaced null in B04, 30-day rule (including when pass date is null)
+    expect(
+      (
+        await SELF.fetch('http://localhost/api/students/1/stage', {
+          method: 'POST',
+          headers: authHeaders(arunCookie),
+          body: JSON.stringify({ stage: 'learners_passed' }),
+        })
+      ).status,
+    ).toBe(400);
+
+    // test_scheduled with null learners_passed_on must trigger 409 TEST_BEFORE_30_DAYS
+    const rNullPassTest = await SELF.fetch('http://localhost/api/students/1/stage', {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({ stage: 'test_scheduled', test_date: '2026-12-25' }),
+    });
+    expect(rNullPassTest.status).toBe(409);
+
+    // Arun refused on Suresh's student (A07) and Licence Only (A05)
+    expect(
+      (
+        await SELF.fetch('http://localhost/api/students/7/stage', {
+          method: 'POST',
+          headers: authHeaders(arunCookie),
+          body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-10' }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch('http://localhost/api/students/5/stage', {
+          method: 'POST',
+          headers: authHeaders(arunCookie),
+          body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-10' }),
+        })
+      ).status,
+    ).toBe(403);
+
+    const rPass = await SELF.fetch('http://localhost/api/students/1/stage', {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-05' }),
+    });
+    expect(rPass.status).toBe(200);
+    const dPass = (await rPass.json()) as {
+      student: { stage: string };
+      past: boolean;
+      placement: unknown;
+      unplaced: unknown;
+    };
+    expect(dPass.student.stage).toBe('learners_passed');
+    expect(dPass.placement).toBeNull();
+    expect(dPass.unplaced).toBeNull();
+
+    const rEarlyTest = await SELF.fetch('http://localhost/api/students/1/stage', {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({ stage: 'test_scheduled', test_date: '2026-12-15' }),
+    });
+    expect(rEarlyTest.status).toBe(409);
+
+    const rEarlyConfirmed = await SELF.fetch('http://localhost/api/students/1/stage', {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({
+        stage: 'test_scheduled',
+        test_date: '2026-12-15',
+        confirm: ['TEST_BEFORE_30_DAYS'],
+      }),
+    });
+    expect(rEarlyConfirmed.status).toBe(200);
+
+    // Moving A03 (id=3) to licence_issued marks past: true and removes from Arun's EP-STU-01 list
+    const rIssued = await SELF.fetch('http://localhost/api/students/3/stage', {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({ stage: 'licence_issued', licence_no: 'KL1020260003333' }),
+    });
+    expect(rIssued.status).toBe(200);
+    expect(((await rIssued.json()) as { past: boolean }).past).toBe(true);
+    const arunListAfterIssued = (await (
+      await SELF.fetch('http://localhost/api/students', { headers: authHeaders(arunCookie) })
+    ).json()) as { items: { id: number }[] };
+    expect(arunListAfterIssued.items.some((s) => s.id === 3)).toBe(false);
+
+    // T-STU-30 + T-STU-31: EP-STU-19 with dob required, standard fee, Licence Only unassigned, APP_NO_REQUIRED
+    const rEnrolLL = await SELF.fetch('http://localhost/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-ll' }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Enrolled By Arun',
+        whatsapp: '9847088201',
+        gender: 'female',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+        payment: { amount_paise: 200000, method: 'cash' },
+      }),
+    });
+    expect(rEnrolLL.status).toBe(200);
+    const dEnrolLL = (await rEnrolLL.json()) as Record<string, unknown> & {
+      student: { id: number };
+      balance_paise: number;
+      receipt: { receipt_no: string; amount_paise: number; method: string } | null;
+    };
+    expect(dEnrolLL.balance_paise).toBe(750000);
+    expect(dEnrolLL.receipt?.amount_paise).toBe(200000);
+    expect(dEnrolLL.total_fee_paise).toBeUndefined();
+
+    // Verify new student has no licence_app_no -> moving stage to learners_passed gives APP_NO_REQUIRED
+    const rNeedApp = await SELF.fetch(`http://localhost/api/students/${dEnrolLL.student.id}/stage`, {
+      method: 'POST',
+      headers: authHeaders(arunCookie),
+      body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-20' }),
+    });
+    expect(rNeedApp.status).toBe(422);
+    expect(((await rNeedApp.json()) as { error: { code: string } }).error.code).toBe('APP_NO_REQUIRED');
+
+    // Duplicate phone confirm check on EP-STU-19
+    const rDup = await SELF.fetch('http://localhost/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-dup' }),
+      body: JSON.stringify({
+        category: 'licence_only',
+        name: 'Dup Number',
+        whatsapp: '9847088201',
+        gender: 'male',
+        dob: '2000-01-01',
+        licence_class: 'LMV',
+      }),
+    });
+    expect(rDup.status).toBe(409);
+
+    const rDupConf = await SELF.fetch('http://localhost/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-dup2' }),
+      body: JSON.stringify({
+        category: 'licence_only',
+        name: 'Licence Only Student',
+        whatsapp: '9847088201',
+        gender: 'male',
+        dob: '2000-01-01',
+        licence_class: 'LMV',
+        confirm: ['DUPLICATE_PHONE'],
+      }),
+    });
+    expect(rDupConf.status).toBe(200);
+    const loId = ((await rDupConf.json()) as { student: { id: number } }).student.id;
+    const loRow = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT instructor_staff_id FROM students WHERE id = ?1',
+    )
+      .bind(loId)
+      .first<{ instructor_staff_id: number | null }>();
+    expect(loRow?.instructor_staff_id).toBeNull();
+  });
+});

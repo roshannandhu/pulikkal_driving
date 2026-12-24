@@ -4,6 +4,8 @@ import {
   bulkValidateRequestSchema,
   createStudentRequestSchema,
   discountRequestSchema,
+  enrolRequestSchema,
+  instructorStageRequestSchema,
   learnersTestDateRequestSchema,
   searchQuerySchema,
   studentsQuerySchema,
@@ -22,6 +24,7 @@ import { commitBulkStudents, validateBulkStudents } from './import.service';
 import {
   archiveBranchStudent,
   createBranchStudent,
+  enrolInstructorStudent,
   getBranchPastFolders,
   getBranchStudentDetail,
   getBranchStudentHistory,
@@ -31,6 +34,7 @@ import {
   setBranchLearnersTestDates,
   setBranchStudentDiscount,
   setBranchTestDates,
+  setInstructorStudentStage,
   updateBranchStudent,
 } from './service';
 
@@ -177,6 +181,29 @@ studentRoutes.post(
   },
 );
 
+// EP-STU-19: POST /api/students/enrol (Idem; static route before /:id)
+registerRouteMetadata('EP-STU-19', 'POST', '/api/students/enrol', true);
+studentRoutes.post(
+  '/api/students/enrol',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-19'),
+  idempotencyMiddleware('EP-STU-19'),
+  async (c) => {
+    const req = parseWithSchema(enrolRequestSchema, await readJsonBody(c));
+    const result = await enrolInstructorStudent(
+      c.var.db!,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
 // EP-STU-03: GET /api/students/:id
 registerRouteMetadata('EP-STU-03', 'GET', '/api/students/:id', true);
 studentRoutes.get(
@@ -289,6 +316,27 @@ studentRoutes.post(
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,
+      id,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-STU-18: POST /api/students/:id/stage (instructor own students)
+registerRouteMetadata('EP-STU-18', 'POST', '/api/students/:id/stage', true);
+studentRoutes.post(
+  '/api/students/:id/stage',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-18'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(instructorStageRequestSchema, await readJsonBody(c));
+    const result = await setInstructorStudentStage(
+      c.var.db!,
+      c.var.user!,
+      c.var.client ?? null,
       id,
       req,
     );

@@ -154,7 +154,7 @@ export function DashPage() {
             variant="month"
             value={selectedMonth}
             onChange={handleMonthChange}
-            wrapperClassName="w-[220px]"
+            wrapperClassName="w-full sm:w-[270px]"
           />
           <Button
             variant="primary"

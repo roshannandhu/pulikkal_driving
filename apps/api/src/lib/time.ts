@@ -34,3 +34,12 @@ export function nowISO(): string {
 export function todayBusinessDate(): string {
   return todayIST(now());
 }
+
+/**
+ * Signed whole calendar days from `fromIso` to `toIso` (`toIso - fromIso`).
+ */
+export function diffDays(fromIso: string, toIso: string): number {
+  const fromMs = Date.parse(`${fromIso}T00:00:00Z`);
+  const toMs = Date.parse(`${toIso}T00:00:00Z`);
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
