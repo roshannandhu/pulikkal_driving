@@ -418,7 +418,11 @@ export async function updateAdminUser(
   if (isStaffLinkedRole(nextRole)) {
     // A change to Vehicle In-charge follows the rules of EP-ADM-05, where `staff_id` is sent: the
     // staff link of the old role is not carried over (D-109).
-    const carriesOver = !(nextRole === 'vehicle_incharge' && existing.role !== 'vehicle_incharge');
+    // A staff id belongs to one branch, so an in-charge moved to another branch must be given a
+    // staff record there; the old id would point at somebody else.
+    const carriesOver =
+      nextRole !== 'vehicle_incharge' ||
+      (existing.role === 'vehicle_incharge' && nextBranchId === existing.branch_id);
     nextStaffId = req.staff_id !== undefined ? req.staff_id : carriesOver ? existing.staff_id : null;
     if (!nextStaffId) {
       throw new AppError('VALIDATION', {
@@ -429,17 +433,27 @@ export async function updateAdminUser(
     if (!nextBranchDb) {
       throw new AppError('UNKNOWN_BINDING');
     }
-    const staffRows = await nextBranchDb
-      .select({
-        id: staff.id,
-        is_instructor: staff.is_instructor,
-        active: staff.active,
-        user_id: staff.user_id,
-      })
-      .from(staff)
-      .where(eq(staff.id, nextStaffId))
-      .limit(1);
-    checkLinkedStaffRow(nextRole, staffRows[0], userId);
+    // docs/05 EP-ADM-06: the staff_id rules apply to a change of role, of staff record or of
+    // branch only. A login whose link is untouched can always be renamed or switched off, even
+    // when its staff record has since been made inactive (docs/12: a switched-off user stops at
+    // the next request).
+    const linkChanged =
+      nextRole !== existing.role ||
+      nextStaffId !== existing.staff_id ||
+      nextBranchId !== existing.branch_id;
+    if (linkChanged) {
+      const staffRows = await nextBranchDb
+        .select({
+          id: staff.id,
+          is_instructor: staff.is_instructor,
+          active: staff.active,
+          user_id: staff.user_id,
+        })
+        .from(staff)
+        .where(eq(staff.id, nextStaffId))
+        .limit(1);
+      checkLinkedStaffRow(nextRole, staffRows[0], userId);
+    }
   } else {
     nextStaffId = null;
   }

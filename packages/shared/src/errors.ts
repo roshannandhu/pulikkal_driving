@@ -107,7 +107,7 @@ export const ERRORS = {
   },
   CATEGORY_NOT_ALLOWED: {
     status: 422,
-    message: 'Entries cannot be moved to or from the Salary category.',
+    message: 'Entries cannot be moved to or from the Salary category, and the Paperwork category is used only by paperwork jobs.',
   },
   LINKED_ENTRY: {
     status: 422,

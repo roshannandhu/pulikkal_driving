@@ -137,4 +137,29 @@ describe('Vehicle In-charge users (T-ROLE-20)', () => {
     ).run();
     expect(audit.success).toBe(true);
   });
+
+  it('EP-ADM-06 checks the staff link only when it changes: a login is never stuck behind an inactive staff record', async () => {
+    setTestClock(DEFAULT_TEST_CLOCK);
+    const owner = await signInAs('owner@test', 'web');
+    const patch = (id: number, body: Record<string, unknown>) =>
+      SELF.fetch(`http://example.com/api/admin/users/${id}`, {
+        method: 'PATCH',
+        headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      });
+
+    // Moved to the other branch with no staff_id: the old id belongs to another branch, so it is not carried over.
+    const moved = await patch(7, { branch_id: 2 });
+    expect(moved.status).toBe(400);
+    const stillThere = await env.DB_CENTRAL.prepare('SELECT branch_id, staff_id FROM users WHERE id = 7').first();
+    expect(stillThere).toEqual({ branch_id: 1, staff_id: 4 });
+
+    // Ravi leaves: his staff record is made inactive. His login can still be renamed and switched off.
+    await env.DB_BRANCH_PULIKKAL.prepare('UPDATE staff SET active = 0 WHERE id = 4').run();
+    const rename = await patch(7, { name: 'Ravi K' });
+    expect(rename.status).toBe(200);
+    const off = await patch(7, { active: false });
+    expect(off.status).toBe(200);
+    expect(await off.json()).toMatchObject({ active: false, role: 'vehicle_incharge', staff_id: 4 });
+  });
 });
