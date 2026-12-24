@@ -156,7 +156,7 @@ export const PERMISSIONS = {
   'EP-STF-07': SA_ST,
   'EP-STF-08': SA_ST,
 
-  // Section 15: Reports (1 endpoint, 11 kinds)
+  // Section 15: Reports (1 endpoint, 15 kinds)
   'EP-REP-01': SA_ST,
 
   // Section 16: WhatsApp (13 endpoints; EP-WA-05 is unused)

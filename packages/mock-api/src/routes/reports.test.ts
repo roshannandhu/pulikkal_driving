@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 
 describe('mock report route EP-REP-01 (F12-S05)', () => {
-  it('answers T-MOCK-01 for all eleven report kinds across seed, demo, and empty', async () => {
+  it('answers T-MOCK-01 for all fifteen report kinds across seed, demo, and empty', async () => {
     for (const dataset of ['seed', 'demo', 'empty'] as const) {
       controls.set({ data: dataset, speed: 'instant', offline: false, failNext: null });
       controls.reset();

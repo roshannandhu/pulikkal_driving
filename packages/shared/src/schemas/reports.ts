@@ -14,6 +14,10 @@ export const REPORT_KINDS = [
   'voids',
   'messages',
   'safety-attendance',
+  'other-income',
+  'vehicle-log',
+  'driver-expense',
+  'paperwork',
 ] as const;
 
 export const reportKindSchema = z.enum(REPORT_KINDS);

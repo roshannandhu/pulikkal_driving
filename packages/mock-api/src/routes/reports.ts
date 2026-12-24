@@ -556,6 +556,227 @@ function buildSafetyAttendance(
   };
 }
 
+type Built = Pick<EpRep01Response, 'columns' | 'rows' | 'totals'>;
+
+/** D-111 other-income: the non-cancelled income rows, paperwork payments included (BR-TXN-06). */
+function buildOtherIncome(branch: BranchStore, q: EpRep01Query): Built {
+  const columns: ReportColumn[] = [
+    { key: 'txn_date', label: 'Date', type: 'date' },
+    { key: 'category', label: 'Category', type: 'text' },
+    { key: 'note', label: 'Note', type: 'text' },
+    { key: 'method', label: 'Method', type: 'text' },
+    { key: 'amount_paise', label: 'Amount', type: 'money' },
+    { key: 'entered_by', label: 'Entered by', type: 'text' },
+    { key: 'job', label: 'Job', type: 'text' },
+  ];
+  const rows: ReportRow[] = [];
+  let total = 0;
+  for (const t of branch.transactions) {
+    if (t.voided_at !== null || t.type !== 'income') continue;
+    if (q.from && t.txn_date < q.from) continue;
+    if (q.to && t.txn_date > q.to) continue;
+    if (q.category_id && t.category.id !== Number(q.category_id)) continue;
+    total += t.amount_paise;
+    const job = t.link?.kind === 'job' ? branch.jobs.find((j) => j.id === t.link?.id) : undefined;
+    rows.push({
+      txn_date: t.txn_date,
+      category: t.category.name,
+      note: t.note,
+      method: t.method.toUpperCase(),
+      amount_paise: t.amount_paise,
+      entered_by: t.created_by_name,
+      job: job?.customer_name ?? null,
+    });
+  }
+  rows.sort((a, b) => String(b.txn_date).localeCompare(String(a.txn_date)));
+  return {
+    columns,
+    rows,
+    totals: {
+      txn_date: null,
+      category: 'Total',
+      note: null,
+      method: null,
+      amount_paise: total,
+      entered_by: null,
+      job: null,
+    },
+  };
+}
+
+function vehicleLogsOf(branch: BranchStore, q: EpRep01Query) {
+  const vehicleFilter = q.vehicle_no?.replace(/\s+/g, '').toUpperCase();
+  return branch.vehicleLogs.filter(
+    (l) =>
+      l.voided_at === null &&
+      (!q.from || l.log_date >= q.from) &&
+      (!q.to || l.log_date <= q.to) &&
+      (!vehicleFilter || l.vehicle.vehicle_no === vehicleFilter) &&
+      (!q.staff_id || l.driver.id === Number(q.staff_id)),
+  );
+}
+
+const fuelOf = (l: BranchStore['vehicleLogs'][number]) => l.fuel_entry?.amount_paise ?? 0;
+const litresOf = (l: BranchStore['vehicleLogs'][number]) => l.fuel_entry?.litres_milli ?? 0;
+const otherOf = (l: BranchStore['vehicleLogs'][number]) =>
+  l.other_expenses.reduce((sum, e) => sum + e.amount_paise, 0);
+const perKm = (total: number, km: number) => (km > 0 ? Math.round(total / km) : null);
+
+/** D-111 vehicle-log: the non-cancelled entries; the total row equals EP-VEH-02 `totals` (BR-VEH-08). */
+function buildVehicleLog(branch: BranchStore, q: EpRep01Query): Built {
+  const columns: ReportColumn[] = [
+    { key: 'log_date', label: 'Date', type: 'date' },
+    { key: 'vehicle', label: 'Vehicle', type: 'text' },
+    { key: 'driver', label: 'Driver', type: 'text' },
+    { key: 'start_km', label: 'Start km', type: 'number' },
+    { key: 'end_km', label: 'End km', type: 'number' },
+    { key: 'km', label: 'Km', type: 'number' },
+    { key: 'fuel_paise', label: 'Fuel', type: 'money' },
+    { key: 'other_paise', label: 'Other expenses', type: 'money' },
+    { key: 'total_paise', label: 'Total', type: 'money' },
+    { key: 'cost_per_km_paise', label: 'Cost per km', type: 'money' },
+    { key: 'litres', label: 'Litres', type: 'number' },
+    { key: 'note', label: 'Note', type: 'text' },
+  ];
+  const logs = vehicleLogsOf(branch, q).sort(
+    (a, b) => b.log_date.localeCompare(a.log_date) || b.id - a.id,
+  );
+  const rows: ReportRow[] = logs.map((l) => ({
+    log_date: l.log_date,
+    vehicle: l.vehicle.vehicle_no,
+    driver: l.driver.name,
+    start_km: l.start_km,
+    end_km: l.end_km,
+    km: l.km,
+    fuel_paise: fuelOf(l),
+    other_paise: otherOf(l),
+    total_paise: l.total_paise,
+    cost_per_km_paise: perKm(l.total_paise, l.km),
+    litres: litresOf(l) / 1000,
+    note: l.note,
+  }));
+  const km = logs.reduce((s, l) => s + l.km, 0);
+  const total = logs.reduce((s, l) => s + l.total_paise, 0);
+  return {
+    columns,
+    rows,
+    totals: {
+      log_date: null,
+      vehicle: 'Total',
+      driver: null,
+      start_km: null,
+      end_km: null,
+      km,
+      fuel_paise: logs.reduce((s, l) => s + fuelOf(l), 0),
+      other_paise: logs.reduce((s, l) => s + otherOf(l), 0),
+      total_paise: total,
+      cost_per_km_paise: perKm(total, km),
+      litres: logs.reduce((s, l) => s + litresOf(l), 0) / 1000,
+      note: null,
+    },
+  };
+}
+
+/** D-111 driver-expense: the vehicle log entries added up for each driver and vehicle. */
+function buildDriverExpense(branch: BranchStore, q: EpRep01Query): Built {
+  const columns: ReportColumn[] = [
+    { key: 'driver', label: 'Driver', type: 'text' },
+    { key: 'vehicle', label: 'Vehicle', type: 'text' },
+    { key: 'entries', label: 'Entries', type: 'number' },
+    { key: 'km', label: 'Km', type: 'number' },
+    { key: 'fuel_paise', label: 'Fuel', type: 'money' },
+    { key: 'litres', label: 'Litres', type: 'number' },
+    { key: 'other_paise', label: 'Other expenses', type: 'money' },
+    { key: 'total_paise', label: 'Total', type: 'money' },
+    { key: 'cost_per_km_paise', label: 'Cost per km', type: 'money' },
+  ];
+  const groups = new Map<string, ReturnType<typeof vehicleLogsOf>>();
+  for (const l of vehicleLogsOf(branch, q)) {
+    const key = `${l.driver.id}|${l.vehicle.vehicle_no}`;
+    groups.set(key, [...(groups.get(key) ?? []), l]);
+  }
+  const sum = (logs: ReturnType<typeof vehicleLogsOf>) => {
+    const km = logs.reduce((s, l) => s + l.km, 0);
+    const total = logs.reduce((s, l) => s + l.total_paise, 0);
+    return {
+      entries: logs.length,
+      km,
+      fuel_paise: logs.reduce((s, l) => s + fuelOf(l), 0),
+      litres: logs.reduce((s, l) => s + litresOf(l), 0) / 1000,
+      other_paise: logs.reduce((s, l) => s + otherOf(l), 0),
+      total_paise: total,
+      cost_per_km_paise: perKm(total, km),
+    };
+  };
+  const rows: ReportRow[] = [...groups.values()]
+    .map((logs) => ({ driver: logs[0].driver.name, vehicle: logs[0].vehicle.vehicle_no, ...sum(logs) }))
+    .sort((a, b) => a.driver.localeCompare(b.driver) || a.vehicle.localeCompare(b.vehicle));
+  return {
+    columns,
+    rows,
+    totals: { driver: 'Total', vehicle: null, ...sum([...groups.values()].flat()) },
+  };
+}
+
+/** D-111 paperwork: every status; a cancelled job shows Agreed fee 0 and Balance 0 (BR-JOB-03). */
+function buildPaperwork(branch: BranchStore, q: EpRep01Query): Built {
+  const columns: ReportColumn[] = [
+    { key: 'received_on', label: 'Received on', type: 'date' },
+    { key: 'customer', label: 'Customer', type: 'text' },
+    { key: 'phone', label: 'Phone', type: 'text' },
+    { key: 'vehicle', label: 'Vehicle', type: 'text' },
+    { key: 'kind', label: 'Kind', type: 'text' },
+    { key: 'status', label: 'Status', type: 'text' },
+    { key: 'agreed_paise', label: 'Agreed fee', type: 'money' },
+    { key: 'paid_paise', label: 'Paid', type: 'money' },
+    { key: 'balance_paise', label: 'Balance', type: 'money' },
+  ];
+  let agreed = 0;
+  let paidSum = 0;
+  let balance = 0;
+  const rows: ReportRow[] = [];
+  const jobs = branch.jobs
+    .filter((j) => (!q.from || j.received_on >= q.from) && (!q.to || j.received_on <= q.to))
+    .sort((a, b) => b.received_on.localeCompare(a.received_on) || b.id - a.id);
+  for (const j of jobs) {
+    const paid = branch.transactions
+      .filter((t) => t.link?.kind === 'job' && t.link.id === j.id && t.voided_at === null)
+      .reduce((s, t) => s + t.amount_paise, 0);
+    const cancelled = j.status === 'cancelled';
+    const agreedFee = cancelled ? 0 : j.agreed_fee_paise;
+    const bal = cancelled ? 0 : Math.max(0, j.agreed_fee_paise - paid);
+    agreed += agreedFee;
+    paidSum += paid;
+    balance += bal;
+    rows.push({
+      received_on: j.received_on,
+      customer: j.customer_name,
+      phone: j.phone,
+      vehicle: j.vehicle_no,
+      kind: branch.settings.paperwork_kinds.find((k) => k.code === j.kind)?.label ?? j.kind,
+      status: j.status.charAt(0).toUpperCase() + j.status.slice(1).replace(/_/g, ' '),
+      agreed_paise: agreedFee,
+      paid_paise: paid,
+      balance_paise: bal,
+    });
+  }
+  return {
+    columns,
+    rows,
+    totals: {
+      received_on: null,
+      customer: 'Total',
+      phone: null,
+      vehicle: null,
+      kind: null,
+      status: null,
+      agreed_paise: agreed,
+      paid_paise: paidSum,
+      balance_paise: balance,
+    },
+  };
+}
+
 const BUILDERS: Record<
   ReportKind,
   (branch: BranchStore, q: EpRep01Query) => Pick<EpRep01Response, 'columns' | 'rows' | 'totals'>
@@ -571,6 +792,10 @@ const BUILDERS: Record<
   voids: buildVoids,
   messages: buildMessages,
   'safety-attendance': buildSafetyAttendance,
+  'other-income': buildOtherIncome,
+  'vehicle-log': buildVehicleLog,
+  'driver-expense': buildDriverExpense,
+  paperwork: buildPaperwork,
 };
 
 export const reportRoutes: RouteEntry[] = [

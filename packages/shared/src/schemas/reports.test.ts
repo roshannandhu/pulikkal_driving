@@ -7,8 +7,8 @@ import {
 } from './reports';
 
 describe('reports schemas (P6-T01)', () => {
-  it('accepts the eleven report kinds and refuses a twelfth', () => {
-    expect(REPORT_KINDS).toHaveLength(11);
+  it('accepts the fifteen report kinds and refuses a sixteenth', () => {
+    expect(REPORT_KINDS).toHaveLength(15);
     for (const kind of REPORT_KINDS) {
       expect(reportKindSchema.safeParse(kind).success).toBe(true);
     }
