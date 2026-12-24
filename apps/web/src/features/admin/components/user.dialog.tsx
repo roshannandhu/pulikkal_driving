@@ -7,6 +7,7 @@ import { Input } from '../../../components/ui/Input';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
 import { queryKeys } from '../../../lib/query-keys';
@@ -18,7 +19,11 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'super_admin', label: 'Owner' },
   { value: 'staff', label: 'Branch staff' },
   { value: 'instructor', label: 'Instructor' },
+  { value: 'vehicle_incharge', label: 'Vehicle In-charge' },
 ];
+
+/** The two roles that are linked to a staff record (docs/09 SCR-ADMIN-USERS, D-109). */
+const hasStaffRecord = (role: Role) => role === 'instructor' || role === 'vehicle_incharge';
 
 export interface UserDialogProps {
   open: boolean;
@@ -41,6 +46,7 @@ export function UserDialog({
   existingUsers,
 }: UserDialogProps) {
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
   const createMutation = useCreateUser();
   const updateMutation = useUpdateUser();
 
@@ -77,18 +83,20 @@ export function UserDialog({
   const selectedBranchObj = branches.find((b) => String(b.id) === branchIdStr) ?? null;
   const selectedBranchSlug = selectedBranchObj?.slug ?? '';
 
-  // Only call EP-STF-01 when adding/editing an Instructor and a branch is selected.
+  // EP-STF-01 is called only for the two roles with a staff record, once a branch is chosen:
+  // the instructors of the branch for an Instructor, its active staff for a Vehicle In-charge.
+  const isVehicleIncharge = role === 'vehicle_incharge';
+  const staffQuery = isVehicleIncharge ? ({ active: '1' } as const) : ({ instructors: '1' } as const);
   const instructorsQuery = useQuery({
-    queryKey: queryKeys.branch(selectedBranchSlug).staffList({ instructors: '1' }),
-    queryFn: () => api.epStf01({ instructors: '1' }, { branch: selectedBranchSlug }),
-    enabled: open && role === 'instructor' && Boolean(selectedBranchSlug),
+    queryKey: queryKeys.branch(selectedBranchSlug).staffList(staffQuery),
+    queryFn: () => api.epStf01(staffQuery, { branch: selectedBranchSlug }),
+    enabled: open && hasStaffRecord(role) && Boolean(selectedBranchSlug),
   });
 
   const linkedStaffIdsInSelectedBranch = new Set(
     existingUsers
       .filter(
         (u) =>
-          u.role === 'instructor' &&
           u.branch_slug === selectedBranchObj?.slug &&
           u.staff_id !== null &&
           u.id !== editingUser?.id,
@@ -96,8 +104,11 @@ export function UserDialog({
       .map((u) => u.staff_id as number),
   );
 
+  // A staff record with no login (its own, when this user is edited).
   const availableInstructors = (instructorsQuery.data?.items ?? []).filter(
-    (s) => !linkedStaffIdsInSelectedBranch.has(s.id),
+    (s) =>
+      !linkedStaffIdsInSelectedBranch.has(s.id) &&
+      (s.user_id === null || s.id === editingUser?.staff_id),
   );
 
   const branchOptions = [
@@ -109,15 +120,32 @@ export function UserDialog({
     {
       value: '',
       label: instructorsQuery.isLoading
-        ? 'Loading instructors…'
+        ? isVehicleIncharge
+          ? 'Loading staff…'
+          : 'Loading instructors…'
         : availableInstructors.length === 0
-          ? 'No unlinked instructors'
+          ? isVehicleIncharge
+            ? 'No staff without a login'
+            : 'No unlinked instructors'
           : 'Choose staff record',
     },
     ...availableInstructors.map((s) => ({ value: String(s.id), label: s.name })),
   ];
 
   const isPending = createMutation.isPending || updateMutation.isPending;
+
+  function handleRoleChange(val: string) {
+    const nextRole = val as Role;
+    if (nextRole === role) return;
+    setRole(nextRole);
+    // The two roles with a staff record choose from different lists.
+    setStaffIdStr('');
+    if (nextRole === 'super_admin') {
+      setBranchIdStr('');
+    } else if (!branchIdStr && branches[0]) {
+      setBranchIdStr(String(branches[0].id));
+    }
+  }
 
   async function handleSubmit() {
     const trimmedEmail = email.trim().toLowerCase();
@@ -138,6 +166,9 @@ export function UserDialog({
     if (role === 'instructor' && !parsedStaffId) {
       errs.staff_id = "Choose the instructor's staff record.";
     }
+    if (role === 'vehicle_incharge' && !parsedStaffId) {
+      errs.staff_id = "Choose the person's staff record.";
+    }
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setFormError(null);
@@ -154,7 +185,7 @@ export function UserDialog({
           name: trimmedName,
           role,
           branch_id: role === 'super_admin' ? null : parsedBranchId,
-          staff_id: role === 'instructor' ? parsedStaffId : null,
+          staff_id: hasStaffRecord(role) ? parsedStaffId : null,
         });
         toast.success(`${trimmedName} can now sign in with ${trimmedEmail}.`);
         onOpenChange(false);
@@ -174,7 +205,7 @@ export function UserDialog({
           name: trimmedName,
           role,
           branch_id: role === 'super_admin' ? null : parsedBranchId,
-          staff_id: role === 'instructor' ? parsedStaffId : null,
+          staff_id: hasStaffRecord(role) ? parsedStaffId : null,
         },
       });
       if (roleChanged || branchChanged) {
@@ -252,26 +283,19 @@ export function UserDialog({
           placeholder="Full name"
         />
 
-        <div className="space-y-1.5">
-          <p className="text-[13px] font-semibold text-text">Role</p>
-          <SegmentedControl
-            aria-label="Role"
-            value={role}
-            options={ROLE_OPTIONS}
-            onChange={(val) => {
-              const nextRole = val as Role;
-              setRole(nextRole);
-              if (nextRole !== 'instructor') {
-                setStaffIdStr('');
-              }
-              if (nextRole === 'super_admin') {
-                setBranchIdStr('');
-              } else if (!branchIdStr && branches[0]) {
-                setBranchIdStr(String(branches[0].id));
-              }
-            }}
-          />
-        </div>
+        {isPhone ? (
+          <Select label="Role" value={role} options={ROLE_OPTIONS} onChange={handleRoleChange} />
+        ) : (
+          <div className="space-y-1.5">
+            <p className="text-[13px] font-semibold text-text">Role</p>
+            <SegmentedControl
+              aria-label="Role"
+              value={role}
+              options={ROLE_OPTIONS}
+              onChange={handleRoleChange}
+            />
+          </div>
+        )}
 
         {role !== 'super_admin' && (
           <Select
@@ -287,16 +311,24 @@ export function UserDialog({
           />
         )}
 
-        {role === 'instructor' && (
+        {hasStaffRecord(role) && (
           <Select
             label="Staff record"
             required
             value={staffIdStr}
             options={staffOptions}
             error={fieldErrors.staff_id}
-            help="The instructor must first be added under Staff and salary in that branch."
+            help={
+              isVehicleIncharge
+                ? 'The person must first be added under Staff and salary in that branch.'
+                : 'The instructor must first be added under Staff and salary in that branch.'
+            }
             onChange={(val) => setStaffIdStr(val)}
           />
+        )}
+
+        {isVehicleIncharge && (
+          <p className="text-[13px] text-text-muted">A Vehicle In-charge sees only the vehicle log.</p>
         )}
       </form>
     </Dialog>

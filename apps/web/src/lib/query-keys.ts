@@ -62,6 +62,11 @@ export const queryKeys = {
     categories: ['b', slug, 'categories'] as const,
     vehicles: ['b', slug, 'vehicles'] as const,
 
+    vehicleLog: ['b', slug, 'vehicle-log'] as const,
+    vehicleLogList: (filters: Record<string, unknown> = {}) =>
+      ['b', slug, 'vehicle-log', 'list', filters] as const,
+    vehicleLogVehicles: ['b', slug, 'vehicle-log', 'vehicles'] as const,
+
     staff: ['b', slug, 'staff'] as const,
     staffList: (filters: Record<string, unknown> = {}) =>
       ['b', slug, 'staff', 'list', filters] as const,

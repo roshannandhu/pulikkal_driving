@@ -9,6 +9,7 @@ import {
   Car,
   Clock,
   FileText,
+  Fuel,
   IndianRupee,
   LayoutDashboard,
   type LucideIcon,
@@ -52,6 +53,7 @@ export interface BottomNavItem {
 /**
  * Exact sidebar configuration from docs/09 §4.1.
  * Instructors see ONLY Home and My students — zero money, WhatsApp, report, or settings items.
+ * A Vehicle In-charge sees ONLY Vehicle log (D-109). Every role is named; any other gets nothing.
  */
 export function getSidebarSections(args: {
   area: 'admin' | 'branch';
@@ -100,7 +102,18 @@ export function getSidebarSections(args: {
     ];
   }
 
+  if (role === 'vehicle_incharge') {
+    return [
+      {
+        id: 'vehicle-incharge',
+        items: [{ id: 'vehicle-log', label: 'Vehicle log', path: base, icon: Fuel }],
+      },
+    ];
+  }
+
   // SA and ST inside a branch
+  if (role !== 'super_admin' && role !== 'staff') return [];
+
   const whatsappItems: NavItem[] = [
     { id: 'wa-log', label: 'Messages', path: `${base}/whatsapp`, icon: MessageCircle },
     { id: 'wa-templates', label: 'Templates', path: `${base}/whatsapp/templates`, icon: FileText },
@@ -221,6 +234,15 @@ export function getBottomNavItems(args: {
       { id: 'more', label: 'More', icon: Users, isMore: true },
     ];
   }
+
+  if (role === 'vehicle_incharge') {
+    return [
+      { id: 'vehicle-log', label: 'Vehicle log', path: base, icon: Fuel },
+      { id: 'more', label: 'More', icon: Users, isMore: true },
+    ];
+  }
+
+  if (role !== 'super_admin' && role !== 'staff') return [];
 
   return [
     { id: 'home', label: 'Home', path: base, icon: LayoutDashboard },

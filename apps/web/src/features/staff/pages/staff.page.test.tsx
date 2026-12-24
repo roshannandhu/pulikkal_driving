@@ -10,9 +10,9 @@ describe('SCR-STAFF (F12-S09)', () => {
     renderAt('/b/pulikkal/staff?month=2026-12', 'staff.a@test');
 
     expect(await screen.findByText('Arun')).toBeInTheDocument();
-    // Arun pending: 18,000 - 5,000 = 13,000; Suresh pending: 16,000 -> total pending 29,000
-    expect(screen.getByText('₹29,000')).toBeInTheDocument();
-    expect(screen.getByText('₹34,000')).toBeInTheDocument();
+    // Arun pending: 18,000 - 5,000 = 13,000; Suresh 16,000; Ravi (D-109) 15,000 -> pending 44,000
+    expect(screen.getByText('₹44,000')).toBeInTheDocument();
+    expect(screen.getByText('₹49,000')).toBeInTheDocument();
 
     const payButtons = screen.getAllByRole('button', { name: 'Pay' });
     fireEvent.click(payButtons[0]);

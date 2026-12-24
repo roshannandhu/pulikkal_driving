@@ -97,12 +97,14 @@ export function RequireSession({ children }: { children: ReactNode }) {
  * Guard 2: BranchGate (docs/09 §3).
  * - ST / IN whose branch is not :slug → /b/<own slug>
  * - SA whose slug is not in ['me'].branches → SCR-NOT-FOUND
+ * - A Vehicle In-charge on any route but /b/:slug itself → /b/<own slug> (D-109).
  * - Clears query cache when URL slug switches between branches.
  */
 export function BranchGate({ children }: { children: ReactNode }) {
   const { slug } = useParams();
   const meQuery = useMe();
   const queryClient = useQueryClient();
+  const { pathname } = useLocation();
   const prevSlugRef = useRef<string | undefined>(slug);
 
   useEffect(() => {
@@ -125,6 +127,11 @@ export function BranchGate({ children }: { children: ReactNode }) {
 
   if (user.role === 'super_admin' && !branches.some((b) => b.slug === slug)) {
     return <NotFoundPage standalone />;
+  }
+
+  // The vehicle log at /b/:slug is the only signed-in route of a Vehicle In-charge (D-109).
+  if (user.role === 'vehicle_incharge' && pathname.replace(/\/+$/, '') !== `/b/${slug}`) {
+    return <Navigate to={homeForUser(user)} replace />;
   }
 
   return <>{children}</>;

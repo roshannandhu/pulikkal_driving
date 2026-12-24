@@ -23,7 +23,7 @@ import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { compressImage } from '../../../lib/image-compress';
 import { useCategories, useCreateTransaction, useUpdateTransaction, useVehicles } from '../api';
-import type { MoneyTab } from '../labels';
+import { LINKED_ENTRY_TEXT, type MoneyTab } from '../labels';
 
 const METHOD_OPTIONS = [
   { value: 'cash', label: 'Cash' },
@@ -89,7 +89,10 @@ export function TxnFormDialog({
 
   const eligibleCategories = useMemo(() => {
     const items = categoriesQuery.data?.items ?? [];
-    return items.filter((c) => c.type === type && c.system_key !== 'salary');
+    // Salary is paid on the staff page and Paperwork money is entered on the job (BR-TXN-03).
+    return items.filter(
+      (c) => c.type === type && c.system_key !== 'salary' && c.system_key !== 'paperwork',
+    );
   }, [categoriesQuery.data, type]);
 
   const petrolCategory = useMemo(
@@ -268,6 +271,11 @@ export function TxnFormDialog({
         }
         if (err.code === 'ALREADY_VOIDED') {
           setFormError('A cancelled entry cannot be changed.');
+          return;
+        }
+        if (err.code === 'LINKED_ENTRY') {
+          toast.error(LINKED_ENTRY_TEXT);
+          onOpenChange(false);
           return;
         }
         if (err.code === 'CATEGORY_NOT_ALLOWED') {

@@ -6,6 +6,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { useVoidTransaction } from '../api';
+import { LINKED_ENTRY_TEXT } from '../labels';
 
 export interface CancelTxnDialogProps {
   slug: string;
@@ -44,6 +45,11 @@ export function CancelTxnDialog({ slug, transaction, onOpenChange }: CancelTxnDi
     } catch (err) {
       if (err instanceof ApiError && err.code === 'ALREADY_VOIDED') {
         setErrorText('This entry is already cancelled.');
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'LINKED_ENTRY') {
+        toast.error(LINKED_ENTRY_TEXT);
+        onOpenChange(false);
         return;
       }
       setErrorText('Could not cancel entry. Try again.');

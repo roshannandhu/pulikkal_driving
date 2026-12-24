@@ -21,6 +21,10 @@ export const MONEY_TAB_EMPTY_LABEL: Record<MoneyTab, string> = {
   income: 'No other income this month.',
 };
 
+/** docs/09 SCR-MONEY: a linked row reached in another way (BR-VEH-07, BR-JOB-06). */
+export const LINKED_ENTRY_TEXT =
+  'This entry belongs to the vehicle log or to a paperwork job. Change it there.';
+
 export function monthBounds(ym: string): { from: string; to: string } {
   const [yStr, mStr] = ym.split('-');
   const y = Number(yStr);

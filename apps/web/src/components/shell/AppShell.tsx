@@ -1,4 +1,4 @@
-import type { BranchRef, User } from '@pulikkal/shared';
+import { SA_ST, SA_ST_IN, type BranchRef, type User } from '@pulikkal/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
@@ -45,14 +45,17 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const homePath = homeForUser(user);
 
-  const canSeeAlerts = area === 'branch' && Boolean(slug) && user.role !== 'instructor';
+  // Each control names the roles it serves (D-109); a Vehicle In-charge gets none of the three.
+  const inBranch = area === 'branch' && Boolean(slug);
+  const canSeeAlerts = inBranch && SA_ST.includes(user.role);
+  const canSearch = inBranch && SA_ST_IN.includes(user.role);
   const alertsQuery = useAlerts(slug ?? '', canSeeAlerts);
   const alertsBadgeCount = (alertsQuery.data?.items ?? []).filter(
     (a) => a.level === 'warning' || a.level === 'danger',
   ).length;
 
   const payParam = searchParams.get('pay');
-  const canRecordPayment = area === 'branch' && Boolean(slug) && user.role !== 'instructor';
+  const canRecordPayment = inBranch && SA_ST.includes(user.role);
   const isPayOpen = canRecordPayment && payParam !== null;
   const fixedPayStudentId =
     payParam && payParam !== '1' && /^[1-9]\d*$/.test(payParam) ? Number(payParam) : null;
@@ -69,7 +72,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
   }
 
   useEffect(() => {
-    if (area !== 'branch') return;
+    if (!canSearch) return;
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -78,7 +81,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [area]);
+  }, [canSearch]);
 
   return (
     <div className="min-h-screen bg-bg">
@@ -105,7 +108,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
           slug={slug}
           branches={branches}
           onOpenMenu={() => setMobileMenuOpen(true)}
-          onOpenCommandMenu={area === 'branch' ? () => setCommandOpen(true) : undefined}
+          onOpenCommandMenu={canSearch ? () => setCommandOpen(true) : undefined}
           alertsCount={alertsBadgeCount}
           onOpenAlerts={canSeeAlerts ? () => setAlertsOpen(true) : undefined}
         />
@@ -135,7 +138,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
         onOpenMore={() => setMobileMenuOpen(true)}
       />
 
-      {area === 'branch' && slug && commandOpen && (
+      {canSearch && slug && commandOpen && (
         <Suspense fallback={null}>
           <LazyCommandMenu
             open={commandOpen}

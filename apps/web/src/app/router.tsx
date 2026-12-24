@@ -17,46 +17,38 @@ const SA: readonly Role[] = ['super_admin'];
 const SA_ST: readonly Role[] = ['super_admin', 'staff'];
 const IN_ONLY: readonly Role[] = ['instructor'];
 
-function redirectToInstructorOrOwnBranch(args: {
+interface RedirectArgs {
   role: Role;
   branchSlug: string | null;
   urlSlug?: string;
-}) {
-  if (args.role === 'instructor') {
-    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
-  }
-  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}`;
 }
 
-function redirectSaStToStudents(args: {
-  role: Role;
-  branchSlug: string | null;
-  urlSlug?: string;
-}) {
-  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}/students`;
+/**
+ * Where a role that a route does not allow is sent (docs/09 section 3). Every role is named (D-109):
+ * none is taken for staff because it is "not an instructor". A Vehicle In-charge always goes home,
+ * and never reaches these anyway: BranchGate sends that role home from every route but /b/:slug.
+ */
+function redirectByRole(
+  args: RedirectArgs,
+  officePath: (base: string) => string,
+): string {
+  switch (args.role) {
+    case 'super_admin':
+    case 'staff':
+      return officePath(`/b/${args.urlSlug ?? args.branchSlug ?? ''}`);
+    case 'instructor':
+      return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
+    case 'vehicle_incharge':
+      return `/b/${args.branchSlug ?? args.urlSlug ?? ''}`;
+  }
 }
 
-function redirectWaSettings(args: {
-  role: Role;
-  branchSlug: string | null;
-  urlSlug?: string;
-}) {
-  if (args.role === 'instructor') {
-    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
-  }
-  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}/whatsapp`;
-}
-
-function redirectAudit(args: {
-  role: Role;
-  branchSlug: string | null;
-  urlSlug?: string;
-}) {
-  if (args.role === 'instructor') {
-    return `/b/${args.branchSlug ?? args.urlSlug ?? ''}/my-students`;
-  }
-  return `/b/${args.urlSlug ?? args.branchSlug ?? ''}`;
-}
+const redirectToInstructorOrOwnBranch = (args: RedirectArgs) => redirectByRole(args, (base) => base);
+const redirectSaStToStudents = (args: RedirectArgs) =>
+  redirectByRole(args, (base) => `${base}/students`);
+const redirectWaSettings = (args: RedirectArgs) =>
+  redirectByRole(args, (base) => `${base}/whatsapp`);
+const redirectAudit = redirectToInstructorOrOwnBranch;
 
 const isDevOrMock = import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock';
 

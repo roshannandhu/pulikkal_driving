@@ -12,6 +12,7 @@ export const USERS = {
   owner: 'owner@test',
   staff: 'staff.a@test',
   instructor: 'instructor.a@test',
+  vehicle: 'vehicle.a@test',
 } as const;
 
 export type UserKey = keyof typeof USERS;
@@ -845,6 +846,41 @@ export const SCREENS: ScreenCase[] = [
     path: '/b/pulikkal/staff/1',
     as: 'staff',
     ready: 'text=/Only the owner changes these/i',
+    frame: true,
+  },
+  // Stage F23 (D-109, D-110)
+  {
+    id: 'SCR-VEHICLE-LOG',
+    name: 'in-charge',
+    path: '/b/pulikkal',
+    as: 'vehicle',
+    ready: 'text=/To correct an entry, ask the office/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-VEHICLE-LOG',
+    name: 'empty',
+    path: '/b/pulikkal',
+    as: 'vehicle',
+    data: 'empty',
+    ready: 'text=/No vehicles yet/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'vehicle-log',
+    path: '/b/pulikkal/money?tab=vehicle-log',
+    as: 'staff',
+    ready: 'text=/Cost per km/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-MONEY',
+    name: 'vehicle-log-empty',
+    path: '/b/pulikkal/money?tab=vehicle-log',
+    as: 'staff',
+    data: 'empty',
+    ready: 'text=/No vehicle log entries this month/i',
     frame: true,
   },
 ];

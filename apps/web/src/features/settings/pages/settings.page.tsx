@@ -3,10 +3,14 @@ import {
   canWriteSettingKey,
   classDefaultsSettingSchema,
   licenceClassesSettingSchema,
+  paperworkKindsSettingSchema,
   profileSettingSchema,
+  vehiclesSettingSchema,
   type ClassDefaultsSetting,
   type LicenceClassItem,
+  type PaperworkKindsSetting,
   type ProfileSetting,
+  type VehiclesSetting,
 } from '@pulikkal/shared';
 import { Plus } from 'lucide-react';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
@@ -28,13 +32,52 @@ import { handleApiError } from '../../../lib/error-handler';
 import { compressImage } from '../../../lib/image-compress';
 import { useMe } from '../../auth/api';
 import { useSaveSetting, useSettings } from '../api';
+import { ListEditorCard, type ListEditorColumn } from '../components/ListEditorCard';
 import { PaymentQr } from '../components/PaymentQr';
 
 const ALLOWED_QR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_QR_BYTES = 5 * 1024 * 1024;
 
+/** Validation texts of the two list editors (docs/09 SCR-SETTINGS), by the field at fault. */
+const LIST_FIELD_ERRORS: Record<string, string> = {
+  vehicle_no: 'Use 4 to 12 letters and digits. Each number once.',
+  label: 'Enter a name (2 to 40 characters).',
+  code: 'Use 2 to 12 capital letters, digits or underscores. Each code once.',
+  fee_paise: 'Enter 0 or more.',
+};
+
+const VEHICLE_COLUMNS: ListEditorColumn<VehiclesSetting[number]>[] = [
+  {
+    key: 'vehicle_no',
+    header: 'Number',
+    width: 'w-[28%]',
+    kind: 'code',
+    clean: (text) => text.replace(/\s+/g, '').toUpperCase(),
+  },
+  { key: 'label', header: 'Name', width: 'w-[36%]', kind: 'text' },
+  {
+    key: 'fuel',
+    header: 'Fuel',
+    width: 'w-[24%]',
+    kind: 'select',
+    options: [
+      { value: 'petrol', label: 'Petrol' },
+      { value: 'diesel', label: 'Diesel' },
+    ],
+  },
+  { key: 'active', header: 'Active', width: 'w-[12%]', kind: 'switch' },
+];
+
+const KIND_COLUMNS: ListEditorColumn<PaperworkKindsSetting[number]>[] = [
+  { key: 'code', header: 'Code', width: 'w-[24%]', kind: 'code', clean: (text) => text.toUpperCase() },
+  { key: 'label', header: 'Label', width: 'w-[40%]', kind: 'text' },
+  { key: 'fee_paise', header: 'Standard fee', width: 'w-[24%]', kind: 'money' },
+  { key: 'active', header: 'Active', width: 'w-[12%]', kind: 'switch' },
+];
+
 /**
- * SCR-SETTINGS (docs/09 §5): Branch details, class defaults, licence classes and fees.
+ * SCR-SETTINGS (docs/09 §5): Branch details, class defaults, licence classes and fees, the UPI QR,
+ * the branch's vehicles (D-110) and the kinds of paperwork with their fees (D-108).
  */
 export function SettingsPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -49,6 +92,8 @@ export function SettingsPage() {
   const canEditDefaults = canWriteSettingKey('class_defaults', role);
   const canEditClasses = canWriteSettingKey('licence_classes', role);
   const canEditQr = canWriteSettingKey('payment_qr', role);
+  const canEditVehicles = canWriteSettingKey('vehicles', role);
+  const canEditKinds = canWriteSettingKey('paperwork_kinds', role);
 
   const qrInputRef = useRef<HTMLInputElement>(null);
   const [qrUploading, setQrUploading] = useState(false);
@@ -76,6 +121,16 @@ export function SettingsPage() {
   const [classesDirty, setClassesDirty] = useState(false);
   const [classesError, setClassesError] = useState<string | null>(null);
 
+  const [vehicles, setVehicles] = useState<VehiclesSetting>([]);
+  const [savedVehicleNos, setSavedVehicleNos] = useState<Set<string>>(() => new Set());
+  const [vehiclesDirty, setVehiclesDirty] = useState(false);
+  const [vehiclesError, setVehiclesError] = useState<string | null>(null);
+
+  const [kinds, setKinds] = useState<PaperworkKindsSetting>([]);
+  const [savedKindCodes, setSavedKindCodes] = useState<Set<string>>(() => new Set());
+  const [kindsDirty, setKindsDirty] = useState(false);
+  const [kindsError, setKindsError] = useState<string | null>(null);
+
   useEffect(() => {
     const s = settingsQuery.data;
     if (!s) return;
@@ -85,10 +140,18 @@ export function SettingsPage() {
       setClasses(s.licence_classes.map((c) => ({ ...c })));
       setSavedCodes(new Set(s.licence_classes.map((c) => c.code)));
     }
+    if (!vehiclesDirty && s.vehicles) {
+      setVehicles(s.vehicles.map((v) => ({ ...v })));
+      setSavedVehicleNos(new Set(s.vehicles.map((v) => v.vehicle_no)));
+    }
+    if (!kindsDirty && s.paperwork_kinds) {
+      setKinds(s.paperwork_kinds.map((k) => ({ ...k })));
+      setSavedKindCodes(new Set(s.paperwork_kinds.map((k) => k.code)));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsQuery.data]);
 
-  const hasUnsaved = profileDirty || defaultsDirty || classesDirty;
+  const hasUnsaved = profileDirty || defaultsDirty || classesDirty || vehiclesDirty || kindsDirty;
   const blocker = useBlocker(hasUnsaved);
 
   async function saveProfile() {
@@ -152,6 +215,52 @@ export function SettingsPage() {
       handleApiError(err, {
         onRuleError: (msg) => setClassesError(msg),
         onFieldErrors: (fields) => setClassesError(Object.values(fields)[0] ?? null),
+      });
+    }
+  }
+
+  // A used vehicle number or kind code cannot be changed or left out: the server answers VALIDATION
+  // and its text is shown (docs/05 EP-SET-02, BR-VEH-01, BR-JOB-01).
+  async function saveVehicles() {
+    setVehiclesError(null);
+    const parsed = vehiclesSettingSchema.safeParse(vehicles);
+    if (!parsed.success) {
+      const field = String(parsed.error.issues[0]?.path.at(-1) ?? '');
+      setVehiclesError(LIST_FIELD_ERRORS[field] ?? 'Check the vehicle rows.');
+      return;
+    }
+    try {
+      await saveMutation.mutateAsync({ key: 'vehicles', value: parsed.data });
+      setVehicles(parsed.data.map((v) => ({ ...v })));
+      setSavedVehicleNos(new Set(parsed.data.map((v) => v.vehicle_no)));
+      setVehiclesDirty(false);
+      toast.success('Saved.');
+    } catch (err) {
+      handleApiError(err, {
+        onRuleError: (msg) => setVehiclesError(msg),
+        onFieldErrors: (fields) => setVehiclesError(Object.values(fields)[0] ?? null),
+      });
+    }
+  }
+
+  async function saveKinds() {
+    setKindsError(null);
+    const parsed = paperworkKindsSettingSchema.safeParse(kinds);
+    if (!parsed.success) {
+      const field = String(parsed.error.issues[0]?.path.at(-1) ?? '');
+      setKindsError(LIST_FIELD_ERRORS[field] ?? 'Check the paperwork rows.');
+      return;
+    }
+    try {
+      await saveMutation.mutateAsync({ key: 'paperwork_kinds', value: parsed.data });
+      setKinds(parsed.data.map((k) => ({ ...k })));
+      setSavedKindCodes(new Set(parsed.data.map((k) => k.code)));
+      setKindsDirty(false);
+      toast.success('Saved.');
+    } catch (err) {
+      handleApiError(err, {
+        onRuleError: (msg) => setKindsError(msg),
+        onFieldErrors: (fields) => setKindsError(Object.values(fields)[0] ?? null),
       });
     }
   }
@@ -650,6 +759,54 @@ export function SettingsPage() {
           )}
         </CardBody>
       </Card>
+
+      {/* 5. Vehicles (D-110) */}
+      <ListEditorCard
+        title="Vehicles"
+        addLabel="Add vehicle"
+        rowName="vehicle"
+        note="These are the vehicles the Vehicle In-charge can choose in the vehicle log."
+        emptyText="No vehicles yet."
+        rows={vehicles}
+        columns={VEHICLE_COLUMNS}
+        isSaved={(row) => savedVehicleNos.has(row.vehicle_no)}
+        canEdit={canEditVehicles}
+        error={vehiclesError}
+        saving={saveMutation.isPending && saveMutation.variables?.key === 'vehicles'}
+        saveDisabled={isOffline}
+        onChange={(rows) => {
+          setVehicles(rows);
+          setVehiclesDirty(true);
+        }}
+        onAdd={() => {
+          setVehicles((prev) => [...prev, { vehicle_no: '', label: '', fuel: 'petrol', active: true }]);
+          setVehiclesDirty(true);
+        }}
+        onSave={() => void saveVehicles()}
+      />
+
+      {/* 6. Paperwork kinds and fees (D-108) */}
+      <ListEditorCard
+        title="Paperwork kinds and fees"
+        addLabel="Add kind"
+        rowName="kind"
+        rows={kinds}
+        columns={KIND_COLUMNS}
+        isSaved={(row) => savedKindCodes.has(row.code)}
+        canEdit={canEditKinds}
+        error={kindsError}
+        saving={saveMutation.isPending && saveMutation.variables?.key === 'paperwork_kinds'}
+        saveDisabled={isOffline}
+        onChange={(rows) => {
+          setKinds(rows);
+          setKindsDirty(true);
+        }}
+        onAdd={() => {
+          setKinds((prev) => [...prev, { code: '', label: '', fee_paise: 0, active: true }]);
+          setKindsDirty(true);
+        }}
+        onSave={() => void saveKinds()}
+      />
 
       {role === 'super_admin' && (
         <p className="text-[14px] text-text-secondary">

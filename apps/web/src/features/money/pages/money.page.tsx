@@ -39,6 +39,7 @@ import { useCategories, useTransactions, useVehicles } from '../api';
 import { CancelTxnDialog } from '../components/cancel-txn.dialog';
 import { CategoryDrawer } from '../components/CategoryDrawer';
 import { TxnFormDialog } from '../components/txn-form.dialog';
+import { VehicleLogTab } from '../components/VehicleLogTab';
 import {
   formatLitres,
   METHOD_LABELS,
@@ -50,13 +51,17 @@ import {
 
 const FILTER_KEYS = ['q', 'category_id', 'vehicle_no', 'voided'] as const;
 
-function parseTab(raw: string | null): MoneyTab {
-  if (raw === 'petrol' || raw === 'income') return raw;
+/** The three tabs of money rows, and the Vehicle log tab (D-110). */
+type PageTab = MoneyTab | 'vehicle-log';
+
+function parseTab(raw: string | null): PageTab {
+  if (raw === 'petrol' || raw === 'income' || raw === 'vehicle-log') return raw;
   return 'expenses';
 }
 
 /**
- * SCR-MONEY (docs/09 §5, P6-T09 part 1): Expenses, Petrol and Other income tabs.
+ * SCR-MONEY (docs/09 §5, P6-T09 part 1): Expenses, Petrol and Other income tabs, and the month's
+ * vehicle log (D-110).
  */
 export function MoneyPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -66,13 +71,16 @@ export function MoneyPage() {
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
 
-  const tab = parseTab(searchParams.get('tab'));
+  const pageTab = parseTab(searchParams.get('tab'));
+  const isVehicleLog = pageTab === 'vehicle-log';
+  // The money rows are not asked for on the Vehicle log tab; `tab` then only keeps the types whole.
+  const tab: MoneyTab = isVehicleLog ? 'expenses' : pageTab;
   const defaultMonth = useMemo(() => monthOf(todayIST()), []);
   const month = searchParams.get('month') ?? defaultMonth;
   const range = useMemo(() => monthBounds(month), [month]);
 
   const categoriesQuery = useCategories(slug);
-  const vehiclesQuery = useVehicles(slug, tab === 'petrol');
+  const vehiclesQuery = useVehicles(slug, pageTab === 'petrol');
 
   const petrolCategory = useMemo(
     () => categoriesQuery.data?.items.find((c) => c.system_key === 'petrol') ?? null,
@@ -99,7 +107,7 @@ export function MoneyPage() {
     return q;
   }, [tab, range, searchParams, petrolCategory]);
 
-  const txnsEnabled = tab !== 'petrol' || Boolean(petrolCategory);
+  const txnsEnabled = !isVehicleLog && (tab !== 'petrol' || Boolean(petrolCategory));
   const txnsQuery = useTransactions(slug, filters, txnsEnabled);
 
   const rows = useMemo(
@@ -132,6 +140,7 @@ export function MoneyPage() {
         next.set('tab', nextTab);
         next.delete('category_id');
         next.delete('vehicle_no');
+        next.delete('driver_staff_id');
         return next;
       },
       { replace: true },
@@ -381,6 +390,24 @@ export function MoneyPage() {
         cardRole: 'actions',
         align: 'right',
         cell: (t) => {
+          // A linked row is changed where it was entered (BR-VEH-07, BR-JOB-06): a badge stands
+          // in place of "Edit" and "Cancel".
+          if (t.link) {
+            const link = t.link;
+            return link.kind === 'vehicle_log' ? (
+              <Badge variant="chip" tone="info" onClick={() => handleTabChange('vehicle-log')}>
+                Vehicle log
+              </Badge>
+            ) : (
+              <Badge
+                variant="chip"
+                tone="info"
+                onClick={() => navigate(`/b/${slug}/paperwork?job=${link.id}`)}
+              >
+                Paperwork
+              </Badge>
+            );
+          }
           const isSalary = t.category.system_key === 'salary' && t.staff;
           return (
             <div className="flex items-center justify-end gap-1">
@@ -416,6 +443,7 @@ export function MoneyPage() {
       },
     ];
     return base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleTabChange only calls the stable setSearchParams
   }, [tab, slug, navigate]);
 
   const panelContent = (
@@ -494,6 +522,11 @@ export function MoneyPage() {
     { value: 'expenses', label: 'Expenses', content: panelContent },
     { value: 'petrol', label: 'Petrol', content: panelContent },
     { value: 'income', label: 'Other income', content: panelContent },
+    {
+      value: 'vehicle-log',
+      label: 'Vehicle log',
+      content: isVehicleLog ? <VehicleLogTab slug={slug} range={range} /> : null,
+    },
   ];
 
   return (
@@ -517,22 +550,25 @@ export function MoneyPage() {
           >
             Categories
           </Button>
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNew}>
-            {MONEY_TAB_ADD_LABEL[tab]}
-          </Button>
+          {/* Only the Vehicle In-charge adds a vehicle log entry (EP-VEH-03). */}
+          {!isVehicleLog && (
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNew}>
+              {MONEY_TAB_ADD_LABEL[tab]}
+            </Button>
+          )}
         </div>
       </div>
 
       <Tabs
         aria-label="Money views"
         items={tabItems}
-        value={tab}
+        value={pageTab}
         onValueChange={handleTabChange}
       />
 
       <TxnFormDialog
         slug={slug}
-        open={formOpen}
+        open={formOpen && !isVehicleLog}
         tab={tab}
         editing={resolvedEditTxn}
         onOpenChange={(open) => {

@@ -20,12 +20,13 @@ describe('SCR-TXN-FORM (F12-S07)', () => {
     const vehicleInput = await inDialog.findByLabelText(/Vehicle number/i);
     fireEvent.change(vehicleInput, { target: { value: 'kl 10 ab 1234' } });
     expect(vehicleInput).toHaveValue('KL10AB1234');
-    expect(await inDialog.findByText(/Last reading: 12,450 km/i)).toBeInTheDocument();
+    // The latest reading of this vehicle is now the end km of the seed's vehicle log entry L04.
+    expect(await inDialog.findByText(/Last reading: 45,160 km/i)).toBeInTheDocument();
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fireEvent.change(inDialog.getByLabelText(/Amount/i), { target: { value: '1200' } });
     fireEvent.change(inDialog.getByLabelText(/Litres/i), { target: { value: '11.5' } });
-    fireEvent.change(inDialog.getByLabelText(/Odometer/i), { target: { value: '12550' } });
+    fireEvent.change(inDialog.getByLabelText(/Odometer/i), { target: { value: '45260' } });
     fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {

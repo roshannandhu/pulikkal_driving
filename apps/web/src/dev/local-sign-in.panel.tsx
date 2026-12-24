@@ -21,6 +21,10 @@ const SAMPLE_USERS = [
     label: 'Arun — instructor (Pulikkal)',
   },
   {
+    value: 'vehicle.a@test',
+    label: 'Ravi — vehicle_incharge (Pulikkal)',
+  },
+  {
     value: 'staff.b@test',
     label: 'Branch 2 Staff — staff (Branch 2)',
   },

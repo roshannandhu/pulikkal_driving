@@ -36,6 +36,7 @@ const ROLE_FILTER_OPTIONS = [
   { value: 'super_admin', label: 'Owner' },
   { value: 'staff', label: 'Branch staff' },
   { value: 'instructor', label: 'Instructor' },
+  { value: 'vehicle_incharge', label: 'Vehicle In-charge' },
 ];
 
 const ACTIVE_FILTER_OPTIONS = [
@@ -159,7 +160,9 @@ export function AdminUsersPage() {
       cardRole: 'meta',
       cell: (row) => (
         <span className="tabular text-[13px] text-text-secondary">
-          {row.role === 'instructor' && row.staff_id !== null ? `#${row.staff_id}` : '—'}
+          {(row.role === 'instructor' || row.role === 'vehicle_incharge') && row.staff_id !== null
+            ? `#${row.staff_id}`
+            : '—'}
         </span>
       ),
     },

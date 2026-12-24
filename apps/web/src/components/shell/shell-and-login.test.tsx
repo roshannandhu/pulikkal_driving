@@ -62,6 +62,19 @@ describe('nav-config role visibility', () => {
     expect(bottom.map((b) => b.label)).toEqual(['Home', 'My students', 'More']);
   });
 
+  it('gives the Vehicle In-charge ONLY Vehicle log, and nothing to a role it does not name (D-109)', () => {
+    const args = { area: 'branch', role: 'vehicle_incharge', slug: 'pulikkal' } as const;
+    const items = getSidebarSections(args).flatMap((s) => s.items);
+    expect(items.map((i) => [i.label, i.path])).toEqual([['Vehicle log', '/b/pulikkal']]);
+    expect(getBottomNavItems(args).map((b) => b.label)).toEqual(['Vehicle log', 'More']);
+    expect(getSidebarSections({ ...args, area: 'admin' })).toEqual([]);
+
+    // A role the lists do not name never falls through to the staff menu.
+    const unknown = { ...args, role: 'someone_new' as never };
+    expect(getSidebarSections(unknown)).toEqual([]);
+    expect(getBottomNavItems(unknown)).toEqual([]);
+  });
+
   it('hides owner-only branch items from staff', () => {
     const staffLabels = getSidebarSections({
       area: 'branch',

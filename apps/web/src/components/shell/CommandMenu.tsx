@@ -46,9 +46,9 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
     onOpenChange(false);
     if (role === 'instructor') {
       navigate(`/b/${slug}/my-students?student=${id}`);
-      return;
+    } else if (role === 'super_admin' || role === 'staff') {
+      navigate(`/b/${slug}/students/${id}`);
     }
-    navigate(`/b/${slug}/students/${id}`);
   }
 
   function handleAddStudent() {
