@@ -16,3 +16,6 @@ export function hapticSuccess(): void {
 export function hapticError(): void {
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
 }
+
+/** A light vibration: a saved vehicle log entry (docs/10 MOB-VEHICLE-LOG). */
+export const hapticLight = hapticClassMinus;

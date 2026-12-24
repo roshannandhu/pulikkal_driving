@@ -35,6 +35,7 @@ import {
 } from '../../../src/lib/image';
 import { useIsOffline } from '../../../src/lib/online';
 import { METHOD_LABEL } from '../../../src/lib/receipt';
+import { parseLitresMilli } from '../../../src/lib/vehicle-log';
 import { hapticError, hapticSuccess } from '../../../src/motion/haptics';
 import { PressScale } from '../../../src/motion/PressScale';
 import { SuccessCheck } from '../../../src/motion/SuccessCheck';
@@ -74,15 +75,6 @@ interface FieldErrors {
 
 function normalizeVehicle(raw: string): string {
   return raw.replace(/\s+/g, '').toUpperCase();
-}
-
-function parseLitresMilli(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (!/^\d+(?:\.\d{1,3})?$/.test(trimmed)) return null;
-  const num = Number(trimmed);
-  if (!Number.isFinite(num) || num <= 0) return null;
-  return Math.round(num * 1000);
 }
 
 // MOB-TXN-FORM (docs/10 §6 & §7, BR-TXN-01 to BR-TXN-03, D-082, D-084, D-085, D-086).
@@ -134,9 +126,12 @@ export default function NewTransactionScreen() {
     enabled: Boolean(branchSlug),
   });
 
-  // BR-TXN-03: Salary entries are created only through the salary endpoint.
+  // BR-TXN-03: salary entries are created only through the salary endpoint, and the payments of a
+  // paperwork job only through the job (D-108), so neither category is offered.
   const categories: Category[] = (categoriesQuery.data?.items ?? [])
-    .filter((c) => c.active && c.type === txnType && c.system_key !== 'salary')
+    .filter(
+      (c) => c.active && c.type === txnType && c.system_key !== 'salary' && c.system_key !== 'paperwork',
+    )
     .sort((a, b) => a.sort_order - b.sort_order);
 
   const selectedCategory =

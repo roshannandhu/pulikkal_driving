@@ -23,13 +23,15 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api, handleMobileApiError, IS_MOCK_MODE } from '../../../src/api';
-import { formatMonthLabel, monthDateRange, shiftMonth } from '../../../src/lib/month';
+import { formatMonthLabel, monthDateRange } from '../../../src/lib/month';
 import { useIsOffline } from '../../../src/lib/online';
 import { METHOD_LABEL } from '../../../src/lib/receipt';
+import { LINK_BADGE, LINK_CANCEL_TEXT } from '../../../src/lib/vehicle-log';
 import { CountUpText } from '../../../src/motion/CountUpText';
 import { hapticError } from '../../../src/motion/haptics';
 import { PressScale } from '../../../src/motion/PressScale';
 import { blobToDataUri } from '../../../src/screens/ClassTapScreen';
+import { StaffVehicleLog } from '../../../src/screens/VehicleLog';
 import { getCurrentBranchSlug, getCurrentToken } from '../../../src/session';
 import { Badge } from '../../../src/ui/Badge';
 import { Button } from '../../../src/ui/Button';
@@ -37,11 +39,12 @@ import { Card } from '../../../src/ui/Card';
 import { EmptyState } from '../../../src/ui/EmptyState';
 import { Field } from '../../../src/ui/Field';
 import { fontFamily } from '../../../src/ui/fonts';
+import { MonthStepper } from '../../../src/ui/MonthStepper';
 import { Sheet } from '../../../src/ui/Sheet';
 import { Skeleton } from '../../../src/ui/Skeleton';
 import { toast } from '../../../src/ui/Toast';
 
-type FilterChip = 'all' | 'expense' | 'income' | 'petrol';
+type FilterChip = 'all' | 'expense' | 'income' | 'petrol' | 'vehicle_log';
 const PAGE_LIMIT = '50';
 const MIN_REASON = 5;
 
@@ -50,6 +53,7 @@ const CHIPS: { key: FilterChip; label: string }[] = [
   { key: 'expense', label: 'Expenses' },
   { key: 'income', label: 'Income' },
   { key: 'petrol', label: 'Petrol' },
+  { key: 'vehicle_log', label: 'Vehicle log' },
 ];
 
 function ClipIcon() {
@@ -122,7 +126,8 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-// MOB-MONEY: Expenses and other income of the month (docs/10 §6, BR-TXN-01 to BR-TXN-06).
+// MOB-MONEY: Expenses and other income of the month, and the month's vehicle log behind its chip
+// (docs/10 §6, BR-TXN-01 to BR-TXN-06, D-110).
 export default function MoneyTabScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -164,7 +169,8 @@ export default function MoneyTabScreen() {
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: Boolean(branchSlug) && (chip !== 'petrol' || petrolCategoryId !== undefined),
+    enabled:
+      Boolean(branchSlug) && chip !== 'vehicle_log' && (chip !== 'petrol' || petrolCategoryId !== undefined),
   });
 
   const items: Transaction[] = [];
@@ -232,34 +238,47 @@ export default function MoneyTabScreen() {
     }
   }
 
+  const monthBar = <MonthStepper month={month} max={currentMonth} onChange={setMonth} />;
+
+  const chipsRow = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      {CHIPS.map((c) => {
+        const active = chip === c.key;
+        return (
+          <Pressable
+            key={c.key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => setChip(c.key)}
+            style={styles.chipHit}
+          >
+            <View style={[styles.chip, active ? styles.chipOn : styles.chipOff]}>
+              <Text
+                style={[styles.chipText, active ? styles.chipTextOn : styles.chipTextOff]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {c.label}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+
+  // The chip "Vehicle log": the totals, the two cards and the entries of the log take the place of the
+  // money list, and the round "+" button is hidden, because only the in-charge adds an entry.
+  if (chip === 'vehicle_log') {
+    return (
+      <View style={styles.screen}>
+        <StaffVehicleLog month={month} branchSlug={branchSlug} monthBar={monthBar} chips={chipsRow} />
+      </View>
+    );
+  }
+
   const header = (
     <View style={styles.headerBlock}>
-      <View style={styles.monthBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Previous month"
-          onPress={() => setMonth((m) => shiftMonth(m, -1))}
-          style={styles.stepBtn}
-        >
-          <Text style={styles.stepGlyph} maxFontSizeMultiplier={1.3}>
-            ‹
-          </Text>
-        </Pressable>
-        <Text style={styles.monthTitle} maxFontSizeMultiplier={1.3}>
-          {formatMonthLabel(month)}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Next month"
-          disabled={month >= currentMonth}
-          onPress={() => setMonth((m) => shiftMonth(m, 1))}
-          style={[styles.stepBtn, month >= currentMonth && styles.stepDisabled]}
-        >
-          <Text style={styles.stepGlyph} maxFontSizeMultiplier={1.3}>
-            ›
-          </Text>
-        </Pressable>
-      </View>
+      {monthBar}
 
       <View style={styles.totalsRow}>
         <Card style={styles.totalCard}>
@@ -286,33 +305,7 @@ export default function MoneyTabScreen() {
         </Card>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-      >
-        {CHIPS.map((c) => {
-          const active = chip === c.key;
-          return (
-            <Pressable
-              key={c.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => setChip(c.key)}
-              style={styles.chipHit}
-            >
-              <View style={[styles.chip, active ? styles.chipOn : styles.chipOff]}>
-                <Text
-                  style={[styles.chipText, active ? styles.chipTextOn : styles.chipTextOff]}
-                  maxFontSizeMultiplier={1.3}
-                >
-                  {c.label}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {chipsRow}
     </View>
   );
 
@@ -378,6 +371,7 @@ export default function MoneyTabScreen() {
                 {item.category.system_key === 'salary' ? (
                   <Badge label="Salary" tone="info" />
                 ) : null}
+                {item.link ? <Badge label={LINK_BADGE[item.link.kind]} tone="neutral" /> : null}
               </View>
               {item.note ? (
                 <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3} numberOfLines={1}>
@@ -436,13 +430,20 @@ export default function MoneyTabScreen() {
               </>
             ) : (
               <>
-                <Button
-                  label="Cancel entry"
-                  variant="danger-outline"
-                  fullWidth
-                  disabled={offline}
-                  onPress={() => setCancelStep(true)}
-                />
+                {/* A linked row is cancelled where it was made, not here (BR-VEH-07, BR-JOB-06). */}
+                {selected.link ? (
+                  <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+                    {LINK_CANCEL_TEXT[selected.link.kind]}
+                  </Text>
+                ) : (
+                  <Button
+                    label="Cancel entry"
+                    variant="danger-outline"
+                    fullWidth
+                    disabled={offline}
+                    onPress={() => setCancelStep(true)}
+                  />
+                )}
                 <Button label="Close" variant="secondary" fullWidth onPress={closeSheet} />
               </>
             )
@@ -521,35 +522,6 @@ const styles = StyleSheet.create({
   headerBlock: {
     gap: space[3],
     marginBottom: space[1],
-  },
-  monthBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: space[2],
-  },
-  stepBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepDisabled: {
-    opacity: 0.35,
-  },
-  stepGlyph: {
-    fontSize: 26,
-    color: colors.text,
-  },
-  monthTitle: {
-    fontFamily: fontFamily.display,
-    fontSize: typeScale.sectionTitle.sizePhone,
-    fontWeight: '700',
-    color: colors.text,
   },
   totalsRow: {
     flexDirection: 'row',

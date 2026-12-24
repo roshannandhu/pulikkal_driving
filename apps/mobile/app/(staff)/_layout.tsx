@@ -1,5 +1,6 @@
 import { colors } from '@pulikkal/shared/tokens';
 import { Redirect, Stack } from 'expo-router';
+import { mayOpenStaffTabs } from '../../src/lib/roles';
 import { useSession } from '../../src/session';
 
 export default function StaffLayout() {
@@ -9,12 +10,10 @@ export default function StaffLayout() {
     return <Redirect href="/login" />;
   }
 
-  if (session.user.role === 'instructor') {
-    return <Redirect href="/(instructor)/(tabs)" />;
-  }
-
-  if (session.user.role === 'super_admin' && !session.selectedBranchSlug) {
-    return <Redirect href="/(admin)/overview" />;
+  // docs/10 §5 (D-109): this guard admits staff and a Super Admin with a chosen branch, and nobody else.
+  // Everyone else goes to the index gate, which sends each role to its own screen.
+  if (!mayOpenStaffTabs(session.user.role, session.selectedBranchSlug)) {
+    return <Redirect href="/" />;
   }
 
   return (

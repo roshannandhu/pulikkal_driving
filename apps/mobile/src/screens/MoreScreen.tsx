@@ -1,8 +1,4 @@
-import {
-  ERRORS,
-  type ErrorCode,
-  type Role,
-} from '@pulikkal/shared';
+import { ERRORS, type ErrorCode } from '@pulikkal/shared';
 import { colors, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
@@ -11,6 +7,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { api, IS_MOCK_MODE } from '../api';
 import { onlineState } from '../lib/online';
+import { isOfficeRole, ROLE_LABELS } from '../lib/roles';
 import { useReduceMotionSetting } from '../motion/reduce';
 import {
   clearSession,
@@ -24,13 +21,6 @@ import { Card } from '../ui/Card';
 import { Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
 import { fontFamily } from '../ui/fonts';
-
-const ROLE_LABELS: Record<Role, string> = {
-  super_admin: 'Owner (Super Admin)',
-  staff: 'Branch Staff',
-  instructor: 'Instructor',
-  vehicle_incharge: 'Vehicle In-charge',
-};
 
 const COMMON_ERROR_CODES: ErrorCode[] = [
   'INTERNAL',
@@ -54,6 +44,7 @@ interface MoreLink {
     | '/(staff)/staff'
     | '/(staff)/groups'
     | '/(staff)/past-students'
+    | '/(staff)/paperwork'
     | '/(staff)/safety'
     | '/(staff)/whatsapp';
 }
@@ -63,6 +54,7 @@ const OFFICE_LINKS: MoreLink[] = [
   { label: 'Groups', route: '/(staff)/groups' },
   { label: 'Past students', route: '/(staff)/past-students' },
   { label: 'Road Safety Class', route: '/(staff)/safety' },
+  { label: 'Paperwork', route: '/(staff)/paperwork' },
   { label: 'WhatsApp', route: '/(staff)/whatsapp' },
 ];
 
@@ -250,7 +242,8 @@ function MockControlsCard() {
 }
 
 /**
- * Shared MOB-MORE screen for staff, super_admin and instructor (docs/10 §6).
+ * Shared MOB-MORE screen for every role (docs/10 §6). The links are for staff and the Super Admin only:
+ * an instructor and a Vehicle In-charge see the profile, the switch, the version and Sign out (D-109).
  */
 export function MoreScreen() {
   const session = useSession();
@@ -261,8 +254,8 @@ export function MoreScreen() {
   const [signingOut, setSigningOut] = useState(false);
 
   const user = session.user;
-  const role = user?.role ?? 'staff';
-  const isInstructor = role === 'instructor';
+  const role = user?.role;
+  const isOffice = isOfficeRole(role);
   const isOwner = role === 'super_admin';
   const version = Constants.expoConfig?.version ?? '0.1.0';
 
@@ -291,12 +284,12 @@ export function MoreScreen() {
           {user?.email ?? ''}
         </Text>
         <View style={styles.badgeRow}>
-          <Badge label={ROLE_LABELS[role]} tone="dark" />
+          {role && ROLE_LABELS[role] ? <Badge label={ROLE_LABELS[role]} tone="dark" /> : null}
           <Badge label={getCurrentBranchName()} tone="neutral" />
         </View>
       </Card>
 
-      {!isInstructor ? (
+      {isOffice ? (
         <Card padded={false}>
           {OFFICE_LINKS.map((item, idx) => (
             <Pressable

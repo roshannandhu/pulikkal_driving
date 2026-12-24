@@ -2,13 +2,14 @@ import { ApiError } from '@pulikkal/shared';
 import { requestTestSession } from '@pulikkal/shared/test-session';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import Constants from 'expo-constants';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import logoPng from '../assets/logo.png';
 import { completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
+import { homeRouteOf, NO_APP_ROLE_TEXT } from '../src/lib/roles';
 import { LoginIntro } from '../src/motion/LoginIntro';
-import { useSession } from '../src/session';
+import { clearSession, useSession } from '../src/session';
 import { Badge } from '../src/ui/Badge';
 import { Button } from '../src/ui/Button';
 import { fontFamily } from '../src/ui/fonts';
@@ -17,6 +18,7 @@ const SAMPLE_USERS = [
   { email: 'owner@test', name: 'Owner', detail: 'Super Admin · All branches' },
   { email: 'staff.a@test', name: 'Priya', detail: 'Branch Staff · Pulikkal' },
   { email: 'instructor.a@test', name: 'Arun', detail: 'Instructor · Pulikkal' },
+  { email: 'vehicle.a@test', name: 'Ravi', detail: 'Vehicle In-charge · Pulikkal' },
   { email: 'staff.b@test', name: 'Branch 2 Staff', detail: 'Branch Staff · Branch 2' },
   { email: 'instructor.b@test', name: 'Branch 2 Instructor', detail: 'Instructor · Branch 2' },
   { email: 'inactive@test', name: 'Inactive Staff', detail: 'Switched off account' },
@@ -36,7 +38,14 @@ export default function LoginScreen() {
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const version = Constants.expoConfig?.version ?? '0.1.0';
-  const shownError = errorText ?? (session.expiredNotice ? 'Please sign in again' : null);
+  // A signed-in role the app does not know was sent here by the index gate (docs/10 §4 step 6, D-109).
+  const { denied } = useLocalSearchParams<{ denied?: string }>();
+  const shownError =
+    errorText ?? (denied ? NO_APP_ROLE_TEXT : session.expiredNotice ? 'Please sign in again' : null);
+
+  useEffect(() => {
+    if (denied) void clearSession(false);
+  }, [denied]);
 
   async function handleSampleSignIn(email: string) {
     if (busyEmail) return;
@@ -57,13 +66,14 @@ export default function LoginScreen() {
         return;
       }
       const me = await completeTokenSignIn(res.token);
-      if (me.user.role === 'super_admin') {
-        router.replace('/(admin)/overview');
-      } else if (me.user.role === 'instructor') {
-        router.replace('/(instructor)/(tabs)');
-      } else {
-        router.replace('/(staff)/(tabs)');
+      // Route by role, each one named (docs/10 §4 step 6, D-109). No role falls through to the staff tabs.
+      const home = homeRouteOf(me.user.role);
+      if (!home) {
+        await clearSession(false);
+        setErrorText(NO_APP_ROLE_TEXT);
+        return;
       }
+      router.replace(home);
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);

@@ -1,6 +1,7 @@
-import { colors, space, typeScale } from '@pulikkal/shared/tokens';
+import { colors, space } from '@pulikkal/shared/tokens';
 import { Redirect } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { homeRouteOf } from '../src/lib/roles';
 import { useSession } from '../src/session';
 
 export default function IndexGate() {
@@ -18,15 +19,12 @@ export default function IndexGate() {
     return <Redirect href="/login" />;
   }
 
-  if (session.user.role === 'super_admin') {
-    return <Redirect href="/(admin)/overview" />;
+  // docs/10 §4 step 6 (D-109): the four roles are named one by one; any other role goes to MOB-LOGIN.
+  const home = homeRouteOf(session.user.role);
+  if (!home) {
+    return <Redirect href={{ pathname: '/login', params: { denied: '1' } }} />;
   }
-
-  if (session.user.role === 'instructor') {
-    return <Redirect href="/(instructor)/(tabs)" />;
-  }
-
-  return <Redirect href="/(staff)/(tabs)" />;
+  return <Redirect href={home} />;
 }
 
 const styles = StyleSheet.create({
@@ -36,9 +34,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.black,
     padding: space[4],
-  },
-  text: {
-    fontSize: typeScale.body.sizePhone,
-    color: colors.white,
   },
 });

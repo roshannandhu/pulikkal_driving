@@ -103,6 +103,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(admin)" />
                   <Stack.Screen name="(staff)" />
                   <Stack.Screen name="(instructor)" />
+                  <Stack.Screen name="(vehicle)" />
                 </Stack>
               </AppShell>
             </ToastProvider>
