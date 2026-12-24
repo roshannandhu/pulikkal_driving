@@ -351,6 +351,19 @@ export function buildRoutes(): RouteObject[] {
           },
         },
         {
+          path: 'paperwork',
+          lazy: async () => {
+            const { JobsPage } = await import('../features/jobs/pages/jobs.page');
+            return {
+              Component: () => (
+                <RequireRole allowed={SA_ST} redirectTo={redirectToInstructorOrOwnBranch}>
+                  <JobsPage />
+                </RequireRole>
+              ),
+            };
+          },
+        },
+        {
           path: 'staff',
           lazy: async () => {
             const { StaffPage } = await import('../features/staff/pages/staff.page');

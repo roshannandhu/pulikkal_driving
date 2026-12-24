@@ -5,8 +5,10 @@
 import {
   GROUP_MEMBER_STATE_LABELS,
   GROUP_STEP_LABELS,
+  jobStatusLabel,
   type GroupMemberState,
   type GroupStep,
+  type JobStatus,
 } from '@pulikkal/shared';
 
 export type BadgeTone =
@@ -168,6 +170,15 @@ export const SAFETY_STATUS_BADGE: Record<'scheduled' | 'done' | 'cancelled', Bad
   scheduled: { label: 'Scheduled', tone: 'info' },
   done: { label: 'Done', tone: 'success' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
+};
+
+// Paperwork job status (docs/07 section 8, D-108); the words come from `packages/shared`.
+export const JOB_STATUS_BADGE: Record<JobStatus, BadgeDescriptor> = {
+  received: { label: jobStatusLabel('received'), tone: 'neutral' },
+  submitted: { label: jobStatusLabel('submitted'), tone: 'info' },
+  finished: { label: jobStatusLabel('finished'), tone: 'warning' },
+  delivered: { label: jobStatusLabel('delivered'), tone: 'success' },
+  cancelled: { label: jobStatusLabel('cancelled'), tone: 'neutral' },
 };
 
 export const PAYMENT_KIND_BADGE: Record<'refund' | 'cancelled', BadgeDescriptor> = {

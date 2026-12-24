@@ -883,4 +883,38 @@ export const SCREENS: ScreenCase[] = [
     ready: 'text=/No vehicle log entries this month/i',
     frame: true,
   },
+  // Stage F23 (D-108)
+  {
+    id: 'SCR-JOBS',
+    name: 'staff',
+    path: '/b/pulikkal/paperwork',
+    as: 'staff',
+    ready: '[aria-label="Paperwork jobs"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-JOBS',
+    name: 'empty',
+    path: '/b/pulikkal/paperwork',
+    as: 'staff',
+    data: 'empty',
+    ready: 'text=/No paperwork jobs yet/i',
+    frame: true,
+  },
+  {
+    id: 'SCR-JOB-FORM',
+    name: 'new',
+    path: '/b/pulikkal/paperwork?new=1',
+    as: 'staff',
+    ready: '[role="dialog"]',
+    frame: true,
+  },
+  {
+    id: 'SCR-JOB-FORM',
+    name: 'job',
+    path: '/b/pulikkal/paperwork?job=2',
+    as: 'staff',
+    ready: '[role="dialog"] >> text=/Cancel payment/',
+    frame: true,
+  },
 ];
