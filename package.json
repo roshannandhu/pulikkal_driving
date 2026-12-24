@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @pulikkal/api --filter @pulikkal/web dev",
     "dev:mock": "pnpm --filter @pulikkal/web dev:mock",
+    "e2e": "playwright test --config=e2e/playwright.config.ts",
     "e2e:mock": "playwright test --config=e2e/playwright.mock.config.ts",
     "test": "vitest run",
     "lint": "eslint .",

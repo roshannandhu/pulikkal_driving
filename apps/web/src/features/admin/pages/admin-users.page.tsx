@@ -132,7 +132,7 @@ export function AdminUsersPage() {
       cell: (row) => (
         <span
           title={row.email}
-          className="block max-w-[220px] truncate text-[13px] text-text-secondary md:max-w-[240px]"
+          className="block max-w-[180px] truncate text-[13px] text-text-secondary xl:max-w-[220px]"
         >
           {row.email}
         </span>
@@ -148,6 +148,7 @@ export function AdminUsersPage() {
       id: 'branch_id',
       header: 'Branch',
       cardRole: 'meta',
+      hideBelow: 'lg',
       cell: (row) => (
         <span className="text-[13px] text-text-secondary">
           {row.branch_slug !== null ? branchNameBySlug.get(row.branch_slug) ?? row.branch_slug : '—'}
@@ -158,6 +159,7 @@ export function AdminUsersPage() {
       id: 'staff_id',
       header: 'Staff record',
       cardRole: 'meta',
+      hideBelow: '2xl',
       cell: (row) => (
         <span className="tabular text-[13px] text-text-secondary">
           {(row.role === 'instructor' || row.role === 'vehicle_incharge') && row.staff_id !== null
@@ -170,6 +172,7 @@ export function AdminUsersPage() {
       id: 'last_login_at',
       header: 'Last sign-in',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[13px] text-text-secondary">
           {row.last_login_at ? formatDate(row.last_login_at) : 'Never'}
@@ -182,7 +185,12 @@ export function AdminUsersPage() {
       cardRole: 'badge',
       cell: (row) => (
         <Switch
-          label={<span className="sr-only">Active {row.name}</span>}
+          label={
+            <>
+              <span className="text-[12px] font-medium text-text-secondary md:sr-only">Active</span>
+              <span className="sr-only"> {row.name}</span>
+            </>
+          }
           checked={row.active}
           disabled={isOffline || updateMutation.isPending}
           onCheckedChange={(checked) => {

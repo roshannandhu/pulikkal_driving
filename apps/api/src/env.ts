@@ -12,6 +12,7 @@ export interface Env {
   GOOGLE_WEB_CLIENT_ID?: string;
   SESSION_COOKIE_NAME: string;
   GATEWAY_SECRET?: string;
+  AUTH_RATE_LIMIT?: RateLimit;
 }
 
 export interface BranchContext {

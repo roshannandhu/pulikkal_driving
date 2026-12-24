@@ -150,15 +150,22 @@ export function LoginPage({ variant }: LoginPageProps) {
   useEffect(() => {
     if (isMockMode || inDesktopShell || !desktopParamsValid || handoffCode) return;
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? '';
+    if (!clientId) {
+      setGoogleLoadFailed(true);
+      return;
+    }
+
     const win = window as WindowWithGoogle;
+    let cancelled = false;
 
     const timeout = window.setTimeout(() => {
-      if (!win.google?.accounts?.id) {
+      if (!cancelled && !win.google?.accounts?.id) {
         setGoogleLoadFailed(true);
       }
     }, GOOGLE_TIMEOUT_MS);
 
-    if (win.google?.accounts?.id && clientId && googleContainerRef.current) {
+    const renderGoogleButton = () => {
+      if (cancelled || !win.google?.accounts?.id || !googleContainerRef.current) return;
       window.clearTimeout(timeout);
       win.google.accounts.id.initialize({
         client_id: clientId,
@@ -166,14 +173,54 @@ export function LoginPage({ variant }: LoginPageProps) {
           void handleGoogleCredential(credential);
         },
       });
+      googleContainerRef.current.innerHTML = '';
       win.google.accounts.id.renderButton(googleContainerRef.current, {
         theme: 'outline',
         size: 'large',
-        width: Math.min(320, googleContainerRef.current.clientWidth || 320),
+        width: Math.max(
+          200,
+          Math.min(320, Math.floor(googleContainerRef.current.clientWidth) || 320),
+        ),
       });
+    };
+
+    if (win.google?.accounts?.id) {
+      renderGoogleButton();
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timeout);
+      };
     }
 
-    return () => window.clearTimeout(timeout);
+    const GSI_SRC = 'https://accounts.google.com/gsi/client';
+    let script = document.querySelector<HTMLScriptElement>(`script[src="${GSI_SRC}"]`);
+    const onLoad = () => renderGoogleButton();
+    const onError = () => {
+      if (!cancelled) {
+        window.clearTimeout(timeout);
+        setGoogleLoadFailed(true);
+      }
+    };
+
+    if (!script) {
+      script = document.createElement('script');
+      script.src = GSI_SRC;
+      script.async = true;
+      script.defer = true;
+      script.addEventListener('load', onLoad);
+      script.addEventListener('error', onError);
+      document.head.appendChild(script);
+    } else {
+      script.addEventListener('load', onLoad);
+      script.addEventListener('error', onError);
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      script?.removeEventListener('load', onLoad);
+      script?.removeEventListener('error', onError);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inDesktopShell, desktopParamsValid, handoffCode, loginSlug, desktopState]);
 
@@ -477,7 +524,7 @@ export function LoginPage({ variant }: LoginPageProps) {
                           ) : (
                             <div
                               ref={googleContainerRef}
-                              className="flex min-h-[44px] w-full items-center justify-center md:w-[320px]"
+                              className="mx-auto flex min-h-[44px] w-full max-w-[320px] items-center justify-center overflow-hidden"
                             />
                           )}
                         </div>

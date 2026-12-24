@@ -37,7 +37,11 @@ export function parseCookie(cookieHeader: string | undefined, name: string): str
     if (eqIdx <= 0) continue;
     const key = part.slice(0, eqIdx).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eqIdx + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eqIdx + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -51,20 +55,20 @@ export function buildClearSessionCookie(name: string): string {
   return `${name}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
 }
 
-export async function createSession(args: {
+export async function prepareSessionInsert(args: {
   db: CentralDb;
   userId: number;
   client: ClientKind;
   userAgent: string | null;
   nowDate: Date;
-}): Promise<{ token: string; expiresAt: string; maxAgeSeconds: number }> {
+}) {
   const token = generateRandomToken(32);
   const tokenHash = await sha256Hex(token);
   const nowIso = args.nowDate.toISOString();
   const lifetimeMs = sessionLifetimeMs(args.client);
   const expiresAt = new Date(args.nowDate.getTime() + lifetimeMs).toISOString();
 
-  await args.db.insert(sessions).values({
+  const statement = args.db.insert(sessions).values({
     user_id: args.userId,
     token_hash: tokenHash,
     client: args.client,
@@ -79,6 +83,23 @@ export async function createSession(args: {
     token,
     expiresAt,
     maxAgeSeconds: Math.floor(lifetimeMs / 1000),
+    statement,
+  };
+}
+
+export async function createSession(args: {
+  db: CentralDb;
+  userId: number;
+  client: ClientKind;
+  userAgent: string | null;
+  nowDate: Date;
+}): Promise<{ token: string; expiresAt: string; maxAgeSeconds: number }> {
+  const prepared = await prepareSessionInsert(args);
+  await prepared.statement;
+  return {
+    token: prepared.token,
+    expiresAt: prepared.expiresAt,
+    maxAgeSeconds: prepared.maxAgeSeconds,
   };
 }
 

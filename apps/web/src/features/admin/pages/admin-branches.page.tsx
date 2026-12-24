@@ -65,7 +65,7 @@ function BranchNameInput({
           e.currentTarget.blur();
         }
       }}
-      wrapperClassName="w-full min-w-[140px]"
+      wrapperClassName="w-full min-w-[140px] md:min-w-[200px]"
     />
   );
 }
@@ -242,19 +242,30 @@ export function AdminBranchesPage() {
       id: 'code_prefix',
       header: 'Code prefix',
       cardRole: 'meta',
+      hideBelow: 'xl',
       cell: (row) => <span className="tabular font-semibold">{row.code_prefix}</span>,
     },
     {
       id: 'db_binding',
       header: 'Database binding',
       cardRole: 'meta',
-      cell: (row) => <span className="break-all font-mono text-[12px] text-text-secondary">{row.db_binding}</span>,
+      hideBelow: '2xl',
+      cell: (row) => (
+        <span className="whitespace-nowrap font-mono text-[12px] text-text-secondary">
+          {row.db_binding}
+        </span>
+      ),
     },
     {
       id: 'r2_binding',
       header: 'File binding',
       cardRole: 'meta',
-      cell: (row) => <span className="break-all font-mono text-[12px] text-text-secondary">{row.r2_binding}</span>,
+      hideBelow: '2xl',
+      cell: (row) => (
+        <span className="whitespace-nowrap font-mono text-[12px] text-text-secondary">
+          {row.r2_binding}
+        </span>
+      ),
     },
     {
       id: 'wa_sender_id',
@@ -277,7 +288,12 @@ export function AdminBranchesPage() {
       cardRole: 'badge',
       cell: (row) => (
         <Switch
-          label={<span className="sr-only">Active {row.name}</span>}
+          label={
+            <>
+              <span className="text-[12px] font-medium text-text-secondary md:sr-only">Active</span>
+              <span className="sr-only"> {row.name}</span>
+            </>
+          }
           checked={row.active}
           disabled={isOffline || updateMutation.isPending}
           onCheckedChange={(checked) => {

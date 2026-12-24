@@ -11,9 +11,6 @@ import { authHeaders, seedTestDatabases, signInAs } from '../seed';
  * Any registered concrete route outside /api/test/* MUST be in PERMISSIONS and NOT in this set.
  */
 const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
-  // B02
-  'EP-AUTH-01',
-  'EP-AUTH-02',
   // B03
   'EP-SET-01',
   'EP-SET-02',

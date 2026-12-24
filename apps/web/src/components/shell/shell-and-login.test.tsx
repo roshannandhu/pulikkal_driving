@@ -68,6 +68,7 @@ describe('nav-config role visibility', () => {
     expect(items.map((i) => [i.label, i.path])).toEqual([['Vehicle log', '/b/pulikkal']]);
     expect(getBottomNavItems(args).map((b) => b.label)).toEqual(['Vehicle log', 'More']);
     expect(getSidebarSections({ ...args, area: 'admin' })).toEqual([]);
+    expect(getBottomNavItems({ ...args, area: 'admin' })).toEqual([]);
 
     // A role the lists do not name never falls through to the staff menu.
     const unknown = { ...args, role: 'someone_new' as never };

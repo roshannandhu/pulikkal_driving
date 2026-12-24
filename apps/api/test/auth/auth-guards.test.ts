@@ -326,4 +326,12 @@ describe('Auth, sessions, headers, idempotency, and validation (P1-T04, P1-T08)'
     ).first<{ value: number }>();
     expect(afterCounter!.value - beforeCounter!.value).toBe(1);
   });
+
+  it('treats malformed percent-encoded session cookies as unauthenticated (401)', async () => {
+    const res = await SELF.fetch('http://example.com/api/me', {
+      headers: { Cookie: 'sid=%E0%A4%A' },
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('UNAUTHENTICATED');
+  });
 });

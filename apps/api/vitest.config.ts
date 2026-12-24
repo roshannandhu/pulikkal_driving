@@ -18,6 +18,9 @@ export default defineWorkersConfig(async () => {
             bindings: {
               CENTRAL_MIGRATIONS: centralMigrations,
               BRANCH_MIGRATIONS: branchMigrations,
+              ENV: 'local',
+              APP_ORIGIN: 'http://localhost:5173',
+              GOOGLE_WEB_CLIENT_ID: 'test-google-client-id.apps.googleusercontent.com',
             },
           },
         },

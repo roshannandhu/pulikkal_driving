@@ -219,6 +219,7 @@ export function getBottomNavItems(args: {
   const { area, role, slug } = args;
 
   if (area === 'admin') {
+    if (role !== 'super_admin') return [];
     return [
       { id: 'admin-overview', label: 'Overview', path: '/admin', icon: LayoutDashboard },
       { id: 'admin-users', label: 'Users', path: '/admin/users', icon: UserCheck },
