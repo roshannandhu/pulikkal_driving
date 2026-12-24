@@ -22,7 +22,7 @@ apps/web/src/
 │   ├── components/       parts used only by this module
 │   ├── api.ts            query and mutation hooks of this module (the only place that calls the client)
 │   └── labels.ts         English labels for this module's enum values
-├── lib/                  api.ts (client instance), query-keys.ts, idempotency.ts, format.ts, csv-export.ts, image-compress.ts
+├── lib/                  api.ts (client instance), query-keys.ts, idempotency.ts, format.ts, csv-export.ts, xlsx-export.ts, image-compress.ts
 ├── dev/                  developer pages, present only in development and mock mode (17, section 3)
 └── styles/               tokens.css, globals.css, print.css
 ```
@@ -987,16 +987,16 @@ Chip tones are those of `07`, section 8.
 
 - **Purpose** Expenses, petrol and other income for a month (BR-TXN-01 to 07), and the month's vehicle log (BR-VEH-06 to 08, D-110).
 - **Roles** SA ST.
-- **Data** EP-TXN-01 with `from` and `to` of the chosen month and the tab's filter; EP-TXN-05; EP-TXN-08 on the Petrol tab. On the Vehicle log tab: EP-VEH-02 with `from` and `to` of the month and the tab's filters, and EP-SET-01 (`vehicles`) for the vehicle filter.
-- **Desktop layout** Header: "Expenses and income", month field (default this month), "Categories" (secondary), "Add entry" (primary; its label follows the tab: "Add expense", "Add petrol bill", "Add income"). CMP-Tabs:
+- **Data** EP-TXN-01 with `from` and `to` of the chosen month and the tab's filter; EP-TXN-05; EP-TXN-08 on the Petrol tab. On the Vehicle log tab: EP-VEH-02 with `from` and `to` of the month and the tab's filters, and EP-SET-01 (`vehicles`) for the vehicle filter. The Excel file of a tab: EP-REP-01 (D-111).
+- **Desktop layout** Header: "Expenses and income", month field (default this month), "Categories" (secondary), CMP-ExportExcel "Download Excel" (secondary, D-111; its kind follows the tab: `expenses`, `petrol`, `other-income`, `vehicle-log`; it carries the tab's filters and leaves out cancelled entries), "Add entry" (primary; its label follows the tab: "Add expense", "Add petrol bill", "Add income"). CMP-Tabs:
   - **Expenses** (`type=expense`): a strip with "Expenses {expense_paise}" and "Entries {count}"; CMP-FilterBar: search, category, CMP-Checkbox "Show cancelled" (`voided=all`). CMP-DataTable: Date, Category, Note, Method, Amount, Bill (a paperclip that opens the file), Entered by, actions "Edit" and "Cancel". Salary rows carry a "Salary" badge with the staff name and month, and their "Edit" opens the staff page.
   - **Petrol** (`type=expense` and `category_id` = the category whose `system_key` is `petrol`): filter by vehicle (`vehicle_no`). Extra columns: Vehicle, Litres, Price per litre (amount ÷ litres), Odometer, Station.
   - **Other income** (`type=income`): strip "Other income {income_paise}"; same table without the petrol columns.
-  - **Vehicle log** (`?tab=vehicle-log`, D-110): what the Vehicle In-charge entered. The header's "Add entry" button is not shown on this tab: only the in-charge adds an entry (EP-VEH-03). A strip from `totals`: "Km run {km}", "Fuel {fuel_paise} · {litres} L", "Other expenses {other_paise}", "Total {total_paise}", "Cost per km {cost_per_km_paise}" (a dash when it is empty). CMP-FilterBar: vehicle (`vehicle_no`, from `settings.vehicles`, switched-off ones included), driver (`driver_staff_id`, from `by_driver`), CMP-Checkbox "Show cancelled" (`voided=all`). Two CMP-Card side by side (one under the other below 1024 px): "By vehicle" from `by_vehicle` and "Driver expense" from `by_driver`, each a small table with Entries, Km, Fuel, Other, Total and, by vehicle, Cost per km. Then CMP-DataTable of the entries: Date, Vehicle (label and number), Driver, Start km, End km, Km, Fuel (amount, litres and a "Petrol" or "Diesel" badge), Other expenses (the sum; the notes in the row's detail), Total, Note, action "Cancel". A cancelled entry is muted with a "Cancelled" badge and its reason.
+  - **Vehicle log** (`?tab=vehicle-log`, D-110): what the Vehicle In-charge entered. The header's "Add entry" button is not shown on this tab: only the in-charge adds an entry (EP-VEH-03). A strip from `totals`: "Km run {km}", "Fuel {fuel_paise} · {litres} L", "Other expenses {other_paise}", "Total {total_paise}", "Cost per km {cost_per_km_paise}" (a dash when it is empty). CMP-FilterBar: vehicle (`vehicle_no`, from `settings.vehicles`, switched-off ones included), driver (`driver_staff_id`, from `by_driver`), CMP-Checkbox "Show cancelled" (`voided=all`). Two CMP-Card side by side (one under the other below 1024 px): "By vehicle" from `by_vehicle` and "Driver expense" from `by_driver`, each a small table with Entries, Km, Fuel, Other, Total and, by vehicle, Cost per km. Then CMP-DataTable of the entries: Date, Vehicle (label and number), Driver, Start km, End km, Km, Fuel (amount, litres and a "Petrol" or "Diesel" badge), Other expenses (the sum; the notes in the row's detail), Total, Note, action "Cancel". A cancelled entry is muted with a "Cancelled" badge and its reason. The header of the "Driver expense" card carries its own CMP-ExportExcel "Download Excel" (kind `driver-expense`, D-111). The Vehicle In-charge's own screen has no Excel button.
   - **Linked rows** (BR-VEH-07, BR-JOB-06). On the Expenses, Petrol and Other income tabs a row whose `link` is set shows a CMP-Badge in place of "Edit" and "Cancel": "Vehicle log" (`link.kind` = `vehicle_log`; pressing it opens the Vehicle log tab) or "Paperwork" (`link.kind` = `job`; pressing it opens `/b/:slug/paperwork?job=<link.id>`). The row is counted in the strip like any other.
 - **Phone layout** Tabs scroll in their own bar. Entries are cards: amount large, category, date, note, bill icon, and the two actions.
 - **Category manager (CMP-Drawer)** Two lists, Expense and Income. Each row: name (edit in place), CMP-Switch active, up and down buttons for the order. System categories (Salary, Petrol, Vehicle maintenance, Paperwork; `system_key` is set) show a lock and no controls. "Add category": name and type.
-- **Components** CMP-Tabs, CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-Drawer, CMP-Switch, CMP-Input, CMP-Select, CMP-Dialog, CMP-Textarea, CMP-Checkbox, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Components** CMP-Tabs, CMP-FilterBar, CMP-DataTable, CMP-Badge, CMP-Drawer, CMP-Switch, CMP-Input, CMP-Select, CMP-Dialog, CMP-Textarea, CMP-Checkbox, CMP-Button, CMP-ExportExcel, CMP-LoadMore, CMP-EmptyState.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
@@ -1006,6 +1006,7 @@ Chip tones are those of `07`, section 8.
 | Bill icon | CMP-IconButton | Opens the file in a new tab | EP-FILE-02 | — | Toast "Could not open the file." |
 | Cancel → Cancel entry | danger-outline | Dialog "Cancel this entry of {amount}? It stays in the list as cancelled and leaves all totals." with Reason; sends `{ reason }` | EP-TXN-04 | Amount struck through, or the row hidden; toast "Entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
 | Vehicle log: month, filters | — | Reload | EP-VEH-02 | Strip, the two cards and the list update | "Could not load the vehicle log." with "Try again" |
+| Download Excel → Download | secondary | The period choice (default: the month of the page), then the file of `09` SCR-REPORTS "Export Excel" for the tab's kind | EP-REP-01 | Toast "File saved." | Toast "Could not make the file." |
 | Vehicle log: Cancel → Cancel entry | danger-outline | Dialog "Cancel the entry of {vehicle} for {date}? Its fuel and other expenses ({total}) are cancelled with it and leave all totals." with Reason; sends `{ reason }` | EP-VEH-04 | The row is muted, or hidden; totals and the month's expenses fall; toast "Vehicle log entry cancelled." | `ALREADY_VOIDED` "This entry is already cancelled." |
 | Add category → Add | primary | Sends `{ name, type }` | EP-TXN-06 | Row appears | `EXISTS` "A category with this name already exists." |
 | Category name, switch, order | — | Sends `{ name }`, `{ active }` or `{ sort_order }` | EP-TXN-07 | Saved in place | Control returns; toast |
@@ -1087,15 +1088,16 @@ Chip tones are those of `07`, section 8.
 
 - **Purpose** The register of paperwork jobs: vehicle paperwork done for customers, who need not be students (BR-JOB-01 to 08, D-108).
 - **Roles** SA ST.
-- **Data** EP-JOB-01 with the filters in the URL; EP-SET-01 (`paperwork_kinds`) for the kind labels and the filter.
-- **Desktop layout** Header: "Paperwork", the number loaded, "Add job" (primary, opens SCR-JOB-FORM with `?new=1`). A strip from `totals`: "Agreed {agreed_paise}", "Received {paid_paise}", "Balance {balance_paise}", "Jobs {count}". CMP-FilterBar: search (`q`: name, phone, vehicle number); Status as CMP-SegmentedControl All / Received / Submitted at RTO / Finished / Delivered / Cancelled (`status`; below 1280 px a CMP-Select); Kind (`kind`); date range on the date received (`from`, `to`). CMP-DataTable: Received on, Customer (name, phone under it), Vehicle, Kind (its label), Agreed fee, Paid, Balance (red when above 0), Status CMP-Badge (`07`, section 8), actions "Open" and "Take payment" (hidden when the balance is 0 or the job is cancelled). A row opens SCR-JOB-FORM with `?job=<id>`.
+- **Data** EP-JOB-01 with the filters in the URL; EP-SET-01 (`paperwork_kinds`) for the kind labels and the filter. The Excel file: EP-REP-01 kind `paperwork` (D-111).
+- **Desktop layout** Header: "Paperwork", the number loaded, CMP-ExportExcel "Download Excel" (secondary, kind `paperwork`, default period this month; the file holds every job received in the period, whatever the filters of the page, D-111), "Add job" (primary, opens SCR-JOB-FORM with `?new=1`). A strip from `totals`: "Agreed {agreed_paise}", "Received {paid_paise}", "Balance {balance_paise}", "Jobs {count}". CMP-FilterBar: search (`q`: name, phone, vehicle number); Status as CMP-SegmentedControl All / Received / Submitted at RTO / Finished / Delivered / Cancelled (`status`; below 1280 px a CMP-Select); Kind (`kind`); date range on the date received (`from`, `to`). CMP-DataTable: Received on, Customer (name, phone under it), Vehicle, Kind (its label), Agreed fee, Paid, Balance (red when above 0), Status CMP-Badge (`07`, section 8), actions "Open" and "Take payment" (hidden when the balance is 0 or the job is cancelled). A row opens SCR-JOB-FORM with `?job=<id>`.
 - **Phone layout** The strip scrolls sideways. Jobs are cards (`07`, section 7): customer, phone and vehicle, kind and date, "Paid ₹x of ₹y", the balance and the status badge, "Take payment".
-- **Components** CMP-FilterBar, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-DataTable, CMP-Badge, CMP-Button, CMP-LoadMore, CMP-EmptyState.
+- **Components** CMP-FilterBar, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-DataTable, CMP-Badge, CMP-Button, CMP-ExportExcel, CMP-LoadMore, CMP-EmptyState.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Filters, search | — | Reload | EP-JOB-01 | List and strip update | "Could not load the jobs." with "Try again" |
+| Download Excel → Download | secondary | The period choice (on the date received), then the file of `09` SCR-REPORTS "Export Excel" | EP-REP-01 | Toast "File saved." | Toast "Could not make the file." |
 | Add job, Open, Take payment | primary, ghost | Open SCR-JOB-FORM (new, the job, or the job with the payment dialog open) | — | See SCR-JOB-FORM | — |
 
 - **States** Loading: skeleton rows. Empty: "No paperwork jobs yet." with "Add job". Empty with filters: "No jobs match these filters." with "Clear filters". No active kind in settings: "Add job" is disabled with the hint "Add a kind of paperwork in Settings first."
@@ -1144,17 +1146,18 @@ Chip tones are those of `07`, section 8.
 
 - **Purpose** Staff list and this month's salary position (BR-SAL-01 to 06).
 - **Roles** SA ST.
-- **Data** EP-STF-01 (`active` in the URL, default active only); EP-STF-08 with the chosen month.
-- **Desktop layout** Header: "Staff and salary", month field (default this month), "Add staff" (primary). A strip of four figures from EP-STF-08 `totals`: Payable, Paid, Pending, Bonus. CMP-DataTable: Name (with designation under it, an "Instructor" badge, an "Inactive" badge); Phone; Monthly salary; Payable; Paid; Pending (red when above 0); Students assigned (instructors); actions "Pay" and "Open".
+- **Data** EP-STF-01 (`active` in the URL, default active only); EP-STF-08 with the chosen month. The Excel file: EP-REP-01 kind `salary` (D-111).
+- **Desktop layout** Header: "Staff and salary", month field (default this month), CMP-ExportExcel "Download Excel" (secondary, kind `salary`, default period the page's month, D-111), "Add staff" (primary). A strip of four figures from EP-STF-08 `totals`: Payable, Paid, Pending, Bonus. CMP-DataTable: Name (with designation under it, an "Instructor" badge, an "Inactive" badge); Phone; Monthly salary; Payable; Paid; Pending (red when above 0); Students assigned (instructors); actions "Pay" and "Open".
 - **Phone layout** The strip as a 2 × 2 grid; staff as cards with Pending at the right and the two actions.
 - **Staff dialog** Name\*, Phone\*, Designation\*, CMP-Switch "Is an instructor", Monthly salary, Joining date, Address, Notes. Editing adds CMP-Switch "Active".
 - **Pay dialog** (also used on SCR-STAFF-DETAIL) Kind (CMP-SegmentedControl Salary / Advance / Bonus); Month (CMP-DateField `month`, default the page's month, from the joining month to next month); the line "Payable ₹… · Paid ₹… · Pending ₹…" for that month; Amount\* (pre-filled with the pending amount for Salary, empty otherwise); Method\*; Date\* (default today); Note. Footer: "Cancel", "Save payment".
-- **Components** CMP-DataTable, CMP-Badge, CMP-Dialog, CMP-Input, CMP-PhoneField, CMP-Switch, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-ConfirmDialog, CMP-Button, CMP-EmptyState.
+- **Components** CMP-DataTable, CMP-Badge, CMP-Dialog, CMP-Input, CMP-PhoneField, CMP-Switch, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-ConfirmDialog, CMP-Button, CMP-ExportExcel, CMP-EmptyState.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Month, Active filter | — | Reload | EP-STF-01, EP-STF-08 | Table updates | "Could not load staff." with "Try again" |
+| Download Excel → Download | secondary | The period choice, then the file of `09` SCR-REPORTS "Export Excel" (one row for each staff member and month, with payable, paid, pending and bonus) | EP-REP-01 | Toast "File saved." | Toast "Could not make the file." |
 | Add staff → Save | primary | Sends the dialog fields | EP-STF-02 | Row appears; toast "Staff member added." | Field texts |
 | Save payment | primary | Sends `{ salary_kind, salary_month, amount_paise, method, txn_date, note }` | EP-STF-07 | Close; toast "{Salary, Advance or Bonus} of {amount} saved for {name}." | `SALARY_EXCEEDS_PAYABLE` → confirm "This makes the amount paid for {month} more than the payable amount. Save anyway?" · `STAFF_INACTIVE` → confirm "{name} is switched off. Pay anyway?" |
 
@@ -1177,15 +1180,16 @@ Chip tones are those of `07`, section 8.
 
 - **Purpose** One staff member: details, login, and salary month by month.
 - **Roles** SA ST.
-- **Data** EP-STF-03; EP-STF-05 with `year` (default this year). For an instructor: EP-PAY-10, and EP-PAY-12 with `instructor_staff_id`.
-- **Desktop layout** "Back". Header CMP-Card: name, designation, phone, "Instructor" badge, joining date, address, notes; the login line ("Signs in as {email} · {role} · active", or "No login. The owner can add one under Users."); buttons "Pay" (primary) and "Edit" (secondary). For an instructor, a small CMP-Card "Students assigned: {n}" linking to `/b/:slug/students?instructor_id=<id>`; a CMP-Card "What {name} may do" (D-093) with five CMP-Switch rows, all off for a new instructor: "Take fees from own students" (`collect_fees`), "Add extra classes" (`add_extra_classes`), and "Add students" with three nested switches "Learning + Licence", "Learning", "Licence Only" (`add_students`); the Super Admin changes them, and Branch Staff see them as plain text ("On" / "Off") with the note "Only the owner changes these."; and a CMP-Card "Cash handed in" (D-073): the line "With {name} now: ₹…" (from EP-PAY-10) and the hand-overs of EP-PAY-12: Received on, Amount, Receipts, Note, Recorded by; empty: "No cash handed in yet." Then a year field and a CMP-DataTable, one row per month of `months`: Month; Payable (with a pencil button); Paid; Pending (red when above 0); Bonus; Note. A row opens to list its payments: Date, Kind, Amount, Method, Note, Entered by, with "Edit" and "Cancel".
+- **Data** EP-STF-03; EP-STF-05 with `year` (default this year). For an instructor: EP-PAY-10, and EP-PAY-12 with `instructor_staff_id`. The Excel file: EP-REP-01 kind `salary` with `staff_id` (D-111).
+- **Desktop layout** "Back". Header CMP-Card: name, designation, phone, "Instructor" badge, joining date, address, notes; the login line ("Signs in as {email} · {role} · active", or "No login. The owner can add one under Users."); buttons "Pay" (primary) and "Edit" (secondary), and CMP-ExportExcel "Download Excel" (secondary, kind `salary` for this person, default period the whole year shown, D-111). For an instructor, a small CMP-Card "Students assigned: {n}" linking to `/b/:slug/students?instructor_id=<id>`; a CMP-Card "What {name} may do" (D-093) with five CMP-Switch rows, all off for a new instructor: "Take fees from own students" (`collect_fees`), "Add extra classes" (`add_extra_classes`), and "Add students" with three nested switches "Learning + Licence", "Learning", "Licence Only" (`add_students`); the Super Admin changes them, and Branch Staff see them as plain text ("On" / "Off") with the note "Only the owner changes these."; and a CMP-Card "Cash handed in" (D-073): the line "With {name} now: ₹…" (from EP-PAY-10) and the hand-overs of EP-PAY-12: Received on, Amount, Receipts, Note, Recorded by; empty: "No cash handed in yet." Then a year field and a CMP-DataTable, one row per month of `months`: Month; Payable (with a pencil button); Paid; Pending (red when above 0); Bonus; Note. A row opens to list its payments: Date, Kind, Amount, Method, Note, Entered by, with "Edit" and "Cancel".
 - **Phone layout** Header stacked; each month is a card that opens to its payments.
-- **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-IconButton, CMP-Dialog, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-EmptyState, CMP-Switch.
+- **Components** CMP-Card, CMP-Badge, CMP-DataTable, CMP-IconButton, CMP-Dialog, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-EmptyState, CMP-Switch, CMP-ExportExcel.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Year field | — | Reload | EP-STF-05 | Table updates | Toast |
+| Download Excel → Download | secondary | The period choice, then the file of `09` SCR-REPORTS "Export Excel" for this person | EP-REP-01 | Toast "File saved." | Toast "Could not make the file." |
 | Pay → Save payment | primary | The pay dialog of SCR-STAFF | EP-STF-07 | As SCR-STAFF | As SCR-STAFF |
 | Edit → Save | primary | The staff dialog of SCR-STAFF; switching "Active" off first asks "Switch off {name}? They stay in all records." | EP-STF-04 | Toast "Saved." | Field texts |
 | A permission switch | CMP-Switch | Sends the full `permissions` object with the one change; the switch shows a loading state and returns on failure (Super Admin only) | EP-STF-04 | Toast "{name} may now {action}." or "{name} may no longer {action}." (action: "take fees", "add extra classes", "add Learning + Licence students" and so on) | Switch returns; `FORBIDDEN` toast "Only the owner can change this." |
@@ -1316,10 +1320,10 @@ Chip tones are those of `07`, section 8.
 
 ### SCR-REPORTS · `/b/:slug/reports`, `/b/:slug/reports/:kind`
 
-- **Purpose** Eleven reports with a date range, a CSV file and a print view.
+- **Purpose** Fifteen reports with a date range, a CSV file, an Excel file (D-111) and a print view.
 - **Roles** SA ST.
-- **Data** EP-REP-01 with `from`, `to` and the kind's filter. Filter choices: EP-GRP-01, EP-STF-01, EP-TXN-05, EP-TXN-08.
-- **Desktop layout** `/reports` is a grid of eleven CMP-Card, three per row, each with a title and one line:
+- **Data** EP-REP-01 with `from`, `to` and the kind's filter. Filter choices: EP-GRP-01, EP-STF-01, EP-TXN-05, EP-TXN-08, EP-SET-01 (`vehicles`, for the vehicle filter of the vehicle log kinds).
+- **Desktop layout** `/reports` is a grid of fifteen CMP-Card, three per row, each with a title and one line:
 
 | `kind` | Title | Line | Extra filter |
 |---|---|---|---|
@@ -1334,19 +1338,34 @@ Chip tones are those of `07`, section 8.
 | `voids` | Cancelled entries | Cancelled payments, refunds and entries, with who and why | — |
 | `messages` | WhatsApp messages | Counts by message type and status | — |
 | `safety-attendance` | Road Safety attendance | Invited, present and absent by class | — |
+| `other-income` | Other income | Income that is not student fees, paperwork payments included | Category |
+| `vehicle-log` | Vehicle log | The vehicle log entries of a period | Vehicle, Driver |
+| `driver-expense` | Driver expense | Km, fuel and other expenses by driver and vehicle | Vehicle, Driver |
+| `paperwork` | Paperwork | Jobs received in a period with agreed fee, paid and balance | — |
 
-  `/reports/:kind`: "Back to reports", the title, a CMP-Select of ranges (Today, This week, This month, Last month, Custom), from and to fields (enabled for Custom), the kind's extra filter, and the buttons "Export CSV" (secondary) and "Print" (secondary). Under it a CMP-DataTable `scroll` built from `columns` (`money` right-aligned as rupees, `number` right-aligned, `date` as `20 Dec 2026`, `text` left-aligned) with `totals` as the last row in bold.
+  `/reports/:kind`: "Back to reports", the title, a CMP-Select of ranges (Today, This week, This month, Last month, Custom), from and to fields (enabled for Custom), the kind's extra filter, and the buttons "Export CSV" (secondary), CMP-ExportExcel "Download Excel" (secondary, D-111) and "Print" (secondary). Under it a CMP-DataTable `scroll` built from `columns` (`money` right-aligned as rupees, `number` right-aligned, `date` as `20 Dec 2026`, `text` left-aligned) with `totals` as the last row in bold.
 - **Ranges** Today = today to today. This week = Monday of this week to today. This month = the 1st to today. Last month = the 1st to the last day of last month. All in IST. The default is This month.
 - **Phone layout** The kind cards in one column. The report table scrolls sideways inside its own frame (the only screen where a table keeps its columns on a phone), with the first column fixed.
 - **Export CSV** Built in the browser from `columns` and `rows`: UTF-8 with a byte-order mark, a heading row of the labels, money as rupees with 2 decimals and no symbol, dates as `YYYY-MM-DD`, file name `{slug}-{kind}-{from}-to-{to}.csv`.
+  The CSV file does not change with D-111. It has no total row.
+- **Export Excel** (D-111) CMP-ExportExcel (`07`, section 5.4) beside "Export CSV". This is the one place where the control and the file are defined; every other page says "CMP-ExportExcel" and the kind it uses (`05` section 15). The period is chosen in the control, not by the range select of the page: Month (the month of `from` is the default) or Whole year (the calendar year, 1 January to 31 December, as `EP-STF-05`); the kind's extra filter of the page is carried to the file. "Download" calls `EP-REP-01` once for the period (a whole year is one request: no pagination, no range cap, `05` section 15), builds the file in the browser and saves it. The `dues` kind has no dates: its button has no period choice and saves the list as it is now. The file:
+  - One worksheet named with the report title (at most 31 characters).
+  - Row 1: the heading `Pulikkal Motor Driving School — {branch name} — {report title} — {period}` in column A, bold, 14 pt, not merged. `{period}` is `December 2026` for a month, `Whole year 2026` for a year, and `As on 24 Dec 2026` for `dues`.
+  - Row 2: the header row, the `label` of each column, bold, `subtle` grey fill. Rows 1 and 2 are frozen.
+  - From row 3: the rows of the answer in their order. `money` is a number of rupees (`paise ÷ 100`) with the format `#,##0.00`, never text and never with a symbol. `number` is a number with the format `#,##0` (`#,##0.###` for litres). `date` is a real date cell with the format `yyyy-mm-dd`, made from the business date at 00:00 so that no time zone moves it. `text` is text. An empty value is an empty cell.
+  - Last row: the total row, made from `totals` of the answer (the label "Total" is the answer's own), bold with a top border. The cells hold the numbers of `totals`, not formulas, so the file shows the same total as the screen. No total row when `totals` is null.
+  - Widths: for each column the longest of its label and its cells, in characters, plus 2; at least 10 and at most 50; a `money` column at least 14; a `date` column 12.
+  - File name `{slug}-{kind}-{from}-to-{to}.xlsx`, as the CSV; `{from}` and `{to}` are the first and last day of the month, or 1 January and 31 December of the year (also in the current year).
+  - One table feeds both files: a function in `apps/web/src/lib/csv-export.ts` makes the table of cells (heading, labels, rows, total row; money in rupees; dates as `YYYY-MM-DD`) from `columns`, `rows` and `totals`; the CSV writer leaves out the heading and the total row, and `apps/web/src/lib/xlsx-export.ts` turns the whole table into the `.xlsx` bytes. The library `write-excel-file` is loaded by `import()` when "Download" is pressed and is its own lazy chunk; the first load does not grow (`08` section 5, V-24).
 - **Print** `window.print()` with `print.css`: A4 landscape, a heading with the branch name, report title, range and the time of printing, the table without the shell.
-- **Components** CMP-Card, CMP-DateField, CMP-Select, CMP-DataTable, CMP-Button, CMP-EmptyState, CMP-Skeleton.
+- **Components** CMP-Card, CMP-DateField, CMP-Select, CMP-DataTable, CMP-Button, CMP-ExportExcel, CMP-EmptyState, CMP-Skeleton.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Range, dates, filter | — | Loads the report | EP-REP-01 | Table updates | "Could not load the report." with "Try again" |
 | Export CSV | secondary | Saves the file from the rows already loaded | — | Toast "File saved." | — |
+| Download Excel → Download | secondary | The period choice, then the file above | EP-REP-01 | Toast "File saved." | Toast "Could not make the file." |
 | Print | secondary | Opens the print dialog | — | — | — |
 
 - **States** Loading: table skeleton. No rows: "Nothing to show for this period." An unknown kind in the URL: SCR-NOT-FOUND.
@@ -1473,7 +1492,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (125 endpoints; the two gateway
 | EP-ADM-15 | SCR-ADMIN-WA |
 | EP-ADM-16 | SCR-ADMIN-WA, SCR-ADMIN-OVERVIEW |
 | EP-ADM-17 | SCR-ADMIN-WA |
-| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS, SCR-STUDENT-PROFILE, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-MONEY, SCR-JOBS, SCR-JOB-FORM |
+| EP-SET-01 | SCR-SETTINGS, SCR-WA-SETTINGS, SCR-STUDENT-FORM, SCR-BULK-IMPORT, SCR-SAFETY, SCR-GROUPS, SCR-STUDENT-PROFILE, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, SCR-MONEY, SCR-JOBS, SCR-JOB-FORM, SCR-REPORTS |
 | EP-SET-02 | SCR-SETTINGS, SCR-WA-SETTINGS |
 | EP-SET-03 | SCR-SETTINGS, SCR-PAYMENT-FORM, SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR |
 | EP-DASH-01 | SCR-DASH |
@@ -1559,7 +1578,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (125 endpoints; the two gateway
 | EP-STF-06 | SCR-STAFF-DETAIL |
 | EP-STF-07 | SCR-STAFF, SCR-STAFF-DETAIL |
 | EP-STF-08 | SCR-STAFF |
-| EP-REP-01 | SCR-REPORTS |
+| EP-REP-01 | SCR-REPORTS, SCR-MONEY, SCR-STAFF, SCR-STAFF-DETAIL, SCR-JOBS |
 | EP-WA-01 | SCR-WA-LOG |
 | EP-WA-02 | SCR-WA-TEMPLATES |
 | EP-WA-03 | SCR-WA-TEMPLATES |

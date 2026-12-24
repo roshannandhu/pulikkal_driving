@@ -34,7 +34,7 @@ Exact permissions: `12-security-and-permissions.md`.
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income; the vehicle log, one entry for each vehicle and day, seen by vehicle and by driver (D-110) |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |
-| M9 | Dashboards and reports | Branch dashboard with the learner's tests and driving tests of the next 7 days (D-107), Super Admin overview of both branches, reports with CSV export and print |
+| M9 | Dashboards and reports | Branch dashboard with the learner's tests and driving tests of the next 7 days (D-107), Super Admin overview of both branches, reports with CSV and Excel export (D-111) and print |
 | M10 | WhatsApp automation | Linked numbers (each branch's staff link their own, D-097), templates in Malayalam, automatic and manual messages, a reminder the day before the learner's test and the driving test (D-107), safety limits, message log |
 | M11 | Administration | Users, branches, settings, the permissions of each instructor (D-093), audit history |
 | M12 | Paperwork jobs | A register of the vehicle paperwork done for customers, who need not be students: kind of work with a standard fee, agreed fee, payments, balance and status. The money counts in the branch's other income (D-108) |

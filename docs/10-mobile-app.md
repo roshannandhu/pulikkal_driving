@@ -21,7 +21,7 @@ The app is for daily work on a phone: instructors mark classes, staff add studen
 | Groups: list, new batch period, members (to add and in the group), save contacts, mark as added, send link, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
 | Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
 | WhatsApp: status, message log, retry, "Open in WhatsApp" | Announcements, resending templates |
-| — | Reports and export, users, branches, settings, audit log |
+| — | Reports and export (CSV and Excel files, D-111: web only), users, branches, settings, audit log |
 
 iOS is out of scope for the first build (`01`, section 6). Avoid Android-only APIs where a cross-platform one exists.
 

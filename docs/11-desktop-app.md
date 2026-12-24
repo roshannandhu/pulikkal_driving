@@ -141,7 +141,7 @@ A capability file names its windows, the remote addresses it applies to, and its
 | Other websites | The app window may only show the bundled loader and `https://<APP_DOMAIN>`. A navigation guard in `main.rs` refuses any other address and opens it in the system browser instead |
 | Links that must leave the app | "Open in WhatsApp" (`https://wa.me/…`), the MVD LEADS link, phone numbers: the web app calls `open_external` when `window.__TAURI__` is present |
 | Printing a receipt | The web page's `window.print()` opens the WebView2 print dialog, including "Save as PDF" |
-| CSV export | The web app's normal file download; the file lands in the user's Downloads folder |
+| CSV export and Excel export (D-111) | The web app's normal file download; the file lands in the user's Downloads folder |
 | Bill photos | The web app's file field opens the Windows file picker |
 
 ## 8. Installer
@@ -212,7 +212,7 @@ Each line is checked on a Windows PC that never had the development tools, and r
 3. The paste-code fallback signs in when the browser is prevented from reaching `127.0.0.1`.
 4. One payment is recorded for a test student.
 5. Its receipt prints, and "Save as PDF" produces a file.
-6. A CSV export is saved to Downloads.
+6. A CSV export and an Excel export (Money, Download Excel, Whole year) are saved to Downloads, and the Excel file opens in Excel.
 7. "Open in WhatsApp" opens outside the app.
 8. With the network cable pulled or Wi-Fi off, starting the app shows "No internet connection"; reconnecting and pressing Retry opens the app.
 9. Starting the app a second time focuses the first window.

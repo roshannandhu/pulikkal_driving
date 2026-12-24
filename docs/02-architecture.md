@@ -40,7 +40,7 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Query layer | Drizzle ORM for typed queries; hand-reviewed SQL migration files | Types without hiding SQL; triggers are plain SQL |
 | Validation | Zod schemas in `packages/shared`, used by API, web and Android | One definition of every request and response |
 | Files | Cloudflare R2, one bucket per branch | Private, cheap, isolated |
-| Web | React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui primitives (`clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@radix-ui/react-switch`, `@radix-ui/react-toggle-group`, `@radix-ui/react-popover`, `@radix-ui/react-avatar`, `@radix-ui/react-dialog`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-tabs`, `@radix-ui/react-dropdown-menu`, `cmdk`, `sonner`), React Router 7, TanStack Query 5, react-hook-form with `@hookform/resolvers` (its Zod resolver, D-072), Recharts, lucide icons, `motion`, `@fontsource/inter`, `@fontsource/barlow-condensed`, `@fontsource/noto-sans-malayalam`, `qrcode` (drawing the linking QR, `@types/qrcode`), `read-excel-file` (import, V-4) | See `07` and `08` (D-066, D-067, D-068, D-072) |
+| Web | React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui primitives (`clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@radix-ui/react-switch`, `@radix-ui/react-toggle-group`, `@radix-ui/react-popover`, `@radix-ui/react-avatar`, `@radix-ui/react-dialog`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-tabs`, `@radix-ui/react-dropdown-menu`, `cmdk`, `sonner`), React Router 7, TanStack Query 5, react-hook-form with `@hookform/resolvers` (its Zod resolver, D-072), Recharts, lucide icons, `motion`, `@fontsource/inter`, `@fontsource/barlow-condensed`, `@fontsource/noto-sans-malayalam`, `qrcode` (drawing the linking QR, `@types/qrcode`), `read-excel-file` (import, V-4), `write-excel-file` (writing `.xlsx` files in the browser, loaded only when a download is pressed, D-111, V-24) | See `07` and `08` (D-066, D-067, D-068, D-072) |
 | Desktop | Tauri 2 shell that loads the live web app | Always the latest version; tiny installer |
 | Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query | Native app from TypeScript; iOS later from the same code |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
@@ -48,7 +48,7 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Package manager | pnpm workspaces | One repository, shared code |
 | Dev tooling | ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, `@types/node` | Workspace lint, custom rules (`T-ISO-06`, S5), formatting, and Node/Vitest types (D-065) |
 
-Libraries deliberately not used: GSAP, three.js, any WebGL background, a server-side PDF or Excel generator, a date library, a global state library, an ORM migration generator that hides SQL.
+Libraries deliberately not used: GSAP, three.js, any WebGL background, a server-side PDF or Excel generator (the `.xlsx` files of D-111 are written in the browser, never on the server), a date library, a global state library, an ORM migration generator that hides SQL.
 
 The complete dependency list of each app is in its own document: web in `07` and `08`, Android in `10` section 2, Windows in `11`, gateway in `06` section 12. A package named in none of them needs the `architect`'s approval and a row in `16`.
 

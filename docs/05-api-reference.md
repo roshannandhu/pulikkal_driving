@@ -519,7 +519,7 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 ## 15. Reports (branch)
 
 ### EP-REP-01 · `GET /api/reports/:kind`
-**Roles** SA ST. **Query** `from`, `to` (business dates, both required except where noted), plus per-kind filters. **200** `{ kind, from, to, columns: { key, label, type: "text"|"money"|"number"|"date" }[], rows: object[], totals: object | null }`. The client renders the table, exports CSV and prints.
+**Roles** SA ST. **Query** `from`, `to` (business dates, both required except where noted), plus per-kind filters. **200** `{ kind, from, to, columns: { key, label, type: "text"|"money"|"number"|"date" }[], rows: object[], totals: object | null }`. The client renders the table, exports CSV and Excel (D-111) and prints.
 
 | `kind` | Rows | Extra filters |
 |---|---|---|
@@ -534,6 +534,28 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 | `voids` | Cancelled payments, refunds and cancelled transactions in the period, with who and why | — |
 | `messages` | Outbox counts by template and status in the period | — |
 | `safety-attendance` | Road Safety Classes in the period with invited, present, absent | — |
+| `other-income` | The non-cancelled `income` rows with `txn_date` in the period (BR-TXN-06), newest first, the payments of paperwork jobs included (D-108). Columns: Date (`date`), Category, Note, Method, Amount (`money`), Entered by, Job (the customer's name for a paperwork payment, empty otherwise). `totals`: Amount, with the label "Total" in the Category column. In the seed's December: 5 rows, 2,800 | `category_id` |
+| `vehicle-log` | The non-cancelled vehicle log entries with `log_date` in the period, newest first (BR-VEH-08). Columns: Date (`date`), Vehicle (the number), Driver, Start km, End km, Km (`number`), Fuel, Other expenses, Total, Cost per km (`money`), Litres (`number`), Note. `totals`: Km, Fuel, Litres, Other expenses, Total and Cost per km (total ÷ km), the same figures as `totals` of `EP-VEH-02`; Start km and End km empty; the label "Total" in the Vehicle column. In the seed's December: 7 rows, 300 km, total 4,200 | `vehicle_no`, `staff_id` (the driver) |
+| `driver-expense` | The same entries added up for each driver and vehicle, one row for each pair, by driver name then vehicle number. Columns: Driver, Vehicle, Entries (`number`), Km (`number`), Fuel (`money`), Litres (`number`), Other expenses (`money`), Total (`money`), Cost per km (`money`). `totals`: every number and money column added up (Cost per km = total ÷ km), the label "Total" in the Driver column. In the seed's December: Ravi with `KL10AB1234` and Suresh with `KL10CD5678`, 7 entries, total 4,200 | `vehicle_no`, `staff_id` (the driver) |
+| `paperwork` | The paperwork jobs with `received_on` in the period, every status, newest first. Columns: Received on (`date`), Customer, Phone, Vehicle, Kind (its label), Status, Agreed fee, Paid, Balance (`money`). A cancelled job shows Agreed fee 0 and Balance 0, as `EP-JOB-01` leaves it out of both (BR-JOB-03), so each total is the sum of its column. `totals`: Agreed fee, Paid, Balance, with the label "Total" in the Customer column; the same figures as `totals` of `EP-JOB-01` with no filter. In the seed's December: 6 rows, agreed 4,800, paid 2,800, balance 2,200 | — |
+
+The four kinds added by D-111 have the roles of the table above (SA ST); a Vehicle In-charge and an Instructor receive `403 FORBIDDEN`. They add no endpoint and no query parameter: `category_id`, `vehicle_no` and `staff_id` are parameters that already exist, `staff_id` meaning the driver for `vehicle-log` and `driver-expense`. Cancelled vehicle log entries and cancelled payments are left out of every figure, as in the lists they come from.
+
+**No pagination and no range cap (D-111).** Every kind answers all its rows in one response, so a whole calendar year is one request; the Excel file of a year is made from that one answer.
+
+**Which kind feeds which page (D-111).** The Excel file of a page is made from one answer of `EP-REP-01`, with the filters the page has and the kind supports. "Total expense" is the total row of `expenses` (every expense, salary and vehicle log rows included); "driver expense" is `driver-expense`.
+
+| Page | `kind` | Filters carried to the file |
+|---|---|---|
+| `SCR-MONEY`, Expenses | `expenses` | `category_id` |
+| `SCR-MONEY`, Petrol | `petrol` (per vehicle, as the Petrol report) | `vehicle_no` |
+| `SCR-MONEY`, Other income | `other-income` | `category_id` |
+| `SCR-MONEY`, Vehicle log | `vehicle-log` | `vehicle_no`, `staff_id` |
+| `SCR-MONEY`, Vehicle log, card "Driver expense" | `driver-expense` | `vehicle_no`, `staff_id` |
+| `SCR-STAFF` | `salary` | — |
+| `SCR-STAFF-DETAIL` | `salary` | `staff_id` of the person |
+| `SCR-JOBS` | `paperwork` | — (the file holds every job received in the period) |
+| `SCR-REPORTS` | the kind shown | the kind's own filters |
 
 ## 16. WhatsApp (branch)
 
@@ -566,6 +588,6 @@ All **Roles** SA ST. Instructors may not call any staff endpoint, including `EP-
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups, 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (11 kinds), 13 WhatsApp, 3 files and audit: **127 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups, 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **127 endpoints** (104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly five endpoints.
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.
