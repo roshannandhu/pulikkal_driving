@@ -1,5 +1,5 @@
 Stage:            B02
-Result:           partial
+Result:           partial (closed as partial per owner instruction: P1-T12 deferred to B10; live staging Google sign-in left for owner to verify later; staging R2 buckets deferred until owner enables R2)
 Tasks:            P1-T01 [ ] (all 6 D1 databases created, `pulikkalmotors-458` workers.dev subdomain configured, Web Application `GOOGLE_WEB_CLIENT_ID` set, random 32-byte staging `GATEWAY_SECRET` stored, GitHub remote `origin` set locally unpushed; staging & production R2 buckets postponed until before B03)
                   P1-T05 [m] 2026-12-21 (page only) (API `EP-AUTH-01`/`EP-AUTH-02` + `lib/google.ts` + `T-AUTH-09` built and verified locally; web GSI `<script>` loader + 768 px layout fixed and deployed to staging; waiting on real Google OAuth sign-in on staging)
                   P1-T12 [ ] (blocked — `rustup` and `cargo` are not installed on this Windows PC; minimal Tauri shell deferred until Rust is installed or owner skips `P1-T12`)
