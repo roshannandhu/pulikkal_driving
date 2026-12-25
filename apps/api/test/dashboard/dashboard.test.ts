@@ -206,7 +206,10 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
       unplaced: unknown;
     };
     expect(dPass.student.stage).toBe('learners_passed');
-    expect(dPass.placement).toBeNull();
+    expect(dPass.placement).toEqual({
+      group: { id: 1, name: 'Pulikkal Boys Dec 2026' },
+      step: 'adding',
+    });
     expect(dPass.unplaced).toBeNull();
 
     const rEarlyTest = await SELF.fetch('http://localhost/api/students/1/stage', {

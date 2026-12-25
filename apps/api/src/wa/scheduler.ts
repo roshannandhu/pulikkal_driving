@@ -3,6 +3,7 @@ import type { Reminder } from '@pulikkal/shared/types';
 import { eq } from 'drizzle-orm';
 import { branches } from '../db/central.schema';
 import { createBranchDb, createCentralDb } from '../db/client';
+import { runDailyStepIfDue } from '../db/reconcile';
 import type { Env } from '../env';
 import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
@@ -345,5 +346,10 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
     if (queueStmts.length > 0) {
       await d1.batch(queueStmts);
     }
+  }
+
+  // Daily clean-up & cache check once a day at 03:00 IST (BR-WA-61, BR-DSH-06).
+  if (minOfDay >= 180 && minOfDay < 185) {
+    await runDailyStepIfDue(env, currentNow);
   }
 }

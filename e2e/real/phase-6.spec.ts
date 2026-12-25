@@ -677,4 +677,173 @@ test.describe('Phase 6 real API checks (P6-T09..T13, T22..T26)', () => {
 
     expect({ errors, badUrls }).toEqual({ errors: [], badUrls: [] });
   });
+
+  test('T-E2E-21: dashboard test lists, instructor redaction, and Test reminders settings (P6-T16, P2-T20)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(60_000);
+    const errors = watchErrors(page);
+    const widthSuffix = testInfo.project.name.replace(/[^a-z0-9]/gi, '-');
+    const today = todayIst();
+    const tomorrow = shiftIstDate(today, 1);
+    const dayPlus3 = shiftIstDate(today, 3);
+    const group = (name: string) => page.getByRole('region', { name, exact: true });
+
+    await signInLocal(page, '/b/pulikkal/login', 'staff.a@test');
+    errors.length = 0;
+
+    const setupRes = await page.evaluate(
+      async ({ todayDate, tomorrowDate, dayPlus3Date, suffix, randDigits }) => {
+        const headers = (idemKey?: string): Record<string, string> => ({
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'pulikkal',
+          'X-Branch': 'pulikkal',
+          ...(idemKey ? { 'Idempotency-Key': idemKey } : {}),
+        });
+
+        const r1 = await fetch('/api/students/learners-test-date', {
+          method: 'POST',
+          headers: headers(`e2e-21-lt-${suffix}-${Date.now()}`),
+          body: JSON.stringify({ student_ids: [1], learners_test_date: tomorrowDate }),
+        });
+        if (!r1.ok) throw new Error(`r1 failed ${r1.status}: ${await r1.text()}`);
+
+        const r2 = await fetch('/api/students', {
+          method: 'POST',
+          headers: headers(`e2e-21-stu-${suffix}-${Date.now()}`),
+          body: JSON.stringify({
+            name: `Test Zero Bal ${suffix}`,
+            category: 'learning_licence',
+            whatsapp: `98471${randDigits}`,
+            gender: 'male',
+            dob: '2001-05-10',
+            enrol_date: todayDate,
+            licence_class: 'LMV',
+            licence_app_no: `PLK-APP-${randDigits}`,
+            instructor_staff_id: 1,
+          }),
+        });
+        if (!r2.ok) throw new Error(`r2 failed ${r2.status}: ${await r2.text()}`);
+        const created = (await r2.json()) as {
+          student: { id: number; money: { balance_paise: number } };
+        };
+
+        if (created.student.money.balance_paise > 0) {
+          const rPay = await fetch(`/api/students/${created.student.id}/payments`, {
+            method: 'POST',
+            headers: headers(`e2e-21-pay-${suffix}-${Date.now()}`),
+            body: JSON.stringify({
+              amount_paise: created.student.money.balance_paise,
+              method: 'cash',
+              paid_on: todayDate,
+            }),
+          });
+          if (!rPay.ok) throw new Error(`rPay failed ${rPay.status}: ${await rPay.text()}`);
+        }
+
+        const r3 = await fetch('/api/students/test-date', {
+          method: 'POST',
+          headers: headers(`e2e-21-td-${suffix}-${Date.now()}`),
+          body: JSON.stringify({
+            student_ids: [created.student.id],
+            test_date: tomorrowDate,
+            confirm: ['TEST_BEFORE_30_DAYS'],
+          }),
+        });
+        if (!r3.ok) throw new Error(`r3 failed ${r3.status}: ${await r3.text()}`);
+
+        const r4 = await fetch('/api/students/test-date', {
+          method: 'POST',
+          headers: headers(`e2e-21-d3-${suffix}-${Date.now()}`),
+          body: JSON.stringify({
+            student_ids: [3],
+            test_date: dayPlus3Date,
+            confirm: ['TEST_BEFORE_30_DAYS'],
+          }),
+        });
+        if (!r4.ok) throw new Error(`r4 failed ${r4.status}: ${await r4.text()}`);
+
+        return [r1.status, r2.status, r3.status, r4.status];
+      },
+      {
+        todayDate: today,
+        tomorrowDate: tomorrow,
+        dayPlus3Date: dayPlus3,
+        suffix: widthSuffix,
+        randDigits: String(Math.floor(10000 + Math.random() * 89999)),
+      },
+    );
+    expect(setupRes).toEqual([200, 200, 200, 200]);
+
+    try {
+      await page.reload();
+      await expect(group("Learner's tests: Tomorrow").getByText('Rahul Kumar')).toBeVisible();
+      await expect(group('Driving tests: Next 7 days').getByText('Devika S')).toBeVisible();
+
+      // Paid-in-full student shows no ₹ balance and no Remind button; unpaid student shows ₹9,500 + Remind
+      const paidItem = group('Driving tests: Tomorrow')
+        .getByRole('listitem')
+        .filter({ hasText: `Test Zero Bal ${widthSuffix}` });
+      await expect(paidItem).toBeVisible();
+      await expect(paidItem.getByText(/₹/)).toHaveCount(0);
+      await expect(paidItem.getByRole('button')).toHaveCount(0);
+
+      const dueItem = group('Driving tests: Next 7 days')
+        .getByRole('listitem')
+        .filter({ hasText: 'Devika S' });
+      await expect(dueItem.getByText('₹9,500')).toBeVisible();
+      await dueItem.getByRole('button', { name: 'Remind', exact: true }).click();
+      await expect(
+        page.getByText(/Reminder queued for Devika S\.|Devika S was already reminded today\./).first(),
+      ).toBeVisible();
+
+      // Instructor sees only Arun's students (Rahul Kumar & Test Zero Bal), never Devika S, and no money
+      await switchUserReal(page, 'instructor.a@test');
+      await expect(group("Learner's tests: Tomorrow").getByText('Rahul Kumar')).toBeVisible();
+      await expect(group('Driving tests: Tomorrow').getByText(`Test Zero Bal ${widthSuffix}`)).toBeVisible();
+      await expect(group('Driving tests: Next 7 days')).toHaveCount(0);
+      for (const name of ["Learner's tests: Tomorrow", 'Driving tests: Tomorrow']) {
+        await expect(group(name).getByText(/₹/)).toHaveCount(0);
+        await expect(group(name).getByRole('button')).toHaveCount(0);
+      }
+
+      // Super Admin reads both Malayalam test reminder templates & updates Test reminders time
+      await switchUserReal(page, 'owner@test');
+      await goInApp(page, '/b/pulikkal/whatsapp/templates');
+      for (const label of ["Learner's test reminder", 'Driving test reminder']) {
+        await page.getByRole('button', { name: new RegExp(`^${label}`) }).first().click();
+        await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+        await expect(page.getByText(/നമസ്കാരം[\s\S]*\d{2}-\d{2}-\d{4}/).first()).toBeVisible();
+        const back = page.getByRole('button', { name: 'Back to messages' });
+        if (await back.isVisible()) await back.click();
+      }
+
+      await goInApp(page, '/b/pulikkal/whatsapp/settings');
+      const card = page
+        .getByRole('heading', { name: 'Test reminders' })
+        .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]');
+      await card.getByLabel('Send at').fill('17:30');
+      await card.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('Saved.').first()).toBeVisible();
+      await goInApp(page, '/b/pulikkal/whatsapp/templates');
+      await goInApp(page, '/b/pulikkal/whatsapp/settings');
+      await expect(
+        page
+          .getByRole('heading', { name: 'Test reminders' })
+          .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')
+          .getByLabel('Send at'),
+      ).toHaveValue('17:30');
+    } finally {
+      // Restore default test_reminder time cleanly for next viewport
+      await page.evaluate(async () => {
+        await fetch('/api/settings/test_reminder', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pulikkal', 'X-Branch': 'pulikkal' },
+          body: JSON.stringify({ enabled: true, send_time: '18:00' }),
+        }).catch(() => undefined);
+      });
+    }
+
+    expect(errors).toEqual([]);
+  });
 });
