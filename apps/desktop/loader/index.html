@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulikkal Motor</title>
+    <style>
+      :root {
+        --bg: #111318;
+        --fg: #ffffff;
+        --muted: #a1a1aa;
+        --red: #d91e2a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      main {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: 24px;
+        text-align: center;
+      }
+      .roundel {
+        width: 96px;
+        height: 96px;
+        border-radius: 9999px;
+        background: var(--red);
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 28px;
+        letter-spacing: 0.04em;
+        color: var(--fg);
+        box-shadow: 0 12px 32px rgba(217, 30, 42, 0.25);
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 20px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg);
+        background: var(--red);
+        cursor: pointer;
+        display: none;
+      }
+      button.visible {
+        display: inline-block;
+      }
+      button:hover {
+        filter: brightness(1.06);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="roundel" aria-hidden="true">PM</div>
+      <h1>Pulikkal Motor</h1>
+      <p id="status">Opening Pulikkal Motor…</p>
+      <button id="retry" type="button">Retry</button>
+    </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var defaultOrigin = window.__PULIKKAL_APP_ORIGIN__ || 'https://pulikkal-erp.pulikkalmotors-458.workers.dev';
+        var appOrigin = (params.get('app') || defaultOrigin).replace(/\/+$/, '');
+        var statusEl = document.getElementById('status');
+        var retryBtn = document.getElementById('retry');
+        var autoTimer = null;
+
+        function setOffline() {
+          statusEl.textContent = 'No internet connection';
+          retryBtn.classList.add('visible');
+          clearTimeout(autoTimer);
+          autoTimer = window.setTimeout(checkHealth, 10000);
+        }
+
+        function checkHealth() {
+          clearTimeout(autoTimer);
+          statusEl.textContent = 'Opening Pulikkal Motor…';
+          retryBtn.classList.remove('visible');
+          var controller = new AbortController();
+          var timeoutId = window.setTimeout(function () {
+            controller.abort();
+          }, 6000);
+
+          fetch(appOrigin + '/api/health', {
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: controller.signal,
+          })
+            .then(function () {
+              window.clearTimeout(timeoutId);
+              window.location.replace(appOrigin + '/');
+            })
+            .catch(function () {
+              window.clearTimeout(timeoutId);
+              setOffline();
+            });
+        }
+
+        retryBtn.addEventListener('click', checkHealth);
+        checkHealth();
+      })();
+    </script>
+  </body>
+</html>

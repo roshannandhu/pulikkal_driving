@@ -1,0 +1,18 @@
+[package]
+name = "pulikkal-motor-desktop"
+version = "1.0.0"
+description = "Pulikkal Motor Driving School ERP desktop shell"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+rand = "0.8"
+tauri = { version = "2", features = [] }
+tauri-plugin-oauth = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+url = "2"

@@ -1,0 +1,14 @@
+{
+  "name": "@pulikkal/desktop",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:staging": "PULIKKAL_APP_ORIGIN=https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev tauri build --config src-tauri/tauri.staging.conf.json"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

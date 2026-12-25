@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-app",
+  "description": "Grants only the three documented shell commands to the hosted Pulikkal Motor origins (docs/11 §6).",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "https://pulikkal-erp.pulikkalmotors-458.workers.dev/*",
+      "https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/*"
+    ]
+  },
+  "permissions": [
+    "core:default"
+  ]
+}
