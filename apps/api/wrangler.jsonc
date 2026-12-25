@@ -85,7 +85,10 @@
           "migrations_dir": "migrations/branch"
         }
       ],
-      // R2 bindings for staging temporarily omitted until R2 is enabled before B03 (backend-B02.md).
+      "r2_buckets": [
+        { "binding": "FILES_PULIKKAL", "bucket_name": "pulikkal-files-pulikkal-staging" },
+        { "binding": "FILES_BRANCH2",  "bucket_name": "pulikkal-files-branch2-staging" }
+      ],
       "ratelimits": [
         {
           "name": "AUTH_RATE_LIMIT",
