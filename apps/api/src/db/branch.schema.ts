@@ -244,6 +244,8 @@ export const transactions = sqliteTable('transactions', {
   litres_milli: integer('litres_milli'),
   odometer_km: integer('odometer_km'),
   station: text('station'),
+  vehicle_log_id: integer('vehicle_log_id'),
+  job_id: integer('job_id'),
   created_at: text('created_at').notNull(),
   created_by: integer('created_by').notNull(),
   created_by_name: text('created_by_name').notNull(),
@@ -320,6 +322,45 @@ export const auditLog = sqliteTable('audit_log', {
   client: text('client'),
 });
 
+export const vehicleLogs = sqliteTable('vehicle_logs', {
+  id: integer('id').primaryKey(),
+  uid: text('uid').notNull(),
+  log_date: text('log_date').notNull(),
+  vehicle_no: text('vehicle_no').notNull(),
+  driver_staff_id: integer('driver_staff_id').notNull(),
+  start_km: integer('start_km').notNull(),
+  end_km: integer('end_km').notNull(),
+  fuel: text('fuel').notNull(),
+  note: text('note'),
+  created_at: text('created_at').notNull(),
+  created_by: integer('created_by').notNull(),
+  created_by_name: text('created_by_name').notNull(),
+  voided_at: text('voided_at'),
+  voided_by: integer('voided_by'),
+  voided_by_name: text('voided_by_name'),
+  void_reason: text('void_reason'),
+});
+
+export const paperworkJobs = sqliteTable('paperwork_jobs', {
+  id: integer('id').primaryKey(),
+  uid: text('uid').notNull(),
+  customer_name: text('customer_name').notNull(),
+  phone: text('phone').notNull(),
+  vehicle_no: text('vehicle_no'),
+  kind: text('kind').notNull(),
+  agreed_fee_paise: integer('agreed_fee_paise').notNull(),
+  status: text('status').notNull().default('received'),
+  cancel_reason: text('cancel_reason'),
+  received_on: text('received_on').notNull(),
+  note: text('note'),
+  created_at: text('created_at').notNull(),
+  created_by: integer('created_by').notNull(),
+  created_by_name: text('created_by_name').notNull(),
+  updated_at: text('updated_at'),
+  updated_by: integer('updated_by'),
+  updated_by_name: text('updated_by_name'),
+});
+
 export const BRANCH_TABLES = {
   settings,
   counters,
@@ -341,4 +382,6 @@ export const BRANCH_TABLES = {
   waTemplates,
   waOutbox,
   auditLog,
+  vehicleLogs,
+  paperworkJobs,
 } as const;

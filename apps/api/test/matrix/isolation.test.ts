@@ -33,6 +33,8 @@ const BRANCH_TABLES_LIST = [
   'wa_templates',
   'wa_outbox',
   'audit_log',
+  'vehicle_logs',
+  'paperwork_jobs',
 ];
 
 function samplePath(path: string): string {
@@ -40,6 +42,9 @@ function samplePath(path: string): string {
     .replace(':id', '999999')
     .replace(':slug', 'pulikkal')
     .replace(':key', 'profile')
+    .replace(':month', '2026-12')
+    .replace(':txnId', '999999')
+    .replace(':kind', 'expenses')
     .replace('*', 'bill/test.jpg');
 }
 

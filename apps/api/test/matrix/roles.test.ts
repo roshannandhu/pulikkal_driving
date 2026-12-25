@@ -38,35 +38,6 @@ const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
   'EP-SAF-10',
   'EP-WA-10',
   'EP-WA-11',
-  // B08
-  'EP-ADM-07',
-  'EP-DASH-03',
-  'EP-TXN-01',
-  'EP-TXN-02',
-  'EP-TXN-03',
-  'EP-TXN-04',
-  'EP-TXN-05',
-  'EP-TXN-06',
-  'EP-TXN-07',
-  'EP-TXN-08',
-  // The vehicle log and paperwork jobs (D-108, D-110); added to permissions.ts in stage F23.
-  // Backend tasks P6-T20 and P6-T21.
-  'EP-VEH-01',
-  'EP-VEH-02',
-  'EP-VEH-03',
-  'EP-VEH-04',
-  'EP-JOB-01',
-  'EP-JOB-02',
-  'EP-JOB-03',
-  'EP-JOB-04',
-  'EP-JOB-05',
-  'EP-JOB-06',
-  'EP-STF-05',
-  'EP-STF-06',
-  'EP-STF-07',
-  'EP-STF-08',
-  'EP-REP-01',
-  'EP-AUD-01',
 ]);
 
 function samplePath(path: string): string {
@@ -74,6 +45,9 @@ function samplePath(path: string): string {
     .replace(':id', '999999')
     .replace(':slug', 'pulikkal')
     .replace(':key', 'profile')
+    .replace(':month', '2026-12')
+    .replace(':txnId', '999999')
+    .replace(':kind', 'expenses')
     .replace('*', 'bill/test.jpg');
 }
 

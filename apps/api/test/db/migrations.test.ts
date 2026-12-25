@@ -38,15 +38,23 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
         'fee_reminder',
         'groups',
         'licence_classes',
+        'paperwork_kinds',
         'payment_qr',
         'profile',
         'safety_class',
         'test_reminder',
+        'vehicles',
         'welcome',
       ]);
 
       const categoryRows = await branchDb.select().from(BRANCH_TABLES.expenseCategories);
-      expect(categoryRows).toHaveLength(11);
+      expect(categoryRows).toHaveLength(12);
+      expect(
+        categoryRows
+          .filter((c) => c.system_key !== null)
+          .map((c) => c.system_key)
+          .sort(),
+      ).toEqual(['paperwork', 'petrol', 'salary', 'vehicle']);
 
       const templateRows = await branchDb.select().from(BRANCH_TABLES.waTemplates);
       expect(templateRows).toHaveLength(12);
@@ -213,5 +221,78 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
         )
         .run(),
     ).rejects.toThrow();
+
+    // T-VEH-04, T-VEH-06, T-TXN-09, T-JOB-04 SQL guards (P6-T18)
+    await db
+      .prepare(
+        `INSERT INTO staff (id, uid, name, phone, designation, is_instructor, monthly_salary_paise, active, created_at, created_by, created_by_name)
+         VALUES (99, 'stf-mig-99', 'Mig Driver', '9847999999', 'Driver', 0, 1500000, 1, '2026-12-20T00:00:00Z', 1, 'Owner')`,
+      )
+      .run();
+
+    await db
+      .prepare(
+        `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, created_at, created_by, created_by_name)
+         VALUES (99, 'vlog-mig-99', '2026-12-20', 'KL10AB1234', 99, 100, 150, 'petrol', '2026-12-20T00:00:00Z', 1, 'Owner')`,
+      )
+      .run();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, created_at, created_by, created_by_name)
+           VALUES ('vlog-mig-dup', '2026-12-20', 'KL10AB1234', 99, 150, 160, 'petrol', '2026-12-20T00:00:00Z', 1, 'Owner')`,
+        )
+        .run(),
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+
+    await expect(
+      db.prepare(`UPDATE vehicle_logs SET end_km = 160 WHERE id = 99`).run(),
+    ).rejects.toThrow(/VEHICLE_LOG_IMMUTABLE/);
+    await expect(
+      db.prepare(`DELETE FROM vehicle_logs WHERE id = 99`).run(),
+    ).rejects.toThrow(/VEHICLE_LOG_IMMUTABLE/);
+
+    await db
+      .prepare(
+        `INSERT INTO paperwork_jobs (id, uid, customer_name, phone, vehicle_no, kind, agreed_fee_paise, status, received_on, created_at, created_by, created_by_name)
+         VALUES (99, 'job-mig-99', 'Mig Customer', '9847999998', 'KL10AB1234', 'RC', 100000, 'received', '2026-12-20', '2026-12-20T00:00:00Z', 1, 'Owner')`,
+      )
+      .run();
+
+    const paperworkCat = await db
+      .prepare(`SELECT id FROM expense_categories WHERE system_key = 'paperwork'`)
+      .first<{ id: number }>();
+    const petrolCat = await db
+      .prepare(`SELECT id FROM expense_categories WHERE system_key = 'petrol'`)
+      .first<{ id: number }>();
+
+    await db
+      .prepare(
+        `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, job_id, created_at, created_by, created_by_name)
+         VALUES (98, 'txn-mig-98', 'income', ?, 50000, '2026-12-20', 'cash', 99, '2026-12-20T00:00:00Z', 1, 'Owner')`,
+      )
+      .bind(paperworkCat!.id)
+      .run();
+
+    await db
+      .prepare(
+        `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name)
+         VALUES (99, 'txn-mig-99', 'expense', ?, 50000, '2026-12-20', 'cash', 'KL10AB1234', 5000, 150, 99, '2026-12-20T00:00:00Z', 1, 'Owner')`,
+      )
+      .bind(petrolCat!.id)
+      .run();
+
+    await expect(
+      db.prepare(`UPDATE transactions SET amount_paise = 60000 WHERE id = 99`).run(),
+    ).rejects.toThrow(/LINKED_ENTRY/);
+
+    await expect(
+      db.prepare(`UPDATE paperwork_jobs SET agreed_fee_paise = 10000 WHERE id = 99`).run(),
+    ).rejects.toThrow(/FEE_BELOW_PAID/);
+
+    await expect(
+      db.prepare(`DELETE FROM paperwork_jobs WHERE id = 99`).run(),
+    ).rejects.toThrow(/JOB_IMMUTABLE/);
   });
 });

@@ -62,3 +62,23 @@ export async function findCentralUserLogin(centralDb: CentralDb, userId: number)
     .limit(1);
   return rows[0] ?? null;
 }
+
+export async function listAllStaffForSalaryOverview(
+  d1: D1Database,
+  month: string,
+): Promise<StaffDbRow[]> {
+  const res = await d1
+    .prepare(
+      `SELECT DISTINCT s.*
+         FROM staff s
+         LEFT JOIN transactions t
+           ON t.staff_id = s.id
+          AND t.salary_month = ?1
+          AND t.voided_at IS NULL
+        WHERE s.active = 1 OR t.id IS NOT NULL
+        ORDER BY s.name COLLATE NOCASE ASC, s.id ASC`,
+    )
+    .bind(month)
+    .all<StaffDbRow>();
+  return res.results ?? [];
+}

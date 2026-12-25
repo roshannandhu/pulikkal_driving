@@ -95,4 +95,69 @@ UPDATE counters SET value = 4 WHERE name = 'student';
 `,
 );
 
+function todayIstDate() {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+function shiftIstDate(ymd, deltaDays) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return utc.toISOString().slice(0, 10);
+}
+
+const todayIst = todayIstDate();
+const dMinus = (n) => shiftIstDate(todayIst, -n);
+const vehiclesJson = JSON.stringify([
+  { vehicle_no: 'KL10AB1234', label: 'Swift', fuel: 'petrol', active: true },
+  { vehicle_no: 'KL10CD5678', label: 'Bolero', fuel: 'diesel', active: true },
+  { vehicle_no: 'KL10EF9012', label: 'Old Alto', fuel: 'petrol', active: false },
+]).replace(/'/g, "''");
+
+executeSql(
+  'pulikkal-branch-pulikkal',
+  `
+UPDATE settings SET value_json = '${vehiclesJson}', updated_at = '${SEED_AT}', updated_by_name = 'System' WHERE key = 'vehicles';
+
+INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+VALUES
+  (1, 'PLK-vlog-1', '${dMinus(7)}', 'KL10AB1234', 4, 45000, 45040, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (2, 'PLK-vlog-2', '${dMinus(6)}', 'KL10AB1234', 4, 45040, 45080, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (3, 'PLK-vlog-3', '${dMinus(5)}', 'KL10AB1234', 4, 45080, 45120, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', '${SEED_AT}', 2, 'Priya', 'Entered twice'),
+  (4, 'PLK-vlog-4', '${dMinus(4)}', 'KL10AB1234', 4, 45120, 45160, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (5, 'PLK-vlog-5', '${dMinus(3)}', 'KL10AB1234', 4, 45160, 45200, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (6, 'PLK-vlog-6', '${dMinus(2)}', 'KL10AB1234', 4, 45200, 45240, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (7, 'PLK-vlog-7', '${dMinus(1)}', 'KL10AB1234', 4, 45240, 45280, 'petrol', NULL, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (8, 'PLK-vlog-8', '${dMinus(1)}', 'KL10CD5678', 2, 82000, 82060, 'diesel', NULL, '${SEED_AT}', 1, 'Owner', NULL, NULL, NULL, NULL);
+
+INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+VALUES
+  (1, 'PLK-txn-1', 'expense', (SELECT id FROM expense_categories WHERE system_key = 'petrol'), 100000, '${dMinus(7)}', 'cash', NULL, 'KL10AB1234', 10000, 45040, 1, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (2, 'PLK-txn-2', 'expense', (SELECT id FROM expense_categories WHERE system_key = 'petrol'), 50000, '${dMinus(5)}', 'cash', NULL, 'KL10AB1234', 5000, 45120, 3, '${SEED_AT}', 7, 'Ravi', '${SEED_AT}', 2, 'Priya', 'Entered twice'),
+  (3, 'PLK-txn-3', 'expense', (SELECT id FROM expense_categories WHERE system_key = 'petrol'), 105000, '${dMinus(4)}', 'upi', NULL, 'KL10AB1234', 10500, 45160, 4, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (4, 'PLK-txn-4', 'expense', (SELECT id FROM expense_categories WHERE system_key = 'vehicle'), 35000, '${dMinus(2)}', 'cash', 'Puncture repair', NULL, NULL, NULL, 6, '${SEED_AT}', 7, 'Ravi', NULL, NULL, NULL, NULL),
+  (5, 'PLK-txn-5', 'expense', (SELECT id FROM expense_categories WHERE system_key = 'petrol'), 180000, '${dMinus(1)}', 'cash', NULL, 'KL10CD5678', 20000, 82060, 8, '${SEED_AT}', 1, 'Owner', NULL, NULL, NULL, NULL);
+
+INSERT INTO paperwork_jobs (id, uid, customer_name, phone, vehicle_no, kind, agreed_fee_paise, status, cancel_reason, received_on, note, created_at, created_by, created_by_name)
+VALUES
+  (1, 'PLK-job-1', 'Anil Kumar', '9847000101', 'KL10AA1111', 'OWNERSHIP', 150000, 'received', NULL, '${dMinus(1)}', NULL, '${SEED_AT}', 2, 'Priya'),
+  (2, 'PLK-job-2', 'Beena Thomas', '9847000102', 'KL10BB2222', 'RC', 100000, 'submitted', NULL, '${dMinus(5)}', NULL, '${SEED_AT}', 2, 'Priya'),
+  (3, 'PLK-job-3', 'Faisal K', '9847000103', 'KL10CC3333', 'HP', 100000, 'finished', NULL, '${dMinus(6)}', NULL, '${SEED_AT}', 2, 'Priya'),
+  (4, 'PLK-job-4', 'Gopi Nair', '9847000104', NULL, 'LIC_RENEWAL', 80000, 'delivered', NULL, '${dMinus(8)}', NULL, '${SEED_AT}', 2, 'Priya'),
+  (5, 'PLK-job-5', 'Hari Das', '9847000105', 'KL10DD4444', 'FITNESS', 100000, 'received', NULL, '${dMinus(3)}', NULL, '${SEED_AT}', 2, 'Priya'),
+  (6, 'PLK-job-6', 'Jaya Menon', '9847000106', 'KL10EE5555', 'BRAKE', 50000, 'delivered', NULL, '${dMinus(4)}', NULL, '${SEED_AT}', 2, 'Priya');
+
+INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, job_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+VALUES
+  (6, 'PLK-txn-6', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 50000, '${dMinus(5)}', 'cash', 2, '${SEED_AT}', 2, 'Priya', NULL, NULL, NULL, NULL),
+  (7, 'PLK-txn-7', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 100000, '${dMinus(4)}', 'upi', 3, '${SEED_AT}', 2, 'Priya', NULL, NULL, NULL, NULL),
+  (8, 'PLK-txn-8', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 80000, '${dMinus(6)}', 'cash', 4, '${SEED_AT}', 2, 'Priya', NULL, NULL, NULL, NULL),
+  (9, 'PLK-txn-9', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 20000, '${dMinus(3)}', 'cash', 5, '${SEED_AT}', 2, 'Priya', NULL, NULL, NULL, NULL),
+  (10, 'PLK-txn-10', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 30000, '${dMinus(2)}', 'cash', 6, '${SEED_AT}', 2, 'Priya', NULL, NULL, NULL, NULL),
+  (11, 'PLK-txn-11', 'income', (SELECT id FROM expense_categories WHERE system_key = 'paperwork'), 20000, '${dMinus(2)}', 'upi', 6, '${SEED_AT}', 2, 'Priya', '${SEED_AT}', 2, 'Priya', 'Entered twice');
+
+UPDATE paperwork_jobs SET status = 'cancelled', cancel_reason = 'Customer took the papers back', updated_at = '${SEED_AT}', updated_by = 2, updated_by_name = 'Priya' WHERE id = 5;
+`,
+);
+
 console.log('Local E2E D1 databases migrated and seeded.');

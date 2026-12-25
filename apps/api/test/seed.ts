@@ -253,6 +253,157 @@ async function seedBranchData(
     db.prepare(`INSERT INTO safety_class_attendance (safety_class_id, student_id, status) VALUES (2, 2, 'invited')`),
     db.prepare(`INSERT INTO safety_class_attendance (safety_class_id, student_id, status) VALUES (2, 3, 'invited')`),
   ]);
+
+  if (prefix === 'PLK') {
+    const vehiclesJson = JSON.stringify([
+      { vehicle_no: 'KL10AB1234', label: 'Swift', fuel: 'petrol', active: true },
+      { vehicle_no: 'KL10CD5678', label: 'Bolero', fuel: 'diesel', active: true },
+      { vehicle_no: 'KL10EF9012', label: 'Old Alto', fuel: 'petrol', active: false },
+    ]);
+    await db
+      .prepare(`UPDATE settings SET value_json = ?1, updated_at = ?2, updated_by_name = 'System' WHERE key = 'vehicles'`)
+      .bind(vehiclesJson, SEED_AT)
+      .run();
+
+    const cats = await db
+      .prepare(`SELECT id, system_key FROM expense_categories WHERE system_key IN ('petrol','vehicle','paperwork')`)
+      .all<{ id: number; system_key: string }>();
+    const catByKey = new Map(cats.results.map((c) => [c.system_key, c.id]));
+    const petrolCatId = catByKey.get('petrol')!;
+    const vehicleCatId = catByKey.get('vehicle')!;
+    const paperworkCatId = catByKey.get('paperwork')!;
+
+    const dMinus = (n: number) => addDays(today, -n);
+
+    // L01 to L08 (docs/13 §2)
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (1, 'PLK-vlog-1', ?, 'KL10AB1234', 4, 45000, 45040, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(7), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (2, 'PLK-vlog-2', ?, 'KL10AB1234', 4, 45040, 45080, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(6), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (3, 'PLK-vlog-3', ?, 'KL10AB1234', 4, 45080, 45120, 'petrol', NULL, ?, 7, 'Ravi', ?, 2, 'Priya', 'Entered twice')`,
+        )
+        .bind(dMinus(5), SEED_AT, SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (4, 'PLK-vlog-4', ?, 'KL10AB1234', 4, 45120, 45160, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(4), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (5, 'PLK-vlog-5', ?, 'KL10AB1234', 4, 45160, 45200, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(3), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (6, 'PLK-vlog-6', ?, 'KL10AB1234', 4, 45200, 45240, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(2), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (7, 'PLK-vlog-7', ?, 'KL10AB1234', 4, 45240, 45280, 'petrol', NULL, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(1), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO vehicle_logs (id, uid, log_date, vehicle_no, driver_staff_id, start_km, end_km, fuel, note, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (8, 'PLK-vlog-8', ?, 'KL10CD5678', 2, 82000, 82060, 'diesel', NULL, ?, 1, 'Owner', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(dMinus(1), SEED_AT),
+      // Linked vehicle log transactions (ids 1..5)
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (1, 'PLK-txn-1', 'expense', ?, 100000, ?, 'cash', NULL, 'KL10AB1234', 10000, 45040, 1, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(petrolCatId, dMinus(7), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (2, 'PLK-txn-2', 'expense', ?, 50000, ?, 'cash', NULL, 'KL10AB1234', 5000, 45120, 3, ?, 7, 'Ravi', ?, 2, 'Priya', 'Entered twice')`,
+        )
+        .bind(petrolCatId, dMinus(5), SEED_AT, SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (3, 'PLK-txn-3', 'expense', ?, 105000, ?, 'upi', NULL, 'KL10AB1234', 10500, 45160, 4, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(petrolCatId, dMinus(4), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (4, 'PLK-txn-4', 'expense', ?, 35000, ?, 'cash', 'Puncture repair', NULL, NULL, NULL, 6, ?, 7, 'Ravi', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(vehicleCatId, dMinus(2), SEED_AT),
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, note, vehicle_no, litres_milli, odometer_km, vehicle_log_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES (5, 'PLK-txn-5', 'expense', ?, 180000, ?, 'cash', NULL, 'KL10CD5678', 20000, 82060, 8, ?, 1, 'Owner', NULL, NULL, NULL, NULL)`,
+        )
+        .bind(petrolCatId, dMinus(1), SEED_AT),
+      // J01 to J06 (J05 inserted as 'received' first so transactions_job_guard permits its payment)
+      db
+        .prepare(
+          `INSERT INTO paperwork_jobs (id, uid, customer_name, phone, vehicle_no, kind, agreed_fee_paise, status, cancel_reason, received_on, note, created_at, created_by, created_by_name)
+           VALUES
+             (1, 'PLK-job-1', 'Anil Kumar', '9847000101', 'KL10AA1111', 'OWNERSHIP', 150000, 'received', NULL, ?, NULL, ?, 2, 'Priya'),
+             (2, 'PLK-job-2', 'Beena Thomas', '9847000102', 'KL10BB2222', 'RC', 100000, 'submitted', NULL, ?, NULL, ?, 2, 'Priya'),
+             (3, 'PLK-job-3', 'Faisal K', '9847000103', 'KL10CC3333', 'HP', 100000, 'finished', NULL, ?, NULL, ?, 2, 'Priya'),
+             (4, 'PLK-job-4', 'Gopi Nair', '9847000104', NULL, 'LIC_RENEWAL', 80000, 'delivered', NULL, ?, NULL, ?, 2, 'Priya'),
+             (5, 'PLK-job-5', 'Hari Das', '9847000105', 'KL10DD4444', 'FITNESS', 100000, 'received', NULL, ?, NULL, ?, 2, 'Priya'),
+             (6, 'PLK-job-6', 'Jaya Menon', '9847000106', 'KL10EE5555', 'BRAKE', 50000, 'delivered', NULL, ?, NULL, ?, 2, 'Priya')`,
+        )
+        .bind(
+          dMinus(1), SEED_AT,
+          dMinus(5), SEED_AT,
+          dMinus(6), SEED_AT,
+          dMinus(8), SEED_AT,
+          dMinus(3), SEED_AT,
+          dMinus(4), SEED_AT,
+        ),
+      // Linked paperwork payments (ids 6..11)
+      db
+        .prepare(
+          `INSERT INTO transactions (id, uid, type, category_id, amount_paise, txn_date, method, job_id, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+           VALUES
+             (6, 'PLK-txn-6', 'income', ?, 50000, ?, 'cash', 2, ?, 2, 'Priya', NULL, NULL, NULL, NULL),
+             (7, 'PLK-txn-7', 'income', ?, 100000, ?, 'upi', 3, ?, 2, 'Priya', NULL, NULL, NULL, NULL),
+             (8, 'PLK-txn-8', 'income', ?, 80000, ?, 'cash', 4, ?, 2, 'Priya', NULL, NULL, NULL, NULL),
+             (9, 'PLK-txn-9', 'income', ?, 20000, ?, 'cash', 5, ?, 2, 'Priya', NULL, NULL, NULL, NULL),
+             (10, 'PLK-txn-10', 'income', ?, 30000, ?, 'cash', 6, ?, 2, 'Priya', NULL, NULL, NULL, NULL),
+             (11, 'PLK-txn-11', 'income', ?, 20000, ?, 'upi', 6, ?, 2, 'Priya', ?, 2, 'Priya', 'Entered twice')`,
+        )
+        .bind(
+          paperworkCatId, dMinus(5), SEED_AT,
+          paperworkCatId, dMinus(4), SEED_AT,
+          paperworkCatId, dMinus(6), SEED_AT,
+          paperworkCatId, dMinus(3), SEED_AT,
+          paperworkCatId, dMinus(2), SEED_AT,
+          paperworkCatId, dMinus(2), SEED_AT, SEED_AT,
+        ),
+      // Cancel J05 after its payment was recorded
+      db
+        .prepare(
+          `UPDATE paperwork_jobs SET status = 'cancelled', cancel_reason = 'Customer took the papers back', updated_at = ?, updated_by = 2, updated_by_name = 'Priya' WHERE id = 5`,
+        )
+        .bind(SEED_AT),
+    ]);
+  }
 }
 
 export async function seedTestDatabases(env: ProvidedEnv): Promise<void> {

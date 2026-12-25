@@ -128,18 +128,45 @@ describe('Phase 2 Settings (EP-SET-01, EP-SET-02 · T-DSH-10)', () => {
     });
     expect(dropRes.status).toBe(400);
 
-    // Vehicles and paperwork_kinds succeed in B03 before Phase 6 tables exist
-    const vehRes = await SELF.fetch('http://example.com/api/settings/vehicles', {
+    // T-VEH-01 & T-JOB-01: keep used vehicles and paperwork kinds intact while updating/adding
+    const currentSettings = current as unknown as {
+      vehicles: { vehicle_no: string; label: string; fuel: 'petrol' | 'diesel'; active: boolean }[];
+      paperwork_kinds: { code: string; label: string; fee_paise: number; active: boolean }[];
+    };
+
+    const badVehDrop = await SELF.fetch('http://example.com/api/settings/vehicles', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
       body: JSON.stringify([{ vehicle_no: 'KL10AB1234', label: 'Swift', fuel: 'petrol', active: true }]),
     });
+    expect(badVehDrop.status).toBe(400);
+
+    const vehRes = await SELF.fetch('http://example.com/api/settings/vehicles', {
+      method: 'PUT',
+      headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify([
+        ...currentSettings.vehicles,
+        { vehicle_no: 'kl 10 gh 3456', label: 'WagonR', fuel: 'diesel', active: true },
+      ]),
+    });
     expect(vehRes.status).toBe(200);
+    const savedVehicles = (await vehRes.json()) as { vehicle_no: string }[];
+    expect(savedVehicles.some((v) => v.vehicle_no === 'KL10GH3456')).toBe(true);
+
+    const badPkDrop = await SELF.fetch('http://example.com/api/settings/paperwork_kinds', {
+      method: 'PUT',
+      headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify([{ code: 'RC', label: 'RC work', fee_paise: 100000, active: true }]),
+    });
+    expect(badPkDrop.status).toBe(400);
 
     const pkRes = await SELF.fetch('http://example.com/api/settings/paperwork_kinds', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify([{ code: 'RC', label: 'RC work', fee_paise: 100000, active: true }]),
+      body: JSON.stringify([
+        ...currentSettings.paperwork_kinds,
+        { code: 'NOC', label: 'NOC', fee_paise: 70000, active: true },
+      ]),
     });
     expect(pkRes.status).toBe(200);
 

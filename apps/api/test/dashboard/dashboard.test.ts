@@ -310,4 +310,130 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
       .first<{ instructor_staff_id: number | null }>();
     expect(loRow?.instructor_staff_id).toBeNull();
   });
+
+  it('T-DSH-05, T-DSH-07, T-DSH-11, T-ISO-08: alerts, branch audit and Super Admin overview', async () => {
+    const owner = await signInAs('owner@test');
+    const staffA = await signInAs('staff.a@test');
+    const arun = await signInAs('instructor.a@test');
+
+    // Record a visible audit row within this isolated test so EP-AUD-01 can filter it
+    await SELF.fetch('http://localhost/api/students/1/classes', {
+      method: 'POST',
+      headers: authHeaders(arun, { 'Content-Type': 'application/json', 'Idempotency-Key': 'dsh-aud-cls-1' }),
+      body: JSON.stringify({ action: 'complete' }),
+    });
+
+    // T-DSH-11: EP-AUD-01 owner only, filterable by action and date
+    const staffAudit = await SELF.fetch('http://localhost/api/audit', {
+      headers: authHeaders(staffA),
+    });
+    expect(staffAudit.status).toBe(403);
+
+    const ownerAudit = await SELF.fetch(
+      'http://localhost/api/audit?action=class.complete&from=2026-12-20&to=2026-12-20',
+      { headers: authHeaders(owner, { 'X-Branch': 'pulikkal' }) },
+    );
+    expect(ownerAudit.status).toBe(200);
+    const auditBody = (await ownerAudit.json()) as { items: { action: string }[] };
+    expect(auditBody.items.length).toBeGreaterThanOrEqual(1);
+    expect(auditBody.items.every((a) => a.action === 'class.complete')).toBe(true);
+
+    // T-DSH-07: Alerts on pulikkal + branch2 + owner-only RECONCILE_MISMATCH
+    await env.DB_BRANCH_PULIKKAL.batch([
+      env.DB_BRANCH_PULIKKAL.prepare(
+        `INSERT INTO audit_log (at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id, summary)
+         VALUES ('2026-12-20T04:30:00Z', NULL, 'System', 'system', 'reconcile.mismatch', 'students', 1, 1, 'Mismatch check')`,
+      ),
+      env.DB_BRANCH_PULIKKAL.prepare(
+        `INSERT INTO group_members (group_id, student_id, source, added_at, added_by, added_by_name, invite_sent_at, wa_added_at)
+         VALUES (2, 10, 'learners_passed', '2026-12-20T04:30:00Z', 1, 'Owner', NULL, NULL)`,
+      ),
+    ]);
+
+    const staffAlerts = (await (
+      await SELF.fetch('http://localhost/api/alerts', { headers: authHeaders(staffA) })
+    ).json()) as { items: { code: string; count: number | null; link: string | null }[] };
+    const staffCodes = staffAlerts.items.map((i) => i.code);
+    expect(staffCodes).toContain('GROUP_TO_ADD');
+    expect(staffCodes).toContain('NO_INSTRUCTOR');
+    expect(staffCodes).toContain('TEST_SOON_DUE');
+    expect(staffCodes).toContain('PASSED_NO_GROUP');
+    expect(staffCodes).toContain('WA_INVALID_NUMBERS');
+    expect(staffCodes).toContain('WA_GATEWAY_OFFLINE');
+    expect(staffCodes).not.toContain('RECONCILE_MISMATCH');
+
+    const ownerAlerts = (await (
+      await SELF.fetch('http://localhost/api/alerts', {
+        headers: authHeaders(owner, { 'X-Branch': 'pulikkal' }),
+      })
+    ).json()) as { items: { code: string }[] };
+    expect(ownerAlerts.items.map((i) => i.code)).toContain('RECONCILE_MISMATCH');
+
+    const b2Alerts = (await (
+      await SELF.fetch('http://localhost/api/alerts', {
+        headers: authHeaders(owner, { 'X-Branch': 'branch2' }),
+      })
+    ).json()) as { items: { code: string }[] };
+    expect(b2Alerts.items.map((i) => i.code)).toContain('WA_NO_SENDER');
+
+    // T-DSH-05 & T-ISO-08: EP-ADM-07 reads both branches with no writes and sums figures
+    await env.DB_BRANCH_BRANCH2.prepare(
+      `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, paid_on, created_at, created_by, created_by_name, voided_at, voided_by, voided_by_name, void_reason)
+       VALUES ('PM2-pay-void-dsh', 1, 'payment', 'PM2-R-990001', 200000, 'cash', '2026-12-10', '2026-12-10T04:30:00Z', 1, 'Owner', '2026-12-10T05:00:00Z', 1, 'Owner', 'Void test')`,
+    ).run();
+
+    const centralCountBefore = await env.DB_CENTRAL.prepare(
+      'SELECT COUNT(*) AS c FROM admin_audit_log',
+    ).first<{ c: number }>();
+    const branchAuditBefore = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT COUNT(*) AS c FROM audit_log',
+    ).first<{ c: number }>();
+
+    const dashA = (await (
+      await SELF.fetch('http://localhost/api/dashboard?month=2026-12', {
+        headers: authHeaders(staffA),
+      })
+    ).json()) as { month: { fee_income_paise: number; net_paise: number } };
+
+    const ovRes = await SELF.fetch('http://localhost/api/admin/overview?month=2026-12', {
+      headers: authHeaders(owner),
+    });
+    expect(ovRes.status).toBe(200);
+    const ov = (await ovRes.json()) as {
+      branches: {
+        branch: { slug: string };
+        month: { fee_income_paise: number; expenses_paise: number; net_paise: number };
+        now: { students_active: number; outstanding_paise: number };
+      }[];
+      combined: {
+        month: { fee_income_paise: number; expenses_paise: number; net_paise: number };
+        now: { students_active: number; outstanding_paise: number };
+      };
+      senders: unknown[];
+      voids: { count: number; amount_paise: number };
+    };
+
+    expect(ov.branches).toHaveLength(2);
+    const ovA = ov.branches.find((b) => b.branch.slug === 'pulikkal')!;
+    const ovB = ov.branches.find((b) => b.branch.slug === 'branch2')!;
+    expect(ovA.month.fee_income_paise).toBe(dashA.month.fee_income_paise);
+    expect(ovA.month.net_paise).toBe(dashA.month.net_paise);
+    expect(ov.combined.month.fee_income_paise).toBe(
+      ovA.month.fee_income_paise + ovB.month.fee_income_paise,
+    );
+    expect(ov.combined.now.students_active).toBe(
+      ovA.now.students_active + ovB.now.students_active,
+    );
+    expect(ov.voids).toEqual({ count: 1, amount_paise: 200000 });
+    expect(ov.senders).toHaveLength(1);
+
+    const centralCountAfter = await env.DB_CENTRAL.prepare(
+      'SELECT COUNT(*) AS c FROM admin_audit_log',
+    ).first<{ c: number }>();
+    const branchAuditAfter = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT COUNT(*) AS c FROM audit_log',
+    ).first<{ c: number }>();
+    expect(centralCountAfter?.c).toBe(centralCountBefore?.c);
+    expect(branchAuditAfter?.c).toBe(branchAuditBefore?.c);
+  });
 });

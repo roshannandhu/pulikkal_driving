@@ -9,6 +9,8 @@ import {
   adminUpdateUserRequestSchema,
   adminUsersListResponseSchema,
   adminUsersQuerySchema,
+  epAdm07QuerySchema,
+  epAdm07ResponseSchema,
 } from '@pulikkal/shared/schemas/admin';
 import { userSchema } from '@pulikkal/shared/schemas/common';
 import { Hono } from 'hono';
@@ -16,6 +18,7 @@ import type { AppEnv } from '../../env';
 import { AppError, parseWithSchema } from '../../lib/errors';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
+import { getSuperAdminOverview } from './overview.service';
 import {
   createAdminBranch,
   createAdminUser,
@@ -101,6 +104,14 @@ adminRoutes.patch(
     return c.json(userSchema.parse(result), 200);
   },
 );
+
+// EP-ADM-07: GET /api/admin/overview
+registerRouteMetadata('EP-ADM-07', 'GET', '/api/admin/overview', false);
+adminRoutes.get('/api/admin/overview', sessionMiddleware, requireRole('EP-ADM-07'), async (c) => {
+  const query = parseWithSchema(epAdm07QuerySchema, c.req.query());
+  const result = await getSuperAdminOverview(c.env, query);
+  return c.json(epAdm07ResponseSchema.parse(result), 200);
+});
 
 // EP-ADM-08: GET /api/admin/audit
 registerRouteMetadata('EP-ADM-08', 'GET', '/api/admin/audit', false);

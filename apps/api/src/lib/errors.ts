@@ -82,6 +82,8 @@ const TRIGGER_ABORT_CODES: readonly ErrorCode[] = [
   'NOT_A_LEARNING_STUDENT',
   'CLASS_COUNT_OUT_OF_RANGE',
   'WRONG_STATUS',
+  'LINKED_ENTRY',
+  'FEE_BELOW_PAID',
 ];
 
 /**

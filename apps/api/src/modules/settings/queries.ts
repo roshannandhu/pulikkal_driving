@@ -43,22 +43,13 @@ async function tableExists(d1: D1Database, tableName: string): Promise<boolean> 
 }
 
 export async function listUsedVehicleNumbers(d1: D1Database): Promise<string[]> {
-  const set = new Set<string>();
-  if (await tableExists(d1, 'vehicle_logs')) {
-    const vl = await d1
-      .prepare('SELECT DISTINCT vehicle_no FROM vehicle_logs')
-      .all<{ vehicle_no: string }>();
-    for (const row of vl.results ?? []) {
-      set.add(row.vehicle_no);
-    }
+  if (!(await tableExists(d1, 'vehicle_logs'))) {
+    return [];
   }
-  const tx = await d1
-    .prepare('SELECT DISTINCT vehicle_no FROM transactions WHERE vehicle_no IS NOT NULL')
+  const vl = await d1
+    .prepare('SELECT DISTINCT vehicle_no FROM vehicle_logs')
     .all<{ vehicle_no: string }>();
-  for (const row of tx.results ?? []) {
-    set.add(row.vehicle_no);
-  }
-  return Array.from(set);
+  return (vl.results ?? []).map((r) => r.vehicle_no);
 }
 
 export async function listUsedPaperworkCodes(d1: D1Database): Promise<string[]> {
