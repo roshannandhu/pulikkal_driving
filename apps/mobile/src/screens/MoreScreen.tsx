@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { api, IS_MOCK_MODE } from '../api';
+import { signOutFromGoogleNative } from '../lib/google-signin';
 import { onlineState } from '../lib/online';
 import { isOfficeRole, ROLE_LABELS } from '../lib/roles';
 import { useReduceMotionSetting } from '../motion/reduce';
@@ -266,6 +267,7 @@ export function MoreScreen() {
     } catch {
       // Clear local session even if offline
     } finally {
+      await signOutFromGoogleNative();
       setSigningOut(false);
       setSignOutOpen(false);
       queryClient.clear();

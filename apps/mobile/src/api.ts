@@ -1,4 +1,5 @@
 import { ApiError, createApiClient, type ConfirmItem } from '@pulikkal/shared';
+import { normalizeMobileApiBaseUrl } from './lib/api-url';
 import { onlineState } from './lib/online';
 import {
   clearSession,
@@ -86,9 +87,11 @@ export async function observedFetch(input: RequestInfo | URL, init?: RequestInit
   return res;
 }
 
+export const API_BASE_URL = normalizeMobileApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
+
 export const api = createApiClient({
   client: 'android',
-  baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
+  baseUrl: API_BASE_URL,
   getToken: () => getCurrentToken(),
   getBranch: () => getCurrentBranchSlug(),
   validateResponses: __DEV__ || IS_MOCK_MODE,

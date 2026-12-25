@@ -22,6 +22,7 @@ const config: ExpoConfig = {
     'expo-font',
     '@react-native-community/datetimepicker',
     'expo-sharing',
+    '@react-native-google-signin/google-signin',
   ],
   experiments: {
     typedRoutes: false,

@@ -6,7 +6,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import logoPng from '../assets/logo.png';
-import { completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
+import { api, API_BASE_URL, completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
+import { signInWithGoogleNative } from '../src/lib/google-signin';
 import { homeRouteOf, NO_APP_ROLE_TEXT } from '../src/lib/roles';
 import { LoginIntro } from '../src/motion/LoginIntro';
 import { clearSession, useSession } from '../src/session';
@@ -35,6 +36,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const session = useSession();
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const version = Constants.expoConfig?.version ?? '0.1.0';
@@ -47,15 +49,57 @@ export default function LoginScreen() {
     if (denied) void clearSession(false);
   }, [denied]);
 
+  async function handleGoogleSignIn() {
+    if (IS_MOCK_MODE || googleBusy || busyEmail) return;
+    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
+    if (!webClientId) {
+      setErrorText('Google sign-in is not configured in this build.');
+      return;
+    }
+    setErrorText(null);
+    setGoogleBusy(true);
+    try {
+      const result = await signInWithGoogleNative(webClientId);
+      if (result.status === 'cancelled') {
+        return;
+      }
+      const authRes = await api.epAuth01({
+        credential: result.idToken,
+        login_slug: 'app',
+        client: 'android',
+      });
+      if (!('token' in authRes) || !authRes.token) {
+        setErrorText('Unexpected sign-in answer.');
+        return;
+      }
+      const me = await completeTokenSignIn(authRes.token);
+      const home = homeRouteOf(me.user.role);
+      if (!home) {
+        await clearSession(false);
+        setErrorText(NO_APP_ROLE_TEXT);
+        return;
+      }
+      router.replace(home);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
+      } else {
+        setErrorText('No internet connection');
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
   async function handleSampleSignIn(email: string) {
-    if (busyEmail) return;
+    if (busyEmail || googleBusy) return;
     setErrorText(null);
     setBusyEmail(email);
     try {
       const res = await requestTestSession(
         {
           client: 'android',
-          baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
+          baseUrl: API_BASE_URL,
           validateResponses: __DEV__ || IS_MOCK_MODE,
           fetch: observedFetch,
         },
@@ -111,8 +155,9 @@ export default function LoginScreen() {
           variant="secondary"
           size="md"
           fullWidth
-          disabled={IS_MOCK_MODE || Boolean(busyEmail)}
-          onPress={() => {}}
+          loading={googleBusy}
+          disabled={IS_MOCK_MODE || Boolean(busyEmail) || googleBusy}
+          onPress={() => void handleGoogleSignIn()}
         />
 
         {shownError ? (
