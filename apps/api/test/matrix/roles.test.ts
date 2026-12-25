@@ -7,42 +7,14 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * Endpoints scheduled for Stages B02–B08. As each stage registers a route, remove it here.
- * Any registered concrete route outside /api/test/* MUST be in PERMISSIONS and NOT in this set.
+ * Every endpoint in PERMISSIONS is now implemented; any newly added unmapped endpoint fails T-ROLE-02.
  */
-const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([
-  // B07
-  'EP-STU-07',
-  'EP-STU-20',
-  'EP-PAY-07',
-  'EP-PAY-08',
-  'EP-GRP-01',
-  'EP-GRP-02',
-  'EP-GRP-03',
-  'EP-GRP-04',
-  'EP-GRP-05',
-  'EP-GRP-06',
-  'EP-GRP-07',
-  'EP-GRP-08',
-  'EP-GRP-09',
-  'EP-GRP-10',
-  'EP-SAF-01',
-  'EP-SAF-02',
-  'EP-SAF-03',
-  'EP-SAF-04',
-  'EP-SAF-05',
-  'EP-SAF-06',
-  'EP-SAF-07',
-  'EP-SAF-08',
-  'EP-SAF-09',
-  'EP-SAF-10',
-  'EP-WA-10',
-  'EP-WA-11',
-]);
+const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([]);
 
 function samplePath(path: string): string {
   return path
     .replace(':id', '999999')
+    .replace(':studentId', '999999')
     .replace(':slug', 'pulikkal')
     .replace(':key', 'profile')
     .replace(':month', '2026-12')
@@ -107,6 +79,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
         headers: { 'X-Requested-With': 'pulikkal', Origin: 'http://localhost:5173' },
         body: route.method === 'GET' ? undefined : JSON.stringify({}),
       });
+      await unauthRes.arrayBuffer();
       expect(unauthRes.status, `${ep} without session`).toBe(401);
 
       for (const role of ['super_admin', 'staff', 'instructor', 'vehicle_incharge'] as const) {
@@ -120,6 +93,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
         });
 
         if (allowedRoles.includes(role)) {
+          await res.arrayBuffer();
           expect(res.status, `${ep} allowed for ${role}`).not.toBe(401);
           expect(res.status, `${ep} allowed for ${role}`).not.toBe(403);
         } else {
@@ -129,7 +103,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
         }
       }
     }
-  });
+  }, 90_000);
 
   it('T-ROLE-18 lets a Vehicle In-charge reach /api/me and logout, and refuses every other registered route', async () => {
     const session = await signInAs('vehicle.a@test', 'web');

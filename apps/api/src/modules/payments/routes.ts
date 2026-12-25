@@ -1,5 +1,6 @@
 import {
   duesQuerySchema,
+  epPay08RequestSchema,
   epPay09RequestSchema,
   epPay11RequestSchema,
   epPay12QuerySchema,
@@ -17,6 +18,7 @@ import { idempotencyMiddleware } from '../../middleware/idempotency';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
 import {
+  bulkRemindBranchDues,
   collectInstructorFee,
   getCashWithInstructors,
   getPaymentReceipt,
@@ -26,6 +28,7 @@ import {
   recordCashHandover,
   recordStudentPayment,
   recordStudentRefund,
+  remindBranchStudentDues,
   voidBranchPayment,
 } from './service';
 
@@ -167,6 +170,53 @@ paymentRoutes.get(
   async (c) => {
     const query = parseWithSchema(duesQuerySchema, c.req.query());
     const result = await listBranchDues(c.var.d1!, query);
+    return c.json(result, 200);
+  },
+);
+
+// EP-PAY-07: POST /api/students/:id/remind (Idem)
+registerRouteMetadata('EP-PAY-07', 'POST', '/api/students/:id/remind', true);
+paymentRoutes.post(
+  '/api/students/:id/remind',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-07'),
+  idempotencyMiddleware('EP-PAY-07'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const result = await remindBranchStudentDues(
+      c.var.db!,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      id,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-PAY-08: POST /api/dues/remind (Idem)
+registerRouteMetadata('EP-PAY-08', 'POST', '/api/dues/remind', true);
+paymentRoutes.post(
+  '/api/dues/remind',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-08'),
+  idempotencyMiddleware('EP-PAY-08'),
+  async (c) => {
+    const req = parseWithSchema(epPay08RequestSchema, await readJsonBody(c));
+    const result = await bulkRemindBranchDues(
+      c.var.db!,
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      req,
+    );
     return c.json(result, 200);
   },
 );

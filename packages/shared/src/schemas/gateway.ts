@@ -42,7 +42,7 @@ export const gatewayJobSchema = z
     uid: z.string().min(1),
     branch: z.string().min(1),
     lease_token: z.string().min(1),
-    job: z.enum(['message', 'create_group']),
+    job: z.enum(['message', 'create_group', 'add_member']),
     target_type: outboxTargetTypeSchema,
     target: z.string().min(1),
     body: z.string(),
@@ -79,7 +79,16 @@ export const epGw02RequestSchema = z
     result: z.enum(['sent', 'failed']),
     wa_message_id: z.string().optional(),
     error_code: z
-      .enum(['NOT_ON_WHATSAPP', 'DISCONNECTED', 'TIMEOUT', 'REJECTED', 'EXPIRED', 'UNKNOWN'])
+      .enum([
+        'NOT_ON_WHATSAPP',
+        'DISCONNECTED',
+        'TIMEOUT',
+        'REJECTED',
+        'EXPIRED',
+        'UNKNOWN',
+        'ADD_REFUSED',
+        'NOT_GROUP_ADMIN',
+      ])
       .optional(),
     error: z.string().optional(),
     group: z
@@ -89,6 +98,7 @@ export const epGw02RequestSchema = z
       })
       .strict()
       .optional(),
+    add: z.enum(['added', 'already_member']).optional(),
   })
   .strict();
 

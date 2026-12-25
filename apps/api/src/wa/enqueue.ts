@@ -173,3 +173,210 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
     statement: stmt,
   };
 }
+
+/**
+ * Queues an announcement message (personal to a student or directly to a WhatsApp group chat, BR-WA-49).
+ */
+export function prepareEnqueueAnnouncement(opts: {
+  d1: D1Database;
+  waSenderId: number | null;
+  body: string;
+  branchName: string;
+  branchPhone: string;
+  target:
+    | { type: 'phone'; student: EnqueueStudentTarget; relatedGroupId?: number | null }
+    | { type: 'group'; groupId: number; groupJid: string };
+  announcementUid: string;
+  actor: { id: number | null; name: string | null };
+  at?: string;
+}): EnqueuePrepared {
+  if (opts.waSenderId === null) {
+    return { result: 'no_sender', outboxUid: null, statement: null };
+  }
+
+  const baseNow = opts.at ? new Date(opts.at) : now();
+  const at = opts.at ?? nowISO();
+  const expiresAt = new Date(baseNow.getTime() + 48 * HOUR_MS).toISOString();
+  const outboxUid = uid();
+
+  if (opts.target.type === 'group') {
+    const stmt = opts.d1
+      .prepare(
+        `INSERT OR IGNORE INTO wa_outbox (
+          uid, job, template_kind, target_type, target, student_id, body, priority,
+          send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+          created_at, created_by, created_by_name
+        ) VALUES (
+          ?1, 'message', 'announcement', 'group', ?2, NULL, ?3, 5,
+          ?4, ?5, 'pending', 0, ?6, 'group', ?7, ?4, ?8, ?9
+        )`,
+      )
+      .bind(
+        outboxUid,
+        opts.target.groupJid,
+        opts.body,
+        at,
+        expiresAt,
+        `ann:${opts.announcementUid}:group:${opts.target.groupId}`,
+        opts.target.groupId,
+        opts.actor.id ?? null,
+        opts.actor.name ?? null,
+      );
+    return { result: 'queued', outboxUid, statement: stmt };
+  }
+
+  const student = opts.target.student;
+  if (student.wa_blocked === 1 || student.wa_blocked === true) {
+    return { result: 'blocked', outboxUid: null, statement: null };
+  }
+  if (student.wa_invalid === 1 || student.wa_invalid === true) {
+    return { result: 'invalid_number', outboxUid: null, statement: null };
+  }
+
+  const rendered = renderTemplate(opts.body, {
+    student_name: student.name,
+    branch_name: opts.branchName,
+    branch_phone: opts.branchPhone,
+  });
+  const targetPhone = toWhatsAppPhoneTarget(student.whatsapp);
+  const relatedType = opts.target.relatedGroupId ? 'group' : 'student';
+  const relatedId = opts.target.relatedGroupId ?? student.id ?? null;
+
+  const stmt = opts.d1
+    .prepare(
+      `INSERT OR IGNORE INTO wa_outbox (
+        uid, job, template_kind, target_type, target, student_id, body, priority,
+        send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+        created_at, created_by, created_by_name
+      ) VALUES (
+        ?1, 'message', 'announcement', 'phone', ?2, ?3, ?4, 5,
+        ?5, ?6, 'pending', 0, ?7, ?8, ?9, ?5, ?10, ?11
+      )`,
+    )
+    .bind(
+      outboxUid,
+      targetPhone,
+      student.id ?? null,
+      rendered,
+      at,
+      expiresAt,
+      `ann:${opts.announcementUid}:${student.id ?? outboxUid}`,
+      relatedType,
+      relatedId,
+      opts.actor.id ?? null,
+      opts.actor.name ?? null,
+    );
+
+  return { result: 'queued', outboxUid, statement: stmt };
+}
+
+/**
+ * Queues a `create_group` gateway job (`docs/06 §9`, BR-WA-50).
+ */
+export function prepareEnqueueCreateGroupJob(opts: {
+  d1: D1Database;
+  waSenderId: number | null;
+  groupId?: number | null;
+  groupUid: string;
+  groupName: string;
+  firstMemberPhone: string;
+  attemptNumber: number;
+  actor: { id: number | null; name: string | null };
+  at?: string;
+}): { outboxUid: string | null; statement: D1PreparedStatement | null } {
+  if (opts.waSenderId === null) {
+    return { outboxUid: null, statement: null };
+  }
+
+  const baseNow = opts.at ? new Date(opts.at) : now();
+  const at = opts.at ?? nowISO();
+  const expiresAt = new Date(baseNow.getTime() + 24 * HOUR_MS).toISOString();
+  const outboxUid = uid();
+  const cleanFirst = opts.firstMemberPhone.trim();
+  const target = cleanFirst ? toWhatsAppPhoneTarget(cleanFirst) : 'none';
+
+  const stmt = opts.d1
+    .prepare(
+      `INSERT OR IGNORE INTO wa_outbox (
+        uid, job, template_kind, target_type, target, student_id, body, priority,
+        send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+        created_at, created_by, created_by_name
+      ) VALUES (
+        ?1, 'create_group', 'create_group', 'phone', ?2, NULL, ?3, 2,
+        ?4, ?5, 'pending', 0, ?6, 'group',
+        COALESCE(?7, (SELECT id FROM groups WHERE uid = ?8)),
+        ?4, ?9, ?10
+      )`,
+    )
+    .bind(
+      outboxUid,
+      target,
+      opts.groupName,
+      at,
+      expiresAt,
+      `grpcreate:${opts.groupUid}:${opts.attemptNumber}`,
+      opts.groupId ?? null,
+      opts.groupUid,
+      opts.actor.id ?? null,
+      opts.actor.name ?? null,
+    );
+
+  return { outboxUid, statement: stmt };
+}
+
+/**
+ * Queues a single-student `add_member` gateway job (`docs/06 §9`, BR-WA-54, D-103).
+ */
+export function prepareEnqueueAddMemberJob(opts: {
+  d1: D1Database;
+  waSenderId: number | null;
+  groupId: number;
+  groupTarget: string;
+  student: EnqueueStudentTarget & { id: number };
+  day: string;
+  actor: { id: number | null; name: string | null };
+  at?: string;
+}): { outboxUid: string | null; statement: D1PreparedStatement | null } {
+  if (opts.waSenderId === null) {
+    return { outboxUid: null, statement: null };
+  }
+  if (opts.student.wa_blocked === 1 || opts.student.wa_blocked === true) {
+    return { outboxUid: null, statement: null };
+  }
+  if (opts.student.wa_invalid === 1 || opts.student.wa_invalid === true) {
+    return { outboxUid: null, statement: null };
+  }
+
+  const baseNow = opts.at ? new Date(opts.at) : now();
+  const at = opts.at ?? nowISO();
+  const expiresAt = new Date(baseNow.getTime() + 24 * HOUR_MS).toISOString();
+  const outboxUid = uid();
+  const target = toWhatsAppPhoneTarget(opts.student.whatsapp);
+
+  const stmt = opts.d1
+    .prepare(
+      `INSERT OR IGNORE INTO wa_outbox (
+        uid, job, template_kind, target_type, target, student_id, body, priority,
+        send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+        created_at, created_by, created_by_name
+      ) VALUES (
+        ?1, 'add_member', 'add_member', 'phone', ?2, ?3, ?4, 2,
+        ?5, ?6, 'pending', 0, ?7, 'group', ?8,
+        ?5, ?9, ?10
+      )`,
+    )
+    .bind(
+      outboxUid,
+      target,
+      opts.student.id,
+      opts.groupTarget,
+      at,
+      expiresAt,
+      `grpadd:${opts.groupId}:${opts.student.id}:${opts.day}`,
+      opts.groupId,
+      opts.actor.id ?? null,
+      opts.actor.name ?? null,
+    );
+
+  return { outboxUid, statement: stmt };
+}

@@ -104,13 +104,17 @@ export class GatewayPuller {
     lease_token: string;
     result: 'sent' | 'failed';
     wa_message_id?: string;
+    group?: { jid: string; invite_link: string };
+    add?: 'added' | 'already_member';
     error_code?:
       | 'NOT_ON_WHATSAPP'
       | 'DISCONNECTED'
       | 'TIMEOUT'
       | 'REJECTED'
       | 'EXPIRED'
-      | 'UNKNOWN';
+      | 'UNKNOWN'
+      | 'ADD_REFUSED'
+      | 'NOT_GROUP_ADMIN';
     error?: string;
   }): Promise<void> {
     const raw = await this.postJson('/gateway/ack', payload);
@@ -202,13 +206,165 @@ export class GatewayPuller {
     const existingSent = this.journal.getSent(job.uid);
     if (existingSent) {
       this.logger.info('job.journal_hit', { uid: job.uid, branch: job.branch });
-      await this.sendAck({
-        uid: job.uid,
-        branch: job.branch,
-        lease_token: job.lease_token,
-        result: 'sent',
-        wa_message_id: existingSent.wa_message_id,
-      });
+      if (job.job === 'create_group') {
+        const [jid, invite_link] = existingSent.wa_message_id.split('|');
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'sent',
+          ...(jid && invite_link ? { group: { jid, invite_link } } : {}),
+        });
+      } else if (job.job === 'add_member') {
+        const add = existingSent.wa_message_id === 'already_member' ? 'already_member' : 'added';
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'sent',
+          add,
+        });
+      } else {
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'sent',
+          wa_message_id: existingSent.wa_message_id,
+        });
+      }
+      return;
+    }
+
+    if (job.job === 'create_group') {
+      try {
+        const firstPhone = job.target === 'none' || job.target === '0' ? null : job.target;
+        const created = await this.provider.createGroup(senderId, job.body, firstPhone);
+        this.journal.recordSent(
+          job.uid,
+          job.branch,
+          `${created.jid}|${created.inviteLink}`,
+          now.toISOString(),
+        );
+        this.logger.info('job.group_created', { uid: job.uid, branch: job.branch });
+        if (this.crashAfterSend) {
+          this.onCrashAfterSend();
+          return;
+        }
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'sent',
+          group: { jid: created.jid, invite_link: created.inviteLink },
+        });
+      } catch (err) {
+        const code =
+          err instanceof ProviderError &&
+          (err.code === 'DISCONNECTED' || err.code === 'TIMEOUT' || err.code === 'REJECTED')
+            ? err.code
+            : 'UNKNOWN';
+        this.logger.warn('job.group_create_failed', {
+          uid: job.uid,
+          branch: job.branch,
+          error_code: code,
+        });
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'failed',
+          error_code: code,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (job.job === 'add_member') {
+      const cached = this.journal.getCachedNumberExists(job.target, now);
+      let exists = cached;
+      if (exists === null) {
+        exists = await this.provider.numberExists(senderId, job.target);
+        if (exists) {
+          this.journal.setCachedNumberExists(job.target, true, now);
+        }
+      }
+      if (!exists) {
+        this.logger.warn('job.not_on_whatsapp', {
+          uid: job.uid,
+          branch: job.branch,
+          target: job.target,
+        });
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'failed',
+          error_code: 'NOT_ON_WHATSAPP',
+          error: 'Number is not on WhatsApp',
+        });
+        return;
+      }
+
+      try {
+        const groupRef = job.body.startsWith('https://chat.whatsapp.com/')
+          ? { inviteLink: job.body }
+          : { jid: job.body };
+        const addResult = await this.provider.addToGroup(senderId, groupRef, job.target);
+        this.journal.recordSent(job.uid, job.branch, addResult, now.toISOString());
+        this.logger.info('job.member_added', {
+          uid: job.uid,
+          branch: job.branch,
+          target: job.target,
+        });
+        if (this.crashAfterSend) {
+          this.onCrashAfterSend();
+          return;
+        }
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'sent',
+          add: addResult,
+        });
+      } catch (err) {
+        let errorCode:
+          | 'NOT_ON_WHATSAPP'
+          | 'DISCONNECTED'
+          | 'TIMEOUT'
+          | 'REJECTED'
+          | 'ADD_REFUSED'
+          | 'NOT_GROUP_ADMIN'
+          | 'UNKNOWN' = 'UNKNOWN';
+        if (err instanceof ProviderError) {
+          if (
+            err.code === 'NOT_ON_WHATSAPP' ||
+            err.code === 'DISCONNECTED' ||
+            err.code === 'TIMEOUT' ||
+            err.code === 'REJECTED' ||
+            err.code === 'ADD_REFUSED' ||
+            err.code === 'NOT_GROUP_ADMIN'
+          ) {
+            errorCode = err.code;
+          }
+        }
+        this.logger.warn('job.member_add_failed', {
+          uid: job.uid,
+          branch: job.branch,
+          target: job.target,
+          error_code: errorCode,
+        });
+        await this.sendAck({
+          uid: job.uid,
+          branch: job.branch,
+          lease_token: job.lease_token,
+          result: 'failed',
+          error_code: errorCode,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return;
     }
 

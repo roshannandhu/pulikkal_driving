@@ -14,6 +14,7 @@ const RETRY_LIFETIME_MS = 24 * 3_600_000;
 interface JoinedOutboxRow {
   id: number;
   uid: string;
+  job: string;
   template_kind: string;
   target_type: string;
   target: string;
@@ -85,7 +86,7 @@ async function findJoinedOutboxById(d1: D1Database, id: number): Promise<JoinedO
   const row = await d1
     .prepare(
       `SELECT
-         o.id, o.uid, o.template_kind, o.target_type, o.target, o.student_id, o.body,
+         o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
          s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
@@ -110,7 +111,7 @@ export async function listBranchOutbox(d1: D1Database, query: EpWa06Query) {
   const res = await d1
     .prepare(
       `SELECT
-         o.id, o.uid, o.template_kind, o.target_type, o.target, o.student_id, o.body,
+         o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
          s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
@@ -176,7 +177,7 @@ export async function listStudentMessages(
   const res = await d1
     .prepare(
       `SELECT
-         o.id, o.uid, o.template_kind, o.target_type, o.target, o.student_id, o.body,
+         o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
          s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
@@ -211,7 +212,7 @@ export async function retryOutboxItem(
   if (!existing) {
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
-  if (existing.status !== 'failed' && existing.status !== 'expired') {
+  if (existing.job === 'add_member' || (existing.status !== 'failed' && existing.status !== 'expired')) {
     throw new AppError('WRONG_STATUS');
   }
 
@@ -268,7 +269,7 @@ export async function cancelOutboxItem(
   if (!existing) {
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
-  if (existing.status !== 'pending') {
+  if (existing.job === 'add_member' || existing.status !== 'pending') {
     throw new AppError('WRONG_STATUS');
   }
 
@@ -320,9 +321,10 @@ export async function markOutboxItemSent(
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
   if (
-    existing.status !== 'pending' &&
-    existing.status !== 'failed' &&
-    existing.status !== 'expired'
+    existing.job === 'add_member' ||
+    (existing.status !== 'pending' &&
+      existing.status !== 'failed' &&
+      existing.status !== 'expired')
   ) {
     throw new AppError('WRONG_STATUS');
   }

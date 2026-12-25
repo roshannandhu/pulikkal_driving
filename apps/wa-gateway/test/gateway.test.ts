@@ -456,4 +456,110 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
       vi.useRealTimers();
     }
   });
+
+  it('T-GW-09 & T-WA-27: puller executes create_group and single-student add_member jobs and maps acks', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-gw-grp-'));
+    const journal = new GatewayJournal(path.join(tmpDir, 'journal.sqlite'));
+    const provider = new FakeWaProvider({
+      initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
+    });
+    provider.setPhoneRefusesGroupAdd('919847000055', true);
+
+    const logger = createLogger('silent');
+    const sessions = new SessionManager(provider, logger, [1]);
+    const acks: Array<{ uid: string; result: string; group?: { jid: string; invite_link: string }; add?: string; error_code?: string }> = [];
+
+    let pullCount = 0;
+    const puller = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'secret',
+        sleepFn: async () => {},
+        randomFn: () => 0,
+      },
+      {
+        provider,
+        journal,
+        sessions,
+        logger,
+      },
+    );
+
+    const pullerAny = puller as unknown as { fetchImpl: typeof fetch };
+    pullerAny.fetchImpl = async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (target.endsWith('/gateway/pull')) {
+        pullCount += 1;
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 3,
+                gap_max_s: 3,
+                jobs:
+                  pullCount === 1
+                    ? [
+                        {
+                          uid: 'grp-create-1',
+                          branch: 'pulikkal',
+                          lease_token: 'lease-c1',
+                          job: 'create_group',
+                          target_type: 'phone',
+                          target: '919847099999',
+                          body: 'Pulikkal Boys Dec 2026',
+                          expires_at: null,
+                        },
+                        {
+                          uid: 'grp-add-ok',
+                          branch: 'pulikkal',
+                          lease_token: 'lease-a1',
+                          job: 'add_member',
+                          target_type: 'phone',
+                          target: '919847000001',
+                          body: 'https://chat.whatsapp.com/MDEC',
+                          expires_at: null,
+                        },
+                        {
+                          uid: 'grp-add-refused',
+                          branch: 'pulikkal',
+                          lease_token: 'lease-a2',
+                          job: 'add_member',
+                          target_type: 'phone',
+                          target: '919847000055',
+                          body: 'https://chat.whatsapp.com/MDEC',
+                          expires_at: null,
+                        },
+                      ]
+                    : [],
+              },
+            ],
+          }),
+        );
+      }
+      acks.push(body);
+      return Response.json({ ok: true });
+    };
+
+    await puller.tick();
+    expect(acks).toHaveLength(3);
+    expect(acks[0]).toMatchObject({
+      uid: 'grp-create-1',
+      result: 'sent',
+      group: { jid: expect.any(String), invite_link: expect.stringContaining('https://chat.whatsapp.com/') },
+    });
+    expect(acks[1]).toMatchObject({ uid: 'grp-add-ok', result: 'sent', add: 'added' });
+    expect(acks[2]).toMatchObject({
+      uid: 'grp-add-refused',
+      result: 'failed',
+      error_code: 'ADD_REFUSED',
+    });
+    expect(provider.addGroupCalls).toHaveLength(2);
+    expect(provider.addGroupCalls[0]!.phone).toBe('919847000001');
+    journal.close();
+  });
 });

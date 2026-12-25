@@ -1,31 +1,52 @@
+import { addDays, todayIST } from '@pulikkal/shared/dates';
+import type { Reminder } from '@pulikkal/shared/types';
+import { eq } from 'drizzle-orm';
 import { branches } from '../db/central.schema';
-import { createCentralDb } from '../db/client';
+import { createBranchDb, createCentralDb } from '../db/client';
 import type { Env } from '../env';
 import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
-import { eq } from 'drizzle-orm';
+import { getBranchSettings } from '../modules/settings/service';
+import { prepareEnqueue } from './enqueue';
+import { istDayHourMin } from './limits';
 
+const IST_OFFSET_MS = 330 * 60_000;
 const STALE_LEASE_MS = 10 * 60_000;
 
+function hhmmToMinutes(hhmm: string): number {
+  const [hStr, mStr] = hhmm.split(':');
+  return Number(hStr ?? 0) * 60 + Number(mStr ?? 0);
+}
+
+function istDateTimeUtcMs(date: string, hhmm: string): number {
+  return Date.parse(`${date}T${hhmm}:00.000Z`) - IST_OFFSET_MS;
+}
+
 /**
- * Scheduled housekeeping steps 1 & 2 (docs/06 §10, T-WA-28):
+ * Scheduled housekeeping across all 5 steps (`docs/06 §10`, `BR-WA-60`, `T-WA-28`):
  * 1. Return stale leases (> 10 min) back to pending.
  * 2. Expire outbox rows whose lifetime has elapsed.
- * Reminders (steps 3-4) and nightly reconciliation (step 5) are wired in B07 and B08.
+ * 3. Queue automatic balance reminders (`BR-WA-44`).
+ * 4. Queue Road Safety Class reminders (`BR-WA-47`).
+ * 5. Queue day-before learner's & driving test reminders (`BR-WA-63`, `D-107`).
  */
 export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = now()): Promise<void> {
   const centralDb = createCentralDb(env.DB_CENTRAL);
   const activeBranches = await centralDb.select().from(branches).where(eq(branches.active, 1));
 
   const at = currentNow.toISOString();
-  const staleCutoff = new Date(currentNow.getTime() - STALE_LEASE_MS).toISOString();
+  const currentMs = currentNow.getTime();
+  const staleCutoff = new Date(currentMs - STALE_LEASE_MS).toISOString();
+  const today = todayIST(currentNow);
+  const tomorrow = addDays(today, 1);
+  const { minOfDay } = istDayHourMin(currentNow);
 
   for (const branch of activeBranches) {
     const d1 = openBranchD1ByBinding(env, branch.db_binding);
     if (!d1) continue;
 
+    // Steps 1 & 2 always run even when no sender is assigned yet.
     await d1.batch([
-      // Step 1: stale leases -> pending
       d1
         .prepare(
           `UPDATE wa_outbox
@@ -37,7 +58,6 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
               AND leased_at <= ?1`,
         )
         .bind(staleCutoff),
-      // Step 2: overdue expires_at -> expired
       d1
         .prepare(
           `UPDATE wa_outbox
@@ -48,5 +68,282 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
         )
         .bind(at),
     ]);
+
+    if (branch.wa_sender_id === null) continue;
+
+    const branchDb = createBranchDb(d1);
+    const [settings, templateRows] = await Promise.all([
+      getBranchSettings(branchDb),
+      d1
+        .prepare(
+          `SELECT kind, body, enabled FROM wa_templates
+           WHERE kind IN ('fee_reminder', 'safety_class_reminder', 'learners_test_reminder', 'driving_test_reminder')`,
+        )
+        .all<{ kind: string; body: string; enabled: number }>(),
+    ]);
+    const tplByKind = new Map(templateRows.results.map((r) => [r.kind, { body: r.body, enabled: r.enabled }]));
+
+    const actor = { id: null, name: 'Scheduler' };
+    const queueStmts: D1PreparedStatement[] = [];
+
+    // Step 3: Automatic balance reminders (BR-WA-44).
+    const feeTpl = tplByKind.get('fee_reminder') ?? null;
+    if (
+      settings.fee_reminder.enabled &&
+      feeTpl?.enabled === 1 &&
+      minOfDay >= hhmmToMinutes(settings.fee_reminder.send_time) &&
+      settings.fee_reminder.days_before.length > 0
+    ) {
+      const targetDates = settings.fee_reminder.days_before.map((d) => addDays(today, d));
+      const feeCandidates = await d1
+        .prepare(
+          `SELECT id, uid, code, name, whatsapp, total_fee_paise, paid_paise, test_date, wa_blocked, wa_invalid
+           FROM students
+           WHERE status = 'active'
+             AND test_date IN (SELECT value FROM json_each(?1))
+             AND total_fee_paise > paid_paise
+             AND stage NOT IN ('test_passed', 'licence_issued')
+             AND wa_blocked = 0
+             AND wa_invalid = 0`,
+        )
+        .bind(JSON.stringify(targetDates))
+        .all<{
+          id: number;
+          uid: string;
+          code: string;
+          name: string;
+          whatsapp: string;
+          total_fee_paise: number;
+          paid_paise: number;
+          test_date: string | null;
+          wa_blocked: number;
+          wa_invalid: number;
+        }>();
+
+      for (const s of feeCandidates.results) {
+        const prep = await prepareEnqueue({
+          d1,
+          waSenderId: branch.wa_sender_id,
+          kind: 'fee_reminder',
+          student: s,
+          values: {
+            branch_name: settings.profile.name,
+            branch_phone: settings.profile.phone,
+            balance_paise: Math.max(0, s.total_fee_paise - s.paid_paise),
+            test_date: s.test_date ?? '',
+          },
+          dedupeKey: `fee:${s.id}:${today}`,
+          actor,
+          relatedType: 'student',
+          relatedId: s.id,
+          at,
+          templateOverride: feeTpl,
+        });
+        if (prep.statement) queueStmts.push(prep.statement);
+      }
+    }
+
+    // Step 4: Road Safety Class reminders (BR-WA-47).
+    const safetyTpl = tplByKind.get('safety_class_reminder') ?? null;
+    if (safetyTpl?.enabled === 1) {
+      const classesRes = await d1
+        .prepare(
+          `SELECT id, name, class_date, start_time, place, reminders_json, change_stamp
+           FROM safety_classes
+           WHERE status = 'scheduled'
+             AND class_date >= ?1`,
+        )
+        .bind(today)
+        .all<{
+          id: number;
+          name: string;
+          class_date: string;
+          start_time: string;
+          place: string | null;
+          reminders_json: string;
+          change_stamp: number;
+        }>();
+
+      for (const cls of classesRes.results) {
+        const classStartMs = istDateTimeUtcMs(cls.class_date, cls.start_time);
+        if (currentMs >= classStartMs) continue;
+
+        let reminders: Reminder[] = [];
+        try {
+          reminders = JSON.parse(cls.reminders_json) as Reminder[];
+        } catch {
+          reminders = [];
+        }
+
+        let latestDue: { index: number; dueMs: number } | null = null;
+        for (let idx = 0; idx < reminders.length; idx += 1) {
+          const rem = reminders[idx]!;
+          const dueDate = addDays(cls.class_date, -rem.days_before);
+          const dueMs = istDateTimeUtcMs(dueDate, rem.time);
+          if (dueMs > classStartMs || dueMs > currentMs) continue;
+          if (!latestDue || dueMs >= latestDue.dueMs) {
+            latestDue = { index: idx, dueMs };
+          }
+        }
+        if (!latestDue) continue;
+
+        const invitees = await d1
+          .prepare(
+            `SELECT s.id, s.uid, s.code, s.name, s.whatsapp, s.wa_blocked, s.wa_invalid
+             FROM safety_class_attendance sca
+             INNER JOIN students s ON s.id = sca.student_id
+             WHERE sca.safety_class_id = ?1
+               AND sca.status = 'invited'
+               AND s.status = 'active'
+               AND s.wa_blocked = 0
+               AND s.wa_invalid = 0`,
+          )
+          .bind(cls.id)
+          .all<{
+            id: number;
+            uid: string;
+            code: string;
+            name: string;
+            whatsapp: string;
+            wa_blocked: number;
+            wa_invalid: number;
+          }>();
+
+        const classExpiry = new Date(classStartMs).toISOString();
+        for (const s of invitees.results) {
+          const prep = await prepareEnqueue({
+            d1,
+            waSenderId: branch.wa_sender_id,
+            kind: 'safety_class_reminder',
+            student: s,
+            values: {
+              branch_name: settings.profile.name,
+              branch_phone: settings.profile.phone,
+              class_name: cls.name,
+              class_date: cls.class_date,
+              class_time: cls.start_time,
+              class_place: cls.place ?? '',
+            },
+            dedupeKey: `safety:${cls.id}:${cls.change_stamp}:${latestDue.index}:${s.id}`,
+            actor,
+            relatedType: 'safety_class',
+            relatedId: cls.id,
+            expiresAt: classExpiry,
+            at,
+            templateOverride: safetyTpl,
+          });
+          if (prep.statement) queueStmts.push(prep.statement);
+        }
+      }
+    }
+
+    // Step 5: Test reminders (BR-WA-63, D-107).
+    const learnersTpl = tplByKind.get('learners_test_reminder') ?? null;
+    const drivingTpl = tplByKind.get('driving_test_reminder') ?? null;
+    if (
+      settings.test_reminder.enabled &&
+      minOfDay >= hhmmToMinutes(settings.test_reminder.send_time)
+    ) {
+      const tomorrowExpiry = new Date(istDateTimeUtcMs(tomorrow, '09:00')).toISOString();
+
+      if (learnersTpl?.enabled === 1) {
+        const learnersCandidates = await d1
+          .prepare(
+            `SELECT id, uid, code, name, whatsapp, learners_test_date, wa_blocked, wa_invalid
+             FROM students
+             WHERE status = 'active'
+               AND learners_test_date = ?1
+               AND learners_passed_on IS NULL
+               AND wa_blocked = 0
+               AND wa_invalid = 0`,
+          )
+          .bind(tomorrow)
+          .all<{
+            id: number;
+            uid: string;
+            code: string;
+            name: string;
+            whatsapp: string;
+            learners_test_date: string | null;
+            wa_blocked: number;
+            wa_invalid: number;
+          }>();
+
+        for (const s of learnersCandidates.results) {
+          const prep = await prepareEnqueue({
+            d1,
+            waSenderId: branch.wa_sender_id,
+            kind: 'learners_test_reminder',
+            student: s,
+            values: {
+              branch_name: settings.profile.name,
+              branch_phone: settings.profile.phone,
+              learners_test_date: s.learners_test_date ?? tomorrow,
+            },
+            dedupeKey: `ltest:${s.id}:${tomorrow}`,
+            actor,
+            relatedType: 'student',
+            relatedId: s.id,
+            expiresAt: tomorrowExpiry,
+            at,
+            templateOverride: learnersTpl,
+          });
+          if (prep.statement) queueStmts.push(prep.statement);
+        }
+      }
+
+      if (drivingTpl?.enabled === 1) {
+        const drivingCandidates = await d1
+          .prepare(
+            `SELECT id, uid, code, name, whatsapp, test_date, total_fee_paise, paid_paise, wa_blocked, wa_invalid
+             FROM students
+             WHERE status = 'active'
+               AND test_date = ?1
+               AND stage = 'test_scheduled'
+               AND wa_blocked = 0
+               AND wa_invalid = 0`,
+          )
+          .bind(tomorrow)
+          .all<{
+            id: number;
+            uid: string;
+            code: string;
+            name: string;
+            whatsapp: string;
+            test_date: string | null;
+            total_fee_paise: number;
+            paid_paise: number;
+            wa_blocked: number;
+            wa_invalid: number;
+          }>();
+
+        for (const s of drivingCandidates.results) {
+          const prep = await prepareEnqueue({
+            d1,
+            waSenderId: branch.wa_sender_id,
+            kind: 'driving_test_reminder',
+            student: s,
+            values: {
+              branch_name: settings.profile.name,
+              branch_phone: settings.profile.phone,
+              test_date: s.test_date ?? tomorrow,
+              balance_paise: Math.max(0, s.total_fee_paise - s.paid_paise),
+            },
+            dedupeKey: `dtest:${s.id}:${tomorrow}`,
+            actor,
+            relatedType: 'student',
+            relatedId: s.id,
+            expiresAt: tomorrowExpiry,
+            at,
+            templateOverride: drivingTpl,
+          });
+          if (prep.statement) queueStmts.push(prep.statement);
+        }
+      }
+    }
+
+    if (queueStmts.length > 0) {
+      await d1.batch(queueStmts);
+    }
   }
 }

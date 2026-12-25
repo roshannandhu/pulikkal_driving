@@ -6,6 +6,8 @@ import {
   epWa03RequestSchema,
   epWa04RequestSchema,
   epWa06QuerySchema,
+  epWa10RequestSchema,
+  epWa11RequestSchema,
   epWa12QuerySchema,
   epWa13RequestSchema,
 } from '@pulikkal/shared/schemas/wa';
@@ -14,8 +16,10 @@ import type { AppEnv } from '../env';
 import { parseWithSchema } from '../lib/errors';
 import { parsePositiveId, readJsonBody } from '../lib/http';
 import { branchMiddleware } from '../middleware/branch';
+import { idempotencyMiddleware } from '../middleware/idempotency';
 import { registerRouteMetadata, requireRole } from '../middleware/role';
 import { sessionMiddleware } from '../middleware/session';
+import { announceBranchWa, sendBranchTemplateBatch } from './announce';
 import {
   cancelOutboxItem,
   listBranchOutbox,
@@ -208,6 +212,54 @@ waRoutes.post(
   async (c) => {
     const id = parsePositiveId(c.req.param('id'));
     const result = await markOutboxItemSent(c.var.d1!, c.var.user!, c.var.client ?? null, id);
+    return c.json(result, 200);
+  },
+);
+
+// EP-WA-10: POST /api/wa/announce (Idem)
+registerRouteMetadata('EP-WA-10', 'POST', '/api/wa/announce', true);
+waRoutes.post(
+  '/api/wa/announce',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-WA-10'),
+  idempotencyMiddleware('EP-WA-10'),
+  async (c) => {
+    const req = parseWithSchema(epWa10RequestSchema, await readJsonBody(c));
+    const result = await announceBranchWa(
+      c.var.db!,
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-WA-11: POST /api/wa/send-template (Idem)
+registerRouteMetadata('EP-WA-11', 'POST', '/api/wa/send-template', true);
+waRoutes.post(
+  '/api/wa/send-template',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-WA-11'),
+  idempotencyMiddleware('EP-WA-11'),
+  async (c) => {
+    const req = parseWithSchema(epWa11RequestSchema, await readJsonBody(c));
+    const result = await sendBranchTemplateBatch(
+      c.var.db!,
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      req,
+    );
     return c.json(result, 200);
   },
 );

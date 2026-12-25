@@ -1,16 +1,23 @@
-import { isValidCalendarDate } from '@pulikkal/shared/dates';
+import { isValidCalendarDate, todayIST } from '@pulikkal/shared/dates';
+import {
+  epPay07ResponseSchema,
+  epPay08ResponseSchema,
+} from '@pulikkal/shared/schemas/payments';
 import { exceedsPaise, formatINR } from '@pulikkal/shared/money';
 import { categoryHasClasses, isPastStudent } from '@pulikkal/shared/student-rules';
 import type {
   ClientKind,
   DuesQuery,
+  EpPay08Request,
   EpPay09Request,
   EpPay11Request,
   EpPay12Query,
   PaymentsQuery,
   RecordPaymentRequest,
   RecordRefundRequest,
+  SkipReason,
   StudentCategory,
+  StudentRef,
   StudentStage,
   User,
   VoidPaymentRequest,
@@ -25,8 +32,9 @@ import {
   storeIdempotencySummary,
 } from '../../lib/http';
 import { uid } from '../../lib/ids';
-import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
+import { diffDays, now, nowISO, todayBusinessDate } from '../../lib/time';
 import { RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
+import { estimateSendWindow, getAllSenderCounts, type SenderLimitConfig } from '../../wa/limits';
 import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
 import { findStaffById } from '../staff/queries';
@@ -921,4 +929,317 @@ export async function listBranchCashHandovers(d1: D1Database, query: EpPay12Quer
     limit,
     cursorId,
   );
+}
+
+// EP-PAY-07: POST /api/students/:id/remind (Idem)
+export async function remindBranchStudentDues(
+  db: BranchDb,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  studentId: number,
+) {
+  const student = await findStudentRawById(db, studentId);
+  if (!student) {
+    throw new AppError('NOT_FOUND', { entity: 'student' });
+  }
+  if (student.status === 'archived') {
+    throw new AppError('STUDENT_ARCHIVED');
+  }
+  const balancePaise = student.total_fee_paise - student.paid_paise;
+  if (balancePaise <= 0) {
+    throw new AppError('NO_BALANCE');
+  }
+
+  const today = todayIST(now());
+  const at = nowISO();
+  const dedupeKey = `fee:${studentId}:${today}`;
+
+  const existingReminder = await d1
+    .prepare(`SELECT id FROM wa_outbox WHERE dedupe_key = ?1 AND status != 'cancelled' LIMIT 1`)
+    .bind(dedupeKey)
+    .first<{ id: number }>();
+
+  if (existingReminder) {
+    const responseBody = epPay07ResponseSchema.parse({ message: 'already_today' });
+    if (idem) {
+      await d1.batch([buildIdempotencyD1Insert(d1, idem, actor.id, student.uid, at)]);
+      await storeIdempotencySummary(d1, idem, responseBody, 200);
+    }
+    return responseBody;
+  }
+
+  const settings = await getBranchSettings(db);
+  const enq = await prepareEnqueue({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    kind: 'fee_reminder',
+    student: {
+      id: student.id,
+      uid: student.uid,
+      code: student.code,
+      name: student.name,
+      whatsapp: student.whatsapp,
+      wa_blocked: student.wa_blocked,
+      wa_invalid: student.wa_invalid,
+    },
+    values: {
+      branch_name: settings.profile.name,
+      branch_phone: settings.profile.phone,
+      balance_paise: balancePaise,
+      test_date: student.test_date ?? '',
+    },
+    dedupeKey,
+    actor: { id: actor.id, name: actor.name },
+    relatedType: 'student',
+    relatedId: student.id,
+    at,
+  });
+
+  const stmts: D1PreparedStatement[] = [];
+  if (enq.statement) {
+    stmts.push(
+      enq.statement,
+      d1
+        .prepare(
+          `INSERT INTO audit_log (
+            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+            summary, before_json, after_json, client
+          ) VALUES (?1, ?2, ?3, ?4, 'payment.reminded', 'students', ?5, ?5, ?6, NULL, ?7, ?8)`,
+        )
+        .bind(
+          at,
+          actor.id,
+          actor.name,
+          actor.role,
+          student.id,
+          `Queued fee reminder for ${student.name} (${student.code})`,
+          JSON.stringify({ balance_paise: balancePaise, result: enq.result }),
+          client,
+        ),
+    );
+  }
+  if (idem) {
+    stmts.push(buildIdempotencyD1Insert(d1, idem, actor.id, student.uid, at));
+  }
+  if (stmts.length > 0) {
+    await d1.batch(stmts);
+  }
+
+  const responseBody = epPay07ResponseSchema.parse({ message: enq.result });
+  if (idem) {
+    await storeIdempotencySummary(d1, idem, responseBody, 200);
+  }
+  return responseBody;
+}
+
+// EP-PAY-08: POST /api/dues/remind (Idem)
+export async function bulkRemindBranchDues(
+  db: BranchDb,
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: EpPay08Request,
+) {
+  const today = todayIST(now());
+  const at = nowISO();
+
+  interface DueTargetRow {
+    id: number;
+    uid: string;
+    code: string;
+    name: string;
+    whatsapp: string;
+    status: string;
+    total_fee_paise: number;
+    paid_paise: number;
+    test_date: string | null;
+    wa_blocked: number;
+    wa_invalid: number;
+  }
+
+  let targets: DueTargetRow[] = [];
+  if (req.scope === 'all') {
+    const res = await d1
+      .prepare(
+        `SELECT id, uid, code, name, whatsapp, status, total_fee_paise, paid_paise, test_date, wa_blocked, wa_invalid
+         FROM students
+         WHERE status = 'active' AND total_fee_paise > paid_paise
+         ORDER BY id ASC`,
+      )
+      .all<DueTargetRow>();
+    targets = res.results;
+  } else if (req.scope === 'group') {
+    if (!req.group_id) {
+      throw new AppError('VALIDATION', { fields: { group_id: 'Choose a group.' } });
+    }
+    const groupRow = await d1
+      .prepare('SELECT id FROM groups WHERE id = ?1 LIMIT 1')
+      .bind(req.group_id)
+      .first<{ id: number }>();
+    if (!groupRow) {
+      throw new AppError('NOT_FOUND', { entity: 'group' });
+    }
+    const res = await d1
+      .prepare(
+        `SELECT s.id, s.uid, s.code, s.name, s.whatsapp, s.status, s.total_fee_paise, s.paid_paise, s.test_date, s.wa_blocked, s.wa_invalid
+         FROM group_members gm
+         INNER JOIN students s ON s.id = gm.student_id
+         WHERE gm.group_id = ?1
+           AND s.total_fee_paise > s.paid_paise
+         ORDER BY s.id ASC`,
+      )
+      .bind(req.group_id)
+      .all<DueTargetRow>();
+    targets = res.results;
+  } else {
+    if (!req.student_ids || req.student_ids.length === 0) {
+      throw new AppError('VALIDATION', { fields: { student_ids: 'Choose at least one student.' } });
+    }
+    const uniqueIds = Array.from(new Set(req.student_ids));
+    const res = await d1
+      .prepare(
+        `SELECT id, uid, code, name, whatsapp, status, total_fee_paise, paid_paise, test_date, wa_blocked, wa_invalid
+         FROM students
+         WHERE id IN (SELECT value FROM json_each(?1)) AND total_fee_paise > paid_paise`,
+      )
+      .bind(JSON.stringify(uniqueIds))
+      .all<DueTargetRow>();
+    targets = res.results;
+  }
+
+  const dedupeKeys = targets.map((s) => `fee:${s.id}:${today}`);
+  const [settings, feeTpl, existingRes, senderRow, countsMap, pendingRow] = await Promise.all([
+    getBranchSettings(db),
+    d1
+      .prepare("SELECT body, enabled FROM wa_templates WHERE kind = 'fee_reminder' LIMIT 1")
+      .first<{ body: string; enabled: number }>(),
+    dedupeKeys.length > 0
+      ? d1
+          .prepare(
+            `SELECT dedupe_key FROM wa_outbox
+             WHERE dedupe_key IN (SELECT value FROM json_each(?1)) AND status != 'cancelled'`,
+          )
+          .bind(JSON.stringify(dedupeKeys))
+          .all<{ dedupe_key: string }>()
+      : Promise.resolve({ results: [] as { dedupe_key: string }[] }),
+    branch.wa_sender_id !== null
+      ? centralD1
+          .prepare(
+            `SELECT id, status, paused, paused_reason, per_hour, per_day, adds_per_day,
+                    gap_min_s, gap_max_s, send_from_min, send_to_min
+             FROM wa_senders WHERE id = ?1 LIMIT 1`,
+          )
+          .bind(branch.wa_sender_id)
+          .first<SenderLimitConfig>()
+      : Promise.resolve(null),
+    getAllSenderCounts(centralD1, now()),
+    d1.prepare(`SELECT COUNT(*) AS c FROM wa_outbox WHERE status IN ('pending', 'leased')`).first<{ c: number }>(),
+  ]);
+
+  const sentTodaySet = new Set(existingRes.results.map((r) => r.dedupe_key));
+  const skipped: Array<{ student: StudentRef; reason: SkipReason }> = [];
+  const stmts: D1PreparedStatement[] = [];
+  let eligibleCount = 0;
+  let queued = 0;
+
+  for (const s of targets) {
+    const ref: StudentRef = { id: s.id, code: s.code, name: s.name, whatsapp: s.whatsapp };
+    if (s.status === 'archived') {
+      skipped.push({ student: ref, reason: 'archived' });
+      continue;
+    }
+    if (s.wa_invalid === 1) {
+      skipped.push({ student: ref, reason: 'invalid_number' });
+      continue;
+    }
+    if (s.wa_blocked === 1) {
+      skipped.push({ student: ref, reason: 'blocked' });
+      continue;
+    }
+    const dedupeKey = `fee:${s.id}:${today}`;
+    if (sentTodaySet.has(dedupeKey)) {
+      skipped.push({ student: ref, reason: 'already_today' });
+      continue;
+    }
+    eligibleCount += 1;
+
+    if (!req.dry_run) {
+      const prep = await prepareEnqueue({
+        d1,
+        waSenderId: branch.wa_sender_id,
+        kind: 'fee_reminder',
+        student: s,
+        values: {
+          branch_name: settings.profile.name,
+          branch_phone: settings.profile.phone,
+          balance_paise: Math.max(0, s.total_fee_paise - s.paid_paise),
+          test_date: s.test_date ?? '',
+        },
+        dedupeKey,
+        actor: { id: actor.id, name: actor.name },
+        relatedType: 'student',
+        relatedId: s.id,
+        at,
+        templateOverride: feeTpl ?? null,
+      });
+      if (prep.statement) {
+        queued += 1;
+        stmts.push(prep.statement);
+      }
+    }
+  }
+
+  const estimateCount = req.dry_run ? eligibleCount : queued;
+  const estimate = senderRow
+    ? estimateSendWindow(
+        senderRow,
+        countsMap.get(senderRow.id) ?? { sent_this_hour: 0, sent_today: 0, added_today: 0 },
+        Number(pendingRow?.c ?? 0),
+        estimateCount,
+        now(),
+      )
+    : {
+        count: estimateCount,
+        minutes: -1,
+        finishes_at: at,
+        spills_to_next_day: false,
+      };
+
+  if (req.dry_run) {
+    return epPay08ResponseSchema.parse({ queued: 0, skipped, estimate });
+  }
+
+  stmts.push(
+    d1
+      .prepare(
+        `INSERT INTO audit_log (
+          at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+          summary, before_json, after_json, client
+        ) VALUES (?1, ?2, ?3, ?4, 'payment.dues_reminded', 'wa_outbox', NULL, NULL, ?5, NULL, ?6, ?7)`,
+      )
+      .bind(
+        at,
+        actor.id,
+        actor.name,
+        actor.role,
+        `Queued ${queued} bulk fee reminder(s) (${req.scope})`,
+        JSON.stringify({ scope: req.scope, queued, skipped: skipped.length }),
+        client,
+      ),
+  );
+  if (idem) {
+    stmts.push(buildIdempotencyD1Insert(d1, idem, actor.id, null, at));
+  }
+  await d1.batch(stmts);
+  const responseBody = epPay08ResponseSchema.parse({ queued, skipped, estimate });
+  if (idem) {
+    await storeIdempotencySummary(d1, idem, responseBody, 200);
+  }
+  return responseBody;
 }

@@ -40,6 +40,7 @@ const BRANCH_TABLES_LIST = [
 function samplePath(path: string): string {
   return path
     .replace(':id', '999999')
+    .replace(':studentId', '999999')
     .replace(':slug', 'pulikkal')
     .replace(':key', 'profile')
     .replace(':month', '2026-12')

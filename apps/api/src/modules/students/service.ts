@@ -10,13 +10,19 @@ import {
   needsAppNo,
   standardFeePaise,
 } from '@pulikkal/shared/student-rules';
+import {
+  learnersPassedResponseSchema,
+  passedGroupsResponseSchema,
+} from '@pulikkal/shared/schemas/students';
 import type {
   ArchiveStudentRequest,
   ClientKind,
   CreateStudentRequest,
   DiscountRequest,
   EnrolRequest,
+  GroupStep,
   InstructorStageRequest,
+  LearnersPassedRequest,
   LearnersTestDateRequest,
   SearchQuery,
   StudentCategory,
@@ -42,6 +48,13 @@ import { uid } from '../../lib/ids';
 import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
 import { CODE_TOKEN, RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { findStaffPermissionRow } from '../classes/queries';
+import {
+  incrementSenderAddsToday,
+  isGroupUsableStatus,
+  loadSenderDirectAddContext,
+  prepareBringMemberIntoGroup,
+  type GroupRawRow,
+} from '../groups/placement';
 import { getBranchSettings } from '../settings/service';
 import {
   toPublicAuditEntry,
@@ -66,7 +79,7 @@ import {
   searchStudents,
 } from './queries';
 
-function validateCalendarDate(
+export function validateCalendarDate(
   raw: string,
   field: string,
   opts: { maxToday?: string; minDate?: string; label?: string } = {},
@@ -1358,6 +1371,9 @@ export async function setBranchStudentDiscount(
 
 export async function setInstructorStudentStage(
   db: BranchDb,
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
   actor: User,
   client: ClientKind | null,
   studentId: number,
@@ -1541,12 +1557,41 @@ export async function setInstructorStudentStage(
       : null,
   });
 
-  // Groups arrive in B07 (`P5-T04`); `placement` and `unplaced` remain null in Stage B04.
+  let placement: { group: { id: number; name: string }; step: GroupStep } | null = null;
+  let unplaced: 'no_group' | 'no_gender' | null = null;
+
+  const isNewlyRecordedPass =
+    req.stage === 'learners_passed' && existing.learners_passed_on === null && nextLearnersPassedOn !== null;
+  if (isNewlyRecordedPass) {
+    const passRes = await placeSingleStudentOnPass({
+      db,
+      centralD1,
+      d1,
+      branch,
+      student: {
+        id: existing.id,
+        uid: existing.uid,
+        code: existing.code,
+        name: existing.name,
+        whatsapp: existing.whatsapp,
+        gender: existing.gender,
+        status: existing.status,
+        wa_blocked: existing.wa_blocked,
+        wa_invalid: existing.wa_invalid,
+      },
+      passedOn: nextLearnersPassedOn,
+      actor: { id: actor.id, name: actor.name },
+      at,
+    });
+    placement = passRes.placement;
+    unplaced = passRes.unplaced;
+  }
+
   return {
     student: studentLite,
     past,
-    placement: null,
-    unplaced: null,
+    placement,
+    unplaced,
   };
 }
 
@@ -1874,5 +1919,454 @@ export async function enrolInstructorStudent(
     message: enqueueResult.result,
   };
   await storeIdempotencySummary(d1, idem, responseBody);
+  return responseBody;
+}
+
+interface ExistingGroupMemberRow {
+  group_id: number;
+  wa_added_at: string | null;
+  add_queued_at: string | null;
+  invite_sent_at: string | null;
+}
+
+async function placeSingleStudentOnPass(opts: {
+  db: BranchDb;
+  centralD1: D1Database;
+  d1: D1Database;
+  branch: BranchContext;
+  student: {
+    id: number;
+    uid: string;
+    code: string;
+    name: string;
+    whatsapp: string;
+    gender: string | null;
+    status: string;
+    wa_blocked: number;
+    wa_invalid: number;
+  };
+  passedOn: string;
+  actor: { id: number | null; name: string | null };
+  at: string;
+}): Promise<{
+  placement: { group: { id: number; name: string }; step: GroupStep } | null;
+  unplaced: 'no_group' | 'no_gender' | null;
+}> {
+  const [existingMember, activeGroups, settings, senderCtx, groupInviteTpl] = await Promise.all([
+    opts.d1
+      .prepare(
+        `SELECT group_id, wa_added_at, add_queued_at, invite_sent_at
+         FROM group_members
+         WHERE student_id = ?1
+         LIMIT 1`,
+      )
+      .bind(opts.student.id)
+      .first<ExistingGroupMemberRow>(),
+    opts.d1
+      .prepare('SELECT * FROM groups WHERE archived = 0 ORDER BY start_date DESC, id ASC')
+      .all<GroupRawRow>(),
+    getBranchSettings(opts.db),
+    loadSenderDirectAddContext(opts.centralD1, opts.branch.wa_sender_id),
+    opts.d1
+      .prepare("SELECT body, enabled FROM wa_templates WHERE kind = 'group_invite' LIMIT 1")
+      .first<{ body: string; enabled: number }>(),
+  ]);
+
+  let targetGroup: GroupRawRow | undefined;
+  let memberState: ExistingGroupMemberRow;
+
+  if (existingMember) {
+    targetGroup = activeGroups.results.find((g) => g.id === existingMember.group_id);
+    if (!targetGroup) {
+      targetGroup =
+        (await opts.d1
+          .prepare('SELECT * FROM groups WHERE id = ?1 LIMIT 1')
+          .bind(existingMember.group_id)
+          .first<GroupRawRow>()) ?? undefined;
+    }
+    if (!targetGroup) return { placement: null, unplaced: null };
+    memberState = existingMember;
+  } else {
+    if (opts.student.gender !== 'male' && opts.student.gender !== 'female') {
+      return { placement: null, unplaced: 'no_gender' };
+    }
+    targetGroup = activeGroups.results.find(
+      (g) =>
+        g.gender === opts.student.gender &&
+        g.start_date <= opts.passedOn &&
+        opts.passedOn <= g.end_date,
+    );
+    if (!targetGroup) {
+      return { placement: null, unplaced: 'no_group' };
+    }
+    await opts.d1
+      .prepare(
+        `INSERT OR IGNORE INTO group_members (
+          group_id, student_id, source, added_at, added_by, added_by_name
+        ) VALUES (?1, ?2, 'learners_passed', ?3, ?4, ?5)`,
+      )
+      .bind(targetGroup.id, opts.student.id, opts.at, opts.actor.id ?? 0, opts.actor.name ?? 'System')
+      .run();
+    memberState = {
+      group_id: targetGroup.id,
+      wa_added_at: null,
+      add_queued_at: null,
+      invite_sent_at: null,
+    };
+  }
+
+  const addsState = { addedToday: senderCtx.addedToday };
+  const res = await prepareBringMemberIntoGroup({
+    d1: opts.d1,
+    group: targetGroup,
+    member: memberState,
+    student: opts.student,
+    sender: senderCtx.sender,
+    addsState,
+    branchName: settings.profile.name,
+    branchPhone: settings.profile.phone,
+    groupInviteTemplate: groupInviteTpl ?? null,
+    actor: opts.actor,
+    today: todayBusinessDate(),
+    at: opts.at,
+  });
+
+  if (res.statements.length > 0) {
+    await opts.d1.batch(res.statements);
+  }
+  if (res.addQueuedIncrement > 0 && opts.branch.wa_sender_id !== null) {
+    await incrementSenderAddsToday(opts.centralD1, opts.branch.wa_sender_id, res.addQueuedIncrement);
+  }
+
+  return {
+    placement: {
+      group: { id: targetGroup.id, name: targetGroup.name },
+      step: res.step,
+    },
+    unplaced: null,
+  };
+}
+
+// EP-STU-20: GET /api/students/learners-passed/groups?passed_on=YYYY-MM-DD
+export async function getPassedCandidateGroups(
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  passedOn: string,
+) {
+  const today = todayBusinessDate();
+  validateCalendarDate(passedOn, 'passed_on', {
+    maxToday: today,
+    label: "Learner's pass date",
+  });
+
+  const [groupRows, senderCtx] = await Promise.all([
+    d1
+      .prepare('SELECT * FROM groups WHERE archived = 0 ORDER BY start_date DESC, id ASC')
+      .all<GroupRawRow>(),
+    loadSenderDirectAddContext(centralD1, branch.wa_sender_id),
+  ]);
+
+  const addsPerDay = senderCtx.sender?.adds_per_day ?? 0;
+
+  const choiceFor = (gender: 'male' | 'female') => {
+    const matchingGender = groupRows.results.filter((g) => g.gender === gender);
+    const suggested = matchingGender.find(
+      (g) => g.start_date <= passedOn && passedOn <= g.end_date,
+    );
+    const visible =
+      actor.role === 'instructor'
+        ? matchingGender.filter((g) => g.id === suggested?.id)
+        : matchingGender;
+    return {
+      suggested_id: suggested?.id ?? null,
+      options: visible.map((g) => ({
+        id: g.id,
+        name: g.name,
+        start_date: g.start_date,
+        end_date: g.end_date,
+        wa_status: g.wa_status as 'pending' | 'creating' | 'ready' | 'failed' | 'manual',
+        direct_add: isGroupUsableStatus(g.wa_status, g.invite_link) && addsPerDay > 0,
+      })),
+    };
+  };
+
+  return passedGroupsResponseSchema.parse({
+    male: choiceFor('male'),
+    female: choiceFor('female'),
+  });
+}
+
+// EP-STU-07: POST /api/students/learners-passed (Idem)
+export async function markBranchLearnersPassed(
+  db: BranchDb,
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  req: LearnersPassedRequest,
+) {
+  const today = todayBusinessDate();
+  validateCalendarDate(req.passed_on, 'passed_on', {
+    maxToday: today,
+    label: "Learner's pass date",
+  });
+
+  const [allGroupsRows, settings, senderCtx, groupInviteTpl] = await Promise.all([
+    d1.prepare('SELECT * FROM groups ORDER BY start_date DESC, id ASC').all<GroupRawRow>(),
+    getBranchSettings(db),
+    loadSenderDirectAddContext(centralD1, branch.wa_sender_id),
+    d1
+      .prepare("SELECT body, enabled FROM wa_templates WHERE kind = 'group_invite' LIMIT 1")
+      .first<{ body: string; enabled: number }>(),
+  ]);
+
+  const groupById = new Map(allGroupsRows.results.map((g) => [g.id, g]));
+  let chosenMale: GroupRawRow | undefined;
+  let chosenFemale: GroupRawRow | undefined;
+
+  if (req.male_group_id !== undefined) {
+    chosenMale = groupById.get(req.male_group_id);
+    if (!chosenMale || chosenMale.archived === 1 || chosenMale.gender !== 'male') {
+      throw new AppError('VALIDATION', {
+        fields: { male_group_id: 'Choose an active male group.' },
+      });
+    }
+  }
+  if (req.female_group_id !== undefined) {
+    chosenFemale = groupById.get(req.female_group_id);
+    if (!chosenFemale || chosenFemale.archived === 1 || chosenFemale.gender !== 'female') {
+      throw new AppError('VALIDATION', {
+        fields: { female_group_id: 'Choose an active female group.' },
+      });
+    }
+  }
+
+  const uniqueIds = Array.from(new Set(req.student_ids));
+  const [studentRows, existingMembersRows] = await Promise.all([
+    findStudentsRawByIds(db, uniqueIds),
+    d1
+      .prepare(
+        `SELECT student_id, group_id, wa_added_at, add_queued_at, invite_sent_at
+         FROM group_members
+         WHERE student_id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(JSON.stringify(uniqueIds))
+      .all<ExistingGroupMemberRow & { student_id: number }>(),
+  ]);
+
+  const byId = new Map(studentRows.map((r) => [r.id, r]));
+  const existingMemberByStudent = new Map(
+    existingMembersRows.results.map((m) => [m.student_id, m]),
+  );
+
+  const skipped: Array<{
+    student: { id: number; code: string; name: string; whatsapp: string };
+    reason: 'already_passed' | 'archived' | 'no_licence' | 'no_app_no';
+  }> = [];
+  const eligible: typeof studentRows = [];
+
+  for (const sid of uniqueIds) {
+    const s = byId.get(sid);
+    if (!s) continue;
+    const ref = toStudentRef(s);
+    if (s.status === 'archived') {
+      skipped.push({ student: ref, reason: 'archived' });
+      continue;
+    }
+    const category = s.category as StudentCategory;
+    if (!categoryHasLicence(category)) {
+      skipped.push({ student: ref, reason: 'no_licence' });
+      continue;
+    }
+    if (s.learners_passed_on !== null) {
+      skipped.push({ student: ref, reason: 'already_passed' });
+      continue;
+    }
+    if (!s.licence_app_no || !s.licence_app_no.trim()) {
+      skipped.push({ student: ref, reason: 'no_app_no' });
+      continue;
+    }
+    if (req.passed_on < s.enrol_date) {
+      throw new AppError('VALIDATION', {
+        fields: {
+          passed_on: `Learner's pass date cannot be before enrolment date (${s.enrol_date}).`,
+        },
+      });
+    }
+    eligible.push(s);
+  }
+
+  const at = nowISO();
+  const activeGroups = allGroupsRows.results.filter((g) => g.archived === 0);
+  const placed: Array<{
+    student: { id: number; code: string; name: string; whatsapp: string };
+    group: { id: number; name: string };
+    step: GroupStep;
+  }> = [];
+  const unplaced: Array<{
+    student: { id: number; code: string; name: string; whatsapp: string };
+    reason: 'no_group' | 'no_gender';
+  }> = [];
+
+  const updateStmts: D1PreparedStatement[] = [];
+  const placementPlan: Array<{
+    student: (typeof eligible)[number];
+    group: GroupRawRow;
+    member: ExistingGroupMemberRow;
+    isNewMember: boolean;
+  }> = [];
+
+  for (const s of eligible) {
+    const nextStage =
+      s.stage === 'enrolled' || s.stage === 'learners_applied' ? 'learners_passed' : s.stage;
+    updateStmts.push(
+      d1
+        .prepare(
+          `UPDATE students
+              SET learners_passed_on = ?1,
+                  stage = ?2,
+                  updated_at = ?3
+            WHERE id = ?4`,
+        )
+        .bind(req.passed_on, nextStage, at, s.id),
+      d1
+        .prepare(
+          `INSERT INTO audit_log (
+            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+            summary, before_json, after_json, client
+          ) VALUES (?1, ?2, ?3, ?4, 'student.learners_passed', 'students', ?5, ?5, ?6, ?7, ?8, ?9)`,
+        )
+        .bind(
+          at,
+          actor.id,
+          actor.name,
+          actor.role,
+          s.id,
+          `Marked learner's test passed (${req.passed_on}) for ${s.name}`,
+          JSON.stringify({ learners_passed_on: s.learners_passed_on, stage: s.stage }),
+          JSON.stringify({ learners_passed_on: req.passed_on, stage: nextStage }),
+          client,
+        ),
+    );
+
+    const existingMember = existingMemberByStudent.get(s.id);
+    if (existingMember) {
+      const existingGroup = groupById.get(existingMember.group_id);
+      if (existingGroup) {
+        placementPlan.push({
+          student: s,
+          group: existingGroup,
+          member: existingMember,
+          isNewMember: false,
+        });
+      }
+      continue;
+    }
+
+    const ref = toStudentRef(s);
+    if (s.gender !== 'male' && s.gender !== 'female') {
+      unplaced.push({ student: ref, reason: 'no_gender' });
+      continue;
+    }
+
+    const chosen = s.gender === 'male' ? chosenMale : chosenFemale;
+    const matched =
+      chosen ??
+      activeGroups.find(
+        (g) => g.gender === s.gender && g.start_date <= req.passed_on && req.passed_on <= g.end_date,
+      );
+
+    if (!matched) {
+      unplaced.push({ student: ref, reason: 'no_group' });
+      continue;
+    }
+
+    updateStmts.push(
+      d1
+        .prepare(
+          `INSERT OR IGNORE INTO group_members (
+            group_id, student_id, source, added_at, added_by, added_by_name
+          ) VALUES (?1, ?2, 'learners_passed', ?3, ?4, ?5)`,
+        )
+        .bind(matched.id, s.id, at, actor.id, actor.name),
+    );
+    placementPlan.push({
+      student: s,
+      group: matched,
+      member: {
+        group_id: matched.id,
+        wa_added_at: null,
+        add_queued_at: null,
+        invite_sent_at: null,
+      },
+      isNewMember: true,
+    });
+  }
+
+  if (idem) {
+    updateStmts.push(buildIdempotencyD1Insert(d1, idem, actor.id, null, at));
+  }
+  if (updateStmts.length > 0) {
+    await d1.batch(updateStmts);
+  }
+
+  const addsState = { addedToday: senderCtx.addedToday };
+  const bringStmts: D1PreparedStatement[] = [];
+  let totalAddIncrements = 0;
+
+  for (const item of placementPlan) {
+    const res = await prepareBringMemberIntoGroup({
+      d1,
+      group: item.group,
+      member: item.member,
+      student: {
+        id: item.student.id,
+        uid: item.student.uid,
+        code: item.student.code,
+        name: item.student.name,
+        whatsapp: item.student.whatsapp,
+        status: item.student.status,
+        wa_blocked: item.student.wa_blocked,
+        wa_invalid: item.student.wa_invalid,
+      },
+      sender: senderCtx.sender,
+      addsState,
+      branchName: settings.profile.name,
+      branchPhone: settings.profile.phone,
+      groupInviteTemplate: groupInviteTpl ?? null,
+      actor: { id: actor.id, name: actor.name },
+      today,
+      at,
+    });
+    bringStmts.push(...res.statements);
+    totalAddIncrements += res.addQueuedIncrement;
+    placed.push({
+      student: toStudentRef(item.student),
+      group: { id: item.group.id, name: item.group.name },
+      step: res.step,
+    });
+  }
+
+  if (bringStmts.length > 0) {
+    await d1.batch(bringStmts);
+  }
+  if (totalAddIncrements > 0 && branch.wa_sender_id !== null) {
+    await incrementSenderAddsToday(centralD1, branch.wa_sender_id, totalAddIncrements);
+  }
+
+  const responseBody = learnersPassedResponseSchema.parse({
+    updated: eligible.length,
+    placed,
+    unplaced,
+    skipped,
+  });
+
+  if (idem) {
+    await storeIdempotencySummary(d1, idem, responseBody, 200);
+  }
   return responseBody;
 }
