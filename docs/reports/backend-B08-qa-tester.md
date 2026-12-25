@@ -1,17 +1,19 @@
 # Stage B08 QA Test Report
 
 **Agent:** `qa-tester` (executed per `backend-prompt.md` §5 rule 2 after `docs/agents/qa-tester.md`)
-**Scope:** Stage B08 test suites (`P6-T15` and Phase 6 checks across `@pulikkal/api`, `@pulikkal/web`, and `e2e/real/phase-6.spec.ts`)
+**Scope:** Stage B08 test suites (`P6-T15` and Phase 6 checks across `@pulikkal/api`, `@pulikkal/web`, and `e2e/real/phase-6.spec.ts`), plus stabilisation of multi-width `e2e/real/phase-4.spec.ts` and `shell-and-login.test.tsx`
 
 ---
 
-## 1. Stage B08 Failures
-None (`0` failed in `@pulikkal/api`, `0` failed in `xlsx-export` / `ExportExcelButton`, `0` failed in `e2e/real/phase-6.spec.ts`, `0` failed in `e2e/real/responsive-phase-6.spec.ts`).
+## 1. Failures
+None (`0` failed across `@pulikkal/api`, full workspace `pnpm test -- --maxWorkers=1`, and full `pnpm e2e`).
 
 ---
 
 ## 2. Suite Counts (Latest Observed Runs)
 
+- **`pnpm test -- --maxWorkers=1` (full workspace):** `162 files passed (162), 959 tests passed (959), 0 failed`
+  - Includes `@pulikkal/api` (`23 files, 77 passed`), `xlsx-export` & `ExportExcelButton` (`2 files, 24 passed`), and stabilised `apps/web/src/components/shell/shell-and-login.test.tsx` (`21 passed`).
 - **`pnpm --filter @pulikkal/api test` (Workers pool + real D1 migrations/triggers):** `23 files passed (23), 77 tests passed (77), 0 failed`
   - `test/money/transactions.test.ts`: `2 passed` (`T-TXN-01..10`)
   - `test/money/salary.test.ts`: `1 passed` (`T-SAL-01..07`)
@@ -28,13 +30,11 @@ None (`0` failed in `@pulikkal/api`, `0` failed in `xlsx-export` / `ExportExcelB
 - **`pnpm --filter @pulikkal/web test src/lib/xlsx-export.test.ts src/components/export/ExportExcelButton.test.tsx`:** `2 files passed (2), 24 tests passed (24), 0 failed`
   - `src/lib/xlsx-export.test.ts`: `9 passed` (`T-XLS-01..07`)
   - `src/components/export/ExportExcelButton.test.tsx`: `15 passed` (`T-XLS-08`, `T-XLS-09`)
-- **`pnpm test -- --maxWorkers=1` (full workspace):** `161 files passed, 1 failed (162 total); 958 tests passed, 1 failed (959 total)`
-  - The single failure was pre-existing `apps/web/src/components/shell/shell-and-login.test.tsx:255` (`waitFor` 1000ms timeout while lazy-loading `LoginPage` during full 162-file run); standalone `pnpm --filter @pulikkal/web test src/components/shell/shell-and-login.test.tsx` passed `21/21` in `4255 ms`.
-- **`npx playwright test -c e2e/playwright.config.ts e2e/real/phase-6.spec.ts`:** `15 passed (15), 0 failed` across `360`, `768`, and `1280` px (`T-E2E-09`, `T-FILE-03`, `T-E2E-10`, `T-E2E-13`, `T-E2E-22..25`).
-- **`npx playwright test -c e2e/playwright.config.ts e2e/real/responsive-phase-6.spec.ts`:** `3 passed (3), 0 failed` across `360`, `768`, `1280`, and `1920` px.
-- **`pnpm e2e` (all real-API specs together):** `45 passed, 3 failed (48 total)`
-  - Stage B08 specs (`phase-6.spec.ts` 15/15 and `responsive-phase-6.spec.ts` 3/3) passed `18/18`.
-  - Pre-existing unrelated failures: `phase-4.spec.ts` at `[real-768]` and `[real-1280]` failed line 174 (gateway `sentMessages` check on later widths, leaving `Number of classes` un-restored before `[real-1280] phase-2.spec.ts:54` failed expecting `0 / 25`).
+- **`pnpm e2e` (`e2e/playwright.config.ts`, all real-API specs across `360`, `768`, `1280` px):** `48 passed (48), 0 failed`
+  - `e2e/real/phase-6.spec.ts`: `15 passed` (`T-E2E-09`, `T-FILE-03`, `T-E2E-10`, `T-E2E-13`, `T-E2E-22..25`)
+  - `e2e/real/responsive-phase-6.spec.ts`: `3 passed` (Stage B08 screens at `360`, `768`, `1280`, `1920` px)
+  - `e2e/real/phase-4.spec.ts`: `3 passed` (fixed multi-width `per_hour: 30` backlog cap exhaustion and `finally` restoration of `class_defaults.total_classes = 25` & `per_hour = 30`)
+  - `e2e/real/phase-1.spec.ts`, `phase-2.spec.ts`, `phase-3.spec.ts`, `responsive-phase-1..3.spec.ts`: `27 passed`
 - **`pnpm --filter @pulikkal/web build` (`T-OPS-10` bundle budget):** Initial `index-CHnbTtla.js` is `240.61 kB` gzipped (`<= 250 kB`), `login.page-CJdR6BRs.js` `4.20 kB`, and `write-excel-file` is lazy-loaded in separate `browser-*.js` chunks (`7.94 kB`–`16.72 kB` gzipped).
 
 ---

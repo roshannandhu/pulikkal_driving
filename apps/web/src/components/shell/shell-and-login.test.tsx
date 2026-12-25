@@ -245,25 +245,31 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
     // Invalid desktop params
     const badDesktop = renderAt('/desktop-login', null);
     expect(
-      await screen.findByText('This page must be opened from the desktop app.'),
+      await screen.findByText(
+        'This page must be opened from the desktop app.',
+        {},
+        { timeout: 10_000 },
+      ),
     ).toBeInTheDocument();
     badDesktop.unmount();
 
     // Valid desktop params + handoff panel
     const validState = 'a'.repeat(43);
     const goodDesktop = renderAt(`/desktop-login?port=12345&state=${validState}&slug=pulikkal`);
-    await waitFor(() => {
-      expect(screen.getByTestId('local-sign-in-panel')).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByTestId('local-sign-in-panel', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByTestId('desktop-handoff-panel')).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('desktop-handoff-panel', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Returning to the desktop app…')).toBeInTheDocument();
     expect(screen.getByText(/Expires in \d+ s/)).toBeInTheDocument();
     goodDesktop.unmount();
 
     // Unknown branch slug on login shows SCR-NOT-FOUND
     const unknownBranch = renderAt('/b/does-not-exist/login', null);
-    expect(await screen.findByText(/Page not found/)).toBeInTheDocument();
+    expect(await screen.findByText(/Page not found/, {}, { timeout: 10_000 })).toBeInTheDocument();
     unknownBranch.unmount();
 
     // Error table contains all 7 coded login messages
@@ -278,7 +284,7 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
         'HANDOFF_INVALID',
       ]),
     );
-  });
+  }, 30_000);
 
   it('shows OfflineBanner when offline and recovers cleanly', async () => {
     render(
@@ -304,9 +310,12 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
 
   it('swaps the whole app to the daily limit screen on SERVICE_LIMIT', async () => {
     renderAt('/admin/login', null);
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+      },
+      { timeout: 10_000 },
+    );
 
     act(() => {
       appStatus.markServiceLimit();

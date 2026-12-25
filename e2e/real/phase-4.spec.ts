@@ -93,17 +93,19 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
       expect(linked).toBe(true);
       await expect(linkDialog).toBeHidden({ timeout: 5_000 });
 
-      // Ensure sending window covers current wall-clock hour so gateway pulls jobs live during E2E at any time of day.
-      await page.evaluate(async () => {
-        await fetch('/api/admin/wa/senders/1', {
+      // Ensure sending window covers current wall-clock hour and hourly cap accommodates backlog from earlier E2E specs.
+      const senderSetupStatus = await page.evaluate(async () => {
+        const res = await fetch('/api/admin/wa/senders/1', {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'pulikkal',
           },
-          body: JSON.stringify({ send_from_min: 0, send_to_min: 1440 }),
+          body: JSON.stringify({ send_from_min: 0, send_to_min: 1440, per_hour: 200 }),
         });
+        return res.status;
       });
+      expect(senderSetupStatus).toBe(200);
 
       // 2. P4-T16 + T-E2E-14 in full: edit Welcome template -> preview updates -> save -> settings class count -> student keeps defaults.
       await goInApp(page, '/b/pulikkal/whatsapp/templates');
@@ -166,8 +168,8 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
       );
       expect(openedUrls[0]).toMatch(/^https:\/\/wa\.me\/91/);
 
-      // Drain queued jobs cleanly through real gateway pull + FakeWaProvider + ack.
-      for (let i = 0; i < 4; i += 1) {
+      // Drain queued jobs cleanly through real gateway pull + FakeWaProvider + ack (includes backlog from earlier specs).
+      for (let i = 0; i < 20; i += 1) {
         const t = await puller.tick();
         if (t.pulledJobs === 0) break;
       }
@@ -220,6 +222,44 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
       );
       expect(unexpectedErrors).toEqual([]);
     } finally {
+      // Restore default Number of classes (25) and Sender 1 per_hour (30) even on failure so subsequent projects stay isolated.
+      await page
+        .evaluate(async () => {
+          const signIn = async (email: string) =>
+            fetch('/api/test/session', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pulikkal' },
+              body: JSON.stringify({ email, client: 'web' }),
+            });
+          await signIn('staff.a@test');
+          const curRes = await fetch('/api/settings', {
+            headers: { 'X-Requested-With': 'pulikkal', 'X-Branch': 'pulikkal' },
+          });
+          if (curRes.ok) {
+            const cur = (await curRes.json()) as {
+              class_defaults?: { total_classes?: number; hours_per_class?: number };
+            };
+            await fetch('/api/settings/class_defaults', {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'pulikkal',
+                'X-Branch': 'pulikkal',
+              },
+              body: JSON.stringify({
+                total_classes: 25,
+                hours_per_class: cur.class_defaults?.hours_per_class ?? 4,
+              }),
+            }).catch(() => undefined);
+          }
+          await signIn('owner@test');
+          await fetch('/api/admin/wa/senders/1', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pulikkal' },
+            body: JSON.stringify({ per_hour: 30 }),
+          }).catch(() => undefined);
+        })
+        .catch(() => undefined);
       journal.close();
     }
   });
