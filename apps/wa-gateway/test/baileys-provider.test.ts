@@ -1,0 +1,279 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { ConnectionState, GroupMetadata } from 'baileys';
+import { describe, expect, it, vi } from 'vitest';
+import { BaileysWaProvider, type BaileysSocketLike } from '../src/baileys-provider';
+import { createLogger } from '../src/logger';
+
+type EventMap = {
+  'creds.update': () => Promise<void> | void;
+  'connection.update': (update: Partial<ConnectionState>) => void;
+  'groups.upsert': (groups: GroupMetadata[]) => void;
+  'groups.update': (groups: Partial<GroupMetadata>[]) => void;
+  'group-participants.update': (update: {
+    id: string;
+    participants: Array<{ id?: string } | string>;
+    action: string;
+  }) => void;
+};
+
+class MockBaileysSocket implements BaileysSocketLike {
+  user: { id: string } | undefined = { id: '919847000000:1@s.whatsapp.net' };
+  private readonly handlers = new Map<keyof EventMap, Array<(...args: unknown[]) => unknown>>();
+
+  onWhatsAppResults = new Map<string, boolean>();
+  pairingCodeValue = 'ABCD-EFGH';
+  groupMetadataCalls = 0;
+  groupStore = new Map<string, GroupMetadata>();
+  participantUpdateStatus = '200';
+  sendCalls: Array<{ jid: string; body: string }> = [];
+  logoutCalls = 0;
+  endCalls = 0;
+
+  ev = {
+    on: <K extends keyof EventMap>(event: K, listener: EventMap[K]) => {
+      const list = this.handlers.get(event) ?? [];
+      list.push(listener as (...args: unknown[]) => unknown);
+      this.handlers.set(event, list);
+    },
+  };
+
+  emit<K extends keyof EventMap>(event: K, ...args: Parameters<EventMap[K]>): void {
+    for (const fn of this.handlers.get(event) ?? []) {
+      void fn(...args);
+    }
+  }
+
+  async requestPairingCode(_phoneNumber: string): Promise<string> {
+    return this.pairingCodeValue;
+  }
+
+  async onWhatsApp(...jids: string[]) {
+    return jids.map((jid) => ({
+      exists: this.onWhatsAppResults.get(jid) ?? true,
+      jid,
+    }));
+  }
+
+  async sendMessage(jid: string, content: { text: string }) {
+    this.sendCalls.push({ jid, body: content.text });
+    return { key: { id: `baileys-msg-${this.sendCalls.length}` } };
+  }
+
+  async groupCreate(subject: string, participants: string[]): Promise<GroupMetadata> {
+    const meta = {
+      id: '120363000000000001@g.us',
+      subject,
+      owner: this.user?.id,
+      participants: [
+        { id: '919847000000@s.whatsapp.net', admin: 'superadmin' },
+        ...participants.map((p) => ({ id: p, admin: null })),
+      ],
+    } as unknown as GroupMetadata;
+    this.groupStore.set(meta.id, meta);
+    return meta;
+  }
+
+  async groupInviteCode(_jid: string): Promise<string> {
+    return 'INVITE12345';
+  }
+
+  async groupGetInviteInfo(code: string): Promise<GroupMetadata> {
+    const first = Array.from(this.groupStore.values())[0];
+    if (!first) throw new Error(`Unknown invite ${code}`);
+    return first;
+  }
+
+  async groupMetadata(jid: string): Promise<GroupMetadata> {
+    this.groupMetadataCalls += 1;
+    const found = this.groupStore.get(jid);
+    if (!found) throw new Error(`Missing group ${jid}`);
+    return found;
+  }
+
+  async groupParticipantsUpdate(_jid: string, participants: string[], _action: 'add') {
+    return participants.map((jid) => ({
+      status: this.participantUpdateStatus,
+      jid,
+    }));
+  }
+
+  async logout(): Promise<void> {
+    this.logoutCalls += 1;
+  }
+
+  end(): void {
+    this.endCalls += 1;
+  }
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe('BaileysWaProvider (T-GW-06)', () => {
+  it('connects via QR and SQLite auth state, caches group metadata, sends text, and handles group adds', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-baileys-1-'));
+    const sockets: MockBaileysSocket[] = [];
+
+    const provider = new BaileysWaProvider({
+      dataDir: tmpDir,
+      logger: createLogger('silent'),
+      fetchVersion: async () => ({ version: [2, 3000, 1] }),
+      createSocket: () => {
+        const sock = new MockBaileysSocket();
+        sockets.push(sock);
+        return sock;
+      },
+    });
+
+    provider.link(1, { method: 'qr' });
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+
+    const dbFile = path.join(tmpDir, 'sender-1.sqlite');
+    expect(fs.existsSync(dbFile)).toBe(true);
+
+    const sock = sockets[0]!;
+    sock.emit('connection.update', { qr: 'qr-data-1' });
+    await flushMicrotasks();
+    expect(provider.state(1)).toEqual({ state: 'pairing', qr: 'qr-data-1' });
+
+    sock.emit('connection.update', { connection: 'open' });
+    await flushMicrotasks();
+    expect(provider.state(1)).toEqual({ state: 'connected', phone: '919847000000' });
+
+    const created = await provider.createGroup(1, '2026-12 Male Batch', '919847000009');
+    expect(created).toEqual({
+      jid: '120363000000000001@g.us',
+      inviteLink: 'https://chat.whatsapp.com/INVITE12345',
+    });
+
+    const sent = await provider.sendText(1, { type: 'phone', value: '9847000001' }, 'Hello');
+    expect(sent.messageId).toBe('baileys-msg-1');
+    expect(sock.sendCalls[0]?.jid).toBe('919847000001@s.whatsapp.net');
+
+    // Cache hit -> groupMetadata() is not called for cached created group.
+    expect(await provider.addToGroup(1, { jid: created.jid }, '9847000002')).toBe('added');
+    expect(sock.groupMetadataCalls).toBe(0);
+
+    sock.participantUpdateStatus = '409';
+    expect(await provider.addToGroup(1, { jid: created.jid }, '9847000002')).toBe('already_member');
+
+    sock.participantUpdateStatus = '403';
+    await expect(
+      provider.addToGroup(1, { jid: created.jid }, '9847000003'),
+    ).rejects.toMatchObject({ code: 'ADD_REFUSED' });
+
+    sock.onWhatsAppResults.set('919847000099@s.whatsapp.net', false);
+    await expect(
+      provider.addToGroup(1, { jid: created.jid }, '9847000099'),
+    ).rejects.toMatchObject({ code: 'NOT_ON_WHATSAPP' });
+
+    provider.close();
+  });
+
+  it('T-GW-06: applies disconnect rules (401 deletes SQLite store, 440/403/411 halt, 408/503 backoff, 515 immediate)', async () => {
+    vi.useFakeTimers();
+    try {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-baileys-disc-'));
+      const sockets: MockBaileysSocket[] = [];
+
+      const provider = new BaileysWaProvider({
+        dataDir: tmpDir,
+        logger: createLogger('silent'),
+        fetchVersion: async () => ({ version: [2, 3000, 1] }),
+        createSocket: () => {
+          const sock = new MockBaileysSocket();
+          sockets.push(sock);
+          return sock;
+        },
+      });
+
+      provider.link(1, { method: 'code', phone: '9847000000' });
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+
+      sockets[0]!.emit('connection.update', { connection: 'connecting' });
+      await flushMicrotasks();
+      expect(provider.state(1)).toEqual({ state: 'pairing', pairing_code: 'ABCD-EFGH' });
+
+      // 515 -> immediate reconnect (0 ms).
+      sockets[0]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: Object.assign(new Error('restart'), { output: { statusCode: 515 } }), date: new Date() },
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+
+      // 408 -> reconnect backoff: 5s -> 15s -> 45s -> 120s.
+      const boom = (code: number) =>
+        Object.assign(new Error(`err ${code}`), { output: { statusCode: code } });
+
+      sockets[1]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: boom(408), date: new Date() },
+      });
+      expect(provider.state(1)).toEqual({ state: 'disconnected', error: 'Disconnected (408)' });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(sockets).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(2);
+      await vi.waitFor(() => expect(sockets).toHaveLength(3));
+
+      sockets[2]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: boom(503), date: new Date() },
+      });
+      await vi.advanceTimersByTimeAsync(14999);
+      expect(sockets).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(2);
+      await vi.waitFor(() => expect(sockets).toHaveLength(4));
+
+      // Connected resets backoff counter.
+      sockets[3]!.emit('connection.update', { connection: 'open' });
+      await flushMicrotasks();
+      expect(provider.state(1)).toEqual({ state: 'connected', phone: '919847000000' });
+
+      // 440 -> replaced, stop and do NOT reconnect.
+      sockets[3]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: boom(440), date: new Date() },
+      });
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(sockets).toHaveLength(4);
+      expect(provider.state(1)).toEqual({
+        state: 'disconnected',
+        error: 'Connection replaced (440)',
+      });
+
+      // 403 / 411 -> stop, do not reconnect.
+      provider.link(2, { method: 'qr' });
+      await vi.waitFor(() => expect(sockets).toHaveLength(5));
+      sockets[4]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: boom(403), date: new Date() },
+      });
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(sockets).toHaveLength(5);
+      expect(provider.state(2)).toEqual({ state: 'disconnected', error: 'Disconnected (403)' });
+
+      // 401 -> logged_out AND deletes SQLite auth DB!
+      const dbPath1 = path.join(tmpDir, 'sender-1.sqlite');
+      expect(fs.existsSync(dbPath1)).toBe(true);
+      provider.link(1, { method: 'qr' });
+      await vi.waitFor(() => expect(sockets).toHaveLength(6));
+      sockets[5]!.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: { error: boom(401), date: new Date() },
+      });
+      await flushMicrotasks();
+      expect(provider.state(1)).toEqual({ state: 'logged_out' });
+      expect(fs.existsSync(dbPath1)).toBe(false);
+
+      provider.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

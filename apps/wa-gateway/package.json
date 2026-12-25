@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node scripts/build.mjs",
     "dev": "node --experimental-strip-types src/index.ts",
-    "start": "node --experimental-strip-types src/index.ts",
+    "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@pulikkal/shared": "workspace:*"
+    "@pulikkal/shared": "workspace:*",
+    "baileys": "7.3.0"
   }
 }

@@ -1,15 +1,18 @@
 import path from 'node:path';
+import { BaileysWaProvider } from './baileys-provider';
 import { FakeWaProvider } from './fake-provider';
 import { GatewayJournal } from './journal';
 import { createLogger, type LogLevel } from './logger';
+import type { WaProvider } from './provider';
 import { GatewayPuller } from './puller';
 import { SessionManager } from './sessions';
 
 export function startGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): {
   puller: GatewayPuller;
   journal: GatewayJournal;
-  provider: FakeWaProvider;
+  provider: WaProvider;
   sessions: SessionManager;
+  stop: () => void;
 } {
   const apiBaseUrl = env.API_BASE_URL ?? 'http://127.0.0.1:8787/api';
   const gatewaySecret = env.GATEWAY_SECRET ?? '';
@@ -17,10 +20,10 @@ export function startGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): {
     throw new Error('GATEWAY_SECRET is required to start @pulikkal/wa-gateway');
   }
 
-  const providerKind = env.WA_PROVIDER ?? 'fake';
-  if (providerKind !== 'fake') {
+  const providerKind = env.WA_PROVIDER ?? 'baileys';
+  if (providerKind !== 'fake' && providerKind !== 'baileys') {
     throw new Error(
-      `WA_PROVIDER="${providerKind}" is not enabled yet in Stage B05; Baileys provider arrives in Stage B06 (P4-T11). Set WA_PROVIDER=fake.`,
+      `Unsupported WA_PROVIDER="${providerKind}". Expected "baileys" or "fake".`,
     );
   }
 
@@ -31,22 +34,30 @@ export function startGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): {
     .split(',')
     .map((x) => Number(x.trim()))
     .filter((n) => Number.isInteger(n) && n > 0);
+  const trackedIds = senderIds.length > 0 ? senderIds : [1];
   const crashAfterSend = env.CRASH_AFTER_SEND === '1';
 
   const logger = createLogger(logLevel);
   const journal = new GatewayJournal(path.join(dataDir, 'journal.sqlite'));
-  const provider = new FakeWaProvider({
-    autoConnectDelayMs: env.FAKE_AUTO_CONNECT_MS ? Number(env.FAKE_AUTO_CONNECT_MS) : 1200,
-    initialConnectedSenders:
-      env.FAKE_INITIAL_CONNECTED === '0'
-        ? []
-        : senderIds.map((id) => ({ senderId: id, phone: '919847000000' })),
-  });
-  const sessions = new SessionManager(
-    provider,
-    logger,
-    senderIds.length > 0 ? senderIds : [1],
-  );
+
+  let provider: WaProvider;
+  let closeProvider: () => void = () => {};
+  if (providerKind === 'fake') {
+    provider = new FakeWaProvider({
+      autoConnectDelayMs: env.FAKE_AUTO_CONNECT_MS ? Number(env.FAKE_AUTO_CONNECT_MS) : 1200,
+      initialConnectedSenders:
+        env.FAKE_INITIAL_CONNECTED === '0'
+          ? []
+          : trackedIds.map((id) => ({ senderId: id, phone: '919847000000' })),
+    });
+  } else {
+    const baileysProvider = new BaileysWaProvider({ dataDir, logger });
+    baileysProvider.restoreSavedSessions(trackedIds);
+    provider = baileysProvider;
+    closeProvider = () => baileysProvider.close();
+  }
+
+  const sessions = new SessionManager(provider, logger, trackedIds);
   const puller = new GatewayPuller(
     {
       apiBaseUrl,
@@ -63,20 +74,22 @@ export function startGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): {
     senders: sessions.listTrackedIds(),
   });
 
-  return { puller, journal, provider, sessions };
+  const stop = () => {
+    puller.stop();
+    closeProvider();
+    journal.close();
+  };
+
+  return { puller, journal, provider, sessions, stop };
 }
 
 const isEntrypoint =
   typeof process !== 'undefined' &&
   Array.isArray(process.argv) &&
-  process.argv[1]?.endsWith('index.ts');
+  (process.argv[1]?.endsWith('index.ts') || process.argv[1]?.endsWith('index.js'));
 
 if (isEntrypoint) {
-  const { puller, journal } = startGatewayFromEnv();
-  const stop = () => {
-    puller.stop();
-    journal.close();
-  };
+  const { puller, stop } = startGatewayFromEnv();
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   void puller.startLoop();

@@ -8,6 +8,8 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
+  baileys: false
+  protobufjs: false
 
 overrides:
   react: 19.3.0

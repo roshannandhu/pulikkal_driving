@@ -1,0 +1,22 @@
+[Unit]
+Description=Pulikkal Motor WhatsApp gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wagw
+Group=wagw
+WorkingDirectory=/opt/pulikkal/apps/wa-gateway
+EnvironmentFile=/etc/wa-gateway.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=5
+StateDirectory=wa-gateway
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
