@@ -6,30 +6,15 @@ Work through the sections below in order. Nothing here should be skipped before 
 
 ---
 
-## 1. Enable Cloudflare R2 & Finish Staging Deploy (unlocks B02/B08 Staging & B09/B10)
+## 1. Finish Staging Smoke Test & R2 Lifecycle Rule (B02/B08 Staging)
 
-1. Open the **Cloudflare Dashboard** for account `458542126119633149caeb517bcf3f71` (`pulikkalmotors@gmail.com`) -> **R2 Object Storage** -> enable R2 (free tier).
-2. Create the 5 required R2 buckets (`docs/15 §4.2`) from `apps/api`:
-   ```powershell
-   npx wrangler r2 bucket create pulikkal-files-pulikkal
-   npx wrangler r2 bucket create pulikkal-files-branch2
-   npx wrangler r2 bucket create pulikkal-backups
-   npx wrangler r2 bucket create pulikkal-files-pulikkal-staging
-   npx wrangler r2 bucket create pulikkal-files-branch2-staging
-   ```
-3. Confirm all 5 buckets appear:
-   ```powershell
-   npx wrangler r2 bucket list
-   ```
-4. Configure R2 lifecycle retention (`12 weeks` = `84 days`) on **`pulikkal-backups`** in Cloudflare Dashboard -> **R2 -> `pulikkal-backups` -> Settings -> Object lifecycle rules**.
-5. Deploy staging (from repo root):
-   ```powershell
-   node ops/deploy.mjs --env staging --skip-tests
-   ```
-6. Open `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/admin/login`, sign in with **`pulikkalmotors@gmail.com`**, verify:
-   - `GET /api/health` returns `{ ok: true, time }`
+- **Done (2026-12-27):** R2 enabled on Cloudflare account `458542126119633149caeb517bcf3f71`, all 5 R2 buckets created (`pulikkal-files-pulikkal`, `pulikkal-files-branch2`, `pulikkal-backups`, `pulikkal-files-pulikkal-staging`, `pulikkal-files-branch2-staging`), and staging deployed to `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev` (Version `eaf6d2fd-1985-4335-b043-1b53c6093973`; `/api/health` and `/admin/login` verified `200`, `pulikkalmotors@gmail.com` confirmed `super_admin` in `pulikkal-central-staging`).
+
+Remaining items in this section:
+1. Configure R2 lifecycle retention (`12 weeks` = `84 days`) on **`pulikkal-backups`** in Cloudflare Dashboard -> **R2 -> `pulikkal-backups` -> Settings -> Object lifecycle rules**.
+2. Open `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/admin/login`, sign in with **`pulikkalmotors@gmail.com`**, and verify:
    - Create a test student, record a payment, and upload a bill photo in Money (`EP-FILE-01` -> live R2 bucket).
-7. Replace placeholder sample fees, branch addresses/phones, staff salaries, expense categories, vehicle numbers, and paperwork kinds in **Settings** (`SCR-SETTINGS`).
+3. Replace placeholder sample fees, branch addresses/phones, staff salaries, expense categories, vehicle numbers, and paperwork kinds in **Settings** (`SCR-SETTINGS`).
 
 ---
 
