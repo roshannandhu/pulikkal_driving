@@ -1,6 +1,4 @@
 import {
-  cleanIndianPhone,
-  isValidIndianPhone,
   type FeeReminderSetting,
   type GroupsSetting,
   type Reminder,
@@ -19,7 +17,6 @@ import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { IconButton } from '../../../components/ui/IconButton';
 import { Input } from '../../../components/ui/Input';
-import { PhoneField } from '../../../components/ui/PhoneField';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
@@ -73,7 +70,6 @@ export function WaSettingsPage() {
 
   const [groups, setGroups] = useState<GroupsSetting>({
     name_pattern: '{branch} {gender} {month} {year}',
-    first_member_phone: '',
   });
   const [groupsDirty, setGroupsDirty] = useState(false);
   const [groupsError, setGroupsError] = useState<string | null>(null);
@@ -224,18 +220,11 @@ export function WaSettingsPage() {
       );
       return;
     }
-    const rawPhone = groups.first_member_phone.trim();
-    const cleaned = rawPhone ? cleanIndianPhone(rawPhone) : '';
-    if (rawPhone && !isValidIndianPhone(cleaned)) {
-      setGroupsError('Enter a 10-digit mobile number starting with 6, 7, 8 or 9, or leave it empty.');
-      return;
-    }
     try {
       await saveMutation.mutateAsync({
         key: 'groups',
-        value: { name_pattern: pattern, first_member_phone: cleaned },
+        value: { name_pattern: pattern },
       });
-      setGroups((prev) => ({ ...prev, first_member_phone: cleaned }));
       setGroupsDirty(false);
       toast.success('Saved.');
     } catch {
@@ -604,15 +593,6 @@ export function WaSettingsPage() {
                   Example: <span className="font-semibold text-text">{patternExample}</span>
                 </p>
               </div>
-              <PhoneField
-                label="First member's number"
-                value={groups.first_member_phone}
-                help="A staff number that the software adds as the first member when it creates a group. Leave empty to create groups with no other member."
-                onChange={(v) => {
-                  setGroups((p) => ({ ...p, first_member_phone: v }));
-                  setGroupsDirty(true);
-                }}
-              />
               <div className="flex justify-end border-t border-border pt-3">
                 <Button
                   variant="primary"

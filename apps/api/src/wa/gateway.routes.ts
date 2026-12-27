@@ -22,7 +22,6 @@ import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
 import { gatewayAuthMiddleware } from '../middleware/gateway-auth';
 import { registerRouteMetadata } from '../middleware/role';
-import { bringWaitingMembersIntoGroup } from '../modules/groups/service';
 import { getBranchSettings } from '../modules/settings/service';
 import { prepareEnqueue } from './enqueue';
 import { canSendNow, getAllSenderCounts, istDayHourMin } from './limits';
@@ -255,15 +254,32 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
         }> = [];
 
         for (const conn of branchConnections) {
-          // Expire any stale pending rows before pulling.
-          await conn.d1
-            .prepare(
-              `UPDATE wa_outbox
-                  SET status = 'expired'
-                WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1`,
-            )
-            .bind(at)
-            .run();
+          // Expire any stale pending rows before pulling (and clear add_queued_at on expired add_member rows, BR-WA-54).
+          await conn.d1.batch([
+            conn.d1
+              .prepare(
+                `UPDATE group_members
+                    SET add_queued_at = NULL,
+                        add_error = 'failed'
+                  WHERE EXISTS (
+                    SELECT 1 FROM wa_outbox o
+                     WHERE o.job = 'add_member'
+                       AND o.status = 'pending'
+                       AND o.expires_at IS NOT NULL
+                       AND o.expires_at <= ?1
+                       AND o.related_id = group_members.group_id
+                       AND o.student_id = group_members.student_id
+                  )`,
+              )
+              .bind(at),
+            conn.d1
+              .prepare(
+                `UPDATE wa_outbox
+                    SET status = 'expired'
+                  WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1`,
+              )
+              .bind(at),
+          ]);
 
           const res = await conn.d1
             .prepare(
@@ -274,7 +290,7 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
                FROM wa_outbox o
                LEFT JOIN students s ON s.id = o.student_id
                WHERE o.status = 'pending'
-                 AND o.job IN ('message', 'create_group', 'add_member')
+                 AND o.job IN ('message', 'add_member', 'check_members')
                  AND o.send_after <= ?1
                ORDER BY o.priority ASC, o.send_after ASC, o.id ASC
                LIMIT 50`,
@@ -353,8 +369,8 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
               branch: cand.slug,
               lease_token: leaseToken,
               job:
-                cand.row.job === 'create_group'
-                  ? 'create_group'
+                cand.row.job === 'check_members'
+                  ? 'check_members'
                   : cand.row.job === 'add_member'
                     ? 'add_member'
                     : 'message',
@@ -489,18 +505,101 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
         .bind(at, req.wa_message_id ?? null, outboxRow.id, req.lease_token),
     ];
 
-    if (outboxRow.job === 'create_group' && outboxRow.related_id !== null && req.group) {
+    if (outboxRow.job === 'check_members' && outboxRow.related_id !== null) {
+      const toLast10 = (raw: string): string => {
+        const digits = raw.replace(/\D+/g, '');
+        return digits.length >= 10 ? digits.slice(-10) : digits;
+      };
+      const memberPhoneSet = new Set(
+        (req.members ?? []).map(toLast10).filter((d) => d.length > 0),
+      );
+      const [groupRow, memberRows] = await Promise.all([
+        branchD1
+          .prepare('SELECT id, name FROM groups WHERE id = ?1 LIMIT 1')
+          .bind(outboxRow.related_id)
+          .first<{ id: number; name: string }>(),
+        branchD1
+          .prepare(
+            `SELECT gm.student_id, gm.wa_added_at, s.whatsapp
+               FROM group_members gm
+               INNER JOIN students s ON s.id = gm.student_id
+              WHERE gm.group_id = ?1`,
+          )
+          .bind(outboxRow.related_id)
+          .all<{ student_id: number; wa_added_at: string | null; whatsapp: string }>(),
+      ]);
+
+      let found = 0;
+      let missing = 0;
+      for (const m of memberRows.results) {
+        const present = memberPhoneSet.has(toLast10(m.whatsapp));
+        if (present) {
+          if (m.wa_added_at === null) {
+            found += 1;
+            sentStmts.push(
+              branchD1
+                .prepare(
+                  `UPDATE group_members
+                      SET wa_added_at = ?1,
+                          add_queued_at = NULL,
+                          add_error = NULL
+                    WHERE group_id = ?2 AND student_id = ?3`,
+                )
+                .bind(at, outboxRow.related_id, m.student_id),
+              branchD1
+                .prepare(
+                  `UPDATE wa_outbox
+                      SET status = 'cancelled',
+                          last_error = 'Already joined WhatsApp group'
+                    WHERE job = 'add_member'
+                      AND related_id = ?1
+                      AND student_id = ?2
+                      AND status = 'pending'`,
+                )
+                .bind(outboxRow.related_id, m.student_id),
+            );
+          }
+        } else {
+          missing += 1;
+          if (m.wa_added_at !== null) {
+            sentStmts.push(
+              branchD1
+                .prepare(
+                  `UPDATE group_members
+                      SET wa_added_at = NULL
+                    WHERE group_id = ?1 AND student_id = ?2`,
+                )
+                .bind(outboxRow.related_id, m.student_id),
+            );
+          }
+        }
+      }
+
       sentStmts.push(
         branchD1
           .prepare(
             `UPDATE groups
-                SET wa_status = 'ready',
-                    wa_group_jid = ?1,
-                    invite_link = ?2,
+                SET members_checked_at = ?1,
                     wa_error = NULL
-              WHERE id = ?3`,
+              WHERE id = ?2`,
           )
-          .bind(req.group.jid, req.group.invite_link, outboxRow.related_id),
+          .bind(at, outboxRow.related_id),
+        branchD1
+          .prepare(
+            `INSERT INTO audit_log (
+              at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+              summary, before_json, after_json, client
+            ) VALUES (
+              ?1, NULL, 'WhatsApp Gateway', 'gateway', 'group.members_checked', 'groups',
+              ?2, NULL, ?3, NULL, ?4, NULL
+            )`,
+          )
+          .bind(
+            at,
+            outboxRow.related_id,
+            `Checked who joined ${groupRow?.name ?? `group #${outboxRow.related_id}`}: ${found} newly found, ${missing} still to add`,
+            JSON.stringify({ found, missing }),
+          ),
       );
     }
 
@@ -525,32 +624,30 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
     const batchResults = await branchD1.batch(sentStmts);
     const outboxChanges = batchResults[0]?.meta?.changes ?? 0;
 
-    if (outboxChanges === 1 && outboxRow.job === 'create_group' && outboxRow.related_id !== null && req.group) {
-      await bringWaitingMembersIntoGroup({
-        db: branchDb,
-        centralD1: env.DB_CENTRAL,
-        d1: branchD1,
-        branch: { wa_sender_id: branch.wa_sender_id },
-        groupId: outboxRow.related_id,
-        actor: { id: null, name: 'WhatsApp Gateway' },
-        at,
-      });
-    }
-
     if (outboxChanges === 1 && branch.wa_sender_id !== null) {
-      const { day, hour } = istDayHourMin(currentNow);
-      await env.DB_CENTRAL.batch([
-        env.DB_CENTRAL.prepare(
-          `INSERT INTO wa_send_counts (sender_id, day, hour, count, adds)
-           VALUES (?1, ?2, ?3, 1, 0)
-           ON CONFLICT(sender_id, day, hour) DO UPDATE SET count = wa_send_counts.count + 1`,
-        ).bind(branch.wa_sender_id, day, hour),
-        env.DB_CENTRAL.prepare(
+      if (outboxRow.job === 'check_members') {
+        await env.DB_CENTRAL.prepare(
           `UPDATE wa_senders
               SET consecutive_failures = 0
             WHERE id = ?1`,
-        ).bind(branch.wa_sender_id),
-      ]);
+        )
+          .bind(branch.wa_sender_id)
+          .run();
+      } else {
+        const { day, hour } = istDayHourMin(currentNow);
+        await env.DB_CENTRAL.batch([
+          env.DB_CENTRAL.prepare(
+            `INSERT INTO wa_send_counts (sender_id, day, hour, count, adds)
+             VALUES (?1, ?2, ?3, 1, 0)
+             ON CONFLICT(sender_id, day, hour) DO UPDATE SET count = wa_send_counts.count + 1`,
+          ).bind(branch.wa_sender_id, day, hour),
+          env.DB_CENTRAL.prepare(
+            `UPDATE wa_senders
+                SET consecutive_failures = 0
+              WHERE id = ?1`,
+          ).bind(branch.wa_sender_id),
+        ]);
+      }
     }
     return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
   }
@@ -559,6 +656,53 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
   const errCode = req.error_code ?? 'UNKNOWN';
   const errText = req.error?.trim() || errCode;
   const nextAttempts = outboxRow.attempts + 1;
+
+  if (
+    errCode === 'NOT_GROUP_ADMIN' &&
+    outboxRow.job === 'check_members' &&
+    outboxRow.related_id !== null
+  ) {
+    await branchD1.batch([
+      branchD1
+        .prepare(
+          `UPDATE wa_outbox
+              SET status = 'failed',
+                  attempts = ?1,
+                  last_error = ?2,
+                  lease_token = NULL,
+                  leased_at = NULL
+            WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+        )
+        .bind(nextAttempts, errText, outboxRow.id, req.lease_token),
+      branchD1
+        .prepare(
+          `UPDATE groups
+              SET wa_error = ?1
+            WHERE id = ?2`,
+        )
+        .bind(
+          "The school's number cannot read this group. Check the link and that the number is an admin.",
+          outboxRow.related_id,
+        ),
+    ]);
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
+
+  if (errCode === 'NOT_GROUP_ADMIN' && outboxRow.job === 'message') {
+    await branchD1
+      .prepare(
+        `UPDATE wa_outbox
+            SET status = 'failed',
+                attempts = ?1,
+                last_error = ?2,
+                lease_token = NULL,
+                leased_at = NULL
+          WHERE id = ?3 AND status = 'leased' AND lease_token = ?4`,
+      )
+      .bind(nextAttempts, errText, outboxRow.id, req.lease_token)
+      .run();
+    return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+  }
 
   if (
     (errCode === 'ADD_REFUSED' || errCode === 'NOT_GROUP_ADMIN') &&
@@ -730,13 +874,6 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
         )
         .bind(nextAttempts, errText, outboxRow.id, req.lease_token),
     ];
-    if (outboxRow.job === 'create_group' && outboxRow.related_id !== null) {
-      expStmts.push(
-        branchD1
-          .prepare(`UPDATE groups SET wa_status = 'failed', wa_error = ?1 WHERE id = ?2`)
-          .bind(errText, outboxRow.related_id),
-      );
-    }
     if (
       outboxRow.job === 'add_member' &&
       outboxRow.related_id !== null &&
@@ -758,10 +895,6 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
   }
 
   if (errCode === 'REJECTED') {
-    const groupErrText =
-      outboxRow.job === 'create_group' && (outboxRow.target === 'none' || outboxRow.target === '0')
-        ? 'Add a first member number in WhatsApp settings, or paste an invite link'
-        : errText;
     const rejStmts: D1PreparedStatement[] = [
       branchD1
         .prepare(
@@ -775,13 +908,6 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
         )
         .bind(nextAttempts, errText, outboxRow.id, req.lease_token),
     ];
-    if (outboxRow.job === 'create_group' && outboxRow.related_id !== null) {
-      rejStmts.push(
-        branchD1
-          .prepare(`UPDATE groups SET wa_status = 'failed', wa_error = ?1 WHERE id = ?2`)
-          .bind(groupErrText, outboxRow.related_id),
-      );
-    }
     if (
       outboxRow.job === 'add_member' &&
       outboxRow.related_id !== null &&
@@ -833,13 +959,6 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
         )
         .bind(nextAttempts, errText, outboxRow.id, req.lease_token),
     ];
-    if (outboxRow.job === 'create_group' && outboxRow.related_id !== null) {
-      finalFailStmts.push(
-        branchD1
-          .prepare(`UPDATE groups SET wa_status = 'failed', wa_error = ?1 WHERE id = ?2`)
-          .bind(errText, outboxRow.related_id),
-      );
-    }
     if (
       outboxRow.job === 'add_member' &&
       outboxRow.related_id !== null &&

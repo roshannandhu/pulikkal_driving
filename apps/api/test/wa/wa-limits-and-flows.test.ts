@@ -84,8 +84,11 @@ describe('Phase 4 WA Limits, Estimate, Automations & Concurrent Pulls (T-WA-04, 
         headers: authHeaders(staffA),
       })
     ).json()) as { items: Array<{ template_kind: string; body: string }> };
-    expect(msgsA.items.map((m) => m.template_kind)).toEqual(['welcome']);
-    expect(msgsA.items[0]!.body).toContain('₹3,000');
+    const nonGroupMsgsA = msgsA.items.filter(
+      (m) => m.template_kind !== 'add_member' && m.template_kind !== 'group_invite',
+    );
+    expect(nonGroupMsgsA.map((m) => m.template_kind)).toEqual(['welcome']);
+    expect(nonGroupMsgsA[0]!.body).toContain('₹3,000');
 
     // When welcome template is turned OFF, initial_payment falls back to queueing payment_received (BR-WA-40)!
     await SELF.fetch('http://example.com/api/wa/templates/welcome', {
@@ -118,7 +121,11 @@ describe('Phase 4 WA Limits, Estimate, Automations & Concurrent Pulls (T-WA-04, 
         headers: authHeaders(staffA),
       })
     ).json()) as { items: Array<{ template_kind: string }> };
-    expect(fbMsgs.items.map((m) => m.template_kind)).toEqual(['payment_received']);
+    expect(
+      fbMsgs.items
+        .filter((m) => m.template_kind !== 'add_member' && m.template_kind !== 'group_invite')
+        .map((m) => m.template_kind),
+    ).toEqual(['payment_received']);
 
     // Re-enable welcome template for import tests.
     await SELF.fetch('http://example.com/api/wa/templates/welcome', {

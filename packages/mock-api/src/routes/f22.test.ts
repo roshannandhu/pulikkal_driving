@@ -186,12 +186,10 @@ describe('application number before the tests (BR-STU-20, D-105)', () => {
       body: { student_ids: [1, 11], passed_on: '2026-12-15' },
     });
     expect(passed.status).toBe(200);
-    const passedBody = passed.body as { updated: number; placed: Skipped; unplaced: Skipped; skipped: Skipped };
+    const passedBody = passed.body as { updated: number; skipped: Skipped };
     expect(passedBody.updated).toBe(1);
     expect(passedBody.skipped).toEqual([expect.objectContaining({ reason: 'no_app_no' })]);
     expect(passedBody.skipped[0].student.id).toBe(11);
-    expect(passedBody.placed.map((p) => p.student.id)).toEqual([1]);
-    expect(passedBody.unplaced).toEqual([]);
     expect((await student(1)).stage).toBe('learners_passed');
     await untouched();
 
@@ -281,7 +279,8 @@ describe('application number before the tests (BR-STU-20, D-105)', () => {
       expect(code(refused)).toBe('APP_NO_REQUIRED');
     }
     expect(await student(id)).toEqual(before);
-    expect(before.group).toBeNull();
+    // D-113: the enrolment placed the student; the pass does not touch groups.
+    expect(before.group?.name).toContain('Boys');
     // The body has no field for the number: only the office adds it.
     expect((await stage({ stage: 'learners_passed', passed_on: '2026-12-20', licence_app_no: 'KL10' })).status).toBe(400);
 
@@ -293,10 +292,9 @@ describe('application number before the tests (BR-STU-20, D-105)', () => {
     ).toBe(200);
     const saved = await stage({ stage: 'learners_passed', passed_on: '2026-12-20' });
     expect(saved.status).toBe(200);
-    const answer = saved.body as { student: { stage: string }; placement: { group: { name: string } } | null };
+    const answer = saved.body as { student: { stage: string } };
     expect(answer.student.stage).toBe('learners_passed');
-    expect(answer.placement?.group.name).toContain('Boys');
-    expect((await student(id)).group).not.toBeNull();
+    expect((await student(id)).group).toEqual(before.group);
   });
 });
 

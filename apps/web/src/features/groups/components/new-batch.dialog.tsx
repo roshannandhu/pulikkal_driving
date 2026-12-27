@@ -9,7 +9,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { Button } from '../../../components/ui/Button';
-import { cn } from '../../../components/ui/cn';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
@@ -17,6 +16,7 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { useCreateBatchPeriod } from '../api';
 import { previewGroupName } from '../labels';
+import { SetupSteps } from './SetupSteps';
 
 export interface NewBatchDialogProps {
   slug: string;
@@ -27,65 +27,7 @@ export interface NewBatchDialogProps {
   onOpenGroup: (group: Group) => void;
 }
 
-type Source = 'create' | 'link';
 const LINK_TEXT = 'Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/';
-
-interface SourceChoiceProps {
-  title: string;
-  source: Source;
-  link: string;
-  error: string | undefined;
-  onSource: (next: Source) => void;
-  onLink: (next: string) => void;
-}
-
-/**
- * The source of one group (docs/09 SCR-GROUPS, D-100): the software creates it on WhatsApp, or staff
- * use an existing group and paste its invite link. Two native radio rows keep it readable at 360 px.
- */
-function SourceChoice({ title, source, link, error, onSource, onLink }: SourceChoiceProps) {
-  const name = `source-${title}`;
-  const options: { value: Source; label: string }[] = [
-    { value: 'create', label: 'Create on WhatsApp' },
-    { value: 'link', label: 'Use an existing group' },
-  ];
-  return (
-    <fieldset className="space-y-2">
-      <legend className="text-[13px] font-semibold text-text">{title}</legend>
-      <div className="grid grid-cols-1 gap-2">
-        {options.map((option) => (
-          <label
-            key={option.value}
-            className={cn(
-              'flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-sm border border-border bg-surface px-3 py-2 text-[14px] font-medium text-text transition-colors',
-              'has-[:checked]:border-black has-[:checked]:bg-subtle has-[:checked]:ring-2 has-[:checked]:ring-black',
-              'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black',
-            )}
-          >
-            <input
-              type="radio"
-              name={name}
-              className="h-4 w-4 shrink-0 accent-black"
-              aria-label={`${title}: ${option.label}`}
-              checked={source === option.value}
-              onChange={() => onSource(option.value)}
-            />
-            <span>{option.label}</span>
-          </label>
-        ))}
-      </div>
-      {source === 'link' && (
-        <Input
-          label="Invite link"
-          placeholder="https://chat.whatsapp.com/..."
-          value={link}
-          onChange={(e) => onLink(e.target.value)}
-          error={error}
-        />
-      )}
-    </fieldset>
-  );
-}
 
 export function NewBatchDialog({
   slug,
@@ -102,8 +44,6 @@ export function NewBatchDialog({
   const [startDate, setStartDate] = useState(() => todayIST());
   const [endDate, setEndDate] = useState(() => addDays(todayIST(), 29));
   const [error, setError] = useState<string | null>(null);
-  const [boysSource, setBoysSource] = useState<Source>('create');
-  const [girlsSource, setGirlsSource] = useState<Source>('create');
   const [boysLink, setBoysLink] = useState('');
   const [girlsLink, setGirlsLink] = useState('');
   const [boysLinkError, setBoysLinkError] = useState<string | undefined>(undefined);
@@ -118,8 +58,6 @@ export function NewBatchDialog({
       setStartDate(todayIST());
       setEndDate(addDays(todayIST(), 29));
       setError(null);
-      setBoysSource('create');
-      setGirlsSource('create');
       setBoysLink('');
       setGirlsLink('');
       setBoysLinkError(undefined);
@@ -138,9 +76,9 @@ export function NewBatchDialog({
       return;
     }
     // D-102: a batch period has no longest length.
-    // D-100: a group that uses an existing WhatsApp group needs its invite link.
-    const boysOk = boysSource === 'create' || inviteLinkSchema.safeParse(boysLink).success;
-    const girlsOk = girlsSource === 'create' || inviteLinkSchema.safeParse(girlsLink).success;
+    // D-113: both groups are made on the phone, so both invite links are required.
+    const boysOk = inviteLinkSchema.safeParse(boysLink).success;
+    const girlsOk = inviteLinkSchema.safeParse(girlsLink).success;
     setBoysLinkError(boysOk ? undefined : LINK_TEXT);
     setGirlsLinkError(girlsOk ? undefined : LINK_TEXT);
     if (!boysOk || !girlsOk) return;
@@ -148,8 +86,8 @@ export function NewBatchDialog({
       const body: EpGrp02Request = {
         start_date: startDate,
         end_date: endDate,
-        ...(boysSource === 'link' ? { male_invite_link: boysLink.trim() } : {}),
-        ...(girlsSource === 'link' ? { female_invite_link: girlsLink.trim() } : {}),
+        male_invite_link: boysLink.trim(),
+        female_invite_link: girlsLink.trim(),
       };
       const res = await sendWithKey(idemKeys.current, 'submit', body, (key) =>
         createMutation.mutateAsync({
@@ -157,7 +95,7 @@ export function NewBatchDialog({
           idempotencyKey: key,
         }),
       );
-      toast.success('Two groups created.');
+      toast.success('Two groups added.');
       if (res.placed > 0) {
         setCreatedResult({ groups: res.groups, placed: res.placed });
       } else {
@@ -206,7 +144,7 @@ export function NewBatchDialog({
         }
       >
         <p className="text-[14px] leading-[1.5] text-text-secondary">
-          {createdResult.placed} students who already passed were placed in these groups. The
+          {createdResult.placed} students were placed in these groups. The
           software brings each of them into the WhatsApp group: added, or sent the link.
         </p>
       </Dialog>
@@ -250,27 +188,26 @@ export function NewBatchDialog({
         )}
         <DateField label="Start date" required value={startDate} onChange={setStartDate} />
         <DateField label="End date" required value={endDate} onChange={setEndDate} />
-        <SourceChoice
-          title="Boys group"
-          source={boysSource}
-          link={boysLink}
-          error={boysLinkError}
-          onSource={setBoysSource}
-          onLink={(v) => {
-            setBoysLink(v);
+        <SetupSteps />
+        <Input
+          label="Boys group link"
+          placeholder="https://chat.whatsapp.com/..."
+          value={boysLink}
+          onChange={(e) => {
+            setBoysLink(e.target.value);
             if (boysLinkError) setBoysLinkError(undefined);
           }}
+          error={boysLinkError}
         />
-        <SourceChoice
-          title="Girls group"
-          source={girlsSource}
-          link={girlsLink}
-          error={girlsLinkError}
-          onSource={setGirlsSource}
-          onLink={(v) => {
-            setGirlsLink(v);
+        <Input
+          label="Girls group link"
+          placeholder="https://chat.whatsapp.com/..."
+          value={girlsLink}
+          onChange={(e) => {
+            setGirlsLink(e.target.value);
             if (girlsLinkError) setGirlsLinkError(undefined);
           }}
+          error={girlsLinkError}
         />
         <div className="space-y-1.5 rounded-md border border-border bg-subtle p-3">
           <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-muted">

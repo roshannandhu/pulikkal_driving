@@ -104,7 +104,7 @@ export class GatewayPuller {
     lease_token: string;
     result: 'sent' | 'failed';
     wa_message_id?: string;
-    group?: { jid: string; invite_link: string };
+    members?: string[];
     add?: 'added' | 'already_member';
     error_code?:
       | 'NOT_ON_WHATSAPP'
@@ -206,14 +206,22 @@ export class GatewayPuller {
     const existingSent = this.journal.getSent(job.uid);
     if (existingSent) {
       this.logger.info('job.journal_hit', { uid: job.uid, branch: job.branch });
-      if (job.job === 'create_group') {
-        const [jid, invite_link] = existingSent.wa_message_id.split('|');
+      if (job.job === 'check_members') {
+        let members: string[] = [];
+        try {
+          const parsed = JSON.parse(existingSent.wa_message_id);
+          if (Array.isArray(parsed)) {
+            members = parsed.filter((x): x is string => typeof x === 'string');
+          }
+        } catch {
+          members = [];
+        }
         await this.sendAck({
           uid: job.uid,
           branch: job.branch,
           lease_token: job.lease_token,
           result: 'sent',
-          ...(jid && invite_link ? { group: { jid, invite_link } } : {}),
+          members,
         });
       } else if (job.job === 'add_member') {
         const add = existingSent.wa_message_id === 'already_member' ? 'already_member' : 'added';
@@ -236,17 +244,23 @@ export class GatewayPuller {
       return;
     }
 
-    if (job.job === 'create_group') {
+    if (job.job === 'check_members') {
       try {
-        const firstPhone = job.target === 'none' || job.target === '0' ? null : job.target;
-        const created = await this.provider.createGroup(senderId, job.body, firstPhone);
+        const groupRef = job.body.startsWith('https://chat.whatsapp.com/')
+          ? { inviteLink: job.body }
+          : { jid: job.body };
+        const members = await this.provider.groupMembers(senderId, groupRef);
         this.journal.recordSent(
           job.uid,
           job.branch,
-          `${created.jid}|${created.inviteLink}`,
+          JSON.stringify(members),
           now.toISOString(),
         );
-        this.logger.info('job.group_created', { uid: job.uid, branch: job.branch });
+        this.logger.info('job.group_members_checked', {
+          uid: job.uid,
+          branch: job.branch,
+          count: members.length,
+        });
         if (this.crashAfterSend) {
           this.onCrashAfterSend();
           return;
@@ -256,15 +270,18 @@ export class GatewayPuller {
           branch: job.branch,
           lease_token: job.lease_token,
           result: 'sent',
-          group: { jid: created.jid, invite_link: created.inviteLink },
+          members,
         });
       } catch (err) {
         const code =
           err instanceof ProviderError &&
-          (err.code === 'DISCONNECTED' || err.code === 'TIMEOUT' || err.code === 'REJECTED')
+          (err.code === 'DISCONNECTED' ||
+            err.code === 'TIMEOUT' ||
+            err.code === 'REJECTED' ||
+            err.code === 'NOT_GROUP_ADMIN')
             ? err.code
             : 'UNKNOWN';
-        this.logger.warn('job.group_create_failed', {
+        this.logger.warn('job.group_members_check_failed', {
           uid: job.uid,
           branch: job.branch,
           error_code: code,
@@ -282,32 +299,32 @@ export class GatewayPuller {
     }
 
     if (job.job === 'add_member') {
-      const cached = this.journal.getCachedNumberExists(job.target, now);
-      let exists = cached;
-      if (exists === null) {
-        exists = await this.provider.numberExists(senderId, job.target);
-        if (exists) {
-          this.journal.setCachedNumberExists(job.target, true, now);
-        }
-      }
-      if (!exists) {
-        this.logger.warn('job.not_on_whatsapp', {
-          uid: job.uid,
-          branch: job.branch,
-          target: job.target,
-        });
-        await this.sendAck({
-          uid: job.uid,
-          branch: job.branch,
-          lease_token: job.lease_token,
-          result: 'failed',
-          error_code: 'NOT_ON_WHATSAPP',
-          error: 'Number is not on WhatsApp',
-        });
-        return;
-      }
-
       try {
+        const cached = this.journal.getCachedNumberExists(job.target, now);
+        let exists = cached;
+        if (exists === null) {
+          exists = await this.provider.numberExists(senderId, job.target);
+          if (exists) {
+            this.journal.setCachedNumberExists(job.target, true, now);
+          }
+        }
+        if (!exists) {
+          this.logger.warn('job.not_on_whatsapp', {
+            uid: job.uid,
+            branch: job.branch,
+            target: job.target,
+          });
+          await this.sendAck({
+            uid: job.uid,
+            branch: job.branch,
+            lease_token: job.lease_token,
+            result: 'failed',
+            error_code: 'NOT_ON_WHATSAPP',
+            error: 'Number is not on WhatsApp',
+          });
+          return;
+        }
+
         const groupRef = job.body.startsWith('https://chat.whatsapp.com/')
           ? { inviteLink: job.body }
           : { jid: job.body };
@@ -368,35 +385,35 @@ export class GatewayPuller {
       return;
     }
 
-    // Verify phone number exists (with 30-day positive cache, T-GW-04).
-    if (job.target_type === 'phone') {
-      const cached = this.journal.getCachedNumberExists(job.target, now);
-      let exists = cached;
-      if (exists === null) {
-        exists = await this.provider.numberExists(senderId, job.target);
-        if (exists) {
-          this.journal.setCachedNumberExists(job.target, true, now);
+    try {
+      // Verify phone number exists (with 30-day positive cache, T-GW-04).
+      if (job.target_type === 'phone') {
+        const cached = this.journal.getCachedNumberExists(job.target, now);
+        let exists = cached;
+        if (exists === null) {
+          exists = await this.provider.numberExists(senderId, job.target);
+          if (exists) {
+            this.journal.setCachedNumberExists(job.target, true, now);
+          }
+        }
+        if (!exists) {
+          this.logger.warn('job.not_on_whatsapp', {
+            uid: job.uid,
+            branch: job.branch,
+            target: job.target,
+          });
+          await this.sendAck({
+            uid: job.uid,
+            branch: job.branch,
+            lease_token: job.lease_token,
+            result: 'failed',
+            error_code: 'NOT_ON_WHATSAPP',
+            error: 'Number is not on WhatsApp',
+          });
+          return;
         }
       }
-      if (!exists) {
-        this.logger.warn('job.not_on_whatsapp', {
-          uid: job.uid,
-          branch: job.branch,
-          target: job.target,
-        });
-        await this.sendAck({
-          uid: job.uid,
-          branch: job.branch,
-          lease_token: job.lease_token,
-          result: 'failed',
-          error_code: 'NOT_ON_WHATSAPP',
-          error: 'Number is not on WhatsApp',
-        });
-        return;
-      }
-    }
 
-    try {
       const sent = await this.provider.sendText(
         senderId,
         { type: job.target_type, value: job.target },
@@ -428,13 +445,15 @@ export class GatewayPuller {
         | 'DISCONNECTED'
         | 'TIMEOUT'
         | 'REJECTED'
+        | 'NOT_GROUP_ADMIN'
         | 'UNKNOWN' = 'UNKNOWN';
       if (err instanceof ProviderError) {
         if (
           err.code === 'NOT_ON_WHATSAPP' ||
           err.code === 'DISCONNECTED' ||
           err.code === 'TIMEOUT' ||
-          err.code === 'REJECTED'
+          err.code === 'REJECTED' ||
+          err.code === 'NOT_GROUP_ADMIN'
         ) {
           errorCode = err.code;
         }

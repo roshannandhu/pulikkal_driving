@@ -42,7 +42,7 @@ export const gatewayJobSchema = z
     uid: z.string().min(1),
     branch: z.string().min(1),
     lease_token: z.string().min(1),
-    job: z.enum(['message', 'create_group', 'add_member']),
+    job: z.enum(['message', 'add_member', 'check_members']),
     target_type: outboxTargetTypeSchema,
     target: z.string().min(1),
     body: z.string(),
@@ -91,13 +91,7 @@ export const epGw02RequestSchema = z
       ])
       .optional(),
     error: z.string().optional(),
-    group: z
-      .object({
-        jid: z.string().min(1),
-        invite_link: z.string().min(1),
-      })
-      .strict()
-      .optional(),
+    members: z.array(z.string()).optional(),
     add: z.enum(['added', 'already_member']).optional(),
   })
   .strict();

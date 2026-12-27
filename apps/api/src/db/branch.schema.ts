@@ -170,6 +170,7 @@ export const groups = sqliteTable('groups', {
   wa_group_jid: text('wa_group_jid'),
   invite_link: text('invite_link'),
   wa_error: text('wa_error'),
+  members_checked_at: text('members_checked_at'),
   archived: integer('archived').notNull().default(0),
   created_at: text('created_at').notNull(),
   created_by: integer('created_by').notNull(),

@@ -16,26 +16,21 @@ export function useGroups(slug: string, archived = false) {
     queryKey: queryKeys.branch(slug).groupsList(archived),
     queryFn: () => api.epGrp01({ archived: archived ? 'yes' : 'no' }),
     enabled: Boolean(slug),
-    refetchInterval: (query) => {
-      const items = query.state.data?.items ?? [];
-      return items.some((g) => g.wa_status === 'creating') ? 5000 : false;
-    },
   });
 }
 
-export function useGroupDetail(slug: string, groupId: number | null) {
+/** `poll`: read again every 5 s, while "Check who joined" waits for the gateway (BR-GRP-14, D-113). */
+export function useGroupDetail(slug: string, groupId: number | null, poll = false) {
   return useQuery({
     queryKey: queryKeys.branch(slug).groupDetail(groupId ?? 0),
     queryFn: () => api.epGrp03(groupId!),
     enabled: Boolean(slug) && groupId !== null && groupId > 0,
     retry: false,
-    // Read again while something is on its way: the group being created, or a member being added (D-103).
+    // Read again while something is on its way: a member being added (D-103) or a check (D-113).
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      const moving =
-        data.group.wa_status === 'creating' || data.members.some((m) => m.add_queued_at !== null);
-      return moving ? 5000 : false;
+      return poll || data.members.some((m) => m.add_queued_at !== null) ? 5000 : false;
     },
   });
 }
@@ -66,10 +61,11 @@ export function useUpdateGroup(slug: string) {
   });
 }
 
-export function useCreateWaGroup(slug: string) {
+export function useCheckGroupMembers(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.epGrp07(id),
+    mutationFn: (vars: { id: number; idempotencyKey: string }) =>
+      withIdempotencyRetry(() => api.epGrp11(vars.id, { idempotencyKey: vars.idempotencyKey })),
     onSuccess: () => invalidateGroups(queryClient, slug),
   });
 }

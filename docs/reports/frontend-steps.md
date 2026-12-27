@@ -266,3 +266,15 @@ On 2026-12-24 the owner approved the plan of three stages, F22 to F24. This stag
 - [x] F24-S03 · Web: `src/lib/xlsx-export.ts` beside `csv-export.ts` (one table for both files), the `write-excel-file` dependency, the Reports page button and the four new report cards, with T-XLS-01 to 07
 - [x] F24-S04 · Web: CMP-ExportExcel on SCR-MONEY (four tabs and the Driver expense card), SCR-STAFF, SCR-STAFF-DETAIL and SCR-JOBS, with T-XLS-08, T-XLS-09 and T-E2E-25
 - [x] F24-S05 · Checks: full tests, the production build (the library is its own lazy chunk, the first load stays at most 250 KB gzipped, V-24), screen check at five widths, stage report `frontend-F24.md`, the owner's Excel step (`13` §11 step 31), tasks `P6-T25` and `P6-T26` marked in `14`
+
+## F25 · Groups at enrolment, groups by link only, "Check who joined" (D-113)
+
+Built by the orchestrator in Claude Code (D-112), in the order documents, shared rules and mock, web, Android, checks. It touches nothing under `apps/api` or `apps/wa-gateway`: the backend is `P5-T24` and `P5-T25`, handed to Antigravity as stage B12 of `backend-prompt.md`.
+
+- [x] F25-S01 · Documents: D-113 written into `16`, `03`, `04`, `05`, `06`, `09`, `10`, `12`, `13`, `14`, `15`, `00` — 2026-12-27
+- [x] F25-S02 · Shared rules: placement and `unplaced` in the enrolment answers, the pass schemas without groups, links required, EP-GRP-11, EP-STU-20 and EP-GRP-07 removed, `STUDENT_NO_GROUP`, `group-rules.ts`
+- [x] F25-S03 · Mock API and sample data: placement at enrolment by `enrol_date`, the instructor's audit summary, links required, check who joined, the alert
+- [x] F25-S04 · Web: the group sentence after a save, the pass dialogs without a group, the batch dialog with two links and the guidance, "Check who joined", the settings field removed, the alert
+- [x] F25-S05 · Android: the same changes
+- [x] F25-S06 · `backend-prompt.md`: stage B11 and the rows that name the changed endpoints — 2026-12-27
+- [!] F25-S07 · Checks: typecheck, lint, all tests, screen check at 360 and 1280 px, stage report `frontend-F25.md` — tests and lint done 2026-12-27; screen check and the stale e2e specs t-e2e-18, t-e2e-19 and real/phase-5 not done

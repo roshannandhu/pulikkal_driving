@@ -16,7 +16,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 6 | Default fees per licence class | `settings.licence_classes` | Before Phase 2 ends |
 | 7 | A VPS: 1 GB RAM, 1 vCPU, 20 GB disk, Ubuntu 24.04 | WhatsApp gateway | Before Phase 4 |
 | 8 | WhatsApp SIM(s): one for both branches or one per branch, ideally numbers already used on WhatsApp for some time | Sending messages | Before Phase 4 |
-| 9 | A staff phone number per branch to be the first member of new WhatsApp groups | `settings.groups.first_member_phone` | Before Phase 5 |
+| 9 | Removed (D-113): no first member is needed, because the software no longer creates groups | | |
 | 10 | The existing student sheet (Excel) with fee paid and classes done | Opening import | Before go-live |
 | 11 | A private GitHub repository | Source code and the weekly backup job | Before Phase 1 |
 | 12 | Google Play developer account | Play Store release | Later; not needed for the APK |

@@ -129,7 +129,7 @@ These points could not be confirmed from documentation. Each has a planned fallb
 
 | # | Point | Fallback | Settled in |
 |---|---|---|---|
-| V-1 | Whether WhatsApp accepts creating a group with no other member | Use the branch's `first_member_phone` setting as the first member | `P5-T02` |
+| V-1 | Removed (D-113): the software no longer creates WhatsApp groups | | |
 | V-2 | Maximum number of statements D1 accepts in one `batch()` | Import commits use chunks of 50 rows; lower the chunk size if rejected *(Settled in `P2-T07`: local D1 accepted 50-row opening chunks of 154 statements per batch)* | `P2-T07` |
 | V-3 | Current Expo SDK version and its New Architecture default | Use the latest stable SDK on the day the mobile app is started | `P7-T01` |
 | V-4 | `read-excel-file` works in the Vite build for `.xlsx` import | Accept `.csv` only and tell staff to "Save as CSV" in Excel | `P2-T06` |

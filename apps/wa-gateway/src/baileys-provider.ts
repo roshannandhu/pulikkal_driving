@@ -31,8 +31,6 @@ export interface BaileysSocketLike {
   requestPairingCode(phoneNumber: string): Promise<string>;
   onWhatsApp(...jids: string[]): Promise<Array<{ exists?: boolean; jid: string }> | undefined>;
   sendMessage(jid: string, content: { text: string }): Promise<{ key?: { id?: string | null } } | undefined>;
-  groupCreate(subject: string, participants: string[]): Promise<GroupMetadata>;
-  groupInviteCode(jid: string): Promise<string | undefined>;
   groupGetInviteInfo(code: string): Promise<GroupMetadata>;
   groupMetadata(jid: string): Promise<GroupMetadata>;
   groupParticipantsUpdate(
@@ -477,8 +475,24 @@ export class BaileysWaProvider implements WaProvider {
     body: string,
   ): Promise<{ messageId: string }> {
     const sock = this.requireConnectedSocket(senderId);
-    const jid = target.type === 'group' ? target.value : toUserJid(target.value);
     try {
+      let jid: string;
+      if (target.type === 'group') {
+        if (target.value.startsWith('https://chat.whatsapp.com/')) {
+          const meta = await this.resolveGroupMetadata(
+            sock,
+            { inviteLink: target.value },
+            false,
+          ).catch((err) => {
+            throw this.mapGroupAccessError(err);
+          });
+          jid = meta.id;
+        } else {
+          jid = target.value;
+        }
+      } else {
+        jid = toUserJid(target.value);
+      }
       const res = await sock.sendMessage(jid, { text: body });
       const messageId = res?.key?.id;
       if (!messageId) {
@@ -491,26 +505,54 @@ export class BaileysWaProvider implements WaProvider {
     }
   }
 
-  async createGroup(
+  private mapGroupAccessError(err: unknown): ProviderError {
+    if (err instanceof ProviderError) return err;
+    const status = extractStatusCode(err);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (status === 408 || /timed?\s*out/i.test(msg)) {
+      return new ProviderError('TIMEOUT', msg);
+    }
+    if (/not\s*connected|connection\s*closed/i.test(msg)) {
+      return new ProviderError('DISCONNECTED', msg);
+    }
+    if (
+      status === 401 ||
+      status === 403 ||
+      status === 404 ||
+      status === 410 ||
+      /forbidden|not-authorized|item-not-found|gone|unknown invite|missing group/i.test(msg)
+    ) {
+      return new ProviderError('NOT_GROUP_ADMIN', msg);
+    }
+    return this.mapOperationError(err);
+  }
+
+  async groupMembers(
     senderId: number,
-    subject: string,
-    firstMemberPhone: string | null,
-  ): Promise<{ jid: string; inviteLink: string }> {
+    group: { jid: string } | { inviteLink: string },
+  ): Promise<string[]> {
     const sock = this.requireConnectedSocket(senderId);
     try {
-      const participants = firstMemberPhone ? [toUserJid(firstMemberPhone)] : [];
-      const metadata = await sock.groupCreate(subject, participants);
-      this.groupCache.set(metadata.id, metadata);
-      const code = await sock.groupInviteCode(metadata.id);
-      if (!code) {
-        throw new ProviderError('REJECTED', 'Group created without invite code');
+      let metadata = await this.resolveGroupMetadata(sock, group, true);
+      if ('inviteLink' in group) {
+        metadata = await sock.groupMetadata(metadata.id);
+        this.groupCache.set(metadata.id, metadata);
       }
-      const inviteLink = `https://chat.whatsapp.com/${code}`;
-      this.inviteLinkToJid.set(inviteLink, metadata.id);
-      return { jid: metadata.id, inviteLink };
+      const numbers = new Set<string>();
+      for (const participant of metadata.participants ?? []) {
+        const candidate =
+          participant.phoneNumber ??
+          (participant.id && !participant.id.endsWith('@lid') ? participant.id : '');
+        const digits = extractPhoneDigits(candidate).replace(/\D+/g, '');
+        if (digits.length === 12 && digits.startsWith('91')) {
+          numbers.add(digits.slice(2));
+        } else if (digits.length === 10) {
+          numbers.add(digits);
+        }
+      }
+      return Array.from(numbers);
     } catch (err) {
-      if (err instanceof ProviderError) throw err;
-      throw this.mapOperationError(err);
+      throw this.mapGroupAccessError(err);
     }
   }
 
@@ -558,20 +600,27 @@ export class BaileysWaProvider implements WaProvider {
   ): Promise<'added' | 'already_member'> {
     const sock = this.requireConnectedSocket(senderId);
 
-    const onWa = await this.numberExists(senderId, phone);
-    if (!onWa) {
+    const isFound = await this.numberExists(senderId, phone);
+    if (!isFound) {
       throw new ProviderError('NOT_ON_WHATSAPP', 'Number is not on WhatsApp');
     }
 
+    let metadata: GroupMetadata;
     try {
-      let metadata = await this.resolveGroupMetadata(sock, group, false);
+      metadata = await this.resolveGroupMetadata(sock, group, false);
       if (!this.isSenderAdmin(sock, metadata)) {
         metadata = await this.resolveGroupMetadata(sock, group, true);
-        if (!this.isSenderAdmin(sock, metadata)) {
-          throw new ProviderError('NOT_GROUP_ADMIN', 'Sender is not a group admin');
-        }
       }
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      throw this.mapGroupAccessError(err);
+    }
 
+    if (!this.isSenderAdmin(sock, metadata)) {
+      throw new ProviderError('NOT_GROUP_ADMIN', 'Sender is not a group admin');
+    }
+
+    try {
       const targetJid = toUserJid(phone);
       const results = await sock.groupParticipantsUpdate(metadata.id, [targetJid], 'add');
       const status = results[0]?.status ?? '';

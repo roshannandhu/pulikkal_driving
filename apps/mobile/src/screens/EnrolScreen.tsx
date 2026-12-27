@@ -1,4 +1,4 @@
-import { ApiError, formatINR, studentCategoryLabel, toPaise } from '@pulikkal/shared';
+import { ApiError, enrolGroupOutcome, formatINR, studentCategoryLabel, todayIST, toPaise } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, usePreventRemove, useRouter } from 'expo-router';
@@ -209,6 +209,10 @@ function EnrolForm({
         `${answer.student.name} added (${answer.student.code}). Balance ${formatINR(answer.balance_paise)}.`,
       );
       if (answer.receipt) toast.info(`Receipt ${answer.receipt.receipt_no}`);
+      // D-113: the group the student was placed in. A step that needs the office is read in an alert.
+      const group = enrolGroupOutcome(answer, answer.student.name, 'instructor', todayIST());
+      if (group?.warn) Alert.alert('WhatsApp group', group.text);
+      else if (group) toast.info(group.text);
       allowLeave();
       onDone();
     } catch (err) {

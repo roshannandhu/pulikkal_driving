@@ -13,8 +13,17 @@ import {
   type EpGrp10Response,
   type GroupMember,
 } from '@pulikkal/shared';
-import { ArrowLeft, Contact, Copy, MessageSquare, Pencil, UserPlus, Users } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCheck,
+  Contact,
+  Copy,
+  MessageSquare,
+  Pencil,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import {
@@ -42,6 +51,7 @@ import { NotFoundPage } from '../../errors/pages/not-found.page';
 import {
   useAddGroupMembers,
   useAddOnWhatsApp,
+  useCheckGroupMembers,
   useGroupDetail,
   useGroups,
   useMarkGroupMembersAdded,
@@ -54,9 +64,8 @@ import { formatInstant, formatPeriodRange } from '../labels';
 
 const ADD_ERROR_TEXT: Record<string, string> = {
   WRONG_STATUS: "Direct adding is switched off for this branch's number. Send the link, or add them by hand.",
-  GROUP_NOT_READY: 'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
-  WA_NO_SENDER:
-    'No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone.',
+  GROUP_NOT_READY: 'This group has no invite link. Paste one first.',
+  WA_NO_SENDER: 'No WhatsApp number is linked to this branch. Ask the owner.',
 };
 
 /** The skipped members of "Add on WhatsApp", as "names: reason" for each reason (docs/09). */
@@ -71,10 +80,13 @@ function skippedText(skipped: EpGrp10Response['skipped']): string {
     .join(' ');
 }
 
+// "Check who joined" reads the group once the gateway has answered; give up after 2 minutes (D-113).
+const CHECK_GIVE_UP_MS = 120_000;
+
 /**
- * SCR-GROUP-DETAIL (docs/09, BR-GRP-04 to 06, BR-GRP-11, BR-GRP-13, D-100, D-103): who is being added, who
- * has the link and has still to join ("To add"), who is in the group, who needs a person, "Add on
- * WhatsApp", the contacts file, "Mark as added" and "Send link".
+ * SCR-GROUP-DETAIL (docs/09, BR-GRP-04 to 06, BR-GRP-11, BR-GRP-13, BR-GRP-14, D-100, D-103, D-113): who is
+ * being added, who has the link and has still to join ("To add"), who is in the group, who needs a person,
+ * "Check who joined", "Add on WhatsApp", the contacts file, "Mark as added" and "Send link".
  */
 export function GroupDetailPage() {
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -83,8 +95,11 @@ export function GroupDetailPage() {
   const groupId = /^[1-9]\d*$/.test(id) ? Number(id) : null;
   const isOffline = useIsOffline();
 
-  const detailQuery = useGroupDetail(slug, groupId);
+  // `check`: a check is waiting for the gateway; the group is read every 5 s until it changes.
+  const [check, setCheck] = useState<{ from: string | null } | null>(null);
+  const detailQuery = useGroupDetail(slug, groupId, check !== null);
   const groupsQuery = useGroups(slug, false);
+  const checkMutation = useCheckGroupMembers(slug);
   const markAddedMutation = useMarkGroupMembersAdded(slug);
   const addOnWaMutation = useAddOnWhatsApp(slug);
   const updateGroupMutation = useUpdateGroup(slug);
@@ -109,7 +124,7 @@ export function GroupDetailPage() {
   const [removeTarget, setRemoveTarget] = useState<GroupMember | null>(null);
 
   const group = detailQuery.data?.group ?? null;
-  const members = detailQuery.data?.members ?? [];
+  const members = useMemo(() => detailQuery.data?.members ?? [], [detailQuery.data?.members]);
 
   useEffect(() => {
     if (editOpen && group) {
@@ -119,6 +134,25 @@ export function GroupDetailPage() {
       setEditError(null);
     }
   }, [editOpen, group]);
+
+  // BR-GRP-14: the check is done when `members_checked_at` is not what it was when the button was pressed.
+  useEffect(() => {
+    if (!check || !group) return;
+    if (group.members_checked_at !== check.from) {
+      const inNow = members.filter((m) => m.wa_added_at !== null).length;
+      toast.success(`Checked: ${inNow} in the group, ${members.length - inNow} still to add.`);
+      setCheck(null);
+    }
+  }, [check, group, members]);
+
+  useEffect(() => {
+    if (!check) return;
+    const timer = setTimeout(() => {
+      setCheck(null);
+      toast.error('The check is taking long. Try again in a few minutes.');
+    }, CHECK_GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [check]);
 
   if (groupId === null) {
     return <NotFoundPage />;
@@ -152,7 +186,6 @@ export function GroupDetailPage() {
 
   const statusBadge = GROUP_STATUS_BADGE[group.wa_status];
   const genderBadge = OTHER_LABEL_BADGE[group.gender === 'male' ? 'boys' : 'girls'];
-  const nameEditable = group.wa_status === 'pending' || group.wa_status === 'failed';
   const otherGroups = (groupsQuery.data?.items ?? []).filter((g) => g.id !== group.id);
   const toAdd = members.filter((m) => m.wa_added_at === null);
   const inGroup = members.filter((m) => m.wa_added_at !== null);
@@ -169,6 +202,19 @@ export function GroupDetailPage() {
       toast.success('Link copied.');
     } catch {
       toast.error('Could not copy link.');
+    }
+  }
+
+  async function handleCheck() {
+    if (!group) return;
+    try {
+      await sendWithKey(idemKeys.current, 'check:' + group.id, {}, (key) =>
+        checkMutation.mutateAsync({ id: group.id, idempotencyKey: key }),
+      );
+      setCheck({ from: group.members_checked_at });
+    } catch (err) {
+      const known = err instanceof ApiError ? ADD_ERROR_TEXT[err.code] : undefined;
+      toast.error(known ?? 'Could not check the group. Try again.');
     }
   }
 
@@ -277,7 +323,7 @@ export function GroupDetailPage() {
     if (!group) return;
     setEditError(null);
     const trimmedName = editName.trim();
-    if (nameEditable && (trimmedName.length < 1 || trimmedName.length > 60)) {
+    if (trimmedName.length < 1 || trimmedName.length > 60) {
       setEditError('Enter a group name (up to 60 characters).');
       return;
     }
@@ -286,7 +332,7 @@ export function GroupDetailPage() {
       return;
     }
     const body: { name?: string; start_date?: string; end_date?: string } = {};
-    if (nameEditable && trimmedName !== group.name) body.name = trimmedName;
+    if (trimmedName !== group.name) body.name = trimmedName;
     if (editStart !== group.start_date) body.start_date = editStart;
     if (editEnd !== group.end_date) body.end_date = editEnd;
 
@@ -302,8 +348,6 @@ export function GroupDetailPage() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'GROUP_PERIOD_OVERLAP') {
         setEditError('These dates overlap an existing batch period.');
-      } else if (err instanceof ApiError && err.code === 'GROUP_NAME_LOCKED') {
-        setEditError('This group name cannot be changed after the WhatsApp group is created.');
       } else {
         toast.error('Could not save changes. Try again.');
       }
@@ -349,7 +393,11 @@ export function GroupDetailPage() {
         <div className="text-[12px] text-text-secondary">
           <p className="tabular whitespace-nowrap">{formatDate(row.added_at.slice(0, 10))}</p>
           <p className="text-text-muted">
-            {row.source === 'learners_passed' ? "Passed learner's test" : 'Added by staff'}
+            {row.source === 'enrolment'
+              ? 'Enrolled'
+              : row.source === 'learners_passed'
+                ? "Passed learner's test"
+                : 'Added by staff'}
           </p>
         </div>
       ),
@@ -536,6 +584,11 @@ export function GroupDetailPage() {
                 {waitingNotice}
               </p>
             )}
+            <p className="text-[12px] text-text-muted">
+              {group.members_checked_at
+                ? `Last checked ${formatInstant(group.members_checked_at)}`
+                : 'Never checked'}
+            </p>
             {group.invite_link && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="max-w-[320px] truncate rounded-sm bg-subtle px-2.5 py-1 font-mono text-[12px] text-text-secondary">
@@ -551,7 +604,7 @@ export function GroupDetailPage() {
                 </Button>
               </div>
             )}
-            {group.wa_status === 'failed' && group.wa_error && (
+            {group.wa_error && (
               <p className="rounded-sm bg-red-soft px-2.5 py-1.5 text-[12px] font-medium text-danger-text">
                 {group.wa_error}
               </p>
@@ -559,6 +612,15 @@ export function GroupDetailPage() {
           </div>
 
           <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <Button
+              variant={toAdd.length > 0 ? 'primary' : 'secondary'}
+              icon={<CheckCheck className="h-4 w-4" />}
+              loading={checkMutation.isPending || check !== null}
+              disabled={isOffline || !linkAllowed}
+              onClick={() => void handleCheck()}
+            >
+              {check !== null ? 'Checking…' : 'Check who joined'}
+            </Button>
             <Button
               variant="secondary"
               icon={<Contact className="h-4 w-4" />}
@@ -600,7 +662,7 @@ export function GroupDetailPage() {
           <CardBody>
             <EmptyState
               icon={<Users className="h-6 w-6" />}
-              message="No members yet. Students join when they are marked as having passed the learner's test, or add them here."
+              message="No members yet. Students join when they are added to the school, or add them here."
               primaryAction={{
                 label: 'Add students',
                 onClick: () => setAddOpen(true),
@@ -685,12 +747,6 @@ export function GroupDetailPage() {
           <Input
             label="Group name"
             value={editName}
-            readOnly={!nameEditable}
-            help={
-              nameEditable
-                ? undefined
-                : 'Name cannot be changed after the WhatsApp group is created.'
-            }
             onChange={(e) => setEditName(e.target.value)}
           />
           <DateField label="Start date" required value={editStart} onChange={setEditStart} />

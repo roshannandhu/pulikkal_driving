@@ -1051,7 +1051,7 @@ export function StudentProfilePage() {
       />
       <LearnersPassedDialog
         slug={slug}
-        students={[{ id: student.id, gender: student.gender, group: student.group }]}
+        students={[{ id: student.id }]}
         open={learnersOpen}
         onOpenChange={setLearnersOpen}
       />

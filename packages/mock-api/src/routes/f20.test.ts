@@ -458,7 +458,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect((await stage(7, { stage: 'test_failed' })).status).toBe(403);
     expect((await stage(5, { stage: 'test_failed' })).status).toBe(403);
 
-    // A01 has no pass date: the date is needed, and the student is placed in the Boys group.
+    // A01 has no pass date: the date is needed. The pass does not touch groups (D-113).
     expect((await stage(1, { stage: 'learners_passed' })).status).toBe(400);
     const passed = await stage(1, { stage: 'learners_passed', passed_on: '2026-12-15' });
     expect(passed.status).toBe(200);
@@ -466,7 +466,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     const boys = (await call('GET', '/api/groups/1')).body as {
       members: Array<{ student: { id: number }; wa_added_at: string | null }>;
     };
-    expect(boys.members.find((m) => m.student.id === 1)?.wa_added_at).toBeNull();
+    expect(boys.members.find((m) => m.student.id === 1)).toBeUndefined();
 
     const history = (await call('GET', '/api/students/2/history')).body as {
       items: Array<{ action: string; actor_name: string }>;

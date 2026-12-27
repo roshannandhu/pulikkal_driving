@@ -111,7 +111,7 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100; Add on WhatsApp, F21-S05, D-103)', (
     try {
       const first = renderAt('/b/pulikkal/groups/1', 'staff.a@test');
       expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
-      await callApi('/api/students/learners-passed', { student_ids: [12], passed_on: '2026-12-15' });
+      await callApi('/api/groups/1/members', { student_ids: [12] });
       first.unmount();
 
       // The add is settled 5 seconds after it was queued.
@@ -249,31 +249,32 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100; Add on WhatsApp, F21-S05, D-103)', (
     expect(screen.getByRole('button', { name: 'Send 0 links' })).toBeDisabled();
   });
 
-  it('a member of a group that is still being created waits, and the page says so', async () => {
-    const first = renderAt('/b/pulikkal/groups/1', 'staff.a@test');
-    expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
-    await callApi('/api/groups/batch', { start_date: '2027-01-01', end_date: '2027-01-31' });
-    await callApi('/api/groups/3/members', { student_ids: [1] });
-    first.unmount();
+  it('Check who joined marks the member who tapped the link as In the group, and keeps the others To add (BR-GRP-14, D-113)', async () => {
+    renderAt('/b/pulikkal/groups/2', 'staff.a@test');
+    expect(await screen.findByText('Pulikkal Girls Dec 2026')).toBeInTheDocument();
+    expect(screen.getByText('Never checked')).toBeInTheDocument();
+    const toAddBefore = within(screen.getByRole('table', { name: 'Students to add' }));
+    expect(toAddBefore.getByText('Meera Varma')).toBeInTheDocument();
+    expect(toAddBefore.getByText('Fathima Beevi')).toBeInTheDocument();
 
-    renderAt('/b/pulikkal/groups/3', 'staff.a@test');
-    expect(await screen.findByText('Pulikkal Boys Jan 2027')).toBeInTheDocument();
-    expect(
-      screen.getByText('1 student is waiting for this group. They are brought in as soon as it is ready.'),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check who joined' }));
+
+    expect(await screen.findByText('Checked: 2 in the group, 1 still to add.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Never checked')).not.toBeInTheDocument());
+    expect(screen.getByText(/^Last checked /)).toBeInTheDocument();
     const toAdd = within(screen.getByRole('table', { name: 'Students to add' }));
-    expect(toAdd.getByText('Waiting for the group')).toBeInTheDocument();
-    // No link can be sent, and nobody can be added, in a group that has no link yet.
-    expect(screen.queryByRole('button', { name: 'Send link' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add on WhatsApp' })).not.toBeInTheDocument();
+    expect(toAdd.queryByText('Meera Varma')).not.toBeInTheDocument();
+    expect(toAdd.getByText('Fathima Beevi')).toBeInTheDocument();
+    const inGroup = within(screen.getByRole('table', { name: 'Students in the group' }));
+    expect(inGroup.getByText('Meera Varma')).toBeInTheDocument();
   });
 
-  it('keeps name read-only for a ready group and asks before removing a member', async () => {
+  it('lets staff change the name of a group and asks before removing a member (D-113)', async () => {
     renderAt('/b/pulikkal/groups/1', 'staff.a@test');
     expect(await screen.findByText('Pulikkal Boys Dec 2026')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(await screen.findByLabelText('Group name')).toHaveAttribute('readonly');
+    expect(await screen.findByLabelText('Group name')).not.toHaveAttribute('readonly');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 

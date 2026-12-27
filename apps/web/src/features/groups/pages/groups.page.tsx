@@ -1,5 +1,5 @@
-import { ApiError, type Group } from '@pulikkal/shared';
-import { AlertCircle, Plus, Users } from 'lucide-react';
+import type { Group } from '@pulikkal/shared';
+import { Plus, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
@@ -14,9 +14,10 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { useSettings } from '../../settings/api';
-import { useCreateWaGroup, useGroups, useUpdateGroup } from '../api';
+import { useGroups, useUpdateGroup } from '../api';
 import { GroupTile } from '../components/GroupTile';
 import { NewBatchDialog } from '../components/new-batch.dialog';
+import { SetupSteps } from '../components/SetupSteps';
 import { formatPeriodRange } from '../labels';
 
 /**
@@ -31,16 +32,13 @@ export function GroupsPage() {
 
   const groupsQuery = useGroups(slug, showArchived);
   const settingsQuery = useSettings(slug);
-  const createWaMutation = useCreateWaGroup(slug);
   const updateGroupMutation = useUpdateGroup(slug);
 
   const [newBatchOpen, setNewBatchOpen] = useState(false);
-  const [busyGroupId, setBusyGroupId] = useState<number | null>(null);
   const [pasteTarget, setPasteTarget] = useState<Group | null>(null);
   const [inviteLink, setInviteLink] = useState('');
   const [linkError, setLinkError] = useState<string | undefined>(undefined);
   const [archiveTarget, setArchiveTarget] = useState<Group | null>(null);
-  const [waErrorText, setWaErrorText] = useState<string | null>(null);
 
   const unplaced = groupsQuery.data?.unplaced ?? 0;
   const branchShortName = settingsQuery.data?.profile.short_name ?? slug;
@@ -72,25 +70,6 @@ export function GroupsPage() {
       },
       { replace: true },
     );
-  }
-
-  async function handleCreateWa(group: Group) {
-    setWaErrorText(null);
-    setBusyGroupId(group.id);
-    try {
-      await createWaMutation.mutateAsync(group.id);
-      toast.success('Creating WhatsApp group…');
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'WA_NO_SENDER') {
-        setWaErrorText(
-          'No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone.',
-        );
-      } else {
-        toast.error('Could not start WhatsApp group creation. Try again.');
-      }
-    } finally {
-      setBusyGroupId(null);
-    }
   }
 
   async function handleCopyLink(group: Group) {
@@ -171,24 +150,13 @@ export function GroupsPage() {
         </div>
       </div>
 
-      {waErrorText && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-sm border border-red-border bg-red-soft px-3.5 py-2.5 text-[13px] font-medium text-danger-text"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{waErrorText}</span>
-        </div>
-      )}
-
       {unplaced > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-border bg-warning-soft px-4 py-3 text-[13px] text-warning-text">
           <p className="font-medium">
-            {unplaced} {unplaced === 1 ? 'student' : 'students'} passed the learner&apos;s test but{' '}
-            {unplaced === 1 ? 'is' : 'are'} in no group.
+            {unplaced} {unplaced === 1 ? 'student is' : 'students are'} in no group.
           </p>
           <Link
-            to={`/b/${slug}/students?learners=passed&group_id=none`}
+            to={`/b/${slug}/students?group_id=none`}
             className="inline-flex min-h-[44px] items-center font-semibold underline md:min-h-0"
           >
             Show them
@@ -212,12 +180,15 @@ export function GroupsPage() {
           <CardBody>
             <EmptyState
               icon={<Users className="h-6 w-6" />}
-              message="No batch period yet. Create one: for the Boys group and for the Girls group the software makes the group on WhatsApp, or you paste the link of an existing one."
+              message="No batch period yet. Make a Boys group and a Girls group on WhatsApp, then add them here with their links."
               primaryAction={{
                 label: 'New batch period',
                 onClick: () => setNewBatchOpen(true),
               }}
             />
+            <div className="mt-4">
+              <SetupSteps />
+            </div>
           </CardBody>
         </Card>
       ) : (
@@ -235,10 +206,8 @@ export function GroupsPage() {
                       <GroupTile
                         key={group.id}
                         group={group}
-                        busy={busyGroupId === group.id}
                         offline={isOffline}
                         onOpen={(g) => navigate(`/b/${slug}/groups/${g.id}`)}
-                        onCreateWa={(g) => void handleCreateWa(g)}
                         onPasteLink={openPasteDialog}
                         onCopyLink={(g) => void handleCopyLink(g)}
                         onArchive={setArchiveTarget}

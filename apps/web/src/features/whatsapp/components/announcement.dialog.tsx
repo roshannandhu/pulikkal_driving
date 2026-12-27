@@ -1,5 +1,6 @@
 import {
   ApiError,
+  isGroupUsable,
   renderTemplate,
   type AnnounceScope,
   type Queued,
@@ -88,7 +89,7 @@ export function AnnouncementDialog({
 
   const groups = useMemo(() => groupsQuery.data?.items ?? [], [groupsQuery.data?.items]);
   const selectedGroup = groups.find((g) => String(g.id) === groupId) ?? null;
-  const canPostInGroupChat = Boolean(selectedGroup && selectedGroup.wa_status === 'ready');
+  const canPostInGroupChat = Boolean(selectedGroup && isGroupUsable(selectedGroup.wa_status));
 
   useEffect(() => {
     if (!canPostInGroupChat && toGroupChat) {

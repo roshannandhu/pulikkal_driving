@@ -199,18 +199,12 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
       body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-05' }),
     });
     expect(rPass.status).toBe(200);
-    const dPass = (await rPass.json()) as {
+    const dPass = (await rPass.json()) as Record<string, unknown> & {
       student: { stage: string };
-      past: boolean;
-      placement: unknown;
-      unplaced: unknown;
     };
     expect(dPass.student.stage).toBe('learners_passed');
-    expect(dPass.placement).toEqual({
-      group: { id: 1, name: 'Pulikkal Boys Dec 2026' },
-      step: 'adding',
-    });
-    expect(dPass.unplaced).toBeNull();
+    expect(dPass).not.toHaveProperty('placement');
+    expect(dPass).not.toHaveProperty('unplaced');
 
     const rEarlyTest = await SELF.fetch('http://localhost/api/students/1/stage', {
       method: 'POST',
@@ -266,6 +260,10 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     expect(dEnrolLL.balance_paise).toBe(750000);
     expect(dEnrolLL.receipt?.amount_paise).toBe(200000);
     expect(dEnrolLL.total_fee_paise).toBeUndefined();
+    expect(dEnrolLL.placement).toEqual({
+      group: { id: 2, name: 'Pulikkal Girls Dec 2026' },
+      step: 'adding',
+    });
 
     // Verify new student has no licence_app_no -> moving stage to learners_passed gives APP_NO_REQUIRED
     const rNeedApp = await SELF.fetch(`http://localhost/api/students/${dEnrolLL.student.id}/stage`, {
@@ -360,7 +358,7 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     expect(staffCodes).toContain('GROUP_TO_ADD');
     expect(staffCodes).toContain('NO_INSTRUCTOR');
     expect(staffCodes).toContain('TEST_SOON_DUE');
-    expect(staffCodes).toContain('PASSED_NO_GROUP');
+    expect(staffCodes).toContain('STUDENT_NO_GROUP');
     expect(staffCodes).toContain('WA_INVALID_NUMBERS');
     expect(staffCodes).toContain('WA_GATEWAY_OFFLINE');
     expect(staffCodes).not.toContain('RECONCILE_MISMATCH');

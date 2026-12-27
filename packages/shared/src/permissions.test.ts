@@ -30,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 127 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 126 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(127);
-    expect(keys.length).toBe(127);
-    expect(new Set(keys).size).toBe(127);
+    expect(docIds.size).toBe(126);
+    expect(keys.length).toBe(126);
+    expect(new Set(keys).size).toBe(126);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -93,10 +93,10 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
       expect(isRoleAllowed(ep, 'super_admin')).toBe(false);
     }
 
-    // Stage F21 (D-103): everyone who can mark a pass reads the group first; only the office adds on WhatsApp.
-    for (const role of ['super_admin', 'staff', 'instructor'] as const) {
-      expect(isRoleAllowed('EP-STU-20', role)).toBe(true);
-    }
+    // D-113: only the office checks who joined a group and adds on WhatsApp.
+    expect(isRoleAllowed('EP-GRP-11', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-GRP-11', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-GRP-11', 'instructor')).toBe(false);
     expect(isRoleAllowed('EP-GRP-10', 'super_admin')).toBe(true);
     expect(isRoleAllowed('EP-GRP-10', 'staff')).toBe(true);
     expect(isRoleAllowed('EP-GRP-10', 'instructor')).toBe(false);

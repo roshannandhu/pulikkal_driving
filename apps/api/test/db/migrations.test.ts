@@ -65,6 +65,12 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
         );
         expect(row.enabled).toBe(1);
       }
+
+      const groupsSetting = settingRows.find((s) => s.key === 'groups');
+      expect(groupsSetting).toBeDefined();
+      expect(JSON.parse(groupsSetting!.value_json)).toEqual({
+        name_pattern: '{branch} {gender} {month} {year}',
+      });
     }
   });
 

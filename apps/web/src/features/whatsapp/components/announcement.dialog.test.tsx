@@ -60,6 +60,7 @@ describe('AnnouncementDialog (F11-S14)', () => {
                 wa_status: 'creating',
                 invite_link: null,
                 wa_error: null,
+                members_checked_at: null,
                 archived: false,
                 member_count: 1,
                 invited_count: 0,

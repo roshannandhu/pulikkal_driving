@@ -90,6 +90,32 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
     });
   }, 30_000);
 
+  async function saveNewStudent(enrolDate: string) {
+    renderAt('/b/pulikkal/students?new=1', 'staff.a@test');
+    fireEvent.change(await screen.findByLabelText(/Licence class/i), { target: { value: 'LMV' } });
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Kiran Nair' } });
+    fireEvent.change(screen.getByLabelText(/WhatsApp number/i), { target: { value: '9847055556' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Male' }));
+    fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
+    fireEvent.change(screen.getByLabelText(/Enrolment date/), { target: { value: enrolDate } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save student' }));
+  }
+
+  it('says which group the new student went to, and asks nothing about a group (D-113)', async () => {
+    expect(screen.queryByLabelText(/group/i)).not.toBeInTheDocument();
+    await saveNewStudent('2026-12-14');
+    expect(await screen.findByText('Kiran Nair is being added to Pulikkal Boys Dec 2026.')).toBeInTheDocument();
+  });
+
+  it('warns that a student whose date no batch period covers is in no group (D-113)', async () => {
+    await saveNewStudent('2026-11-05');
+    expect(
+      await screen.findByText(
+        'Kiran Nair is in no group: no batch period covers 2026-11-05. Create one in Groups.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('Licence Only has no instructor', async () => {
     renderAt('/b/pulikkal/students?new=1', 'staff.a@test');
     await screen.findByRole('radio', { name: 'Learning + Licence' });

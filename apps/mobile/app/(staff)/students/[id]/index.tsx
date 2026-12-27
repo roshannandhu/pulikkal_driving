@@ -1,21 +1,17 @@
 import {
   ApiError,
-  NO_GENDER_LINE,
   categoryHasClasses,
   categoryHasLicence,
-  chosenGroupId,
   cleanIndianPhone,
   feeAfterDiscount,
   feeBeforeDiscount,
   formatDate,
   formatINR,
-  passedOutcome,
   studentCategoryLabel,
   toPaise,
   todayIST,
   type ConfirmItem,
   type Method,
-  type PassOutcome,
   type Payment,
   type Student,
   type StudentDetailResponse,
@@ -42,7 +38,6 @@ import { CountUpText } from '../../../../src/motion/CountUpText';
 import { hapticError } from '../../../../src/motion/haptics';
 import { PressScale } from '../../../../src/motion/PressScale';
 import { HistoryRow, PROGRESS_LABEL } from '../../../../src/screens/ClassTapScreen';
-import { PassedGroupField } from '../../../../src/screens/PassedGroupField';
 import { getCurrentBranchSlug } from '../../../../src/session';
 import { ActionIconButton } from '../../../../src/ui/ActionIcons';
 import { Badge, type BadgeTone } from '../../../../src/ui/Badge';
@@ -202,7 +197,7 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
 
 // MOB-STUDENT-PROFILE for staff and Super Admin (docs/10 section 6).
 export default function StaffStudentProfileScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, groupNote } = useLocalSearchParams<{ id: string; groupNote?: string }>();
   const studentId = Number(id);
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -217,9 +212,7 @@ export default function StaffStudentProfileScreen() {
   const [passedOn, setPassedOn] = useState(today);
   const [passedError, setPassedError] = useState<string>();
   // The group chosen by hand in the sheet; `undefined` follows the suggestion (BR-GRP-12).
-  const [passedPick, setPassedPick] = useState<number | null | undefined>(undefined);
   // What became of the group, read in the sheet after the pass is saved (D-103).
-  const [passedResult, setPassedResult] = useState<PassOutcome | null>(null);
   // The student was skipped for the application number: nothing was saved, and the sheet says so (D-105).
   const [passedNoAppNo, setPassedNoAppNo] = useState(false);
   const [learnersOpen, setLearnersOpen] = useState(false);
@@ -264,20 +257,6 @@ export default function StaffStudentProfileScreen() {
     queryFn: () => api.epPay01({ student_id: String(studentId), opening: 'yes' }),
     enabled: Boolean(branchSlug) && tab === 'payments',
   });
-  // BR-GRP-12, D-103: the group shown before the pass is saved, for the chosen date. A student who is
-  // in a group already stays there, and one with no gender recorded gets no group: nothing to read.
-  const passedGender = student?.gender ?? null;
-  const passedAlreadyIn = student?.group ?? null;
-  const passedDateOk = Boolean(passedOn) && passedOn <= today;
-  const showPassedGroup = passedGender !== null && passedAlreadyIn === null && passedDateOk;
-  const passedGroupsQuery = useQuery({
-    queryKey: ['b', branchSlug, 'groups', 'passed', passedOn],
-    queryFn: () => api.epStu20({ passed_on: passedOn }),
-    enabled: Boolean(branchSlug) && passedOpen && passedResult === null && showPassedGroup,
-  });
-  const passedChoice = passedGender ? passedGroupsQuery.data?.[passedGender] : undefined;
-  const passedGroupId = chosenGroupId(passedChoice, passedPick);
-
   const stackTitle = <Stack.Screen options={{ headerTitle: 'Student' }} />;
 
   if (!student) {
@@ -408,22 +387,13 @@ export default function StaffStudentProfileScreen() {
   function openPassed() {
     setPassedOn(today);
     setPassedError(undefined);
-    setPassedPick(undefined);
-    setPassedResult(null);
     setPassedNoAppNo(false);
     setPassedOpen(true);
   }
 
-  // EP-STU-07, Idem. The group shown in the sheet goes with it (BR-GRP-12). The sheet then stays open
-  // to say what became of the group: a toast would be gone before it is read (D-103).
+  // EP-STU-07, Idem. The pass does not touch groups (D-113).
   function savePassed() {
-    const name = student?.name ?? '';
-    const body = buildPassedBody(
-      studentId,
-      passedOn,
-      passedGender,
-      showPassedGroup && passedChoice ? passedGroupId : null,
-    );
+    const body = buildPassedBody(studentId, passedOn);
     void run(
       'passed',
       () => sendWithActionKey(keys.current, 'passed', body, (key) => api.epStu07(body, { idempotencyKey: key })),
@@ -432,16 +402,9 @@ export default function StaffStudentProfileScreen() {
           setPassedNoAppNo(true);
           return;
         }
-        // The sheet's title confirms the save when it shows the outcome; a toast would cover the sentence.
-        const outcome = passedOutcome(answer, name);
-        if (outcome) {
-          setPassedResult(outcome);
-        } else {
-          toast.success('Marked as passed.');
-          setPassedOpen(false);
-        }
+        toast.success('Marked as passed.');
+        setPassedOpen(false);
         studentRefresh();
-        void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
       },
       (err) => onSaveFailure(err, { fields: (f) => setPassedError(f.passed_on) }),
@@ -659,6 +622,7 @@ export default function StaffStudentProfileScreen() {
       </Card>
 
       {archived ? <Banner message="Archived" tone="neutral" /> : null}
+      {groupNote ? <Banner message={groupNote} tone="warning" /> : null}
 
       <Card>
         {student.discount_paise > 0 ? (
@@ -839,69 +803,23 @@ export default function StaffStudentProfileScreen() {
         visible={passedOpen}
         onClose={() =>
           closeSheet(
-            passedResult === null && (passedOn !== today || passedPick !== undefined),
+            passedOn !== today,
             () => setPassedOpen(false),
             busy !== null,
           )
         }
-        title={passedResult ? 'Marked as passed' : "Mark learner's test passed"}
-        footer={
-          passedResult ? (
-            <Button label="Done" fullWidth onPress={() => setPassedOpen(false)} />
-          ) : (
-            <Button
-              label="Confirm"
-              fullWidth
-              // The group is shown first, so the pass is not saved while it is still being found.
-              disabled={saveDisabled || (showPassedGroup && passedGroupsQuery.isLoading)}
-              loading={busy === 'passed'}
-              onPress={savePassed}
-            />
-          )
-        }
+        title="Mark learner's test passed"
+        footer={<Button label="Confirm" fullWidth disabled={saveDisabled} loading={busy === 'passed'} onPress={savePassed} />}
       >
-        {passedResult ? (
-          passedResult.warn ? (
-            <Banner tone="warning" message={passedResult.text} />
-          ) : (
-            <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-              {passedResult.text}
-            </Text>
-          )
-        ) : (
-          <>
-            {passedNoAppNo ? <Banner tone="warning" message={APP_NO_FIRST_TEXT} /> : null}
-            <DateField
-              label="Learner's test passed on"
-              required
-              value={passedOn}
-              onChange={(next) => {
-                setPassedOn(next);
-                // A new date has its own group: the choice returns to the suggestion.
-                setPassedPick(undefined);
-              }}
-              maximumDate={today}
-              error={passedError}
-            />
-            {passedAlreadyIn ? (
-              <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-                {`Already in ${passedAlreadyIn.name}.`}
-              </Text>
-            ) : passedGender === null ? (
-              <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-                {NO_GENDER_LINE}
-              </Text>
-            ) : passedDateOk ? (
-              <PassedGroupField
-                label="WhatsApp group"
-                choice={passedChoice}
-                loadFailed={passedGroupsQuery.isError}
-                value={passedGroupId}
-                onChange={setPassedPick}
-              />
-            ) : null}
-          </>
-        )}
+        {passedNoAppNo ? <Banner tone="warning" message={APP_NO_FIRST_TEXT} /> : null}
+        <DateField
+          label="Learner's test passed on"
+          required
+          value={passedOn}
+          onChange={setPassedOn}
+          maximumDate={today}
+          error={passedError}
+        />
       </Sheet>
 
       <Sheet

@@ -40,6 +40,7 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
+import { toastEnrolOutcome } from '../../groups/enrol-outcome';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
@@ -286,6 +287,8 @@ export function StudentFormDialog({
       toast.success(
         msgLine ? `Student ${result.student.code} saved. ${msgLine}` : `Student ${result.student.code} saved.`,
       );
+      // D-113: the group the student went to; nothing was asked.
+      toastEnrolOutcome(result, result.student.name, 'staff', payload.enrol_date);
       setConfirmItems(null);
       setPendingCreatePayload(null);
       onOpenChange(false);

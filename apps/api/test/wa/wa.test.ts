@@ -288,11 +288,12 @@ describe('Phase 4 WhatsApp Core, Senders, Templates, Outbox & Gateway (T-WA-01..
     });
     expect(stuMsgs.status).toBe(200);
     const stuMsgsJson = (await stuMsgs.json()) as {
-      items: Array<{ id: number; uid: string; body: string; status: string; manual_link: string | null }>;
+      items: Array<{ id: number; uid: string; template_kind: string; body: string; status: string; manual_link: string | null }>;
     };
-    expect(stuMsgsJson.items.length).toBeGreaterThanOrEqual(1);
-    expect(stuMsgsJson.items[0]!.body).toContain(stuJson.student.code);
-    expect(stuMsgsJson.items[0]!.manual_link).toContain('https://wa.me/919847123456?text=');
+    const welcomeRow = stuMsgsJson.items.find((x) => x.template_kind === 'welcome');
+    expect(welcomeRow).toBeDefined();
+    expect(welcomeRow!.body).toContain(stuJson.student.code);
+    expect(welcomeRow!.manual_link).toContain('https://wa.me/919847123456?text=');
 
     // Gateway pulls 1 job -> gets priority 1 payment_received first!
     const pull1 = await gwPull({
@@ -309,15 +310,17 @@ describe('Phase 4 WhatsApp Core, Senders, Templates, Outbox & Gateway (T-WA-01..
     expect(job1.branch).toBe('pulikkal');
     expect(job1.target).toBe('919847011202');
 
-    // Pull remaining welcome job (job2).
+    // Pull remaining welcome message job (job2).
     const pull2 = await gwPull({
       version: '0.1.0',
       max_jobs: 5,
       senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
     });
     const job2 = (
-      (await pull2.json()) as { senders: Array<{ jobs: Array<{ uid: string; lease_token: string }> }> }
-    ).senders[0]!.jobs[0]!;
+      (await pull2.json()) as {
+        senders: Array<{ jobs: Array<{ uid: string; lease_token: string; job: string }> }>;
+      }
+    ).senders[0]!.jobs.find((j) => j.job === 'message')!;
 
     // Ack job1 sent + stale ack is idempotent 200.
     expect(
@@ -371,7 +374,7 @@ describe('Phase 4 WhatsApp Core, Senders, Templates, Outbox & Gateway (T-WA-01..
     expect(stuAfterInvalid.student.wa_invalid).toBe(true);
 
     // Retry the failed job via EP-WA-07 -> back to pending; cancel via EP-WA-08 -> cancelled.
-    const outboxRow = stuMsgsJson.items[0]!;
+    const outboxRow = stuMsgsJson.items.find((x) => x.uid === job2.uid)!;
     const retried = await SELF.fetch(`http://example.com/api/wa/outbox/${outboxRow.id}/retry`, {
       method: 'POST',
       headers: authHeaders(staffA),

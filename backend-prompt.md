@@ -2,7 +2,7 @@
 
 Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
 
-There are 11 stages. Each stage has one prompt. Run them in order, one per conversation.
+There are 12 stages. Stage B11 (D-113) changes what B07 built.
 
 The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
 
@@ -47,6 +47,7 @@ Node 22 or later, pnpm, and git (all already in use for the frontend track). Sta
 | B08 | 6 | Expenses, salary, the full dashboard, reports and the branch audit log work against the real API | staff salaries; expense categories actually used; the vehicles of each branch (number, name, petrol or diesel); the kinds of paperwork with the fee of each; the Gmail address of each Vehicle In-charge |
 | B09 | 7 | The Android app, built on the mock, now runs against staging and passes the device script on two phones | one small and one large Android phone |
 | B10 | 8 | The `.exe` is installed, backups work, the owner's own students are imported, and the system goes live | a Windows PC; the existing student sheets; everyone's Gmail; a go-live date |
+| B11 | 5 (D-113) | Students are added to their group when enrolled; a group is made from its pasted link; "Check who joined" shows who is in the group | the spare number, two test phones and two test group links, for the real-phone checks only |
 
 The same tasks, with owners, dependencies and marks, are in `docs/14-build-plan.md`. That copy is the authority.
 
@@ -785,6 +786,8 @@ REPORT in the format of backend-prompt.md section 5.
 
 ### B07 · Groups, Road Safety Class, reminders; Phase 5 gate
 
+> **D-113 changes part of this stage** (placement at the learner's test, `EP-STU-20`, `EP-GRP-07`, creating groups, the first member). Stage B11 below replaces those parts. If B07 has not been run, build the rest of B07 as written and build those parts as B11 says; if it has been run, run B11 after it.
+
 **You will see:** a batch period creates two real WhatsApp groups; marking the learner's test passed shows the group first, places the student and adds them to that WhatsApp group from the school's number (the link goes when WhatsApp does not allow the add, and office staff are told when the day's limit is used up); Road Safety reminders and balance reminders go out by rule and by hand.
 
 ```text
@@ -1255,6 +1258,127 @@ REPORT in the format of backend-prompt.md section 5.
 - On the go-live day, compare the dashboard's cash figure with the till at closing.
 
 **Needed before this stage:** a Windows PC, the student sheets, everyone's Gmail, a go-live date, time to read the Malayalam messages.
+
+### B11 · Groups at enrolment, groups by link only, "Check who joined" (D-113)
+
+**You will see:** a student added by staff or by an instructor is put in the Boys or Girls group at once, with nothing asked: the school's number adds them to the WhatsApp group, or sends the link when WhatsApp does not allow it. A batch period needs the two invite links; the software never creates a group. A "Check who joined" button on a group reads who is really in it. The dashboard "Recent activity" tells staff that an instructor added a student, and into which group.
+
+```text
+STAGE B11 · Groups at enrolment, groups by link only, "Check who joined" (D-113)
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/04-business-rules.md.
+
+GOAL
+Change what B07 built, as D-113 in docs/16 says, and nothing else:
+1. A student is placed in a group when they are enrolled (EP-STU-02 by staff, EP-STU-19 by an instructor),
+   inside the same db.batch() as the student, by gender and enrol_date (BR-GRP-03), every student type.
+   How they are brought into the WhatsApp group is unchanged (BR-GRP-04, BR-WA-54): direct add first, the
+   link when WhatsApp refuses, the sender is not an admin, or adds_per_day is 0 or used up.
+2. The pass of the learner's test no longer touches groups (BR-STU-11, BR-STU-17). BR-GRP-12 and EP-STU-20
+   are removed.
+3. A group is registered by its pasted invite link only (BR-GRP-01, BR-WA-53). Both links are required in
+   EP-GRP-02. The create_group job, EP-GRP-07, GROUP_NAME_LOCKED and settings.groups.first_member_phone are
+   removed.
+4. EP-GRP-11 "Check who joined": a check_members job; the gateway reads the group's members; the API sets
+   wa_added_at for members found and clears it for members who were marked added and are not in the
+   group (BR-GRP-14, BR-WA-55). This is the task that settles V-21.
+5. The alert PASSED_NO_GROUP becomes STUDENT_NO_GROUP; GROUP_FAILED is removed. The audit summary of an
+   instructor's student.create names the instructor and the group (docs/12 §6.3, BR-DSH-03).
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+For the real-phone checks only: the spare number and the two test phones of B06/B07, with a test Boys and
+a test Girls group made on a phone, the spare number made an admin of both, and their two invite links.
+Everything else can be built and proved against the fake provider.
+
+AGENTS AND TASKS, IN THIS ORDER (rows in docs/14-build-plan.md section 8)
+1. orchestrator                      Read docs/14 P5-T24, P5-T25, P5-T26 and P7-T20, and docs/16 D-113.
+2. database-builder, api-builder     P5-T24 groups at enrolment, in the API
+3. whatsapp-automation, gateway-builder   P5-T25 "Check who joined" and no group creation
+4. qa-tester                         The cases of docs/13 T-GRP-32 to 38 and the changed rows
+5. web-builder, mobile-builder       Re-check P5-T26 and P7-T20 (both marked [m]) against the real API
+6. isolation-and-money-reviewer, code-reviewer   Review the stage
+7. qa-tester with the owner          T-WA-DEV-06 as rewritten (V-21, V-22, V-23) on the spare number
+8. orchestrator                       Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-113, D-103, D-100 · docs/04 BR-GRP-01 to 04, 08, 09, 14, BR-STU-11, 17, BR-DSH-03 and the
+alert list · docs/05 EP-STU-02, 07, 18, 19, EP-GRP-01 to 06, 08 to 11, §6 (gateway ack) · docs/06 §4.2 to
+§4.4, BR-WA-52 to 55 · docs/03 §3.6 and the wa_outbox table · docs/12 §5, §6 · docs/00 §7 (V-21, V-22,
+V-23) · docs/13 T-GRP-01 to 38, T-GW-09
+
+BUILD, IN DETAIL
+P5-T24 (database-builder, api-builder)
+  - Migration (edit 0001_init of the branch databases, as B01 did for the roles, because no database
+    exists outside developers' machines; say so in the report): group_members.source also allows
+    'enrolment'; groups.members_checked_at TEXT; wa_outbox.job allows ('message','add_member',
+    'check_members'). Drizzle schema files follow.
+  - modules/students/service.ts: in createBranchStudent and enrolInstructorStudent, place the student in
+    the same db.batch() with prepareBringMemberIntoGroup (modules/groups/placement.ts, reuse it as it is),
+    source 'enrolment', date = enrol_date (EP-STU-19: today, IST). The answers carry placement and
+    unplaced (shared schemas are already changed). An instructor's audit summary names the instructor and
+    the group (or "in no group").
+  - Remove placeSingleStudentOnPass, the placement half of markBranchLearnersPassed (and its group ID
+    fields), getPassedCandidateGroups and the EP-STU-20 route; EP-STU-18 answers { student, past } only.
+    updateBranchStudent must no longer delete a membership when the category changes.
+  - modules/groups/service.ts: EP-GRP-02 requires both links and makes both groups 'manual'; placement of
+    current students (active, not past, no membership) by enrol_date and gender (BR-GRP-08); remove EP-GRP-07
+    and GROUP_NAME_LOCKED; the unplaced count of EP-GRP-01 is current students in no group.
+  - The alert STUDENT_NO_GROUP (modules/dashboard).
+  - settings: remove first_member_phone from the groups setting; accept old stored values (strip them).
+P5-T25 (whatsapp-automation, gateway-builder)
+  - EP-GRP-11 (SA, ST only): queue a check_members job (prepareEnqueue in wa/enqueue.ts; target 'none',
+    body = jid or invite link, key grpcheck:{group_id}:{YYYY-MM-DD-HH}, priority 2, lifetime 1 hour);
+    GROUP_NOT_READY without a link, WA_NO_SENDER without a sender; { group, queued }.
+  - wa/gateway.routes.ts: on the ack of a check_members job apply BR-GRP-14 in one batch (found, cleared,
+    members_checked_at, audit row group.members_checked); NOT_GROUP_ADMIN sets groups.wa_error and changes
+    no member; the ack is not a send and does not add to consecutive_failures.
+  - apps/wa-gateway: WaProvider.groupMembers(senderId, group) in baileys-provider.ts (reuse
+    resolveGroupMetadata; participants are read once; map to 10-digit phone numbers, skip ids that are not
+    phone numbers) and the check_members branch in puller.ts; remove createGroup and the create_group
+    branch; the fake provider gets the same method for tests. Keep the only call that adds participants
+    inside addToGroup (T-WA-27).
+  - wa/announce.ts: a group chat post is allowed for a group with a link (ready or manual); the gateway
+    resolves the chat from the link as for add_member (BR-WA-49, D-113).
+  - Remove create_group from enqueue.ts, the job enum in the gateway pull answer and the ack's group
+    object.
+RECHECK (docs/17 §6)
+  - P5-T26 (web) and P7-T20 (Android) against the real API: add a student as staff and as an instructor and
+    read the group sentence; mark a pass and see no group; make a batch period with two links; press
+    "Check who joined"; the Recent activity line of an instructor's student.
+
+CHECKS
+- pnpm --filter api test: T-GRP-01, 05, 09, 11, 14, 22, 24, 25, 28, 32 to 38, T-STU-11, 12, T-DSH-12,
+  T-ISO and T-ROLE (EP-GRP-11 for all four roles; EP-STU-20 and EP-GRP-07 gone: 126 endpoints).
+- pnpm --filter wa-gateway test: T-GW-09 (check_members) and T-WA-27.
+- pnpm lint, pnpm typecheck, pnpm e2e.
+- qa-tester with the owner: T-WA-DEV-06 as rewritten, on the spare number: enrol a boy and see him added
+  directly (V-23); enrol the student whose phone allows only contacts and see the link arrive; press
+  "Check who joined" and see who is In the group (V-21). Write each result into docs/00 §7 through
+  architect.
+
+DO NOT
+- Place a student in a group inside a different batch from the student, or add a group field to any
+  enrolment request. Nothing is asked.
+- Create a WhatsApp group from the software, anywhere, for any reason.
+- Read a group's members except through the check_members job, and never more than once an hour per group.
+- Raise adds_per_day or add anyone not enrolled in the software to a group.
+
+DONE WHEN
+Every check passes and no must fix is open. P5-T24, P5-T25 are marked [x]; P5-T26 and P7-T20 are marked
+[x] with today's date after the recheck. docs/reports/backend-B11.md is written and the work is committed
+locally. If the real-number checks have not been run, they are listed under "Not verified" and V-21 and
+V-23 stay open with their fallbacks ("Mark as added" and the link).
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- Add a boy as staff and a girl as an instructor: each lands in the right group; a minute later the test phones are in the WhatsApp groups without tapping anything.
+- Open Recent activity on the dashboard: "{instructor} added student ... to Pulikkal Girls ..." is there.
+- Make a batch period: both link fields are required.
+- Press "Check who joined" on the group: the rows move to In the group and "Last checked" shows the time.
+
+**Needed before this stage:** for the real-phone checks only, the spare number, two test phones and the two test group links.
 
 ## 7. After the backend
 

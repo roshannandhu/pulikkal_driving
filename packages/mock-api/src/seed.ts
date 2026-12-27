@@ -70,6 +70,8 @@ export interface StoredGroup {
   wa_status: GroupWaStatus;
   invite_link: string | null;
   wa_error: string | null;
+  // D-113: when "Check who joined" last read the group.
+  members_checked_at: string | null;
   archived: boolean;
   created_at: string;
 }
@@ -271,7 +273,6 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
     },
     groups: {
       name_pattern: '{branch} {gender} {month} {year}',
-      first_member_phone: '',
     },
     // No QR picture until F14B-S02 sets the demo one (D-073).
     payment_qr: { file_key: null },
@@ -1341,9 +1342,10 @@ export function buildSeedData(
             gender: 'male',
             start_date: '2026-12-01',
             end_date: '2026-12-31',
-            wa_status: 'ready',
+            wa_status: 'manual',
             invite_link: 'https://chat.whatsapp.com/pulikkal-boys-dec-2026',
             wa_error: null,
+            members_checked_at: null,
             archived: false,
             created_at: SEED_TIMESTAMP,
           },
@@ -1353,9 +1355,10 @@ export function buildSeedData(
             gender: 'female',
             start_date: '2026-12-01',
             end_date: '2026-12-31',
-            wa_status: 'ready',
+            wa_status: 'manual',
             invite_link: 'https://chat.whatsapp.com/pulikkal-girls-dec-2026',
             wa_error: null,
+            members_checked_at: null,
             archived: false,
             created_at: SEED_TIMESTAMP,
           },

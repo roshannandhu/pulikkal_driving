@@ -415,7 +415,7 @@ describe('typed API client (P0-T08)', () => {
       end_date: '2026-12-31',
       wa_status: 'ready',
       invite_link: 'https://chat.whatsapp.com/abc',
-      wa_error: null,
+      wa_error: null, members_checked_at: null,
       archived: false,
       member_count: 3,
       invited_count: 1,
@@ -452,8 +452,8 @@ describe('typed API client (P0-T08)', () => {
       if (url === '/api/groups/1/members/2' && method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/groups/1/wa-group' && method === 'POST') {
-        return jsonResponse({ group });
+      if (url === '/api/groups/1/check-members' && method === 'POST') {
+        return jsonResponse({ group, queued: true });
       }
       if (url === '/api/groups/1/send-invites' && method === 'POST') {
         return jsonResponse(queued);
@@ -463,12 +463,17 @@ describe('typed API client (P0-T08)', () => {
 
     const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
     await client.epGrp01({ archived: 'yes' });
-    await client.epGrp02({ start_date: '2026-12-01', end_date: '2026-12-31' });
+    await client.epGrp02({
+      start_date: '2026-12-01',
+      end_date: '2026-12-31',
+      male_invite_link: 'https://chat.whatsapp.com/boys',
+      female_invite_link: 'https://chat.whatsapp.com/girls',
+    });
     await client.epGrp03(1);
     await client.epGrp04(1, { archived: true });
     await client.epGrp05(1, { student_ids: [2, 3] });
     await client.epGrp06(1, 2);
-    await client.epGrp07(1);
+    await client.epGrp11(1);
     await client.epGrp08(1, { student_ids: [2], dry_run: true });
 
     expect(mockFetch).toHaveBeenCalledTimes(8);
@@ -480,6 +485,8 @@ describe('typed API client (P0-T08)', () => {
     expect(JSON.parse(String(calls[1][1].body))).toEqual({
       start_date: '2026-12-01',
       end_date: '2026-12-31',
+      male_invite_link: 'https://chat.whatsapp.com/boys',
+      female_invite_link: 'https://chat.whatsapp.com/girls',
     });
     expect(calls[2][0]).toBe('/api/groups/1');
     expect(calls[2][1].method).toBe('GET');
@@ -491,7 +498,7 @@ describe('typed API client (P0-T08)', () => {
     expect(JSON.parse(String(calls[4][1].body))).toEqual({ student_ids: [2, 3] });
     expect(calls[5][0]).toBe('/api/groups/1/members/2');
     expect(calls[5][1].method).toBe('DELETE');
-    expect(calls[6][0]).toBe('/api/groups/1/wa-group');
+    expect(calls[6][0]).toBe('/api/groups/1/check-members');
     expect(calls[6][1].method).toBe('POST');
     expect(calls[7][0]).toBe('/api/groups/1/send-invites');
     expect(calls[7][1].method).toBe('POST');
@@ -977,11 +984,10 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
   });
 
   it('EP-STU-18 posts the stage of an own student and parses the past flag', async () => {
-    const fetchMock = mock({ student: lite, past: true, placement: null, unplaced: null });
+    const fetchMock = mock({ student: lite, past: true });
     const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
     const answer = await client.epStu18(2, { stage: 'licence_issued', licence_no: 'KL1' });
     expect(answer.past).toBe(true);
-    expect(answer.placement).toBeNull();
     const [url, init] = call(fetchMock);
     expect(url).toBe('/api/students/2/stage');
     expect(JSON.parse(String(init.body))).toEqual({ stage: 'licence_issued', licence_no: 'KL1' });
@@ -993,6 +999,8 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       balance_paise: 750000,
       receipt: { receipt_no: 'PLK-R-000040', amount_paise: 200000, method: 'cash' },
       message: 'queued',
+      placement: null,
+      unplaced: 'no_group',
     });
     const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
     const body = {
@@ -1015,7 +1023,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
   it('EP-GRP-09 marks members as added', async () => {
     const group = {
       id: 1, name: 'Pulikkal Boys Dec 2026', gender: 'male', start_date: '2026-12-01', end_date: '2026-12-31',
-      wa_status: 'ready', invite_link: 'https://chat.whatsapp.com/abc', wa_error: null, archived: false,
+      wa_status: 'ready', invite_link: 'https://chat.whatsapp.com/abc', wa_error: null, members_checked_at: null, archived: false,
       member_count: 1, invited_count: 0, added_count: 1, waiting_count: 0, direct_add: true,
     };
     const fetchMock = mock({
@@ -1042,23 +1050,10 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     expect(JSON.parse(String(init.body))).toEqual({ student_ids: [2], added: true });
   });
 
-  it('EP-STU-20 reads the groups for a pass date, and EP-GRP-10 queues the direct add with its key (D-103)', async () => {
-    const option = {
-      id: 1, name: 'Pulikkal Boys Dec 2026', start_date: '2026-12-01', end_date: '2026-12-31',
-      wa_status: 'ready', direct_add: true,
-    };
-    const groupsMock = mock({ male: { suggested_id: 1, options: [option] }, female: { suggested_id: null, options: [] } });
-    const reader = createApiClient({ client: 'android', fetch: groupsMock, validateResponses: true });
-    const choices = await reader.epStu20({ passed_on: '2026-12-14' });
-    expect(choices.male.suggested_id).toBe(1);
-    expect(choices.female.options).toEqual([]);
-    const [readUrl, readInit] = call(groupsMock);
-    expect(readUrl).toBe('/api/students/learners-passed/groups?passed_on=2026-12-14');
-    expect(readInit.method).toBe('GET');
-
+  it('EP-GRP-10 queues the direct add with its key (D-103); EP-GRP-11 checks who joined (D-113)', async () => {
     const group = {
       id: 1, name: 'Pulikkal Boys Dec 2026', gender: 'male', start_date: '2026-12-01', end_date: '2026-12-31',
-      wa_status: 'ready', invite_link: 'https://chat.whatsapp.com/abc', wa_error: null, archived: false,
+      wa_status: 'ready', invite_link: 'https://chat.whatsapp.com/abc', wa_error: null, members_checked_at: null, archived: false,
       member_count: 2, invited_count: 0, added_count: 0, waiting_count: 1, direct_add: true,
     };
     const member = {
@@ -1087,6 +1082,13 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ student_ids: [2, 3] });
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+
+    const checkMock = mock({ group, queued: true });
+    const checker = createApiClient({ client: 'web', fetch: checkMock, validateResponses: true });
+    expect((await checker.epGrp11(1)).queued).toBe(true);
+    const [checkUrl, checkInit] = call(checkMock);
+    expect(checkUrl).toBe('/api/groups/1/check-members');
+    expect(checkInit.method).toBe('POST');
   });
 
   it('EP-STU-21 posts the learner\'s test date, or null, with its key (D-106)', async () => {

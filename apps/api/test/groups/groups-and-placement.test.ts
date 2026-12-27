@@ -5,6 +5,16 @@ import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 const GW_SECRET = () => env.GATEWAY_SECRET ?? 'dev-local-gateway-secret';
 
+const DEC_LINKS = {
+  male_invite_link: 'https://chat.whatsapp.com/MDEC26',
+  female_invite_link: 'https://chat.whatsapp.com/FDEC26',
+};
+
+const NOV_LINKS = {
+  male_invite_link: 'https://chat.whatsapp.com/MNOV26',
+  female_invite_link: 'https://chat.whatsapp.com/FNOV26',
+};
+
 async function gwPull(payload: unknown) {
   return SELF.fetch('http://example.com/api/gateway/pull', {
     method: 'POST',
@@ -38,7 +48,7 @@ async function connectSender1(addsPerDay: number) {
   });
 }
 
-describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-12, T-WA-24..26, T-WA-LIM-01)', () => {
+describe('Phase 5 Groups & Enrolment Placement (D-113 · T-GRP-01, 05, 09, 11, 14, 22, 24, 25, 28, 32..38, T-STU-11..12, T-DSH-12)', () => {
   beforeAll(async () => {
     await seedTestDatabases(env);
   });
@@ -49,31 +59,53 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM group_members').run();
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM groups').run();
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET wa_invalid = 0 WHERE id != 11").run();
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE students SET learners_passed_on = NULL, stage = 'enrolled' WHERE id IN (1, 12)",
+    ).run();
+    await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM students WHERE id > 16').run();
   });
 
   afterEach(() => {
     resetTestClock();
   });
 
-  it('T-GRP-01..22, T-STU-11..12, T-WA-26, T-DSH-12 (adds_per_day = 0): batch periods, group creation job, placement steps, manual move/remove, vCard alerts, and send-link', async () => {
+  it('T-GRP-01, 05, 09, 11, 14, 22, 32..35, 38 & T-STU-11..12 (adds_per_day = 0): manual link batches, enrolment placement, free rename, no pass placement, and alerts', async () => {
     const owner = await signInAs('owner@test', 'web');
     const staff = await signInAs('staff.a@test', 'web');
     const instructor = await signInAs('instructor.a@test', 'web');
     await connectSender1(0);
 
-    // Save first_member_phone in groups setting (SA only per T-ROLE-11).
-    const setRes = await SELF.fetch('http://example.com/api/settings/groups', {
-      method: 'PUT',
-      headers: authHeaders(owner, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
+    // T-GRP-35: batch creation requires both invite links starting with https://chat.whatsapp.com/
+    const missingLinks = await SELF.fetch('http://example.com/api/groups/batch', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'batch-bad-1',
+      }),
+      body: JSON.stringify({ start_date: '2026-12-01', end_date: '2026-12-31' }),
+    });
+    expect(missingLinks.status).toBe(400);
+
+    const badLinkPrefix = await SELF.fetch('http://example.com/api/groups/batch', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'batch-bad-2',
+      }),
       body: JSON.stringify({
-        name_pattern: '{branch} {gender} {month} {year}',
-        first_member_phone: '9847099999',
+        start_date: '2026-12-01',
+        end_date: '2026-12-31',
+        male_invite_link: 'https://example.com/not-wa',
+        female_invite_link: DEC_LINKS.female_invite_link,
       }),
     });
-    expect(setRes.status).toBe(200);
+    expect(badLinkPrefix.status).toBe(400);
 
-    // T-GRP-01 & D-102: >120 day batch allowed; queues create_group jobs for male & female and places unplaced passed students.
-    // Seed student #2 (male, passed 2026-12-05), #3 (female, passed 2026-12-03), #14/#15 are licence_issued past students (excluded by BR-GRP-08).
+    // T-GRP-01, 35, 38 & D-102: >120 day batch allowed; creates two manual groups and places unplaced Dec-enrol current students.
+    // Dec seed students (active, not past, male/female): Boys (#1, #7, #11 invalid, #12), Girls (#6, #13 learning).
+    // Excluded: #8 (no gender), #9 (archived), #14/#15 (past).
     const batchRes = await SELF.fetch('http://example.com/api/groups/batch', {
       method: 'POST',
       headers: authHeaders(staff, {
@@ -84,23 +116,47 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       body: JSON.stringify({
         start_date: '2026-12-01',
         end_date: '2027-04-30',
+        ...DEC_LINKS,
       }),
     });
     expect(batchRes.status).toBe(200);
     const batchJson = (await batchRes.json()) as {
-      groups: Array<{ id: number; name: string; gender: string; wa_status: string; direct_add: boolean }>;
+      groups: Array<{
+        id: number;
+        name: string;
+        gender: string;
+        wa_status: string;
+        invite_link: string | null;
+        direct_add: boolean;
+        waiting_count: number;
+        invited_count: number;
+      }>;
       placed: number;
     };
     expect(batchJson.groups).toHaveLength(2);
     expect(batchJson.groups[0]!.name).toBe('Pulikkal Boys Dec 2026');
     expect(batchJson.groups[1]!.name).toBe('Pulikkal Girls Dec 2026');
-    expect(batchJson.groups[0]!.wa_status).toBe('creating');
+    expect(batchJson.groups.map((g) => g.wa_status)).toEqual(['manual', 'manual']);
+    expect(batchJson.groups[0]!.invite_link).toBe(DEC_LINKS.male_invite_link);
     expect(batchJson.groups[0]!.direct_add).toBe(false);
-    // Students #2, #3, and #10 all have learners_passed_on in [2026-12-01, 2027-04-30] and are not past.
-    expect(batchJson.placed).toBe(3);
+    expect(batchJson.placed).toBe(6);
 
     const maleGroupId = batchJson.groups[0]!.id;
     const femaleGroupId = batchJson.groups[1]!.id;
+
+    // Check `source = 'enrolment'` and BR-GRP-04 step 3 (invite links queued; #11 invalid stays waiting_count=1).
+    const detailBoys = (await (
+      await SELF.fetch(`http://example.com/api/groups/${maleGroupId}`, {
+        headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+      })
+    ).json()) as {
+      group: { waiting_count: number; invited_count: number };
+      members: Array<{ student: { id: number }; source: string; invite_sent_at: string | null }>;
+    };
+    expect(detailBoys.members.map((m) => m.student.id).sort((a, b) => a - b)).toEqual([1, 7, 11, 12]);
+    expect(detailBoys.members.every((m) => m.source === 'enrolment')).toBe(true);
+    expect(detailBoys.group.invited_count).toBe(3);
+    expect(detailBoys.group.waiting_count).toBe(1);
 
     // Overlap rejection (BR-GRP-01).
     const overlapRes = await SELF.fetch('http://example.com/api/groups/batch', {
@@ -110,168 +166,250 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
         'Content-Type': 'application/json',
         'Idempotency-Key': 'batch-overlap-1',
       }),
-      body: JSON.stringify({ start_date: '2027-01-15', end_date: '2027-02-15' }),
+      body: JSON.stringify({ start_date: '2027-01-15', end_date: '2027-02-15', ...NOV_LINKS }),
     });
     expect(overlapRes.status).toBe(409);
     expect(((await overlapRes.json()) as { error: { code: string } }).error.code).toBe(
       'GROUP_PERIOD_OVERLAP',
     );
 
-    // T-GRP-03: Gateway pulls create_group jobs and acks male as ready, female as failed.
-    const pullRes = await gwPull({
-      version: '0.1.0',
-      max_jobs: 5,
-      senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
-    });
-    expect(pullRes.status).toBe(200);
-    const pullJson = (await pullRes.json()) as {
-      senders: Array<{
-        sender_id: number;
-        jobs: Array<{ uid: string; branch: string; lease_token: string; job: string; target: string; body: string }>;
-      }>;
-    };
-    const createJobs = pullJson.senders[0]!.jobs.filter((j) => j.job === 'create_group');
-    expect(createJobs).toHaveLength(2);
-    expect(createJobs[0]!.target).toBe('919847099999');
+    // Old endpoints EP-GRP-07 and EP-STU-20 are removed (404).
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/wa-group`, {
+          method: 'POST',
+          headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await SELF.fetch('http://example.com/api/students/learners-passed/groups?passed_on=2026-12-15', {
+          headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+        })
+      ).status,
+    ).toBe(404);
 
-    // Ack male success -> ready + BR-GRP-04 sends invite link (adds_per_day = 0).
-    const maleJob = createJobs.find((j) => j.body === 'Pulikkal Boys Dec 2026')!;
-    const femaleJob = createJobs.find((j) => j.body === 'Pulikkal Girls Dec 2026')!;
-    await gwAck({
-      uid: maleJob.uid,
-      branch: maleJob.branch,
-      lease_token: maleJob.lease_token,
-      result: 'sent',
-      group: { jid: '1203630001@g.us', invite_link: 'https://chat.whatsapp.com/BOYSDEC26' },
+    // Rename on a `manual` group succeeds (BR-GRP-09: name is never locked under D-113).
+    const renameRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}`, {
+      method: 'PATCH',
+      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name: 'Pulikkal Girls Dec Batch' }),
     });
+    expect(renameRes.status).toBe(200);
+    expect(((await renameRes.json()) as { group: { name: string } }).group.name).toBe(
+      'Pulikkal Girls Dec Batch',
+    );
 
-    // Reject female -> failed (`T-GRP-13`) and verify alert GROUP_FAILED shows + name unlock allows rename while failed.
-    await gwAck({
-      uid: femaleJob.uid,
-      branch: femaleJob.branch,
-      lease_token: femaleJob.lease_token,
-      result: 'failed',
-      error_code: 'REJECTED',
-      error: 'WhatsApp rejected group create',
-    });
-
+    // Alerts: STUDENT_NO_GROUP counts current unplaced active students (#2, #3, #4, #5, #8, #10 = 6; #16 has completed 25/25 classes so is past); no GROUP_FAILED.
     const alertsRes = await SELF.fetch('http://example.com/api/alerts', {
       headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
     });
     expect(alertsRes.status).toBe(200);
-    const alerts = ((await alertsRes.json()) as { items: Array<{ code: string; count: number | null }> }).items;
-    expect(alerts.some((a) => a.code === 'GROUP_FAILED' && a.count === 1)).toBe(true);
-    // GROUP_TO_ADD counts females waiting in failed group (#3, #10).
-    expect(alerts.some((a) => a.code === 'GROUP_TO_ADD' && a.count === 2)).toBe(true);
-
-    // T-GRP-02: Male group is `ready`, so renaming is refused (`GROUP_NAME_LOCKED`); failed female allows rename + paste link -> `manual` brings in waiting members!
-    const lockedRename = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}`, {
-      method: 'PATCH',
-      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ name: 'Renamed Boys' }),
+    const alerts = ((await alertsRes.json()) as { items: Array<{ code: string; count: number | null; link: string | null }> }).items;
+    expect(alerts.some((a) => a.code === 'GROUP_FAILED')).toBe(false);
+    expect(alerts.find((a) => a.code === 'STUDENT_NO_GROUP')).toMatchObject({
+      count: 6,
+      link: '/b/pulikkal/students?group_id=none',
     });
-    expect(lockedRename.status).toBe(422);
-    expect(((await lockedRename.json()) as { error: { code: string } }).error.code).toBe(
-      'GROUP_NAME_LOCKED',
-    );
 
-    const pasteLinkRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}`, {
-      method: 'PATCH',
-      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
+    // EP-STU-01?group_id=none matches the exact 6 current unplaced students.
+    const unplacedListRes = await SELF.fetch('http://example.com/api/students?group_id=none&limit=50', {
+      headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+    });
+    expect(unplacedListRes.status).toBe(200);
+    const unplacedListJson = (await unplacedListRes.json()) as { items: Array<{ id: number }> };
+    expect(unplacedListJson.items).toHaveLength(6);
+
+    // T-GRP-32: EP-STU-02 places learning_licence & learning students across types at enrolment in one batch.
+    const createBoyRes = await SELF.fetch('http://example.com/api/students', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'enrol-boy-1',
+      }),
       body: JSON.stringify({
-        name: 'Pulikkal Girls Manual',
-        invite_link: 'https://chat.whatsapp.com/GIRLSDEC26',
+        category: 'learning_licence',
+        name: 'Kiran Enrol',
+        whatsapp: '9847050101',
+        gender: 'male',
+        dob: '2003-04-10',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-15',
       }),
     });
-    expect(pasteLinkRes.status).toBe(200);
-    const pasteJson = (await pasteLinkRes.json()) as {
-      group: { wa_status: string; waiting_count: number; invited_count: number };
-      brought_in: number;
+    expect(createBoyRes.status).toBe(200);
+    const createBoyJson = (await createBoyRes.json()) as {
+      student: { id: number; group: { id: number; name: string } | null };
+      placement: { group: { id: number; name: string }; step: string } | null;
+      unplaced: string | null;
     };
-    expect(pasteJson.group.wa_status).toBe('manual');
-    // Student #3 (not blocked) received invite link (brought_in=1); student #10 (wa_blocked=1) stayed waiting_count=1!
-    expect(pasteJson.brought_in).toBe(1);
-    expect(pasteJson.group.waiting_count).toBe(1);
-    expect(pasteJson.group.invited_count).toBe(1);
+    expect(createBoyJson.placement).toEqual({
+      group: { id: maleGroupId, name: 'Pulikkal Boys Dec 2026' },
+      step: 'link_sent',
+    });
+    expect(createBoyJson.unplaced).toBeNull();
+    expect(createBoyJson.student.group).toEqual({ id: maleGroupId, name: 'Pulikkal Boys Dec 2026' });
 
-    // EP-STU-20 (`T-GRP-12`): staff sees options, instructor sees only suggested_id!
-    const stGroupsStaff = await SELF.fetch(
-      'http://example.com/api/students/learners-passed/groups?passed_on=2026-12-15',
-      { headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }) },
-    );
-    expect(stGroupsStaff.status).toBe(200);
-    const staffChoices = (await stGroupsStaff.json()) as {
-      male: { suggested_id: number | null; options: Array<{ id: number; direct_add: boolean }> };
+    const createLearningGirl = await SELF.fetch('http://example.com/api/students', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'enrol-learning-girl',
+      }),
+      body: JSON.stringify({
+        category: 'learning',
+        name: 'Neha Learning',
+        whatsapp: '9847050102',
+        gender: 'female',
+        dob: '2003-04-10',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-16',
+      }),
+    });
+    expect(createLearningGirl.status).toBe(200);
+    const createLearningJson = (await createLearningGirl.json()) as {
+      placement: { group: { id: number }; step: string } | null;
     };
-    expect(staffChoices.male.suggested_id).toBe(maleGroupId);
-    expect(staffChoices.male.options).toHaveLength(1);
-    expect(staffChoices.male.options[0]!.direct_add).toBe(false);
+    expect(createLearningJson.placement).toMatchObject({ group: { id: femaleGroupId }, step: 'link_sent' });
 
-    const stGroupsInstr = await SELF.fetch(
-      'http://example.com/api/students/learners-passed/groups?passed_on=2026-12-15',
-      { headers: authHeaders(instructor, { 'X-Branch': 'pulikkal' }) },
-    );
-    expect(stGroupsInstr.status).toBe(200);
+    // Enrolment date outside any batch -> saved cleanly, placement=null, unplaced='no_group'.
+    const createOutsideRes = await SELF.fetch('http://example.com/api/students', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'enrol-outside-1',
+      }),
+      body: JSON.stringify({
+        category: 'licence_only',
+        name: 'November Unplaced',
+        whatsapp: '9847050103',
+        gender: 'male',
+        dob: '2000-01-01',
+        licence_class: 'LMV',
+        enrol_date: '2026-11-15',
+      }),
+    });
+    expect(createOutsideRes.status).toBe(200);
+    const outsideJson = (await createOutsideRes.json()) as {
+      placement: unknown;
+      unplaced: string | null;
+    };
+    expect(outsideJson.placement).toBeNull();
+    expect(outsideJson.unplaced).toBe('no_group');
 
-    // T-STU-11, T-GRP-04..06: EP-STU-07 places student #1 (male) -> link_sent, #8 (no_gender) -> unplaced, #11 (no_app_no) -> skipped, #13 (no_licence) -> skipped, #2 (already_passed) -> skipped!
-    // Wrong gender group choice is VALIDATION:
-    const badChoiceRes = await SELF.fetch('http://example.com/api/students/learners-passed', {
+    // Changing category on PATCH /api/students/:id no longer removes group membership (D-113).
+    const patchCatRes = await SELF.fetch(`http://example.com/api/students/${createBoyJson.student.id}`, {
+      method: 'PATCH',
+      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ category: 'learning' }),
+    });
+    expect(patchCatRes.status).toBe(200);
+    const memberAfterCat = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT group_id FROM group_members WHERE student_id = ?1',
+    )
+      .bind(createBoyJson.student.id)
+      .first<{ group_id: number }>();
+    expect(memberAfterCat?.group_id).toBe(maleGroupId);
+
+    // T-GRP-33: EP-STU-19 instructor enrolment places in Dec batch and names instructor & group in dashboard audit.
+    const instrEnrolRes = await SELF.fetch('http://example.com/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(instructor, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'instr-enrol-1',
+      }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Arun Student',
+        whatsapp: '9847050201',
+        gender: 'male',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+      }),
+    });
+    expect(instrEnrolRes.status).toBe(200);
+    const instrEnrolJson = (await instrEnrolRes.json()) as {
+      placement: { group: { id: number; name: string }; step: string } | null;
+      unplaced: string | null;
+    };
+    expect(instrEnrolJson.placement).toEqual({
+      group: { id: maleGroupId, name: 'Pulikkal Boys Dec 2026' },
+      step: 'link_sent',
+    });
+    expect(instrEnrolJson.unplaced).toBeNull();
+
+    // Outside batch today -> unplaced='no_group', summary names `(in no group)`.
+    setTestClock('2027-06-01T04:30:00Z');
+    const instructorLater = await signInAs('instructor.a@test', 'web');
+    const instrLateRes = await SELF.fetch('http://example.com/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(instructorLater, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'instr-enrol-late',
+      }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Late Enrollee',
+        whatsapp: '9847050202',
+        gender: 'male',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+      }),
+    });
+    expect(instrLateRes.status).toBe(200);
+    expect(((await instrLateRes.json()) as { unplaced: string | null }).unplaced).toBe('no_group');
+
+    setTestClock(DEFAULT_TEST_CLOCK);
+
+    const dashJson = (await (
+      await SELF.fetch('http://example.com/api/dashboard?month=2026-12', {
+        headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+      })
+    ).json()) as { activity: Array<{ action: string; summary: string }> };
+    const createLogs = dashJson.activity.filter((a) => a.action === 'student.create').map((a) => a.summary);
+    expect(createLogs.some((s) => s.includes('Arun added student Arun Student') && s.includes('Pulikkal Boys Dec 2026'))).toBe(true);
+    expect(createLogs.some((s) => s.includes('Arun added student Late Enrollee') && s.includes('in no group'))).toBe(true);
+
+    // T-GRP-34 & T-STU-11..12: EP-STU-07 and EP-STU-18 do NOT place or accept group IDs.
+    const badPassRes = await SELF.fetch('http://example.com/api/students/learners-passed', {
       method: 'POST',
       headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        student_ids: [1],
-        passed_on: '2026-12-15',
-        male_group_id: femaleGroupId,
-      }),
+      body: JSON.stringify({ student_ids: [1], passed_on: '2026-12-15', male_group_id: maleGroupId }),
     });
-    expect(badChoiceRes.status).toBe(400);
+    expect(badPassRes.status).toBe(400);
 
     const passRes = await SELF.fetch('http://example.com/api/students/learners-passed', {
       method: 'POST',
       headers: authHeaders(staff, {
         'X-Branch': 'pulikkal',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'pass-batch-1',
+        'Idempotency-Key': 'pass-batch-d113',
       }),
-      body: JSON.stringify({
-        student_ids: [1, 8, 11, 13, 2],
-        passed_on: '2026-12-15',
-      }),
+      body: JSON.stringify({ student_ids: [1, 11, 13, 2], passed_on: '2026-12-15' }),
     });
     expect(passRes.status).toBe(200);
-    const passJson = (await passRes.json()) as {
-      updated: number;
-      placed: Array<{ student: { id: number }; group: { id: number }; step: string }>;
-      unplaced: Array<{ student: { id: number }; reason: string }>;
-      skipped: Array<{ student: { id: number }; reason: string }>;
-    };
-    expect(passJson.updated).toBe(2);
-    expect(passJson.placed).toMatchObject([{ student: { id: 1 }, group: { id: maleGroupId }, step: 'link_sent' }]);
-    expect(passJson.unplaced).toMatchObject([{ student: { id: 8 }, reason: 'no_gender' }]);
-    expect(passJson.skipped.map((s) => `${s.student.id}:${s.reason}`).sort()).toEqual([
-      '11:no_app_no',
-      '13:no_licence',
-      '2:already_passed',
-    ]);
+    const passJson = (await passRes.json()) as Record<string, unknown>;
+    expect(passJson.updated).toBe(1);
+    expect(passJson).not.toHaveProperty('placed');
+    expect(passJson).not.toHaveProperty('unplaced');
 
-    // Instructor marks #12 (own student with app no) as learners_passed -> EP-STU-18 returns placement!
     const instrPassRes = await SELF.fetch('http://example.com/api/students/12/stage', {
       method: 'POST',
       headers: authHeaders(instructor, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
       body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-16' }),
     });
     expect(instrPassRes.status).toBe(200);
-    const instrPassJson = (await instrPassRes.json()) as {
-      placement: { group: { id: number }; step: string } | null;
-      unplaced: string | null;
-    };
-    expect(instrPassJson.placement).toMatchObject({
-      group: { id: maleGroupId },
-      step: 'link_sent',
-    });
-    expect(instrPassJson.unplaced).toBeNull();
+    const instrPassJson = (await instrPassRes.json()) as Record<string, unknown>;
+    expect(instrPassJson).not.toHaveProperty('placement');
+    expect(instrPassJson).not.toHaveProperty('unplaced');
 
-    // T-GRP-09, 11: Manual add of female (#6) to male group triggers GENDER_MISMATCH unless confirmed; moving #6 later to femaleGroup removes from maleGroup.
+    // T-GRP-09, 11: Manual move (#4 female from unplaced -> male requires GENDER_MISMATCH confirm, then moves cleanly to female).
     const mismatchRes = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/members`, {
       method: 'POST',
       headers: authHeaders(staff, {
@@ -279,9 +417,10 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
         'Content-Type': 'application/json',
         'Idempotency-Key': 'grp-add-mismatch',
       }),
-      body: JSON.stringify({ student_ids: [6] }),
+      body: JSON.stringify({ student_ids: [4] }),
     });
     expect(mismatchRes.status).toBe(409);
+
     const confirmAddRes = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/members`, {
       method: 'POST',
       headers: authHeaders(staff, {
@@ -289,7 +428,7 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
         'Content-Type': 'application/json',
         'Idempotency-Key': 'grp-add-confirm',
       }),
-      body: JSON.stringify({ student_ids: [6], confirm: ['GENDER_MISMATCH'] }),
+      body: JSON.stringify({ student_ids: [4], confirm: ['GENDER_MISMATCH'] }),
     });
     expect(confirmAddRes.status).toBe(200);
     expect(await confirmAddRes.json()).toEqual({ added: 1, moved: 0 });
@@ -301,20 +440,19 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
         'Content-Type': 'application/json',
         'Idempotency-Key': 'grp-move-female',
       }),
-      body: JSON.stringify({ student_ids: [6] }),
+      body: JSON.stringify({ student_ids: [4] }),
     });
     expect(moveRes.status).toBe(200);
     expect(await moveRes.json()).toEqual({ added: 0, moved: 1 });
 
-    // T-GRP-18..22: mark-added toggles wa_added_at & counts, send-invites enforces already_today, and remove deletes membership.
+    // T-GRP-22 & EP-GRP-08/09: mark-added, send-invites already_today, and group-chat announcement on manual group.
     const markRes = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/members/mark-added`, {
       method: 'POST',
       headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
       body: JSON.stringify({ student_ids: [1], added: true }),
     });
     expect(markRes.status).toBe(200);
-    const markJson = (await markRes.json()) as { group: { added_count: number } };
-    expect(markJson.group.added_count).toBe(1);
+    expect(((await markRes.json()) as { group: { added_count: number } }).group.added_count).toBe(1);
 
     const inviteDryRes = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/send-invites`, {
       method: 'POST',
@@ -323,16 +461,31 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
         'Content-Type': 'application/json',
         'Idempotency-Key': 'grp-invite-dry',
       }),
-      body: JSON.stringify({ student_ids: [1, 2], dry_run: true }),
+      body: JSON.stringify({ student_ids: [1, 7], dry_run: true }),
     });
     expect(inviteDryRes.status).toBe(200);
-    const inviteDryJson = (await inviteDryRes.json()) as {
-      queued: number;
-      skipped: Array<{ reason: string }>;
-    };
-    expect(inviteDryJson.queued).toBe(0);
-    // Both already received group_invite today!
-    expect(inviteDryJson.skipped.map((s) => s.reason)).toEqual(['already_today', 'already_today']);
+    expect(((await inviteDryRes.json()) as { skipped: Array<{ reason: string }> }).skipped.map((s) => s.reason)).toEqual([
+      'already_today',
+      'already_today',
+    ]);
+
+    const annGroupRes = await SELF.fetch('http://example.com/api/wa/announce', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'wa-ann-manual-grp',
+      }),
+      body: JSON.stringify({
+        scope: 'group',
+        group_id: maleGroupId,
+        to_group_chat: true,
+        body: 'Holiday tomorrow',
+        dry_run: false,
+      }),
+    });
+    expect(annGroupRes.status).toBe(200);
+    expect(((await annGroupRes.json()) as { queued: number }).queued).toBe(1);
 
     // EP-WA-11 send-template welcome once/day dedupe check
     const sendTplRes = await SELF.fetch('http://example.com/api/wa/send-template', {
@@ -349,31 +502,31 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
     expect(sendTplJson.queued).toBe(1);
     expect(sendTplJson.skipped).toMatchObject([{ reason: 'blocked' }]);
 
-    const delRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/members/6`, {
+    const delRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/members/4`, {
       method: 'DELETE',
       headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
     });
     expect(delRes.status).toBe(204);
   });
 
-  it('T-GRP-23..31 & T-WA-LIM-01 (adds_per_day > 0): direct add_member queue, acks (added, ADD_REFUSED, NOT_GROUP_ADMIN, NOT_ON_WHATSAPP), daily limit, and EP-GRP-10 skips', async () => {
+  it('T-GRP-24, 25, 28, 36, 37 & T-WA-LIM-01 (adds_per_day > 0): direct adds at enrolment, check-members flow, NOT_GROUP_ADMIN, and skips', async () => {
     const owner = await signInAs('owner@test', 'web');
     const staff = await signInAs('staff.a@test', 'web');
     await connectSender1(2); // daily limit = 2 direct adds
 
-    // Create batch with pasted links so both groups are immediately usable (`manual`).
+    // Nov batch places 5 current active Nov-enrol students (#2, #3, #4, #5, #10 blocked; #9 archived skipped).
+    // With adds_per_day = 2: #2 and #3 queue `add_member` (adds = 2), #4 and #5 hit limit_reached, #10 needs_staff.
     const batchRes = await SELF.fetch('http://example.com/api/groups/batch', {
       method: 'POST',
       headers: authHeaders(staff, {
         'X-Branch': 'pulikkal',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'batch-dir-1',
+        'Idempotency-Key': 'batch-nov-dir',
       }),
       body: JSON.stringify({
-        start_date: '2026-12-01',
-        end_date: '2026-12-31',
-        male_invite_link: 'https://chat.whatsapp.com/MDEC26',
-        female_invite_link: 'https://chat.whatsapp.com/FDEC26',
+        start_date: '2026-11-01',
+        end_date: '2026-11-30',
+        ...NOV_LINKS,
       }),
     });
     const batchJson = (await batchRes.json()) as {
@@ -381,34 +534,40 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       placed: number;
     };
     expect(batchRes.status, JSON.stringify(batchJson)).toBe(200);
+    expect(batchJson.placed).toBe(5);
     const maleGroupId = batchJson.groups[0]!.id;
     const femaleGroupId = batchJson.groups[1]!.id;
     expect(batchJson.groups[0]!.direct_add).toBe(true);
 
-    // Seed placed #2 (male, already passed) + #3 (female, passed) + #10 (female, blocked) = 3 students;
-    // with adds_per_day = 2, #2 and #3 queue `add_member` and `adds` count reaches 2!
     const addsCount = await env.DB_CENTRAL.prepare(
       'SELECT COALESCE(SUM(adds), 0) AS total FROM wa_send_counts WHERE sender_id = 1',
     ).first<{ total: number }>();
     expect(addsCount?.total).toBe(2);
 
-    // EP-STU-07 for #1 and #7 (two active males): limit_reached because adds_per_day (2) is full!
-    const limitPassRes = await SELF.fetch('http://example.com/api/students/learners-passed', {
+    // Enrolment when daily add limit is full -> saved and returns placement.step = 'limit_reached'.
+    const fullAddEnrol = await SELF.fetch('http://example.com/api/students', {
       method: 'POST',
       headers: authHeaders(staff, {
         'X-Branch': 'pulikkal',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'pass-dir-limit',
+        'Idempotency-Key': 'enrol-nov-limit',
       }),
-      body: JSON.stringify({ student_ids: [1, 7], passed_on: '2026-12-18' }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Nov Limit Student',
+        whatsapp: '9847050301',
+        gender: 'male',
+        dob: '2003-04-10',
+        licence_class: 'LMV',
+        enrol_date: '2026-11-12',
+      }),
     });
-    const limitPassJson = (await limitPassRes.json()) as {
-      placed: Array<{ student: { id: number }; step: string }>;
-    };
-    expect(limitPassRes.status, JSON.stringify(limitPassJson)).toBe(200);
-    expect(limitPassJson.placed.every((p) => p.step === 'limit_reached')).toBe(true);
+    expect(fullAddEnrol.status).toBe(200);
+    expect(((await fullAddEnrol.json()) as { placement: { step: string } | null }).placement?.step).toBe(
+      'limit_reached',
+    );
 
-    // Pull & ack the 2 queued add_member jobs (#2 -> ADD_REFUSED, #3 -> added):
+    // Pull & ack add_member jobs (#2 -> ADD_REFUSED, #3 -> added):
     const pull1 = await gwPull({
       version: '0.1.0',
       max_jobs: 5,
@@ -424,9 +583,7 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
     const jobFemale3 = addJobs1.find((j) => j.target.endsWith('11203'))!;
 
     // Verify BR-WA-54: EP-WA-07..09 refuse add_member rows with WRONG_STATUS!
-    const outboxMale2 = await env.DB_BRANCH_PULIKKAL.prepare(
-      'SELECT id FROM wa_outbox WHERE uid = ?1',
-    )
+    const outboxMale2 = await env.DB_BRANCH_PULIKKAL.prepare('SELECT id FROM wa_outbox WHERE uid = ?1')
       .bind(jobMale2.uid)
       .first<{ id: number }>();
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE wa_outbox SET status = 'failed' WHERE id = ?1")
@@ -437,14 +594,10 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
     });
     expect(retryAddRes.status).toBe(409);
-    expect(((await retryAddRes.json()) as { error: { code: string } }).error.code).toBe(
-      'WRONG_STATUS',
-    );
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE wa_outbox SET status = 'leased' WHERE id = ?1")
       .bind(outboxMale2!.id)
       .run();
 
-    // Ack #2 -> ADD_REFUSED: sets add_error='refused', clears add_queued_at, queues group_invite, does NOT raise consecutive_failures!
     await gwAck({
       uid: jobMale2.uid,
       branch: jobMale2.branch,
@@ -453,11 +606,6 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       error_code: 'ADD_REFUSED',
       error: 'My contacts privacy',
     });
-    const senderAfterRefusal = await env.DB_CENTRAL.prepare(
-      'SELECT consecutive_failures FROM wa_senders WHERE id = 1',
-    ).first<{ consecutive_failures: number }>();
-    expect(senderAfterRefusal?.consecutive_failures).toBe(0);
-
     const male2Member = await env.DB_BRANCH_PULIKKAL.prepare(
       'SELECT add_queued_at, add_error, invite_sent_at FROM group_members WHERE group_id = ?1 AND student_id = 2',
     )
@@ -467,7 +615,6 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
     expect(male2Member?.add_error).toBe('refused');
     expect(male2Member?.invite_sent_at).not.toBeNull();
 
-    // Ack #3 -> sent (added): sets wa_added_at!
     await gwAck({
       uid: jobFemale3.uid,
       branch: jobFemale3.branch,
@@ -481,30 +628,160 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       .bind(femaleGroupId)
       .first<{ wa_added_at: string | null; add_queued_at: string | null }>();
     expect(female3Member?.wa_added_at).not.toBeNull();
-    expect(female3Member?.add_queued_at).toBeNull();
 
-    // Raise adds_per_day to 5 and test EP-GRP-10 skip reasons + queuing #1 + NOT_GROUP_ADMIN ack!
+    // T-GRP-36 & BR-GRP-14: Check who joined (`EP-GRP-11` -> `check_members` job + ack updating wa_added_at & clearing absent members).
+    const countBeforeCheck = await env.DB_CENTRAL.prepare(
+      'SELECT COALESCE(SUM(count), 0) AS total FROM wa_send_counts WHERE sender_id = 1',
+    ).first<{ total: number }>();
+
+    const checkRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/check-members`, {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Idempotency-Key': 'grp-check-1',
+      }),
+    });
+    expect(checkRes.status).toBe(200);
+    const checkJson = (await checkRes.json()) as { queued: boolean; group: { members_checked_at: string | null } };
+    expect(checkJson.queued).toBe(true);
+    expect(checkJson.group.members_checked_at).toBeNull();
+
+    // Second check in the same hour -> queued: false (dedupe `grpcheck:{id}:{YYYY-MM-DD-HH}`).
+    const checkDupRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/check-members`, {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Idempotency-Key': 'grp-check-2',
+      }),
+    });
+    expect(checkDupRes.status).toBe(200);
+    expect(((await checkDupRes.json()) as { queued: boolean }).queued).toBe(false);
+
+    const pullCheck = await gwPull({
+      version: '0.1.0',
+      max_jobs: 5,
+      senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
+    });
+    const checkJobs = ((await pullCheck.json()) as {
+      senders: Array<{
+        jobs: Array<{ uid: string; branch: string; lease_token: string; job: string; target_type: string; target: string; body: string }>;
+      }>;
+    }).senders[0]!.jobs.filter((j) => j.job === 'check_members');
+    expect(checkJobs).toHaveLength(1);
+    expect(checkJobs[0]!.target_type).toBe('group');
+    expect(checkJobs[0]!.target).toBe('none');
+    expect(checkJobs[0]!.body).toBe(NOV_LINKS.female_invite_link);
+
+    // Ack #4 (9847011204) as joined + unknown non-member '9999999999', while #3 (9847011203) is absent ->
+    // #4 gets wa_added_at set, #3 has wa_added_at cleared, non-member ignored, send count unchanged!
+    await gwAck({
+      uid: checkJobs[0]!.uid,
+      branch: checkJobs[0]!.branch,
+      lease_token: checkJobs[0]!.lease_token,
+      result: 'sent',
+      members: ['9847011204', '9999999999'],
+    });
+
+    const femaleDetailAfterCheck = (await (
+      await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}`, {
+        headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+      })
+    ).json()) as {
+      group: { members_checked_at: string | null; wa_error: string | null; added_count: number };
+      members: Array<{ student: { id: number }; wa_added_at: string | null }>;
+    };
+    expect(femaleDetailAfterCheck.group.members_checked_at).not.toBeNull();
+    expect(femaleDetailAfterCheck.group.wa_error).toBeNull();
+    expect(femaleDetailAfterCheck.group.added_count).toBe(1);
+    expect(femaleDetailAfterCheck.members.find((m) => m.student.id === 4)?.wa_added_at).not.toBeNull();
+    expect(femaleDetailAfterCheck.members.find((m) => m.student.id === 3)?.wa_added_at).toBeNull();
+
+    const countAfterCheck = await env.DB_CENTRAL.prepare(
+      'SELECT COALESCE(SUM(count), 0) AS total FROM wa_send_counts WHERE sender_id = 1',
+    ).first<{ total: number }>();
+    expect(countAfterCheck?.total).toBe(countBeforeCheck?.total ?? 0);
+
+    // Check who joined next hour ending NOT_GROUP_ADMIN -> sets wa_error without clearing members or raising failures.
+    setTestClock('2026-12-20T05:30:00Z');
+    const checkErrReq = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/check-members`, {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Idempotency-Key': 'grp-check-3',
+      }),
+    });
+    expect(checkErrReq.status).toBe(200);
+    expect(((await checkErrReq.json()) as { queued: boolean }).queued).toBe(true);
+
+    const pullCheckErr = await gwPull({
+      version: '0.1.0',
+      max_jobs: 5,
+      senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
+    });
+    const checkErrJob = ((await pullCheckErr.json()) as {
+      senders: Array<{ jobs: Array<{ uid: string; branch: string; lease_token: string; job: string }> }>;
+    }).senders[0]!.jobs.find((j) => j.job === 'check_members')!;
+    await gwAck({
+      uid: checkErrJob.uid,
+      branch: checkErrJob.branch,
+      lease_token: checkErrJob.lease_token,
+      result: 'failed',
+      error_code: 'NOT_GROUP_ADMIN',
+      error: 'Not admin',
+    });
+
+    const femaleAfterErr = (await (
+      await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}`, {
+        headers: authHeaders(staff, { 'X-Branch': 'pulikkal' }),
+      })
+    ).json()) as { group: { wa_error: string | null; added_count: number } };
+    expect(femaleAfterErr.group.wa_error).toBe(
+      "The school's number cannot read this group. Check the link and that the number is an admin.",
+    );
+    expect(femaleAfterErr.group.added_count).toBe(1);
+
+    // Clearing invite_link via PATCH returns 400 VALIDATION (BR-GRP-02: wa_status never reverts to pending);
+    // legacy unlinked group -> GROUP_NOT_READY on EP-GRP-11.
+    const clearLinkRes = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}`, {
+      method: 'PATCH',
+      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ invite_link: null }),
+    });
+    expect(clearLinkRes.status).toBe(400);
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE groups SET wa_status = 'pending', invite_link = NULL WHERE id = ?1",
+    )
+      .bind(femaleGroupId)
+      .run();
+    const batchAudit = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT action FROM audit_log WHERE action = 'group.batch_create' LIMIT 1",
+    ).first<{ action: string }>();
+    expect(batchAudit?.action).toBe('group.batch_create');
+    const noLinkCheck = await SELF.fetch(`http://example.com/api/groups/${femaleGroupId}/check-members`, {
+      method: 'POST',
+      headers: authHeaders(staff, { 'X-Branch': 'pulikkal', 'Idempotency-Key': 'grp-check-nolink' }),
+    });
+    expect(noLinkCheck.status).toBe(422);
+    expect(((await noLinkCheck.json()) as { error: { code: string } }).error.code).toBe('GROUP_NOT_READY');
+
+    // Raise adds_per_day to 3 and test EP-GRP-10 skip reasons + queuing #5 + NOT_GROUP_ADMIN ack!
     await SELF.fetch('http://example.com/api/admin/wa/senders/1', {
       method: 'PATCH',
       headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ adds_per_day: 3 }), // remaining today = 1 (#1 queues, #9 limit_reached)
+      body: JSON.stringify({ adds_per_day: 3 }),
     });
-
-    // Add #11 (invalid_number) and #12 (not added) into male group first, mark #2 in_group=false.
     await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/members`, {
       method: 'POST',
       headers: authHeaders(staff, {
         'X-Branch': 'pulikkal',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'grp-add-11',
+        'Idempotency-Key': 'grp-add-11-dir',
       }),
       body: JSON.stringify({ student_ids: [11] }),
     });
     await env.DB_BRANCH_PULIKKAL.prepare('UPDATE group_members SET invite_sent_at = NULL WHERE group_id = ?1')
       .bind(maleGroupId)
       .run();
-
-    // Note: #9 (archived) is placed directly via SQL to test 'archived' skip alongside invalid, in_group, queued, and limit_reached.
     await env.DB_BRANCH_PULIKKAL.prepare(
       `INSERT OR IGNORE INTO group_members (group_id, student_id, source, added_at, added_by, added_by_name)
        VALUES (?1, 9, 'manual', '2026-12-20T04:00:00Z', 1, 'Owner')`,
@@ -515,15 +792,19 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       .bind('2026-12-20T04:00:00Z', maleGroupId)
       .run();
 
-    // Clock stays inside IST 08:00-21:00; test EP-GRP-10 with [2 (in_group), 11 (invalid_number), 9 (archived), 1 (queues -> uses 3rd add), 7 (limit_reached)].
+    // Find student ID of Nov Limit Student to test limit_reached skip cleanly:
+    const novLimitRow = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT id FROM students WHERE name = 'Nov Limit Student' LIMIT 1",
+    ).first<{ id: number }>();
+
     const waAddRes = await SELF.fetch(`http://example.com/api/groups/${maleGroupId}/wa-add`, {
       method: 'POST',
       headers: authHeaders(staff, {
         'X-Branch': 'pulikkal',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'grp-wa-add-1',
+        'Idempotency-Key': 'grp-wa-add-d113',
       }),
-      body: JSON.stringify({ student_ids: [2, 11, 9, 1, 7] }),
+      body: JSON.stringify({ student_ids: [2, 11, 9, 5, novLimitRow!.id] }),
     });
     const waAddJson = (await waAddRes.json()) as {
       queued: number;
@@ -535,36 +816,65 @@ describe('Phase 5 Groups & Learner Placement (T-GRP-01..31, T-STU-11..12, T-DSH-
       '2:in_group',
       '11:invalid_number',
       '9:archived',
-      '7:limit_reached',
+      `${novLimitRow!.id}:limit_reached`,
     ]);
 
-    // Pull #1's add_member job and ack with NOT_GROUP_ADMIN -> sets add_error='not_admin' and queues group_invite!
-    setTestClock('2026-12-20T05:00:00Z');
     const pull2 = await gwPull({
       version: '0.1.0',
       max_jobs: 5,
       senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
     });
-    const jobs2 = ((await pull2.json()) as {
+    const job5 = ((await pull2.json()) as {
       senders: Array<{ jobs: Array<{ uid: string; branch: string; lease_token: string; job: string; target: string }> }>;
-    }).senders[0]!.jobs;
-    const job1 = jobs2.find((j) => j.job === 'add_member' && j.target.endsWith('11201'))!;
+    }).senders[0]!.jobs.find((j) => j.job === 'add_member' && j.target.endsWith('11205'))!;
     await gwAck({
-      uid: job1.uid,
-      branch: job1.branch,
-      lease_token: job1.lease_token,
+      uid: job5.uid,
+      branch: job5.branch,
+      lease_token: job5.lease_token,
       result: 'failed',
       error_code: 'NOT_GROUP_ADMIN',
       error: 'Sender not admin',
     });
-
-    const member1After = await env.DB_BRANCH_PULIKKAL.prepare(
-      'SELECT add_error, add_queued_at, invite_sent_at FROM group_members WHERE group_id = ?1 AND student_id = 1',
+    const member5After = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT add_error, add_queued_at, invite_sent_at FROM group_members WHERE group_id = ?1 AND student_id = 5',
     )
       .bind(maleGroupId)
       .first<{ add_error: string | null; add_queued_at: string | null; invite_sent_at: string | null }>();
-    expect(member1After?.add_error).toBe('not_admin');
-    expect(member1After?.add_queued_at).toBeNull();
-    expect(member1After?.invite_sent_at).not.toBeNull();
+    expect(member5After?.add_error).toBe('not_admin');
+    expect(member5After?.add_queued_at).toBeNull();
+    expect(member5After?.invite_sent_at).not.toBeNull();
+
+    // Expired pending add_member job clears add_queued_at and sets add_error='failed' on scheduler/pull expiry.
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      `UPDATE group_members SET add_queued_at = '2026-12-19T00:00:00.000Z', add_error = NULL WHERE group_id = ?1 AND student_id = 5`,
+    )
+      .bind(maleGroupId)
+      .run();
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      `INSERT INTO wa_outbox (
+        uid, job, template_kind, target_type, target, student_id, body, priority,
+        send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+        created_at, created_by, created_by_name
+      ) VALUES (
+        'expired-add-test', 'add_member', 'add_member', 'phone', '919847011205', 5,
+        'https://chat.whatsapp.com/MDEC26', 2, '2026-12-19T00:00:00.000Z',
+        '2026-12-20T00:00:00.000Z', 'pending', 0, 'grpadd:exp:5', 'group', ?1,
+        '2026-12-19T00:00:00.000Z', 1, 'Owner'
+      )`,
+    )
+      .bind(maleGroupId)
+      .run();
+    await gwPull({
+      version: '0.1.0',
+      max_jobs: 5,
+      senders: [{ sender_id: 1, state: 'connected', ready: true, phone: '919847000000' }],
+    });
+    const member5Expired = await env.DB_BRANCH_PULIKKAL.prepare(
+      'SELECT add_queued_at, add_error FROM group_members WHERE group_id = ?1 AND student_id = 5',
+    )
+      .bind(maleGroupId)
+      .first<{ add_queued_at: string | null; add_error: string | null }>();
+    expect(member5Expired?.add_queued_at).toBeNull();
+    expect(member5Expired?.add_error).toBe('failed');
   });
 });

@@ -13,7 +13,9 @@ export { groupPlacementSchema, groupStepSchema, groupWaStatusSchema, queuedSchem
 
 export const groupGenderSchema = z.enum(['male', 'female']);
 
-export const groupMemberSourceSchema = z.enum(['learners_passed', 'manual']);
+// `enrolment`: placed when the student was enrolled (BR-GRP-03, D-113). `learners_passed` belongs to
+// members placed before D-113.
+export const groupMemberSourceSchema = z.enum(['learners_passed', 'manual', 'enrolment']);
 
 // Why the last direct add did not add the member (BR-WA-54, D-103).
 export const groupAddErrorSchema = z.enum(['refused', 'not_admin', 'failed']);
@@ -35,6 +37,8 @@ export const groupSchema = z
     wa_status: groupWaStatusSchema,
     invite_link: z.string().nullable(),
     wa_error: z.string().nullable(),
+    // When "Check who joined" last read the group (BR-GRP-14, D-113); null = never.
+    members_checked_at: z.string().nullable(),
     archived: z.boolean(),
     member_count: z.number().int().min(0),
     invited_count: z.number().int().min(0),
@@ -77,13 +81,13 @@ export const epGrp01ResponseSchema = z
   .strict();
 
 // EP-GRP-02: POST /api/groups/batch
-// D-100: a link makes that group `manual` at once; a group without one is created on WhatsApp.
+// D-113: both links are required; both groups are `manual` at once. The software never creates a group.
 export const epGrp02RequestSchema = z
   .object({
     start_date: isoDateSchema,
     end_date: isoDateSchema,
-    male_invite_link: inviteLinkSchema.optional(),
-    female_invite_link: inviteLinkSchema.optional(),
+    male_invite_link: inviteLinkSchema,
+    female_invite_link: inviteLinkSchema,
   })
   .strict();
 
@@ -138,13 +142,6 @@ export const epGrp05ResponseSchema = z
   })
   .strict();
 
-// EP-GRP-07: POST /api/groups/:id/wa-group
-export const epGrp07ResponseSchema = z
-  .object({
-    group: groupSchema,
-  })
-  .strict();
-
 // EP-GRP-08: POST /api/groups/:id/send-invites ("Send link", BR-GRP-06, D-096): only the named members.
 export const epGrp08RequestSchema = z
   .object({
@@ -194,5 +191,14 @@ export const epGrp10ResponseSchema = z
         })
         .strict(),
     ),
+  })
+  .strict();
+
+// EP-GRP-11: POST /api/groups/:id/check-members ("Check who joined", BR-GRP-14, BR-WA-55, D-113).
+// `queued` is false when a check for this hour is already waiting.
+export const epGrp11ResponseSchema = z
+  .object({
+    group: groupSchema,
+    queued: z.boolean(),
   })
   .strict();

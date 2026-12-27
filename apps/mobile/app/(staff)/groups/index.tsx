@@ -3,6 +3,7 @@ import {
   addDays,
   epGrp02RequestSchema,
   formatDate,
+  GROUP_SETUP_STEPS,
   groupCountsLine,
   todayIST,
   type Group,
@@ -48,61 +49,7 @@ const STATUS_META: Record<GroupWaStatus, { label: string; tone: BadgeTone }> = {
   manual: { label: 'Link pasted', tone: 'success' },
 };
 
-type Source = 'create' | 'link';
 const LINK_TEXT = 'Paste a WhatsApp group link. It starts with https://chat.whatsapp.com/';
-
-// The source of one group (docs/10 MOB-GROUPS, D-100): created on WhatsApp, or an existing group's link.
-function SourceChoice({
-  title,
-  source,
-  link,
-  error,
-  onSource,
-  onLink,
-}: {
-  title: string;
-  source: Source;
-  link: string;
-  error?: string;
-  onSource: (next: Source) => void;
-  onLink: (next: string) => void;
-}) {
-  const options: { value: Source; label: string }[] = [
-    { value: 'create', label: 'Create on WhatsApp' },
-    { value: 'link', label: 'Use an existing group' },
-  ];
-  return (
-    <View style={styles.sourceBlock} accessibilityRole="radiogroup">
-      <Text style={styles.sourceTitle} maxFontSizeMultiplier={1.3}>
-        {title}
-      </Text>
-      {options.map((option) => (
-        <PressScale
-          key={option.value}
-          accessibilityRole="radio"
-          accessibilityLabel={`${title}: ${option.label}`}
-          accessibilityState={{ checked: source === option.value }}
-          onPress={() => onSource(option.value)}
-          style={[styles.sourceRow, source === option.value && styles.sourceRowOn]}
-        >
-          <Text style={styles.sourceText} maxFontSizeMultiplier={1.3}>
-            {option.label}
-          </Text>
-        </PressScale>
-      ))}
-      {source === 'link' ? (
-        <Field
-          label="Invite link"
-          value={link}
-          onChangeText={onLink}
-          error={error}
-          autoCapitalize="none"
-          maxLength={300}
-        />
-      ) : null}
-    </View>
-  );
-}
 
 interface PeriodBucket {
   key: string;
@@ -128,9 +75,7 @@ export default function GroupsListScreen() {
   const [endError, setEndError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [creating, setCreating] = useState(false);
-  // D-100: for each group, the software creates it on WhatsApp, or staff use an existing group's link.
-  const [maleSource, setMaleSource] = useState<Source>('create');
-  const [femaleSource, setFemaleSource] = useState<Source>('create');
+  // D-113: both groups are made on the school's phone and registered by their invite link.
   const [maleLink, setMaleLink] = useState('');
   const [femaleLink, setFemaleLink] = useState('');
   const [maleLinkError, setMaleLinkError] = useState<string>();
@@ -143,10 +88,6 @@ export default function GroupsListScreen() {
     queryKey: ['b', branchSlug, 'groups'],
     queryFn: () => api.epGrp01({ archived: 'no' }),
     enabled: Boolean(branchSlug),
-    refetchInterval: (query) => {
-      const items = query.state.data?.items ?? [];
-      return items.some((g) => g.wa_status === 'creating') ? 15_000 : false;
-    },
   });
 
   const rawItems = groupsQuery.data?.items;
@@ -181,8 +122,6 @@ export default function GroupsListScreen() {
     setStartError(undefined);
     setEndError(undefined);
     setFormError(undefined);
-    setMaleSource('create');
-    setFemaleSource('create');
     setMaleLink('');
     setFemaleLink('');
     setMaleLinkError(undefined);
@@ -192,12 +131,7 @@ export default function GroupsListScreen() {
 
   function closeNewPeriod() {
     if (creating) return;
-    if (
-      startDate !== today ||
-      endDate !== defaultEnd ||
-      maleSource !== 'create' ||
-      femaleSource !== 'create'
-    ) {
+    if (startDate !== today || endDate !== defaultEnd || maleLink !== '' || femaleLink !== '') {
       Alert.alert('Discard changes?', undefined, [
         { text: 'Go back', style: 'cancel' },
         { text: 'Discard', style: 'destructive', onPress: () => setNewOpen(false) },
@@ -218,8 +152,8 @@ export default function GroupsListScreen() {
     const parsed = epGrp02RequestSchema.safeParse({
       start_date: startDate,
       end_date: endDate,
-      ...(maleSource === 'link' ? { male_invite_link: maleLink.trim() } : {}),
-      ...(femaleSource === 'link' ? { female_invite_link: femaleLink.trim() } : {}),
+      male_invite_link: maleLink.trim(),
+      female_invite_link: femaleLink.trim(),
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -249,7 +183,7 @@ export default function GroupsListScreen() {
       hapticSuccess();
       setNewOpen(false);
       toast.success(
-        `2 groups created, ${answer.placed} ${answer.placed === 1 ? 'student' : 'students'} placed`,
+        `2 groups added, ${answer.placed} ${answer.placed === 1 ? 'student' : 'students'} placed`,
       );
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
@@ -291,7 +225,7 @@ export default function GroupsListScreen() {
         {unplaced > 0 ? (
           <PressScale
             accessibilityRole="button"
-            accessibilityLabel={`Passed, no group: ${unplaced}. Open filtered students list`}
+            accessibilityLabel={`In no group: ${unplaced}. Open filtered students list`}
             onPress={() =>
               router.push({ pathname: '/(staff)/(tabs)/students', params: { group_id: 'none' } })
             }
@@ -299,10 +233,10 @@ export default function GroupsListScreen() {
           >
             <View style={styles.unplacedInfo}>
               <Text style={styles.unplacedTitle} maxFontSizeMultiplier={1.3}>
-                Passed, no group: {unplaced}
+                In no group: {unplaced}
               </Text>
               <Text style={styles.unplacedMeta} maxFontSizeMultiplier={1.3}>
-                Tap to view students waiting for a group
+                Tap to view students in no group
               </Text>
             </View>
             <Text style={styles.unplacedArrow} importantForAccessibility="no">
@@ -336,7 +270,7 @@ export default function GroupsListScreen() {
             onAction={() => void groupsQuery.refetch()}
           />
         ) : periods.length === 0 ? (
-          <EmptyState message="No batch periods yet" />
+          <EmptyState message="No batch periods yet. Make a Boys group and a Girls group on WhatsApp, then add them here with their links." />
         ) : (
           periods.map((period) => (
             <View key={period.key} style={styles.periodBlock}>
@@ -403,10 +337,16 @@ export default function GroupsListScreen() {
       >
         <View style={styles.sheetStack}>
           <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-            One Boys group and one Girls group for students who pass their learner&apos;s test within
-            these dates. Each student goes to the group of their gender and is brought into it on
-            WhatsApp: added by the school&apos;s number, or sent its link.
+            One Boys group and one Girls group for students who enrol within these dates.
           </Text>
+          <Text style={styles.sourceTitle} maxFontSizeMultiplier={1.3}>
+            How to set up the groups
+          </Text>
+          {GROUP_SETUP_STEPS.map((step, i) => (
+            <Text key={step} style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+              {`${i + 1}. ${step}`}
+            </Text>
+          ))}
           <DateField
             label="Start date"
             required
@@ -430,27 +370,29 @@ export default function GroupsListScreen() {
             }}
             error={endError}
           />
-          <SourceChoice
-            title="Boys group"
-            source={maleSource}
-            link={maleLink}
-            error={maleLinkError}
-            onSource={setMaleSource}
-            onLink={(text) => {
+          <Field
+            label="Boys group link"
+            required
+            value={maleLink}
+            onChangeText={(text) => {
               setMaleLink(text);
               setMaleLinkError(undefined);
             }}
+            error={maleLinkError}
+            autoCapitalize="none"
+            maxLength={300}
           />
-          <SourceChoice
-            title="Girls group"
-            source={femaleSource}
-            link={femaleLink}
-            error={femaleLinkError}
-            onSource={setFemaleSource}
-            onLink={(text) => {
+          <Field
+            label="Girls group link"
+            required
+            value={femaleLink}
+            onChangeText={(text) => {
               setFemaleLink(text);
               setFemaleLinkError(undefined);
             }}
+            error={femaleLinkError}
+            autoCapitalize="none"
+            maxLength={300}
           />
           {formError ? (
             <Card style={styles.errorCard}>
@@ -556,31 +498,9 @@ const styles = StyleSheet.create({
   sheetStack: {
     gap: space[3],
   },
-  sourceBlock: {
-    gap: space[2],
-  },
   sourceTitle: {
     fontFamily: fontFamily.sansSemiBold,
     fontSize: typeScale.label.sizePhone,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  sourceRow: {
-    minHeight: 48,
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: space[3],
-  },
-  sourceRowOn: {
-    borderColor: colors.black,
-    borderWidth: 2,
-  },
-  sourceText: {
-    fontFamily: fontFamily.sansSemiBold,
-    fontSize: typeScale.body.sizePhone,
     fontWeight: '600',
     color: colors.text,
   },

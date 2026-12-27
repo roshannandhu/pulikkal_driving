@@ -17,13 +17,13 @@ import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
 import {
   addMembersToBranchGroup,
+  checkGroupMembersJoined,
   createBatchGroupPeriod,
   getBranchGroupDetail,
   listBranchGroups,
   markGroupMembersAdded,
   queueDirectWaAddsForGroup,
   removeMemberFromBranchGroup,
-  retryGroupWaCreation,
   sendGroupInvites,
   updateBranchGroup,
 } from './service';
@@ -153,28 +153,6 @@ groupRoutes.delete(
   },
 );
 
-// EP-GRP-07: POST /api/groups/:id/wa-group
-registerRouteMetadata('EP-GRP-07', 'POST', '/api/groups/:id/wa-group', true);
-groupRoutes.post(
-  '/api/groups/:id/wa-group',
-  sessionMiddleware,
-  branchMiddleware,
-  requireRole('EP-GRP-07'),
-  async (c) => {
-    const id = parsePositiveId(c.req.param('id'));
-    const result = await retryGroupWaCreation(
-      c.var.db!,
-      c.env.DB_CENTRAL,
-      c.var.d1!,
-      c.var.branch!,
-      c.var.user!,
-      c.var.client ?? null,
-      id,
-    );
-    return c.json(result, 200);
-  },
-);
-
 // EP-GRP-08: POST /api/groups/:id/send-invites (Idem)
 registerRouteMetadata('EP-GRP-08', 'POST', '/api/groups/:id/send-invites', true);
 groupRoutes.post(
@@ -244,6 +222,28 @@ groupRoutes.post(
       c.var.idempotency,
       id,
       req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-GRP-11: POST /api/groups/:id/check-members (Idem)
+registerRouteMetadata('EP-GRP-11', 'POST', '/api/groups/:id/check-members', true);
+groupRoutes.post(
+  '/api/groups/:id/check-members',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-GRP-11'),
+  idempotencyMiddleware('EP-GRP-11'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const result = await checkGroupMembersJoined(
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.idempotency,
+      id,
     );
     return c.json(result, 200);
   },

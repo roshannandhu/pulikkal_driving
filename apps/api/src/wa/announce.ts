@@ -109,7 +109,12 @@ export async function announceBranchWa(
     if (!group) {
       throw new AppError('NOT_FOUND', { entity: 'group' });
     }
-    if (group.wa_status !== 'ready' || !group.wa_group_jid) {
+    if (!isGroupUsableStatus(group.wa_status, group.invite_link)) {
+      throw new AppError('GROUP_NOT_READY');
+    }
+
+    const groupTarget = group.wa_group_jid ?? group.invite_link;
+    if (!groupTarget) {
       throw new AppError('GROUP_NOT_READY');
     }
 
@@ -125,7 +130,7 @@ export async function announceBranchWa(
       body: req.body,
       branchName: settings.profile.name,
       branchPhone: settings.profile.phone,
-      target: { type: 'group', groupId: group.id, groupJid: group.wa_group_jid },
+      target: { type: 'group', groupId: group.id, groupJid: groupTarget },
       announcementUid: annUid,
       actor,
       at,

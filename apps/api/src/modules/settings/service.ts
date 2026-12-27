@@ -87,7 +87,7 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
     send_on_enrol: true,
     mock_test_link: 'https://play.google.com/store/apps/details?id=co.infotura.leads',
   },
-  groups: { name_pattern: '{branch} {gender} {month} {year}', first_member_phone: '' },
+  groups: { name_pattern: '{branch} {gender} {month} {year}' },
   payment_qr: { file_key: null },
   vehicles: [],
   paperwork_kinds: DEFAULT_PAPERWORK_KINDS,
@@ -110,6 +110,12 @@ export async function getBranchSettings(db: BranchDb): Promise<BranchSettingsBun
     }
   }
 
+  const rawGroups = map.get('groups') as { name_pattern?: string } | undefined;
+  const normalizedGroups: GroupsSetting =
+    rawGroups && typeof rawGroups.name_pattern === 'string'
+      ? { name_pattern: rawGroups.name_pattern }
+      : DEFAULT_SETTINGS.groups;
+
   return {
     profile: (map.get('profile') as ProfileSetting | undefined) ?? DEFAULT_SETTINGS.profile,
     class_defaults:
@@ -126,7 +132,7 @@ export async function getBranchSettings(db: BranchDb): Promise<BranchSettingsBun
     safety_class:
       (map.get('safety_class') as SafetyClassSetting | undefined) ?? DEFAULT_SETTINGS.safety_class,
     welcome: (map.get('welcome') as WelcomeSetting | undefined) ?? DEFAULT_SETTINGS.welcome,
-    groups: (map.get('groups') as GroupsSetting | undefined) ?? DEFAULT_SETTINGS.groups,
+    groups: normalizedGroups,
     payment_qr:
       (map.get('payment_qr') as PaymentQrSetting | undefined) ?? DEFAULT_SETTINGS.payment_qr,
     vehicles: (map.get('vehicles') as Vehicle[] | undefined) ?? DEFAULT_SETTINGS.vehicles,
@@ -258,9 +264,13 @@ export async function updateBranchSetting(
   }
 
   const existingRow = await findSettingRow(db, key);
-  const beforeValue = existingRow
+  const beforeRaw = existingRow
     ? parseSettingJson(key, existingRow.value_json)
     : DEFAULT_SETTINGS[key];
+  const beforeValue =
+    key === 'groups' && beforeRaw && typeof beforeRaw === 'object'
+      ? { name_pattern: (beforeRaw as { name_pattern?: string }).name_pattern ?? DEFAULT_SETTINGS.groups.name_pattern }
+      : beforeRaw;
 
   const at = nowISO();
   await db.batch([

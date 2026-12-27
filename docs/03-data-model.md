@@ -195,7 +195,7 @@ Setting keys and their JSON shapes:
 | `test_reminder` | `{"enabled":true,"send_time":"18:00"}`: the reminder sent the day before a learner's test and a driving test (BR-WA-63, D-107) | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
 | `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
-| `groups` | `{"name_pattern":"{branch} {gender} {month} {year}","first_member_phone":""}` | super_admin |
+| `groups` | `{"name_pattern":"{branch} {gender} {month} {year}"}` | super_admin |
 
 Default `licence_classes` (fees are placeholders until the owner gives real ones):
 
@@ -246,7 +246,6 @@ Rules for setting values (checked by the API when a setting is saved):
 | `safety_class.reminders` | At most 4; `days_before` 0 to 7 |
 | `welcome.mock_test_link` | An `https://` address up to 200 characters, or empty |
 | `groups.name_pattern` | Up to 60 characters; must contain `{gender}` (BR-GRP-10) |
-| `groups.first_member_phone` | Empty, or a valid mobile number (BR-STU-03) |
 
 ### 3.2 Staff
 
@@ -541,6 +540,7 @@ CREATE TABLE groups (
   wa_group_jid    TEXT,
   invite_link     TEXT,
   wa_error        TEXT,
+  members_checked_at TEXT,                              -- when 'Check who joined' last read the group (BR-GRP-14)
   archived        INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
   created_at      TEXT    NOT NULL,
   created_by      INTEGER NOT NULL,
@@ -554,7 +554,7 @@ CREATE TABLE group_members (
   id             INTEGER PRIMARY KEY,
   group_id       INTEGER NOT NULL REFERENCES groups(id),
   student_id     INTEGER NOT NULL UNIQUE REFERENCES students(id),   -- a student is in at most one group
-  source         TEXT    NOT NULL CHECK (source IN ('learners_passed','manual')),
+  source         TEXT    NOT NULL CHECK (source IN ('learners_passed','manual','enrolment')),
   added_at       TEXT    NOT NULL,
   added_by       INTEGER NOT NULL,
   added_by_name  TEXT    NOT NULL,
@@ -566,7 +566,7 @@ CREATE TABLE group_members (
 CREATE INDEX group_members_group ON group_members(group_id);
 ```
 
-`wa_status` meanings: `pending` (not yet requested), `creating` (job queued or running), `ready` (created by the gateway), `failed` (see `wa_error`), `manual` (staff pasted an invite link).
+`wa_status` meanings: `manual` (staff pasted an invite link; every group made from D-113 on). `pending`, `creating`, `ready` and `failed` belong to groups the software created before D-113 and are never set again. `source` = `enrolment` is a member placed when the student was enrolled (BR-GRP-03); `learners_passed` belongs to members placed before D-113.
 
 ### 3.7 Road Safety Class
 
@@ -727,12 +727,12 @@ CREATE TABLE wa_templates (
 CREATE TABLE wa_outbox (
   id              INTEGER PRIMARY KEY,
   uid             TEXT    NOT NULL UNIQUE,
-  job             TEXT    NOT NULL DEFAULT 'message' CHECK (job IN ('message','create_group','add_member')),
-  template_kind   TEXT    NOT NULL,                     -- a wa_templates.kind, 'announcement', 'create_group' or 'add_member'
+  job             TEXT    NOT NULL DEFAULT 'message' CHECK (job IN ('message','add_member','check_members')),
+  template_kind   TEXT    NOT NULL,                     -- a wa_templates.kind, 'announcement', 'add_member' or 'check_members'
   target_type     TEXT    NOT NULL CHECK (target_type IN ('phone','group')),
-  target          TEXT    NOT NULL,                     -- 10-digit phone, or a group JID; create_group: first member's phone or ''; add_member: the student's phone
+  target          TEXT    NOT NULL,                     -- 10-digit phone, or a group JID; add_member: the student's phone; check_members: 'none'
   student_id      INTEGER REFERENCES students(id),
-  body            TEXT    NOT NULL,                     -- final text; create_group: the group subject; add_member: the group's JID, or its invite link for a `manual` group
+  body            TEXT    NOT NULL,                     -- final text; check_members and add_member: the group's JID, or its invite link for a `manual` group
   priority        INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 5),
   send_after      TEXT    NOT NULL,
   expires_at      TEXT,

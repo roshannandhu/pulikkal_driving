@@ -9,7 +9,7 @@ import {
   epGrp04ResponseSchema,
   epGrp05RequestSchema,
   epGrp05ResponseSchema,
-  epGrp07ResponseSchema,
+  epGrp11ResponseSchema,
   epGrp08RequestSchema,
   epGrp08ResponseSchema,
   epGrp09RequestSchema,
@@ -29,6 +29,7 @@ const group = {
   wa_status: 'ready',
   invite_link: 'https://chat.whatsapp.com/abc',
   wa_error: null,
+  members_checked_at: null,
   archived: false,
   member_count: 3,
   invited_count: 1,
@@ -98,7 +99,7 @@ describe('group schemas', () => {
 
   it('validates EP-GRP-02 request and answer', () => {
     expect(
-      epGrp02RequestSchema.safeParse({ start_date: '2026-12-01', end_date: '2026-12-31' }).success,
+      epGrp02RequestSchema.safeParse({ start_date: '2026-12-01', end_date: '2026-12-31', male_invite_link: 'https://chat.whatsapp.com/a', female_invite_link: 'https://chat.whatsapp.com/b' }).success,
     ).toBe(true);
     expect(
       epGrp02RequestSchema.safeParse({ start_date: '2026-13-40', end_date: '2026-12-31' }).success,
@@ -119,7 +120,7 @@ describe('group schemas', () => {
     ).toBe(false);
   });
 
-  it('validates EP-GRP-03 and EP-GRP-07 answers', () => {
+  it('validates EP-GRP-03 and EP-GRP-11 answers', () => {
     expect(epGrp03ResponseSchema.safeParse({ group, members: [member] }).success).toBe(true);
     expect(epGrp03ResponseSchema.safeParse({ group, members: [member], extra: true }).success).toBe(
       false,
@@ -127,8 +128,9 @@ describe('group schemas', () => {
     expect(epGrp03ResponseSchema.safeParse({ group, members: [{ ...member, extra: true }] }).success).toBe(
       false,
     );
-    expect(epGrp07ResponseSchema.safeParse({ group }).success).toBe(true);
-    expect(epGrp07ResponseSchema.safeParse({ group, extra: true }).success).toBe(false);
+    expect(epGrp11ResponseSchema.safeParse({ group, queued: true }).success).toBe(true);
+    expect(epGrp11ResponseSchema.safeParse({ group }).success).toBe(false);
+    expect(epGrp11ResponseSchema.safeParse({ group, queued: false, extra: true }).success).toBe(false);
   });
 
   it('validates EP-GRP-04 request and answer', () => {

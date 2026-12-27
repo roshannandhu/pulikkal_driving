@@ -1,5 +1,5 @@
 /**
- * What a group's members show in the apps, written once (BR-GRP-04, BR-GRP-12, D-100, D-103). Web and
+ * What a group's members show in the apps, written once (BR-GRP-04, BR-GRP-14, D-100, D-103, D-113). Web and
  * Android both call these functions; neither re-writes the words.
  */
 
@@ -9,10 +9,7 @@ import type {
   GroupAddSkipReason,
   GroupMember,
   GroupStep,
-  InstructorStageResponse,
-  LearnersPassedResponse,
-  PassedGroupChoice,
-  PassedGroupOption,
+  GroupPlacement,
 } from './types';
 
 type WaStatus = Group['wa_status'];
@@ -79,33 +76,7 @@ export function groupWaitingNotice(
   return `${who} could not be sent the link (not on WhatsApp, or marked Do not message). Add them in WhatsApp by hand, then press Mark as added.`;
 }
 
-/** What will happen to a student placed in a group (BR-GRP-12): shown before the pass is saved. */
-export type GroupJoinKind = 'add' | 'link' | 'wait';
-
-export function groupJoinKind(group: Pick<PassedGroupOption, 'wa_status' | 'direct_add'>): GroupJoinKind {
-  if (!isGroupUsable(group.wa_status)) return 'wait';
-  return group.direct_add ? 'add' : 'link';
-}
-
-export const GROUP_JOIN_LINES: Record<GroupJoinKind, string> = {
-  add: 'Added to this group on WhatsApp.',
-  link: 'Sent the link of this group on WhatsApp.',
-  wait: 'This group is not ready yet. Added when it is.',
-};
-
-export const NO_GROUP_FOR_DATE_LINE = 'No batch period covers this date. Not placed in a group.';
-export const NO_GENDER_LINE = 'Gender is missing, so no group is chosen.';
-
-/** The same two cases as an instructor reads them: the office decides (docs/09 SCR-MY-STUDENTS). */
-export function officeWillPlaceLine(name: string): string {
-  return `No WhatsApp group covers this date. The office will place ${name} in a group.`;
-}
-
-export function officeWillChooseLine(name: string): string {
-  return `${name}'s gender is not recorded. The office will choose the group.`;
-}
-
-/** The step taken for a student who was marked as passed: the label in the result list. */
+/** The step taken to bring a student into the group: the label in the result list. */
 export const GROUP_STEP_LABELS: Record<GroupStep, string> = {
   adding: 'Being added',
   link_sent: 'Link sent',
@@ -138,55 +109,58 @@ export function groupStepLine(step: GroupStep, name: string, group: string): str
   }
 }
 
-/** The group of a field: the one chosen by hand, or else the suggested one (BR-GRP-12). */
-export function chosenGroupId(
-  choice: PassedGroupChoice | undefined,
-  picked: number | null | undefined,
-): number | null {
-  return picked !== undefined ? picked : (choice?.suggested_id ?? null);
-}
-
-export const NOT_PLACED_NO_GROUP_LINE = 'No batch period covers this date. Create one under Groups.';
-export const NOT_PLACED_NO_GENDER_LINE = 'Gender is missing, so no group was chosen.';
-
-/** What a person reads after a pass is saved: one sentence, and whether office staff must act. */
-export interface PassOutcome {
+/** What a person reads after a student is enrolled: one sentence, and whether office staff must act. */
+export interface EnrolOutcome {
   text: string;
   warn: boolean;
 }
 
-/** After an instructor's stage change (EP-STU-18); null when the call recorded no pass. */
-export function stageOutcome(
-  res: Pick<InstructorStageResponse, 'placement' | 'unplaced'>,
+/**
+ * After EP-STU-02 (staff) or EP-STU-19 (instructor) the student is placed in a group of their gender
+ * whose period holds the enrolment date (BR-GRP-03, D-113). The texts are those of docs/09 SCR-STUDENTS,
+ * "The group at enrolment". Null when the answer carries neither a placement nor a reason.
+ */
+export function enrolGroupOutcome(
+  res: { placement: GroupPlacement | null; unplaced: 'no_group' | 'no_gender' | null },
   name: string,
-): PassOutcome | null {
+  audience: 'staff' | 'instructor',
+  enrolDate: string,
+): EnrolOutcome | null {
   if (res.placement) {
     return {
       text: groupStepLine(res.placement.step, name, res.placement.group.name),
       warn: stepNeedsStaff(res.placement.step),
     };
   }
-  if (res.unplaced === 'no_group') return { text: officeWillPlaceLine(name), warn: true };
-  if (res.unplaced === 'no_gender') return { text: officeWillChooseLine(name), warn: true };
+  if (res.unplaced === 'no_group') {
+    return {
+      text:
+        audience === 'staff'
+          ? `${name} is in no group: no batch period covers ${enrolDate}. Create one in Groups.`
+          : `No WhatsApp group covers today. The office will place ${name} in a group.`,
+      warn: true,
+    };
+  }
+  if (res.unplaced === 'no_gender') {
+    return {
+      text:
+        audience === 'staff'
+          ? `${name}'s gender is not recorded. Choose a group on the profile.`
+          : `${name}'s gender is not recorded. The office will choose the group.`,
+      warn: true,
+    };
+  }
   return null;
 }
 
-/** After office staff mark one student as passed (EP-STU-07); null when the student was skipped. */
-export function passedOutcome(
-  res: Pick<LearnersPassedResponse, 'placed' | 'unplaced'>,
-  name: string,
-): PassOutcome | null {
-  const placed = res.placed[0];
-  if (placed) {
-    return { text: groupStepLine(placed.step, name, placed.group.name), warn: stepNeedsStaff(placed.step) };
-  }
-  const unplaced = res.unplaced[0];
-  if (!unplaced) return null;
-  return {
-    text: unplaced.reason === 'no_group' ? NOT_PLACED_NO_GROUP_LINE : NOT_PLACED_NO_GENDER_LINE,
-    warn: true,
-  };
-}
+/** The five lines "How to set up the groups" (docs/09 SCR-GROUPS, D-113): web and Android show the same. */
+export const GROUP_SETUP_STEPS: readonly string[] = [
+  "On the school's WhatsApp phone, make a Boys group and a Girls group.",
+  "Make the school's number an admin of each: open the group, Group settings, Edit group admins.",
+  'In each group open Group info, Invite via link, Copy link.',
+  'Paste the two links here with the dates of the batch.',
+  'From then on every new student is added to the group of their gender by themselves. A student WhatsApp does not let us add gets the link instead.',
+];
 
 /** "Add on WhatsApp": why a chosen member was not queued (docs/09 SCR-GROUP-DETAIL). */
 export const GROUP_ADD_SKIP_TEXT: Record<GroupAddSkipReason, string> = {

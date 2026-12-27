@@ -1,10 +1,6 @@
 import {
   ApiError,
-  officeWillChooseLine,
-  officeWillPlaceLine,
-  stageOutcome,
   todayIST,
-  type PassOutcome,
   type StudentLite,
   type StudentStage,
 } from '@pulikkal/shared';
@@ -19,8 +15,6 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
-import { PassedGroupField } from '../../groups/components/passed-group.field';
-import { usePassedGroups } from '../../students/api';
 import { STAGE_LABELS, STAGE_ORDER } from '../../students/labels';
 import { useSetProgress } from '../api';
 
@@ -42,8 +36,7 @@ const APP_NO_MESSAGE = 'Ask the office to add the application number.';
 
 /**
  * "Progress of {name}" (docs/09 SCR-MY-STUDENTS, BR-STU-17, D-092): the instructor sets the stage of an
- * own student whose type has a licence. Learner's passed asks the date and shows the WhatsApp group the
- * student goes to, which the instructor cannot change (BR-GRP-12, D-103); the test stage asks the test
+ * own student whose type has a licence. Learner's passed asks the date (it does not touch groups, D-113); the test stage asks the test
  * date, Licence issued the licence number and date, and that student then leaves the instructor's list.
  */
 export function ProgressDialog({
@@ -67,21 +60,6 @@ export function ProgressDialog({
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [appNoMissing, setAppNoMissing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // After a pass is saved the dialog stays open to say what became of the group.
-  const [outcome, setOutcome] = useState<PassOutcome | null>(null);
-
-  // Setting this stage records the pass now, so the student is placed in a group now (BR-STU-11).
-  const recordsPass = stage === 'learners_passed' && student.learners_passed_on === null;
-  const passDateOk = Boolean(passedOn) && passedOn <= today;
-  const groups = usePassedGroups(slug, passedOn, open && recordsPass && passDateOk && outcome === null);
-  const choice = student.gender ? groups.data?.[student.gender] : undefined;
-
-  // The outcome is cleared only when the dialog opens: the student read again after a save must not
-  // wipe the sentence the instructor is reading.
-  useEffect(() => {
-    if (open) setOutcome(null);
-  }, [open]);
-
   useEffect(() => {
     if (!open) return;
     setStage(student.stage);
@@ -131,15 +109,8 @@ export function ProgressDialog({
       );
       setConfirmOpen(false);
       onSaved?.(res.past);
-      // After a pass the dialog stays open and says what became of the group. Its title confirms the
-      // save, so there is no toast: on a phone a toast would cover the sentence.
-      const next = stageOutcome(res, student.name);
-      if (next) {
-        setOutcome(next);
-      } else {
-        toast.success(`Progress saved for ${student.name}.`);
-        onOpenChange(false);
-      }
+      toast.success(`Progress saved for ${student.name}.`);
+      onOpenChange(false);
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -166,33 +137,6 @@ export function ProgressDialog({
     }
   }
 
-  if (outcome) {
-    return (
-      <Dialog
-        open={open}
-        onOpenChange={onOpenChange}
-        size="sm"
-        title={`Progress saved for ${student.name}`}
-        footer={
-          <Button variant="primary" onClick={() => onOpenChange(false)}>
-            Done
-          </Button>
-        }
-      >
-        <p
-          role={outcome.warn ? 'alert' : 'status'}
-          className={
-            outcome.warn
-              ? 'rounded-md border border-warning-border bg-warning-soft px-3 py-2 text-[14px] leading-[1.5] text-warning-text'
-              : 'text-[14px] leading-[1.5] text-text'
-          }
-        >
-          {outcome.text}
-        </p>
-      </Dialog>
-    );
-  }
-
   return (
     <>
       <Dialog
@@ -212,8 +156,7 @@ export function ProgressDialog({
             <Button
               variant="primary"
               loading={mutation.isPending}
-              // The group is shown first, so the pass is not saved while it is still being found.
-              disabled={isOffline || (recordsPass && passDateOk && groups.isLoading)}
+              disabled={isOffline}
               onClick={() => void save()}
             >
               Save
@@ -253,18 +196,6 @@ export function ProgressDialog({
               value={passedOn}
               onChange={setPassedOn}
               error={errors.passed_on}
-            />
-          )}
-          {recordsPass && passDateOk && student.gender === null && (
-            <p className="text-[13px] text-text-secondary">{officeWillChooseLine(student.name)}</p>
-          )}
-          {recordsPass && passDateOk && student.gender !== null && (
-            <PassedGroupField
-              label="WhatsApp group"
-              choice={choice}
-              loadFailed={groups.isError}
-              value={choice?.suggested_id ?? null}
-              noGroupText={officeWillPlaceLine(student.name)}
             />
           )}
           {stage === 'test_scheduled' && (

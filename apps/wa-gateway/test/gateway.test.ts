@@ -443,31 +443,34 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
       expect(reports[0]!.state).toBe('idle');
       expect(reports[0]!.error).toContain('timed out');
 
-      // T-WA-27: FakeWaProvider satisfies WaProvider.addToGroup with one phone per call.
+      // T-WA-27: FakeWaProvider satisfies WaProvider.addToGroup with one phone per call and groupMembers reads 10-digit numbers.
       provider.completePairing(1, '919847000000');
       provider.setPhoneRefusesGroupAdd('919847000055', true);
-      const grp = await provider.createGroup(1, 'Batch Dec', '919847000009');
-      expect(await provider.addToGroup(1, { jid: grp.jid }, '919847000001')).toBe('added');
-      expect(await provider.addToGroup(1, { jid: grp.jid }, '919847000001')).toBe('already_member');
+      const groupRef = { inviteLink: 'https://chat.whatsapp.com/BATCHDEC' };
+      expect(await provider.addToGroup(1, groupRef, '919847000001')).toBe('added');
+      expect(await provider.addToGroup(1, groupRef, '919847000001')).toBe('already_member');
+      expect(await provider.groupMembers(1, groupRef)).toEqual(['9847000001']);
       await expect(
-        provider.addToGroup(1, { jid: grp.jid }, '919847000055'),
+        provider.addToGroup(1, groupRef, '919847000055'),
       ).rejects.toMatchObject({ code: 'ADD_REFUSED' });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('T-GW-09 & T-WA-27: puller executes create_group and single-student add_member jobs and maps acks', async () => {
+  it('T-GW-09 & T-WA-27: puller executes check_members (success + NOT_GROUP_ADMIN) and single-student add_member jobs', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-gw-grp-'));
     const journal = new GatewayJournal(path.join(tmpDir, 'journal.sqlite'));
     const provider = new FakeWaProvider({
       initialConnectedSenders: [{ senderId: 1, phone: '919847000000' }],
     });
     provider.setPhoneRefusesGroupAdd('919847000055', true);
+    provider.setGroupMembers('https://chat.whatsapp.com/MDEC', ['919847000011', '9847000012']);
+    provider.setGroupReadError('https://chat.whatsapp.com/BROKEN', 'NOT_GROUP_ADMIN');
 
     const logger = createLogger('silent');
     const sessions = new SessionManager(provider, logger, [1]);
-    const acks: Array<{ uid: string; result: string; group?: { jid: string; invite_link: string }; add?: string; error_code?: string }> = [];
+    const acks: Array<{ uid: string; result: string; members?: string[]; add?: string; error_code?: string }> = [];
 
     let pullCount = 0;
     const puller = new GatewayPuller(
@@ -505,13 +508,23 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
                   pullCount === 1
                     ? [
                         {
-                          uid: 'grp-create-1',
+                          uid: 'grp-check-1',
                           branch: 'pulikkal',
                           lease_token: 'lease-c1',
-                          job: 'create_group',
-                          target_type: 'phone',
-                          target: '919847099999',
-                          body: 'Pulikkal Boys Dec 2026',
+                          job: 'check_members',
+                          target_type: 'group',
+                          target: 'none',
+                          body: 'https://chat.whatsapp.com/MDEC',
+                          expires_at: null,
+                        },
+                        {
+                          uid: 'grp-check-bad',
+                          branch: 'pulikkal',
+                          lease_token: 'lease-c2',
+                          job: 'check_members',
+                          target_type: 'group',
+                          target: 'none',
+                          body: 'https://chat.whatsapp.com/BROKEN',
                           expires_at: null,
                         },
                         {
@@ -546,20 +559,105 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
     };
 
     await puller.tick();
-    expect(acks).toHaveLength(3);
+    expect(acks).toHaveLength(4);
     expect(acks[0]).toMatchObject({
-      uid: 'grp-create-1',
+      uid: 'grp-check-1',
       result: 'sent',
-      group: { jid: expect.any(String), invite_link: expect.stringContaining('https://chat.whatsapp.com/') },
+      members: ['9847000011', '9847000012'],
     });
-    expect(acks[1]).toMatchObject({ uid: 'grp-add-ok', result: 'sent', add: 'added' });
-    expect(acks[2]).toMatchObject({
+    expect(acks[1]).toMatchObject({
+      uid: 'grp-check-bad',
+      result: 'failed',
+      error_code: 'NOT_GROUP_ADMIN',
+    });
+    expect(acks[2]).toMatchObject({ uid: 'grp-add-ok', result: 'sent', add: 'added' });
+    expect(acks[3]).toMatchObject({
       uid: 'grp-add-refused',
       result: 'failed',
       error_code: 'ADD_REFUSED',
     });
+    expect(provider.checkGroupCalls).toHaveLength(2);
     expect(provider.addGroupCalls).toHaveLength(2);
     expect(provider.addGroupCalls[0]!.phone).toBe('919847000001');
+
+    // numberExists error inside add_member/message must be caught and acked, never aborting the tick.
+    const errProvider = {
+      state: provider.state.bind(provider),
+      link: provider.link.bind(provider),
+      logout: provider.logout.bind(provider),
+      sendText: provider.sendText.bind(provider),
+      groupMembers: provider.groupMembers.bind(provider),
+      addToGroup: provider.addToGroup.bind(provider),
+      numberExists: async () => {
+        const { ProviderError } = await import('../src/provider');
+        throw new ProviderError('DISCONNECTED', 'Socket dropped during numberExists');
+      },
+    };
+    const errAcks: unknown[] = [];
+    let pulledErrOnce = false;
+    const errNow = new Date('2026-12-20T04:30:00.000Z');
+    const errPuller = new GatewayPuller(
+      {
+        apiBaseUrl: 'http://127.0.0.1:8787/api',
+        gatewaySecret: 'test-secret',
+        sleepFn: async () => {},
+        nowFn: () => errNow,
+        randomFn: () => 0,
+      },
+      { provider: errProvider, journal, sessions, logger },
+    );
+    (errPuller as unknown as { fetchImpl: typeof fetch }).fetchImpl = async (url, init) => {
+      if (String(url).endsWith('/gateway/pull')) {
+        const first = !pulledErrOnce;
+        pulledErrOnce = true;
+        return Response.json(
+          makePullResponse({
+            senders: [
+              {
+                sender_id: 1,
+                desired: 'idle',
+                link_method: null,
+                link_phone: null,
+                gap_min_s: 3,
+                gap_max_s: 3,
+                jobs: first
+                  ? [
+                      {
+                        uid: 'err-add-1',
+                        branch: 'pulikkal',
+                        lease_token: 'lease-e1',
+                        job: 'add_member',
+                        target_type: 'phone',
+                        target: '919847000077',
+                        body: 'https://chat.whatsapp.com/MDEC',
+                        expires_at: null,
+                      },
+                      {
+                        uid: 'err-msg-1',
+                        branch: 'pulikkal',
+                        lease_token: 'lease-e2',
+                        job: 'message',
+                        target_type: 'phone',
+                        target: '919847000078',
+                        body: 'Test',
+                        expires_at: null,
+                      },
+                    ]
+                  : [],
+              },
+            ],
+          }),
+        );
+      }
+      errAcks.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json({ ok: true });
+    };
+    await errPuller.tick();
+    expect(errAcks).toHaveLength(2);
+    expect(errAcks[0]).toMatchObject({ uid: 'err-add-1', result: 'failed', error_code: 'DISCONNECTED' });
+    expect(errAcks[1]).toMatchObject({ uid: 'err-msg-1', result: 'failed', error_code: 'DISCONNECTED' });
+
     journal.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

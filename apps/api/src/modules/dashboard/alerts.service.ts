@@ -61,10 +61,13 @@ export async function computeBranchAlerts(
           `SELECT
              COALESCE(SUM(CASE WHEN status = 'active' AND wa_invalid = 1 THEN 1 ELSE 0 END), 0) AS invalid_numbers,
              COALESCE(SUM(CASE WHEN status = 'active' AND test_date IS NOT NULL AND test_date >= ?1 AND test_date <= ?2 AND total_fee_paise > paid_paise THEN 1 ELSE 0 END), 0) AS test_soon_due,
-             COALESCE(SUM(CASE WHEN status = 'active' AND learners_passed_on IS NOT NULL
-                                AND NOT (category IN ('learning_licence','licence_only') AND stage = 'licence_issued')
+             COALESCE(SUM(CASE WHEN status = 'active'
+                                AND NOT (
+                                  (category IN ('learning_licence','licence_only') AND stage = 'licence_issued')
+                                  OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
+                                )
                                 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.student_id = students.id)
-                               THEN 1 ELSE 0 END), 0) AS passed_no_group,
+                               THEN 1 ELSE 0 END), 0) AS student_no_group,
              COALESCE(SUM(CASE WHEN status = 'active'
                                 AND category IN ('learning_licence','learning')
                                 AND NOT (category = 'learning_licence' AND stage = 'licence_issued')
@@ -77,13 +80,12 @@ export async function computeBranchAlerts(
         .first<{
           invalid_numbers: number;
           test_soon_due: number;
-          passed_no_group: number;
+          student_no_group: number;
           no_instructor: number;
         }>(),
       branchD1
         .prepare(
           `SELECT
-             (SELECT COUNT(*) FROM groups WHERE archived = 0 AND wa_status = 'failed') AS group_failed,
              (SELECT COUNT(*)
                 FROM group_members gm
                 INNER JOIN groups g ON g.id = gm.group_id
@@ -92,7 +94,7 @@ export async function computeBranchAlerts(
                  AND gm.add_queued_at IS NULL
                  AND gm.invite_sent_at IS NULL) AS group_to_add`,
         )
-        .first<{ group_failed: number; group_to_add: number }>(),
+        .first<{ group_to_add: number }>(),
       actorRole === 'super_admin'
         ? branchD1
             .prepare(
@@ -203,25 +205,14 @@ export async function computeBranchAlerts(
     });
   }
 
-  const passedNoGroup = Number(studentStats?.passed_no_group ?? 0);
-  if (passedNoGroup > 0) {
+  const studentNoGroup = Number(studentStats?.student_no_group ?? 0);
+  if (studentNoGroup > 0) {
     alerts.push({
-      code: 'PASSED_NO_GROUP',
+      code: 'STUDENT_NO_GROUP',
       level: 'info',
-      count: passedNoGroup,
-      message: `${passedNoGroup} passed ${passedNoGroup === 1 ? 'student is' : 'students are'} not in a WhatsApp group.`,
-      link: `/b/${slug}/groups`,
-    });
-  }
-
-  const groupFailed = Number(groupStats?.group_failed ?? 0);
-  if (groupFailed > 0) {
-    alerts.push({
-      code: 'GROUP_FAILED',
-      level: 'danger',
-      count: groupFailed,
-      message: `${groupFailed} WhatsApp ${groupFailed === 1 ? 'group failed' : 'groups failed'} to create.`,
-      link: `/b/${slug}/groups`,
+      count: studentNoGroup,
+      message: `${studentNoGroup} current ${studentNoGroup === 1 ? 'student is' : 'students are'} not in a WhatsApp group.`,
+      link: `/b/${slug}/students?group_id=none`,
     });
   }
 

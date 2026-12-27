@@ -204,6 +204,7 @@ export function resolveGroupView(
     wa_status: group.wa_status,
     invite_link: group.invite_link,
     wa_error: group.wa_error,
+    members_checked_at: group.members_checked_at,
     archived: group.archived,
     member_count: members.length,
     invited_count: members.filter((m) => m.invite_sent_at !== null).length,
@@ -728,19 +729,14 @@ export function addStudentPayment(
   return payment;
 }
 
-/**
- * BR-GRP-03: puts a student whose learner's test is passed into the group of the same gender whose
- * period holds the pass date. A student already in a group stays there. The new member is sent the
- * group's link by itself when the group has one (BR-GRP-04, D-100).
- */
-/** BR-GRP-03: the group of this gender, not archived, whose period holds the pass date. */
+/** BR-GRP-03 (D-113): the group of this gender, not archived, whose period holds the date. */
 export function findGroupFor(
   branch: BranchStore,
   gender: GroupGender,
-  passedOn: string,
+  onDate: string,
 ): StoredGroup | undefined {
   return branch.groups.find(
-    (g) => !g.archived && g.gender === gender && g.start_date <= passedOn && passedOn <= g.end_date,
+    (g) => !g.archived && g.gender === gender && g.start_date <= onDate && onDate <= g.end_date,
   );
 }
 
@@ -752,18 +748,16 @@ export interface Placement {
 }
 
 /**
- * BR-GRP-03: a student who is marked as passed joins the group of the pass date, or the group staff
- * chose for that gender (BR-GRP-12), and is brought into it (BR-GRP-04). A student already in a group
- * stays there.
+ * BR-GRP-03 (D-113): a student who is enrolled joins the group of their gender whose period holds the
+ * enrolment date, and is brought into it (BR-GRP-04). A student already in a group stays there.
  */
 export function placeStudentInGroup(
   branch: BranchStore,
   store: MockStore,
   student: Student,
-  passedOn: string,
+  onDate: string,
   now: Date,
   actorName: string,
-  chosen?: Partial<Record<GroupGender, StoredGroup>>,
 ): Placement {
   const existing = branch.groupMembers.find((m) => m.student_id === student.id);
   if (existing) {
@@ -776,10 +770,18 @@ export function placeStudentInGroup(
     };
   }
   if (student.gender === null) return { group: null, step: null, reason: 'no_gender' };
-  const group = chosen?.[student.gender] ?? findGroupFor(branch, student.gender, passedOn);
+  const group = findGroupFor(branch, student.gender, onDate);
   if (!group) return { group: null, step: null, reason: 'no_group' };
-  const { step } = addGroupMember(branch, store, group.id, student.id, 'learners_passed', now, actorName);
+  const { step } = addGroupMember(branch, store, group.id, student.id, 'enrolment', now, actorName);
   return { group: { id: group.id, name: group.name }, step, reason: null };
+}
+
+/** The `placement` and `unplaced` of the answers of EP-STU-02 and EP-STU-19 (D-113). */
+export function placementAnswer(p: Placement): {
+  placement: { group: Ref; step: GroupStep } | null;
+  unplaced: 'no_group' | 'no_gender' | null;
+} {
+  return { placement: p.group && p.step ? { group: p.group, step: p.step } : null, unplaced: p.reason };
 }
 
 /** A new member is "To add" and is brought into the group at once (BR-GRP-04, D-103). */

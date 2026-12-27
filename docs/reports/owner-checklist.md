@@ -13,6 +13,14 @@ Work through the sections below in order. Nothing here should be skipped before 
 Remaining items in this section:
 1. Configure R2 lifecycle retention (`12 weeks` = `84 days`) on **`pulikkal-backups`** in Cloudflare Dashboard -> **R2 -> `pulikkal-backups` -> Settings -> Object lifecycle rules**.
 2. Open `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/admin/login`, sign in with **`pulikkalmotors@gmail.com`**, and verify:
+   - **Staging D1 migrations (`0006`) & redeploy (Stage B11):** Before testing D-113 groups/enrolment on staging or Android, apply `apps/api/migrations/branch/0006_d113_groups_at_enrolment.sql` to both staging branch D1 databases and redeploy the staging Worker + VPS `wa-gateway`:
+     ```powershell
+     cd apps/api
+     npx wrangler d1 migrations apply pulikkal-branch-pulikkal-staging --env staging --remote
+     npx wrangler d1 migrations apply pulikkal-branch-branch2-staging --env staging --remote
+     cd ../..
+     node ops/deploy.mjs --env staging
+     ```
    - Create a test student, record a payment, and upload a bill photo in Money (`EP-FILE-01` -> live R2 bucket).
 3. Replace placeholder sample fees, branch addresses/phones, staff salaries, expense categories, vehicle numbers, and paperwork kinds in **Settings** (`SCR-SETTINGS`).
 
@@ -38,17 +46,16 @@ Remaining items in this section:
 
 ---
 
-## 3. Real-Phone Groups, Direct Adding & Reminders (`Stage B07`: `P5-T02`, `P5-T16`, `P5-T17` V-21, `P5-T19` V-22/23, `P5-T21`, `P5-GATE`, `P6-GATE`)
+## 3. Real-Phone Groups, Link-Only Batches & Check Who Joined (`Stage B07 + B11 (D-113)`: `P5-T02`, `P5-T16`, `P5-T17` V-21, `P5-T19` V-22/23, `P5-T21`, `P5-T25`, `P5-GATE`, `P6-GATE`)
 
-**Needed:** Staff phone per branch (first group member), Road Safety Class usual place/time, reminder days before test, spare WhatsApp number + 2 test phones (one set in WhatsApp Settings -> Privacy -> Groups -> **"My contacts"**, with the spare number *not* in its contacts).
+**Needed:** Two test WhatsApp group links (Boys and Girls test groups where the linked WhatsApp sender is an admin), Road Safety Class usual place/time, reminder days before test, spare WhatsApp number + 2 test phones (one set in WhatsApp Settings -> Privacy -> Groups -> **"My contacts"**, with the spare number *not* in its contacts).
 
 1. In Staging Settings / WhatsApp Settings, enter:
-   - `settings.groups.first_member_phone` per branch
-   - Road Safety Class usual place, time, and reminder days
+   - Road Safety Class usual place, time, and reminder days (note: `first_member_phone` was removed by D-113)
    - Review the Malayalam wording of `learners_test_reminder`, `driving_test_reminder`, and `extra_classes` (`SCR-WA-TEMPLATES`).
-2. Create a batch period on staging and confirm real WhatsApp group creation (`T-WA-DEV-06`, settles `V-1` and `V-7`, and `V-21` read check).
-3. Run `T-WA-DEV-07`, `08`, `15` (learner's test pass invite link, Road Safety + balance reminders, manual group announcement) and record timestamps in `docs/reports/phase-5-qa-tester.md`.
-4. Test **direct adding on the SPARE number ONLY** (`T-WA-DEV-17`, settles `V-22` and `V-23`):
+2. Create a batch period on staging with two real test group links (`male_invite_link`, `female_invite_link`), enrol a test student in the matching date range (`EP-STU-02` / `EP-STU-19`), and run **Check who joined** (`EP-GRP-11` -> `T-WA-DEV-06`, settles `V-21`). Confirm members already in the group become **In the group** and the phone not in the group stays **To add**, then run **Check who joined** with a link where the school number is not an admin and verify `wa_error` shows `"The school's number cannot read this group. Check the link and that the number is an admin."`.
+3. Run `T-WA-DEV-07`, `08`, `15` (group invite link / announcement, Road Safety + balance reminders) and record timestamps in `docs/reports/phase-5-qa-tester.md`.
+4. Test **direct adding on the SPARE number ONLY** (`T-WA-DEV-17`, settles `V-22` and `V-23` using a pasted `invite_link`):
    - Temporarily set `adds_per_day = 20` on the **spare sender** only (keep school numbers at `0`).
    - Add test phone A (open) and test phone B (`My contacts`, spare number unsaved):
      - Confirm phone A is added (`In the group`), phone B fails with `ADD_REFUSED`, falls back to the invite link, and `SCR-GROUP-DETAIL` shows `"WhatsApp did not allow adding."`
@@ -79,7 +86,7 @@ Remaining items in this section:
    ```
 4. Install both APKs on the small and large Android phones (`P7-T01..T14`):
    - Sign in with Google (`@react-native-google-signin/google-signin`), verify `/api/health`, Aeroplane mode offline rejection (`NFR-6`), and an OTA update (`eas update --channel preview --message "verify ota"`).
-   - Execute all 33 steps of the Device Script (`docs/13-testing-and-qa.md` §9, `T-UI-18`) at 100% and 130% system font sizes on both phones.
+   - Execute all 33 steps of the Device Script (`docs/13-testing-and-qa.md` §9, `T-UI-18`) at 100% and 130% system font sizes on both phones, including the D-113 changes (`P7-T20`: `MOB-STUDENT-FORM`, `MOB-ENROL`, pass sheets, `MOB-GROUPS`, group detail **Check who joined**).
    - Capture screenshots into `docs/reports/screens/`, complete `docs/reports/phase-7-*.md`, mark `P7-T01..T19`, and close **`P7-GATE`**.
 
 ---

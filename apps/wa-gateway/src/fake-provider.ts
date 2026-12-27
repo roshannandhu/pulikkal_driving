@@ -27,13 +27,18 @@ export class FakeWaProvider implements WaProvider {
   private readonly missingPhones = new Set<string>();
   private readonly refusedPhones = new Set<string>();
   private readonly sendFailures = new Map<string, ProviderErrorCode>();
-  private readonly groupMembers = new Map<string, Set<string>>();
+  private readonly groupReadErrors = new Map<string, ProviderErrorCode>();
+  private readonly groupMembersMap = new Map<string, Set<string>>();
   private readonly autoConnectDelayMs: number | null;
   private msgSeq = 0;
 
   readonly sentMessages: FakeSentMessage[] = [];
   readonly numberChecks: Array<{ senderId: number; phone: string }> = [];
   readonly addGroupCalls: FakeGroupAddRecord[] = [];
+  readonly checkGroupCalls: Array<{
+    senderId: number;
+    group: { jid: string } | { inviteLink: string };
+  }> = [];
   nextSendError: ProviderErrorCode | null = null;
 
   constructor(options: FakeProviderOptions = {}) {
@@ -78,6 +83,23 @@ export class FakeWaProvider implements WaProvider {
     const digits = phone.replace(/\D/g, '');
     if (refuses) this.refusedPhones.add(digits);
     else this.refusedPhones.delete(digits);
+  }
+
+  setGroupMembers(groupKey: string, phones: string[]): void {
+    const normalized = new Set(
+      phones
+        .map((p) => p.replace(/\D/g, ''))
+        .filter((d) => d.length > 0),
+    );
+    this.groupMembersMap.set(groupKey, normalized);
+  }
+
+  setGroupReadError(groupKey: string, code: ProviderErrorCode | null): void {
+    if (code === null) {
+      this.groupReadErrors.delete(groupKey);
+    } else {
+      this.groupReadErrors.set(groupKey, code);
+    }
   }
 
   completePairing(senderId: number, phone = '919847000099'): void {
@@ -151,23 +173,31 @@ export class FakeWaProvider implements WaProvider {
     return { messageId };
   }
 
-  async createGroup(
+  async groupMembers(
     senderId: number,
-    subject: string,
-    _firstMemberPhone: string | null,
-  ): Promise<{ jid: string; inviteLink: string }> {
+    group: { jid: string } | { inviteLink: string },
+  ): Promise<string[]> {
+    this.checkGroupCalls.push({ senderId, group });
     const current = this.state(senderId);
     if (current.state !== 'connected') {
       throw new ProviderError('DISCONNECTED', `Sender ${senderId} is not connected`);
     }
-    this.msgSeq += 1;
-    const slug = subject.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20) || 'group';
-    const jid = `fake-${this.msgSeq}-${slug}@g.us`;
-    this.groupMembers.set(jid, new Set());
-    return {
-      jid,
-      inviteLink: `https://chat.whatsapp.com/fake-${this.msgSeq}`,
-    };
+    const key = 'jid' in group ? group.jid : group.inviteLink;
+    const readErr = this.groupReadErrors.get(key);
+    if (readErr) {
+      throw new ProviderError(readErr, `Simulated ${readErr} for ${key}`);
+    }
+    const members = this.groupMembersMap.get(key);
+    if (!members) {
+      return [];
+    }
+    const out = new Set<string>();
+    for (const digits of members) {
+      if (digits.length >= 10) {
+        out.add(digits.slice(-10));
+      }
+    }
+    return Array.from(out);
   }
 
   async addToGroup(
@@ -188,10 +218,10 @@ export class FakeWaProvider implements WaProvider {
       throw new ProviderError('ADD_REFUSED');
     }
     const key = 'jid' in group ? group.jid : group.inviteLink;
-    let members = this.groupMembers.get(key);
+    let members = this.groupMembersMap.get(key);
     if (!members) {
       members = new Set();
-      this.groupMembers.set(key, members);
+      this.groupMembersMap.set(key, members);
     }
     if (members.has(digits)) {
       return 'already_member';

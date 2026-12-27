@@ -61,25 +61,10 @@ class MockBaileysSocket implements BaileysSocketLike {
     return { key: { id: `baileys-msg-${this.sendCalls.length}` } };
   }
 
-  async groupCreate(subject: string, participants: string[]): Promise<GroupMetadata> {
-    const meta = {
-      id: '120363000000000001@g.us',
-      subject,
-      owner: this.user?.id,
-      participants: [
-        { id: '919847000000@s.whatsapp.net', admin: 'superadmin' },
-        ...participants.map((p) => ({ id: p, admin: null })),
-      ],
-    } as unknown as GroupMetadata;
-    this.groupStore.set(meta.id, meta);
-    return meta;
-  }
-
-  async groupInviteCode(_jid: string): Promise<string> {
-    return 'INVITE12345';
-  }
-
   async groupGetInviteInfo(code: string): Promise<GroupMetadata> {
+    if (code === 'BADLINK') {
+      throw Object.assign(new Error('item-not-found'), { output: { statusCode: 404 } });
+    }
     const first = Array.from(this.groupStore.values())[0];
     if (!first) throw new Error(`Unknown invite ${code}`);
     return first;
@@ -145,31 +130,63 @@ describe('BaileysWaProvider (T-GW-06)', () => {
     await flushMicrotasks();
     expect(provider.state(1)).toEqual({ state: 'connected', phone: '919847000000' });
 
-    const created = await provider.createGroup(1, '2026-12 Male Batch', '919847000009');
-    expect(created).toEqual({
-      jid: '120363000000000001@g.us',
+    const groupJid = '120363000000000001@g.us';
+    const meta = {
+      id: groupJid,
+      subject: 'Pulikkal Boys Dec 2026',
+      owner: sock.user?.id,
+      participants: [
+        { id: '919847000000@s.whatsapp.net', admin: 'superadmin' },
+        { id: '919847000009@s.whatsapp.net', admin: null },
+        { id: '77777777777777@lid', phoneNumber: '919847000010@s.whatsapp.net', admin: null },
+        { id: '88888888888888@lid', admin: null }, // hidden phone -> skipped cleanly
+      ],
+    } as unknown as GroupMetadata;
+    sock.groupStore.set(groupJid, meta);
+
+    // groupMembers resolves invite link, fetches metadata once, returns 10-digit numbers without unresolved @lid.
+    const members = await provider.groupMembers(1, {
       inviteLink: 'https://chat.whatsapp.com/INVITE12345',
     });
+    expect(members.sort()).toEqual(['9847000000', '9847000009', '9847000010']);
+    expect(sock.groupMetadataCalls).toBe(1);
+
+    await expect(
+      provider.groupMembers(1, { inviteLink: 'https://chat.whatsapp.com/BADLINK' }),
+    ).rejects.toMatchObject({ code: 'NOT_GROUP_ADMIN' });
+
+    await expect(
+      provider.addToGroup(1, { inviteLink: 'https://chat.whatsapp.com/BADLINK' }, '9847000002'),
+    ).rejects.toMatchObject({ code: 'NOT_GROUP_ADMIN' });
 
     const sent = await provider.sendText(1, { type: 'phone', value: '9847000001' }, 'Hello');
     expect(sent.messageId).toBe('baileys-msg-1');
     expect(sock.sendCalls[0]?.jid).toBe('919847000001@s.whatsapp.net');
 
-    // Cache hit -> groupMetadata() is not called for cached created group.
-    expect(await provider.addToGroup(1, { jid: created.jid }, '9847000002')).toBe('added');
-    expect(sock.groupMetadataCalls).toBe(0);
+    const sentGroup = await provider.sendText(
+      1,
+      { type: 'group', value: 'https://chat.whatsapp.com/INVITE12345' },
+      'Batch notice',
+    );
+    expect(sentGroup.messageId).toBe('baileys-msg-2');
+    expect(sock.sendCalls[1]?.jid).toBe(groupJid);
+
+    // groupCache was warmed by groupMembers -> addToGroup uses cachedGroupMetadata without re-fetching.
+    const beforeCalls = sock.groupMetadataCalls;
+    expect(await provider.addToGroup(1, { jid: groupJid }, '9847000002')).toBe('added');
+    expect(sock.groupMetadataCalls).toBe(beforeCalls);
 
     sock.participantUpdateStatus = '409';
-    expect(await provider.addToGroup(1, { jid: created.jid }, '9847000002')).toBe('already_member');
+    expect(await provider.addToGroup(1, { jid: groupJid }, '9847000002')).toBe('already_member');
 
     sock.participantUpdateStatus = '403';
     await expect(
-      provider.addToGroup(1, { jid: created.jid }, '9847000003'),
+      provider.addToGroup(1, { jid: groupJid }, '9847000003'),
     ).rejects.toMatchObject({ code: 'ADD_REFUSED' });
 
     sock.onWhatsAppResults.set('919847000099@s.whatsapp.net', false);
     await expect(
-      provider.addToGroup(1, { jid: created.jid }, '9847000099'),
+      provider.addToGroup(1, { jid: groupJid }, '9847000099'),
     ).rejects.toMatchObject({ code: 'NOT_ON_WHATSAPP' });
 
     provider.close();

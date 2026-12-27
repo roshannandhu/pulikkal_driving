@@ -171,19 +171,6 @@ export function useMarkLearnersPassed(slug: string) {
   });
 }
 
-/**
- * BR-GRP-12, D-103: the group shown before a pass is saved, for the chosen date. The key sits under the
- * groups key, so a change to a group refreshes it.
- */
-export function usePassedGroups(slug: string, passedOn: string, enabled = true) {
-  return useQuery({
-    queryKey: [...queryKeys.branch(slug).groups, 'passed', passedOn] as const,
-    queryFn: () => api.epStu20({ passed_on: passedOn }),
-    enabled: enabled && Boolean(slug) && /^\d{4}-\d{2}-\d{2}$/.test(passedOn),
-    staleTime: THIRTY_SECONDS_MS,
-  });
-}
-
 export function useSetTestDate(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({

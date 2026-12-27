@@ -212,7 +212,7 @@ export async function retryOutboxItem(
   if (!existing) {
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
-  if (existing.job === 'add_member' || (existing.status !== 'failed' && existing.status !== 'expired')) {
+  if (existing.job !== 'message' || (existing.status !== 'failed' && existing.status !== 'expired')) {
     throw new AppError('WRONG_STATUS');
   }
 
@@ -269,7 +269,7 @@ export async function cancelOutboxItem(
   if (!existing) {
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
-  if (existing.job === 'add_member' || existing.status !== 'pending') {
+  if (existing.job !== 'message' || existing.status !== 'pending') {
     throw new AppError('WRONG_STATUS');
   }
 
@@ -321,7 +321,7 @@ export async function markOutboxItemSent(
     throw new AppError('NOT_FOUND', { entity: 'message' });
   }
   if (
-    existing.job === 'add_member' ||
+    existing.job !== 'message' ||
     (existing.status !== 'pending' &&
       existing.status !== 'failed' &&
       existing.status !== 'expired')

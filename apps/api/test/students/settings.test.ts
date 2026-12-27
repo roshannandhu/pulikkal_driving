@@ -72,7 +72,7 @@ describe('Phase 2 Settings (EP-SET-01, EP-SET-02 · T-DSH-10)', () => {
     const forbiddenRes = await SELF.fetch('http://example.com/api/settings/groups', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ name_pattern: '{branch} {gender}', first_member_phone: '' }),
+      body: JSON.stringify({ name_pattern: '{branch} {gender}' }),
     });
     expect(forbiddenRes.status).toBe(403);
 

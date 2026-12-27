@@ -7,6 +7,8 @@ const HOUR_MS = 3_600_000;
 
 export const CODE_TOKEN = '§CODE§';
 export const RECEIPT_TOKEN = '§RECEIPT§';
+export const STUDENT_ID_TOKEN = '§SID§';
+export const GROUP_ID_TOKEN = '§GID§';
 
 interface TemplatePolicy {
   priority: number;
@@ -56,6 +58,7 @@ export interface EnqueueOptions {
   actor: { id: number | null; name: string | null };
   relatedType?: string | null;
   relatedId?: number | null;
+  relatedUid?: string | null;
   paymentUid?: string | null;
   expiresAt?: string | null;
   sendAfter?: string | null;
@@ -120,6 +123,16 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
   const outboxUid = uid();
   const target = toWhatsAppPhoneTarget(opts.student.whatsapp);
 
+  const usesStudentIdToken =
+    (opts.student.id === null || opts.student.id === undefined) &&
+    Boolean(opts.student.uid) &&
+    opts.dedupeKey.includes(STUDENT_ID_TOKEN);
+  const usesGroupIdToken =
+    (opts.relatedId === null || opts.relatedId === undefined) &&
+    opts.relatedType === 'group' &&
+    Boolean(opts.relatedUid) &&
+    opts.dedupeKey.includes(GROUP_ID_TOKEN);
+
   const stmt = opts.d1
     .prepare(
       `INSERT OR IGNORE INTO wa_outbox (
@@ -134,12 +147,24 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
           ?18,
           COALESCE((SELECT receipt_no FROM payments WHERE uid = ?15), '')
         ),
-        ?6, ?7, ?8, 'pending', 0, ?9, ?10,
+        ?6, ?7, ?8, 'pending', 0,
+        CASE
+          WHEN ?19 = 1 AND ?22 = 1 THEN REPLACE(
+            REPLACE(?9, ?20, CAST((SELECT id FROM students WHERE uid = ?14) AS TEXT)),
+            ?23,
+            CAST((SELECT id FROM groups WHERE uid = ?21) AS TEXT)
+          )
+          WHEN ?19 = 1 THEN REPLACE(?9, ?20, CAST((SELECT id FROM students WHERE uid = ?14) AS TEXT))
+          WHEN ?22 = 1 THEN REPLACE(?9, ?23, CAST((SELECT id FROM groups WHERE uid = ?21) AS TEXT))
+          ELSE ?9
+        END,
+        ?10,
         COALESCE(
           ?11,
           CASE
             WHEN ?10 = 'student' THEN (SELECT id FROM students WHERE uid = ?14)
             WHEN ?10 = 'payment' THEN (SELECT id FROM payments WHERE uid = ?15)
+            WHEN ?10 = 'group' THEN (SELECT id FROM groups WHERE uid = ?21)
             ELSE NULL
           END
         ),
@@ -165,6 +190,11 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
       opts.actor.name ?? null, // 16
       CODE_TOKEN, // 17
       RECEIPT_TOKEN, // 18
+      usesStudentIdToken ? 1 : 0, // 19
+      STUDENT_ID_TOKEN, // 20
+      opts.relatedUid ?? null, // 21
+      usesGroupIdToken ? 1 : 0, // 22
+      GROUP_ID_TOKEN, // 23
     );
 
   return {
@@ -271,29 +301,26 @@ export function prepareEnqueueAnnouncement(opts: {
 }
 
 /**
- * Queues a `create_group` gateway job (`docs/06 §9`, BR-WA-50).
+ * Queues a `check_members` gateway job (`docs/06 §9`, BR-WA-55, D-113).
  */
-export function prepareEnqueueCreateGroupJob(opts: {
+export function prepareEnqueueCheckMembersJob(opts: {
   d1: D1Database;
   waSenderId: number | null;
-  groupId?: number | null;
-  groupUid: string;
-  groupName: string;
-  firstMemberPhone: string;
-  attemptNumber: number;
+  groupId: number;
+  groupTarget: string;
+  hourKey: string;
   actor: { id: number | null; name: string | null };
   at?: string;
-}): { outboxUid: string | null; statement: D1PreparedStatement | null } {
-  if (opts.waSenderId === null) {
-    return { outboxUid: null, statement: null };
+}): { outboxUid: string | null; dedupeKey: string; statement: D1PreparedStatement | null } {
+  const dedupeKey = `grpcheck:${opts.groupId}:${opts.hourKey}`;
+  if (opts.waSenderId === null || !opts.groupTarget) {
+    return { outboxUid: null, dedupeKey, statement: null };
   }
 
   const baseNow = opts.at ? new Date(opts.at) : now();
   const at = opts.at ?? nowISO();
-  const expiresAt = new Date(baseNow.getTime() + 24 * HOUR_MS).toISOString();
+  const expiresAt = new Date(baseNow.getTime() + HOUR_MS).toISOString();
   const outboxUid = uid();
-  const cleanFirst = opts.firstMemberPhone.trim();
-  const target = cleanFirst ? toWhatsAppPhoneTarget(cleanFirst) : 'none';
 
   const stmt = opts.d1
     .prepare(
@@ -302,26 +329,23 @@ export function prepareEnqueueCreateGroupJob(opts: {
         send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
         created_at, created_by, created_by_name
       ) VALUES (
-        ?1, 'create_group', 'create_group', 'phone', ?2, NULL, ?3, 2,
-        ?4, ?5, 'pending', 0, ?6, 'group',
-        COALESCE(?7, (SELECT id FROM groups WHERE uid = ?8)),
-        ?4, ?9, ?10
+        ?1, 'check_members', 'check_members', 'group', 'none', NULL, ?2, 2,
+        ?3, ?4, 'pending', 0, ?5, 'group', ?6,
+        ?3, ?7, ?8
       )`,
     )
     .bind(
       outboxUid,
-      target,
-      opts.groupName,
+      opts.groupTarget,
       at,
       expiresAt,
-      `grpcreate:${opts.groupUid}:${opts.attemptNumber}`,
-      opts.groupId ?? null,
-      opts.groupUid,
+      dedupeKey,
+      opts.groupId,
       opts.actor.id ?? null,
       opts.actor.name ?? null,
     );
 
-  return { outboxUid, statement: stmt };
+  return { outboxUid, dedupeKey, statement: stmt };
 }
 
 /**
@@ -330,9 +354,10 @@ export function prepareEnqueueCreateGroupJob(opts: {
 export function prepareEnqueueAddMemberJob(opts: {
   d1: D1Database;
   waSenderId: number | null;
-  groupId: number;
+  groupId: number | null;
+  groupUid?: string | null;
   groupTarget: string;
-  student: EnqueueStudentTarget & { id: number };
+  student: EnqueueStudentTarget;
   day: string;
   actor: { id: number | null; name: string | null };
   at?: string;
@@ -352,6 +377,10 @@ export function prepareEnqueueAddMemberJob(opts: {
   const expiresAt = new Date(baseNow.getTime() + 24 * HOUR_MS).toISOString();
   const outboxUid = uid();
   const target = toWhatsAppPhoneTarget(opts.student.whatsapp);
+  const directDedupeKey =
+    opts.groupId !== null && opts.groupId !== undefined && opts.student.id !== null && opts.student.id !== undefined
+      ? `grpadd:${opts.groupId}:${opts.student.id}:${opts.day}`
+      : null;
 
   const stmt = opts.d1
     .prepare(
@@ -360,22 +389,38 @@ export function prepareEnqueueAddMemberJob(opts: {
         send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
         created_at, created_by, created_by_name
       ) VALUES (
-        ?1, 'add_member', 'add_member', 'phone', ?2, ?3, ?4, 2,
-        ?5, ?6, 'pending', 0, ?7, 'group', ?8,
+        ?1, 'add_member', 'add_member', 'phone', ?2,
+        COALESCE(?3, (SELECT id FROM students WHERE uid = ?11)),
+        ?4, 2,
+        ?5, ?6, 'pending', 0,
+        COALESCE(
+          ?7,
+          printf(
+            'grpadd:%d:%d:%s',
+            COALESCE(?8, (SELECT id FROM groups WHERE uid = ?13)),
+            COALESCE(?3, (SELECT id FROM students WHERE uid = ?11)),
+            ?12
+          )
+        ),
+        'group',
+        COALESCE(?8, (SELECT id FROM groups WHERE uid = ?13)),
         ?5, ?9, ?10
       )`,
     )
     .bind(
-      outboxUid,
-      target,
-      opts.student.id,
-      opts.groupTarget,
-      at,
-      expiresAt,
-      `grpadd:${opts.groupId}:${opts.student.id}:${opts.day}`,
-      opts.groupId,
-      opts.actor.id ?? null,
-      opts.actor.name ?? null,
+      outboxUid, // 1
+      target, // 2
+      opts.student.id ?? null, // 3
+      opts.groupTarget, // 4
+      at, // 5
+      expiresAt, // 6
+      directDedupeKey, // 7
+      opts.groupId ?? null, // 8
+      opts.actor.id ?? null, // 9
+      opts.actor.name ?? null, // 10
+      opts.student.uid ?? null, // 11
+      opts.day, // 12
+      opts.groupUid ?? null, // 13
     );
 
   return { outboxUid, statement: stmt };

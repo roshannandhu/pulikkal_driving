@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { cleanIndianPhone, isValidIndianPhone } from '../phone';
 import { paperworkKindsSettingSchema } from './jobs';
 import { enrolOptionSchema } from './students';
 import { vehiclesSettingSchema } from './vehicle-log';
@@ -139,13 +138,6 @@ export const groupsSettingSchema = z
       .min(1)
       .max(60)
       .refine((v) => v.includes('{gender}'), 'Pattern must contain {gender}.'),
-    first_member_phone: z
-      .string()
-      .trim()
-      .refine(
-        (v) => v === '' || isValidIndianPhone(cleanIndianPhone(v)),
-        'Enter a valid Indian mobile number or leave it empty.',
-      ),
   })
   .strict();
 

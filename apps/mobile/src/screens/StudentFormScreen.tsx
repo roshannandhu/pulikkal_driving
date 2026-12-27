@@ -5,6 +5,7 @@ import {
   categoryHasClasses,
   categoryHasLicence,
   DEFAULT_STUDENT_CATEGORY,
+  enrolGroupOutcome,
   formatDate,
   formatINR,
   isCategoryOffered,
@@ -370,7 +371,14 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       toast.success(STUDENT_ADDED);
       const line = welcomeText(answer.message);
       if (line) toast.info(line);
-      router.replace(`/(staff)/students/${answer.student.id}`);
+      // D-113: the group the student was placed in. A step that needs office staff, or no group at all, is
+      // read on the profile in a banner, because a toast would be gone before it is read.
+      const group = enrolGroupOutcome(answer, answer.student.name, 'staff', body.enrol_date);
+      if (group && !group.warn) toast.info(group.text);
+      router.replace({
+        pathname: '/(staff)/students/[id]',
+        params: { id: String(answer.student.id), ...(group?.warn ? { groupNote: group.text } : {}) },
+      });
     } catch (err) {
       onSaveFailure(err);
     } finally {

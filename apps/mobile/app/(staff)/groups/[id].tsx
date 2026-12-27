@@ -19,7 +19,7 @@ import {
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -72,9 +72,8 @@ const MEMBER_TONE: Record<GroupMemberState, BadgeTone> = {
 // "Add on WhatsApp" (docs/09 SCR-GROUP-DETAIL): what to say when the whole request is refused.
 const ADD_RULE_MESSAGES = {
   WRONG_STATUS: "Direct adding is switched off for this branch's number. Send the link, or add them by hand.",
-  GROUP_NOT_READY: 'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
-  WA_NO_SENDER:
-    'No WhatsApp number is linked to this branch. Ask the owner, or paste a link from a group made on the phone.',
+  GROUP_NOT_READY: 'This group has no invite link. Paste one first.',
+  WA_NO_SENDER: 'No WhatsApp number is linked to this branch. Ask the owner.',
 };
 
 const SKIP_REASON_LABEL: Record<SkipReason, string> = {
@@ -157,7 +156,7 @@ export default function GroupDetailScreen() {
   const [previewing, setPreviewing] = useState(false);
   const [sending, setSending] = useState(false);
   const [marking, setMarking] = useState(false);
-  const [retrying, setRetrying] = useState(false);
+  const [checkFrom, setCheckFrom] = useState<{ checkedAt: string | null; added: number } | null>(null);
   const [adding, setAdding] = useState(false);
   // The members "Add on WhatsApp" left out, with the reason for each, read in a sheet.
   const [addSkipped, setAddSkipped] = useState<EpGrp10Response['skipped'] | null>(null);
@@ -169,13 +168,12 @@ export default function GroupDetailScreen() {
     queryKey: ['b', branchSlug, 'groups', groupId],
     queryFn: () => api.epGrp03(groupId),
     enabled: Boolean(branchSlug) && Number.isFinite(groupId) && groupId > 0,
-    // Read again while something is on its way: the group being created, or a member being added.
+    // Read again while something is on its way: a member being added (15 s), or "Check who joined" (5 s).
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      const moving =
-        data.group.wa_status === 'creating' || data.members.some((member) => member.add_queued_at !== null);
-      return moving ? 15_000 : false;
+      if (checkFrom !== null) return 5_000;
+      return data.members.some((member) => member.add_queued_at !== null) ? 15_000 : false;
     },
   });
 
@@ -186,6 +184,24 @@ export default function GroupDetailScreen() {
   const shown = segment === 'to_add' ? toAdd : inGroup;
   const tickedIds = shown.filter((member) => ticked.has(member.student.id)).map((member) => member.student.id);
   const linkAllowed = group ? isGroupUsable(group.wa_status) : false;
+
+  // D-113, BR-GRP-14: "Check who joined" is read again every 5 s, for 2 minutes at most, until the group
+  // says when it was checked. The toast counts the members who are now in the group.
+  const checkedAt = group?.members_checked_at ?? null;
+  const inGroupCount = inGroup.length;
+  const toAddCount = toAdd.length;
+  useEffect(() => {
+    if (checkFrom === null) return;
+    if (checkedAt !== checkFrom.checkedAt) {
+      toast.success(
+        `Checked: ${Math.max(0, inGroupCount - checkFrom.added)} in the group, ${toAddCount} still to add.`,
+      );
+      setCheckFrom(null);
+      return;
+    }
+    const timer = setTimeout(() => setCheckFrom(null), 120_000);
+    return () => clearTimeout(timer);
+  }, [checkFrom, checkedAt, inGroupCount, toAddCount]);
 
   function refreshGroup() {
     void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
@@ -292,8 +308,7 @@ export default function GroupDetailScreen() {
       hapticError();
       handleMobileApiError(err, {
         ruleMessages: {
-          GROUP_NOT_READY:
-            'The WhatsApp group is not ready. Create it on WhatsApp or paste an invite link first.',
+          GROUP_NOT_READY: 'This group has no invite link. Paste one first.',
         },
         onRuleError: (message) => toast.error(message),
         onForbidden: () => router.back(),
@@ -340,23 +355,25 @@ export default function GroupDetailScreen() {
     }
   }
 
-  async function handleRetryCreate() {
-    if (!group || inFlight.current || retrying || offline) return;
+  // EP-GRP-11 (Idem), "Check who joined" (BR-GRP-14, D-113).
+  async function handleCheckMembers() {
+    if (!group || inFlight.current || checkFrom !== null || offline) return;
     inFlight.current = true;
-    setRetrying(true);
     try {
-      await api.epGrp07(group.id);
-      hapticSuccess();
-      toast.info('Creating WhatsApp group again.');
-      void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'groups'] });
+      await sendWithActionKey(keys.current, `check-${group.id}`, {}, (key) =>
+        api.epGrp11(group.id, { idempotencyKey: key }),
+      );
+      setCheckFrom({ checkedAt: group.members_checked_at, added: inGroup.length });
+      refreshGroup();
     } catch (err) {
       hapticError();
       handleMobileApiError(err, {
+        ruleMessages: ADD_RULE_MESSAGES,
+        onRuleError: (message) => toast.error(message),
         onForbidden: () => router.back(),
       });
     } finally {
       inFlight.current = false;
-      setRetrying(false);
     }
   }
 
@@ -435,13 +452,13 @@ export default function GroupDetailScreen() {
             </Text>
           </View>
 
-          {group.wa_status === 'creating' ? (
-            <Text style={styles.infoNote} maxFontSizeMultiplier={1.3}>
-              Creating on WhatsApp. Checking every 15 seconds…
-            </Text>
-          ) : null}
+          <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
+            {group.members_checked_at
+              ? `Last checked ${formatDate(group.members_checked_at)}, ${formatFinishClock(group.members_checked_at)}`
+              : 'Never checked'}
+          </Text>
 
-          {group.wa_status === 'failed' && group.wa_error ? (
+          {group.wa_error ? (
             <Card style={styles.errorCard}>
               <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
                 {group.wa_error}
@@ -458,14 +475,14 @@ export default function GroupDetailScreen() {
           ) : null}
 
           <View style={styles.actions}>
-            {group.wa_status === 'failed' ? (
+            {linkAllowed ? (
               <Button
-                label="Try again"
-                variant="primary"
+                label={checkFrom !== null ? 'Checking…' : 'Check who joined'}
+                variant={toAdd.length > 0 ? 'primary' : 'secondary'}
                 fullWidth
-                loading={retrying}
-                disabled={offline || retrying}
-                onPress={() => void handleRetryCreate()}
+                loading={checkFrom !== null}
+                disabled={offline || checkFrom !== null}
+                onPress={() => void handleCheckMembers()}
               />
             ) : null}
             <Button
@@ -736,11 +753,6 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.sans,
     fontSize: typeScale.caption.sizePhone,
     color: colors.textMuted,
-  },
-  infoNote: {
-    fontFamily: fontFamily.sans,
-    fontSize: typeScale.caption.sizePhone,
-    color: colors.info,
   },
   errorCard: {
     backgroundColor: colors.redSoft,

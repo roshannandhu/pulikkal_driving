@@ -75,8 +75,7 @@ export const PERMISSIONS = {
   'EP-STU-17': SA_ST,
   'EP-STU-18': IN_ONLY,
   'EP-STU-19': IN_ONLY,
-  // An instructor gets only the suggested group (BR-GRP-12, D-103).
-  'EP-STU-20': SA_ST_IN,
+  // EP-STU-20 removed by D-113.
   'EP-STU-21': SA_ST,
 
   // Section 9: Classes (3 endpoints)
@@ -98,17 +97,17 @@ export const PERMISSIONS = {
   'EP-PAY-11': SA_ST,
   'EP-PAY-12': SA_ST,
 
-  // Section 11: Groups (10 endpoints)
+  // Section 11: Groups (10 endpoints; EP-GRP-07 removed and EP-GRP-11 added by D-113)
   'EP-GRP-01': SA_ST,
   'EP-GRP-02': SA_ST,
   'EP-GRP-03': SA_ST,
   'EP-GRP-04': SA_ST,
   'EP-GRP-05': SA_ST,
   'EP-GRP-06': SA_ST,
-  'EP-GRP-07': SA_ST,
   'EP-GRP-08': SA_ST,
   'EP-GRP-09': SA_ST,
   'EP-GRP-10': SA_ST,
+  'EP-GRP-11': SA_ST,
 
   // Section 12: Road Safety Class (10 endpoints)
   'EP-SAF-01': SA_ST,

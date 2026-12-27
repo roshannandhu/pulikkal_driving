@@ -61,6 +61,22 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
         .bind(staleCutoff),
       d1
         .prepare(
+          `UPDATE group_members
+              SET add_queued_at = NULL,
+                  add_error = 'failed'
+            WHERE EXISTS (
+              SELECT 1 FROM wa_outbox o
+               WHERE o.job = 'add_member'
+                 AND o.status = 'pending'
+                 AND o.expires_at IS NOT NULL
+                 AND o.expires_at <= ?1
+                 AND o.related_id = group_members.group_id
+                 AND o.student_id = group_members.student_id
+            )`,
+        )
+        .bind(at),
+      d1
+        .prepare(
           `UPDATE wa_outbox
               SET status = 'expired'
             WHERE status = 'pending'

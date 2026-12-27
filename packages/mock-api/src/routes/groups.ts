@@ -8,13 +8,13 @@ import {
   epGrp04ResponseSchema,
   epGrp05RequestSchema,
   epGrp05ResponseSchema,
-  epGrp07ResponseSchema,
   epGrp08RequestSchema,
   epGrp08ResponseSchema,
   epGrp09RequestSchema,
   epGrp09ResponseSchema,
   epGrp10RequestSchema,
   epGrp10ResponseSchema,
+  epGrp11ResponseSchema,
   errorMessage,
   errorStatus,
   isGroupUsable,
@@ -32,7 +32,6 @@ import {
 } from '@pulikkal/shared';
 import {
   addGroupMember,
-  branchHasConnectedSender,
   branchSender,
   bringWaitingIn,
   hydrateStudent,
@@ -117,13 +116,9 @@ export const groupRoutes: RouteEntry[] = [
         .sort((a, c) => c.start_date.localeCompare(a.start_date) || a.id - c.id)
         .map((g) => resolveGroupView(b, g, now, store));
       const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
-      // BR-GRP-03, BR-STU-15: a past student has no need of a group any more.
+      // BR-GRP-03, BR-STU-15 (D-113): current students in no group; a past student has no need of one.
       const unplaced = b.students.filter(
-        (s) =>
-          s.status === 'active' &&
-          s.learners_passed_on !== null &&
-          !memberIds.has(s.id) &&
-          !hydrateStudent(b, s).past,
+        (s) => s.status === 'active' && !memberIds.has(s.id) && !hydrateStudent(b, s).past,
       ).length;
       return { items, unplaced };
     },
@@ -142,19 +137,17 @@ export const groupRoutes: RouteEntry[] = [
       const shortName = b.settings.profile.short_name;
       const actorName = user?.name ?? 'System';
       const createdAt = now.toISOString();
-      // BR-GRP-01: a group to be created is `creating` when the branch has a connected sender, else `pending`.
-      const toCreate = branchHasConnectedSender(b, store) ? 'creating' : 'pending';
-
+      // BR-GRP-01 (D-113): both links are given and both groups are `manual` at once.
       const male: StoredGroup = {
         id: b.nextGroupId++,
         name: buildGroupName(pattern, shortName, 'male', req.start_date),
         gender: 'male',
         start_date: req.start_date,
         end_date: req.end_date,
-        // D-100: a pasted link makes the group `manual` at once; otherwise the software creates it.
-        wa_status: req.male_invite_link ? 'manual' : toCreate,
-        invite_link: req.male_invite_link ?? null,
+        wa_status: 'manual',
+        invite_link: req.male_invite_link,
         wa_error: null,
+        members_checked_at: null,
         archived: false,
         created_at: createdAt,
       };
@@ -164,27 +157,26 @@ export const groupRoutes: RouteEntry[] = [
         gender: 'female',
         start_date: req.start_date,
         end_date: req.end_date,
-        wa_status: req.female_invite_link ? 'manual' : toCreate,
-        invite_link: req.female_invite_link ?? null,
+        wa_status: 'manual',
+        invite_link: req.female_invite_link,
         wa_error: null,
+        members_checked_at: null,
         archived: false,
         created_at: createdAt,
       };
       b.groups.push(male, female);
 
-      // BR-GRP-08: place already-passed unplaced students whose pass date is inside the period.
+      // BR-GRP-08 (D-113): place current students, in no group, whose enrolment date is inside the period.
       const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
       let placed = 0;
       for (const student of b.students) {
         if (student.status !== 'active') continue;
-        if (student.learners_passed_on === null) continue;
         if (memberIds.has(student.id)) continue;
         if (hydrateStudent(b, student).past) continue;
         if (student.gender !== 'male' && student.gender !== 'female') continue;
-        const passedOn = student.learners_passed_on;
-        if (passedOn < req.start_date || passedOn > req.end_date) continue;
+        if (student.enrol_date < req.start_date || student.enrol_date > req.end_date) continue;
         const target = student.gender === 'male' ? male : female;
-        addGroupMember(b, store, target.id, student.id, 'learners_passed', now, actorName);
+        addGroupMember(b, store, target.id, student.id, 'enrolment', now, actorName);
         memberIds.add(student.id);
         placed += 1;
       }
@@ -359,29 +351,6 @@ export const groupRoutes: RouteEntry[] = [
     },
   },
   {
-    ep: 'EP-GRP-07',
-    method: 'POST',
-    path: '/api/groups/:id/wa-group',
-    branchScoped: true,
-    response: epGrp07ResponseSchema,
-    run({ params, branch, store, user, now, client }) {
-      const b = branch!;
-      const group = findGroupOrThrow(b, parsePositiveId(params.id));
-      group.wa_status = 'creating';
-      group.wa_error = null;
-      group.created_at = now.toISOString();
-      appendBranchActivity(b, {
-        actor: user,
-        action: 'group.create_wa',
-        entity: 'groups',
-        entity_id: group.id,
-        summary: `Queued WhatsApp group creation for ${group.name}`,
-        client,
-      });
-      return { group: resolveGroupView(b, group, now, store) };
-    },
-  },
-  {
     ep: 'EP-GRP-08',
     method: 'POST',
     path: '/api/groups/:id/send-invites',
@@ -536,6 +505,47 @@ export const groupRoutes: RouteEntry[] = [
         .map((m) => toGroupMember(b, m))
         .filter((m): m is GroupMember => m !== null);
       return { group: resolveGroupView(b, group, now, store), members: list, queued, skipped };
+    },
+  },
+  {
+    // "Check who joined" (BR-GRP-14, BR-WA-55, D-113). The mock settles it at once: a member who was sent
+    // the link and is not marked added is found in the group; a member nothing was done for stays To add.
+    ep: 'EP-GRP-11',
+    method: 'POST',
+    path: '/api/groups/:id/check-members',
+    branchScoped: true,
+    response: epGrp11ResponseSchema,
+    run({ params, branch, store, user, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      resolveGroupView(b, group, now, store);
+      if (!isGroupUsable(group.wa_status) || group.invite_link === null) throw ruleError('GROUP_NOT_READY');
+      if (!branchSender(b, store)) throw ruleError('WA_NO_SENDER');
+
+      let found = 0;
+      let missing = 0;
+      for (const member of b.groupMembers.filter((m) => m.group_id === group.id)) {
+        if (member.wa_added_at === null && member.invite_sent_at !== null) {
+          member.wa_added_at = now.toISOString();
+          member.add_error = null;
+          found += 1;
+        } else if (member.wa_added_at === null) {
+          missing += 1;
+        }
+      }
+      group.members_checked_at = now.toISOString();
+      group.wa_error = null;
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.members_checked',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Checked who joined ${group.name}: ${found} newly found, ${missing} still to add`,
+        after: { found, missing },
+        client,
+      });
+      return { group: resolveGroupView(b, group, now, store), queued: true };
     },
   },
 ];

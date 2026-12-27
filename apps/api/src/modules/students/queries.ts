@@ -355,7 +355,6 @@ export async function listStaffStudents(
   }
 
   if (query.group_id === 'none') {
-    conds.push(isNotNull(students.learners_passed_on));
     conds.push(
       notExists(
         db

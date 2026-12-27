@@ -30,7 +30,7 @@ Exact permissions: `12-security-and-permissions.md`.
 | M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
-| M5 | Groups | Batch periods that make a male and a female WhatsApp group, each either created by the software or an existing group whose link staff paste; placement by gender after the learner's test, with the group shown to the person who marks the pass; the student added to the WhatsApp group by the school's number, within a daily limit; the link sent by itself when WhatsApp does not allow the add; "Add on WhatsApp", a contacts file and "Mark as added" for the rest (D-100, D-103, D-096) |
+| M5 | Groups | Batch periods with a male and a female WhatsApp group that staff make on the school's phone and register by pasting their invite links; a new student is placed in the group of their gender when enrolled, with nothing asked; the student added to the WhatsApp group by the school's number, within a daily limit; the link sent by itself when WhatsApp does not allow the add; "Check who joined", "Add on WhatsApp", a contacts file and "Mark as added" for the rest (D-113, D-103, D-096) |
 | M6 | Road Safety Class | Mandatory class with personal reminders and attendance |
 | M7 | Money | Expenses by category, petrol log, other income; the vehicle log, one entry for each vehicle and day, seen by vehicle and by driver (D-110) |
 | M8 | Staff and salary | Staff list, monthly payable, salary, advance and bonus payments |
@@ -66,8 +66,8 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S3 | I record a payment and the student gets a WhatsApp message with the amount, total paid and balance | `BR-FEE-02..05`, `SCR-PAYMENT-FORM` |
 | US-S4 | I cancel a wrong payment with a reason; the student is told | `BR-FEE-06` |
 | US-S5 | I see who still owes money, sorted by how close their test is, and remind one student or all of them | `BR-FEE-10..14`, `SCR-DUES` |
-| US-S6 | I mark students as "learner's test passed" and they are put in the right group's list, ready to be added in WhatsApp | `BR-STU-11`, `BR-GRP-03..04` |
-| US-S7 | I type a start and end date and the software creates the male and female WhatsApp groups | `BR-GRP-01..02`, `SCR-GROUPS` |
+| US-S6 | I add a student, or an instructor adds one, and the student is put in the right group and added to it in WhatsApp, without my choosing a group | `BR-STU-01`, `BR-GRP-03..04`, D-113 |
+| US-S7 | I make the Boys and Girls groups on the school's phone and type a start and end date and the two invite links | `BR-GRP-01..02`, `SCR-GROUPS` |
 | US-S8 | I create a Road Safety Class, the students are reminded personally, and I tick who came | `BR-SAF-01..09`, `SCR-SAFETY` |
 | US-S9 | I enter an expense or a petrol bill with a photo | `BR-TXN-01..07`, `SCR-MONEY` |
 | US-S10 | I pay a salary or an advance and see what is still pending for each staff member | `BR-SAL-01..06`, `SCR-STAFF` |

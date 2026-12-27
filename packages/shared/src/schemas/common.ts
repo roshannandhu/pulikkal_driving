@@ -174,6 +174,9 @@ export const groupStepSchema = z.enum([
   'in_group',
 ]);
 
+// Why a student was put in no group (BR-GRP-03, D-113).
+export const groupUnplacedReasonSchema = z.enum(['no_group', 'no_gender']);
+
 export const groupPlacementSchema = z
   .object({
     group: refSchema,

@@ -103,7 +103,6 @@ const defaultSettings = [
     'groups',
     {
       name_pattern: '{branch} {gender} {month} {year}',
-      first_member_phone: '',
     },
   ],
 ];

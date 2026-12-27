@@ -44,7 +44,7 @@ import {
   epGrp03ResponseSchema,
   epGrp04ResponseSchema,
   epGrp05ResponseSchema,
-  epGrp07ResponseSchema,
+  epGrp11ResponseSchema,
   epGrp08ResponseSchema,
   epGrp09ResponseSchema,
   epGrp10ResponseSchema,
@@ -110,7 +110,6 @@ import {
   learnersTestDateResponseSchema,
   enrolResponseSchema,
   instructorStageResponseSchema,
-  passedGroupsResponseSchema,
   pastFoldersResponseSchema,
 } from './schemas/students';
 import {
@@ -189,7 +188,7 @@ import type {
   EpGrp04Response,
   EpGrp05Request,
   EpGrp05Response,
-  EpGrp07Response,
+  EpGrp11Response,
   EpGrp08Request,
   EpGrp08Response,
   EpPay07Response,
@@ -317,8 +316,6 @@ import type {
   InstructorStageRequest,
   InstructorStageResponse,
   LinkState,
-  PassedGroupsQuery,
-  PassedGroupsResponse,
   PastFoldersResponse,
 } from './types';
 
@@ -925,18 +922,6 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
-    epStu20(
-      query: PassedGroupsQuery,
-      requestOptions?: RequestOptions,
-    ): Promise<PassedGroupsResponse> {
-      return request({
-        method: 'GET',
-        path: '/api/students/learners-passed/groups',
-        query,
-        schema: passedGroupsResponseSchema,
-        requestOptions,
-      });
-    },
     epStu21(
       body: LearnersTestDateRequest,
       requestOptions?: RequestOptions,
@@ -1192,14 +1177,6 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
-    epGrp07(id: number, requestOptions?: RequestOptions): Promise<EpGrp07Response> {
-      return request({
-        method: 'POST',
-        path: `/api/groups/${id}/wa-group`,
-        schema: epGrp07ResponseSchema,
-        requestOptions,
-      });
-    },
     epGrp08(
       id: number,
       body: EpGrp08Request,
@@ -1236,6 +1213,14 @@ export function createApiClient(options: ApiClientOptions) {
         path: `/api/groups/${id}/wa-add`,
         body,
         schema: epGrp10ResponseSchema,
+        requestOptions,
+      });
+    },
+    epGrp11(id: number, requestOptions?: RequestOptions): Promise<EpGrp11Response> {
+      return request({
+        method: 'POST',
+        path: `/api/groups/${id}/check-members`,
+        schema: epGrp11ResponseSchema,
         requestOptions,
       });
     },

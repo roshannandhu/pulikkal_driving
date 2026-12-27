@@ -33,11 +33,10 @@ export interface WaProvider {
     target: { type: 'phone' | 'group'; value: string },
     body: string,
   ): Promise<{ messageId: string }>;
-  createGroup(
+  groupMembers(
     senderId: number,
-    subject: string,
-    firstMemberPhone: string | null,
-  ): Promise<{ jid: string; inviteLink: string }>;
+    group: { jid: string } | { inviteLink: string },
+  ): Promise<string[]>;
   addToGroup(
     senderId: number,
     group: { jid: string } | { inviteLink: string },

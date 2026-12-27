@@ -184,6 +184,22 @@ export function computeBranchAlerts(
     });
   }
 
+  // BR-GRP-03, BR-DSH-07 (D-113): current students in no group, because no batch period covers their
+  // enrolment date or their gender is not recorded.
+  const inGroup = new Set(branch.groupMembers.map((m) => m.student_id));
+  const noGroup = branch.students.filter(
+    (s) => s.status === 'active' && !inGroup.has(s.id) && !hydrateStudent(branch, s).past,
+  ).length;
+  if (noGroup > 0) {
+    alerts.push({
+      code: 'STUDENT_NO_GROUP',
+      level: 'warning',
+      count: noGroup,
+      message: `${noGroup} ${noGroup === 1 ? 'student is' : 'students are'} in no WhatsApp group.`,
+      link: `/b/${branch.slug}/students?group_id=none`,
+    });
+  }
+
   const failedMsgs = branch.outbox.filter((o) => o.status === 'failed').length;
   if (failedMsgs > 0) {
     alerts.push({

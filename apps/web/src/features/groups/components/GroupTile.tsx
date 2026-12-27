@@ -1,15 +1,13 @@
 import { groupCountsLine, type Group } from '@pulikkal/shared';
-import { Copy, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import { Copy, ExternalLink } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
 import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 
 export interface GroupTileProps {
   group: Group;
-  busy?: boolean;
   offline?: boolean;
   onOpen: (group: Group) => void;
-  onCreateWa: (group: Group) => void;
   onPasteLink: (group: Group) => void;
   onCopyLink: (group: Group) => void;
   onArchive: (group: Group) => void;
@@ -17,14 +15,12 @@ export interface GroupTileProps {
 
 /**
  * One Boys or Girls group tile inside a batch-period card (docs/09 SCR-GROUPS).
- * Buttons strictly match the status matrix of docs/09 lines 778–785.
+ * Buttons match the status table of docs/09 SCR-GROUPS (D-113: no "Create on WhatsApp", no "Try again").
  */
 export function GroupTile({
   group,
-  busy = false,
   offline = false,
   onOpen,
-  onCreateWa,
   onPasteLink,
   onCopyLink,
   onArchive,
@@ -42,15 +38,7 @@ export function GroupTile({
               {group.name}
             </h3>
           </div>
-          <Badge
-            tone={statusBadge.tone}
-            dot={group.wa_status !== 'creating'}
-            icon={
-              group.wa_status === 'creating' ? (
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-              ) : undefined
-            }
-          >
+          <Badge tone={statusBadge.tone} dot>
             {statusBadge.label}
           </Badge>
         </div>
@@ -59,7 +47,7 @@ export function GroupTile({
           {groupCountsLine(group)}
         </p>
 
-        {group.wa_status === 'failed' && group.wa_error && (
+        {group.wa_error && (
           <p className="rounded-sm bg-red-soft px-2.5 py-1.5 text-[12px] font-medium text-danger-text">
             {group.wa_error}
           </p>
@@ -76,49 +64,12 @@ export function GroupTile({
           Open
         </Button>
 
-        {group.wa_status === 'pending' && (
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={busy}
-              disabled={offline}
-              onClick={() => onCreateWa(group)}
-            >
-              Create on WhatsApp
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={offline}
-              onClick={() => onPasteLink(group)}
-            >
-              Paste link
-            </Button>
-          </>
-        )}
-
-        {group.wa_status === 'failed' && (
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={busy}
-              disabled={offline}
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => onCreateWa(group)}
-            >
-              Try again
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={offline}
-              onClick={() => onPasteLink(group)}
-            >
-              Paste link
-            </Button>
-          </>
+        {(group.wa_status === 'pending' ||
+          group.wa_status === 'creating' ||
+          group.wa_status === 'failed') && (
+          <Button variant="ghost" size="sm" disabled={offline} onClick={() => onPasteLink(group)}>
+            Paste link
+          </Button>
         )}
 
         {group.wa_status === 'ready' && (

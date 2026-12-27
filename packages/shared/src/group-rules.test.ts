@@ -2,26 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   GROUP_ADD_ERROR_TEXT,
   GROUP_ADD_SKIP_TEXT,
-  GROUP_JOIN_LINES,
   GROUP_MEMBER_STATE_LABELS,
   GROUP_STEP_LABELS,
-  chosenGroupId,
   directAddsLine,
   groupCountsLine,
-  groupJoinKind,
   groupMemberState,
   groupStepLine,
   groupWaitingNotice,
   isGroupUsable,
-  officeWillChooseLine,
-  officeWillPlaceLine,
-  passedOutcome,
-  stageOutcome,
+  enrolGroupOutcome,
+  GROUP_SETUP_STEPS,
   stepNeedsStaff,
 } from './group-rules';
 import { epGrp02RequestSchema, epGrp04RequestSchema } from './schemas/groups';
 
-describe('group rules (BR-GRP-04, BR-GRP-12, D-100, D-103)', () => {
+describe('group rules (BR-GRP-04, BR-GRP-14, D-100, D-103, D-113)', () => {
   it('a group is usable when it is ready or has a pasted link', () => {
     expect(isGroupUsable('ready')).toBe(true);
     expect(isGroupUsable('manual')).toBe(true);
@@ -74,21 +69,6 @@ describe('group rules (BR-GRP-04, BR-GRP-12, D-100, D-103)', () => {
     );
   });
 
-  it('says what will happen in a group before the pass is saved (BR-GRP-12)', () => {
-    expect(groupJoinKind({ wa_status: 'ready', direct_add: true })).toBe('add');
-    expect(groupJoinKind({ wa_status: 'manual', direct_add: true })).toBe('add');
-    expect(groupJoinKind({ wa_status: 'ready', direct_add: false })).toBe('link');
-    // A group with no link waits, whatever the switch says.
-    expect(groupJoinKind({ wa_status: 'creating', direct_add: true })).toBe('wait');
-    expect(groupJoinKind({ wa_status: 'failed', direct_add: false })).toBe('wait');
-    expect(GROUP_JOIN_LINES.add).toBe('Added to this group on WhatsApp.');
-    expect(GROUP_JOIN_LINES.link).toBe('Sent the link of this group on WhatsApp.');
-    expect(officeWillPlaceLine('Rahul')).toBe(
-      'No WhatsApp group covers this date. The office will place Rahul in a group.',
-    );
-    expect(officeWillChooseLine('Rahul')).toBe("Rahul's gender is not recorded. The office will choose the group.");
-  });
-
   it('names each step, and marks the two that leave the student to office staff', () => {
     const g = 'Pulikkal Boys Dec 2026';
     expect(groupStepLine('adding', 'Rahul', g)).toBe(`Rahul is being added to ${g}.`);
@@ -109,48 +89,27 @@ describe('group rules (BR-GRP-04, BR-GRP-12, D-100, D-103)', () => {
     expect(GROUP_ADD_SKIP_TEXT.limit_reached).toContain("Today's limit for adding is reached.");
   });
 
-  it('takes the group chosen by hand, or else the suggested one', () => {
-    const choice = { suggested_id: 1, options: [] };
-    expect(chosenGroupId(choice, undefined)).toBe(1);
-    expect(chosenGroupId(choice, 3)).toBe(3);
-    // "No group" chosen by hand is kept; it is not the same as "not chosen".
-    expect(chosenGroupId(choice, null)).toBeNull();
-    expect(chosenGroupId(undefined, undefined)).toBeNull();
-    expect(chosenGroupId({ suggested_id: null, options: [] }, undefined)).toBeNull();
-  });
-
-  it('says what became of a pass, for the instructor and for office staff', () => {
+  it('says what became of a new student, for staff and for the instructor (BR-GRP-03, D-113)', () => {
     const group = { id: 1, name: 'Pulikkal Boys Dec 2026' };
-    const student = { id: 1, code: 'PLK-00001', name: 'Rahul', whatsapp: '9847011001' };
-
-    expect(stageOutcome({ placement: { group, step: 'adding' }, unplaced: null }, 'Rahul')).toEqual({
+    expect(enrolGroupOutcome({ placement: { group, step: 'adding' }, unplaced: null }, 'Rahul', 'staff', '2026-12-14')).toEqual({
       text: 'Rahul is being added to Pulikkal Boys Dec 2026.',
       warn: false,
     });
-    expect(stageOutcome({ placement: { group, step: 'limit_reached' }, unplaced: null }, 'Rahul')?.warn).toBe(true);
-    expect(stageOutcome({ placement: null, unplaced: 'no_group' }, 'Rahul')).toEqual({
-      text: 'No WhatsApp group covers this date. The office will place Rahul in a group.',
+    expect(
+      enrolGroupOutcome({ placement: { group, step: 'limit_reached' }, unplaced: null }, 'Rahul', 'instructor', '2026-12-14')?.warn,
+    ).toBe(true);
+    expect(enrolGroupOutcome({ placement: null, unplaced: 'no_group' }, 'Rahul', 'staff', '2026-12-14')).toEqual({
+      text: 'Rahul is in no group: no batch period covers 2026-12-14. Create one in Groups.',
       warn: true,
     });
-    expect(stageOutcome({ placement: null, unplaced: 'no_gender' }, 'Rahul')?.text).toBe(
-      "Rahul's gender is not recorded. The office will choose the group.",
+    expect(enrolGroupOutcome({ placement: null, unplaced: 'no_group' }, 'Rahul', 'instructor', '2026-12-14')?.text).toBe(
+      'No WhatsApp group covers today. The office will place Rahul in a group.',
     );
-    // A stage change that recorded no pass has nothing to say.
-    expect(stageOutcome({ placement: null, unplaced: null }, 'Rahul')).toBeNull();
-
-    expect(passedOutcome({ placed: [{ student, group, step: 'link_sent' }], unplaced: [] }, 'Rahul')).toEqual({
-      text: 'Rahul was sent the link of Pulikkal Boys Dec 2026.',
-      warn: false,
-    });
-    expect(passedOutcome({ placed: [{ student, group, step: 'needs_staff' }], unplaced: [] }, 'Rahul')?.warn).toBe(true);
-    expect(passedOutcome({ placed: [], unplaced: [{ student, reason: 'no_group' }] }, 'Rahul')).toEqual({
-      text: 'No batch period covers this date. Create one under Groups.',
-      warn: true,
-    });
-    expect(passedOutcome({ placed: [], unplaced: [{ student, reason: 'no_gender' }] }, 'Rahul')?.text).toBe(
-      'Gender is missing, so no group was chosen.',
+    expect(enrolGroupOutcome({ placement: null, unplaced: 'no_gender' }, 'Rahul', 'staff', '2026-12-14')?.text).toBe(
+      "Rahul's gender is not recorded. Choose a group on the profile.",
     );
-    expect(passedOutcome({ placed: [], unplaced: [] }, 'Rahul')).toBeNull();
+    expect(enrolGroupOutcome({ placement: null, unplaced: null }, 'Rahul', 'staff', '2026-12-14')).toBeNull();
+    expect(GROUP_SETUP_STEPS).toHaveLength(5);
   });
 
   it('writes the direct adds of a number, and the off line at 0', () => {
@@ -158,20 +117,18 @@ describe('group rules (BR-GRP-04, BR-GRP-12, D-100, D-103)', () => {
     expect(directAddsLine({ adds_per_day: 0, added_today: 0 })).toBe('Direct adding to groups is off');
   });
 
-  it('checks the invite links of EP-GRP-02 and EP-GRP-04', () => {
+  it('needs both invite links in EP-GRP-02 and checks the link of EP-GRP-04 (D-113)', () => {
     const dates = { start_date: '2027-01-01', end_date: '2027-01-31' };
-    expect(
-      epGrp02RequestSchema.safeParse({
-        ...dates,
-        male_invite_link: 'https://chat.whatsapp.com/abc123',
-      }).success,
-    ).toBe(true);
-    expect(epGrp02RequestSchema.safeParse(dates).success).toBe(true);
-    expect(
-      epGrp02RequestSchema.safeParse({ ...dates, female_invite_link: 'https://example.com/x' }).success,
-    ).toBe(false);
+    const links = {
+      male_invite_link: 'https://chat.whatsapp.com/abc123',
+      female_invite_link: 'https://chat.whatsapp.com/def456',
+    };
+    expect(epGrp02RequestSchema.safeParse({ ...dates, ...links }).success).toBe(true);
+    expect(epGrp02RequestSchema.safeParse(dates).success).toBe(false);
+    expect(epGrp02RequestSchema.safeParse({ ...dates, male_invite_link: links.male_invite_link }).success).toBe(false);
+    expect(epGrp02RequestSchema.safeParse({ ...dates, ...links, female_invite_link: 'https://example.com/x' }).success).toBe(false);
     // D-102: a period has no longest length.
-    expect(epGrp02RequestSchema.safeParse({ start_date: '2028-01-01', end_date: '2029-02-03' }).success).toBe(true);
+    expect(epGrp02RequestSchema.safeParse({ start_date: '2028-01-01', end_date: '2029-02-03', ...links }).success).toBe(true);
     expect(epGrp04RequestSchema.safeParse({ invite_link: 'https://example.com/x' }).success).toBe(false);
     expect(epGrp04RequestSchema.safeParse({ invite_link: null }).success).toBe(true);
   });

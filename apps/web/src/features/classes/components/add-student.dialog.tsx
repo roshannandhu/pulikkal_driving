@@ -26,6 +26,7 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { toastEnrolOutcome } from '../../groups/enrol-outcome';
 import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { TypeCards } from '../../students/components/type-cards';
@@ -164,6 +165,8 @@ export function AddStudentDialog({
       toast.success(
         `${res.student.name} added (${res.student.code}). Balance ${formatINR(res.balance_paise)}.${receipt}`,
       );
+      // D-113: the group the student went to; nothing was asked.
+      toastEnrolOutcome(res, res.student.name, 'instructor', todayIST());
       setConfirmItems(null);
       onOpenChange(false);
     } catch (err) {

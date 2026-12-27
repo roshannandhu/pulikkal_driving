@@ -8,7 +8,6 @@ import {
   instructorStageRequestSchema,
   learnersPassedRequestSchema,
   learnersTestDateRequestSchema,
-  passedGroupsQuerySchema,
   searchQuerySchema,
   studentsQuerySchema,
   testDateRequestSchema,
@@ -31,7 +30,6 @@ import {
   getBranchPastFolders,
   getBranchStudentDetail,
   getBranchStudentHistory,
-  getPassedCandidateGroups,
   listBranchStudents,
   markBranchLearnersPassed,
   restoreBranchStudent,
@@ -85,6 +83,7 @@ studentRoutes.post(
     const req = parseWithSchema(createStudentRequestSchema, await readJsonBody(c));
     const result = await createBranchStudent(
       c.var.db!,
+      c.env.DB_CENTRAL,
       c.var.d1!,
       c.var.branch!,
       c.var.user!,
@@ -109,26 +108,6 @@ studentRoutes.get(
   },
 );
 
-// EP-STU-20: GET /api/students/learners-passed/groups
-registerRouteMetadata('EP-STU-20', 'GET', '/api/students/learners-passed/groups', true);
-studentRoutes.get(
-  '/api/students/learners-passed/groups',
-  sessionMiddleware,
-  branchMiddleware,
-  requireRole('EP-STU-20'),
-  async (c) => {
-    const query = parseWithSchema(passedGroupsQuerySchema, c.req.query());
-    const result = await getPassedCandidateGroups(
-      c.env.DB_CENTRAL,
-      c.var.d1!,
-      c.var.branch!,
-      c.var.user!,
-      query.passed_on,
-    );
-    return c.json(result, 200);
-  },
-);
-
 // EP-STU-07: POST /api/students/learners-passed (Idem)
 registerRouteMetadata('EP-STU-07', 'POST', '/api/students/learners-passed', true);
 studentRoutes.post(
@@ -141,9 +120,7 @@ studentRoutes.post(
     const req = parseWithSchema(learnersPassedRequestSchema, await readJsonBody(c));
     const result = await markBranchLearnersPassed(
       c.var.db!,
-      c.env.DB_CENTRAL,
       c.var.d1!,
-      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,
@@ -242,6 +219,7 @@ studentRoutes.post(
     const req = parseWithSchema(enrolRequestSchema, await readJsonBody(c));
     const result = await enrolInstructorStudent(
       c.var.db!,
+      c.env.DB_CENTRAL,
       c.var.d1!,
       c.var.branch!,
       c.var.user!,
@@ -404,9 +382,6 @@ studentRoutes.post(
     const req = parseWithSchema(instructorStageRequestSchema, await readJsonBody(c));
     const result = await setInstructorStudentStage(
       c.var.db!,
-      c.env.DB_CENTRAL,
-      c.var.d1!,
-      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       id,

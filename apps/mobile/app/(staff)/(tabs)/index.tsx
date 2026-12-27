@@ -76,7 +76,7 @@ export default function StaffHomeScreen() {
       router.push({ pathname: '/(staff)/(tabs)/students', params: { wa: 'invalid' } });
     } else if (code.startsWith('WA_')) {
       router.push('/(staff)/whatsapp');
-    } else if (code === 'PASSED_NO_GROUP' || code === 'GROUP_FAILED') {
+    } else if (code === 'STUDENT_NO_GROUP' || code === 'GROUP_TO_ADD') {
       router.push('/(staff)/groups');
     } else {
       toast.info(alert.message);

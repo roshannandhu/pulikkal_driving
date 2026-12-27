@@ -32,14 +32,14 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Set a student's stage (BR-STU-17, D-092) | yes | yes | own students, a type with a licence | no |
 | Mark learner's test passed, set the learner's test date (BR-STU-21) and the test date | yes | yes | no | no |
 | Type a student's application number (BR-STU-20, D-105) | yes | yes | no: a change that needs it is refused with `APP_NO_REQUIRED` | no |
-| The WhatsApp group shown before a pass is saved (BR-GRP-12, D-103, `EP-STU-20`) | sees it and may choose another group of the same gender | sees it and may choose another group of the same gender | sees the suggested group only and cannot choose | no |
+| A student placed in a group at enrolment (BR-GRP-03, D-113) | automatic, nothing asked | automatic, nothing asked | automatic, sees only the sentence of the result | no |
 | Classes: +1 and −1 | yes | yes | own students | no |
 | Classes: correction, change total classes | yes | yes | no | no |
 | Classes: add extra classes with their fee (BR-CLS-11) | yes, any fee per class | yes, any fee per class | own students, at the licence class's fee, while `can_add_extra_classes` is on | no |
 | Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no | no |
 | Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) | no |
 | Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no | no |
-| Groups: members, contacts file, mark as added, send link, add on WhatsApp (BR-GRP-13) | yes | yes | no | no |
+| Groups: members, contacts file, mark as added, check who joined, send link, add on WhatsApp (BR-GRP-13, BR-GRP-14) | yes | yes | no | no |
 | Road Safety Class and attendance | yes | yes | no | no |
 | Expenses, petrol, other income, categories | yes | yes | no | no |
 | Vehicle log: add the day's entry for a vehicle (BR-VEH-02, `EP-VEH-03`) | no | no | no | yes: today or yesterday, one for a vehicle and day |
@@ -130,7 +130,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Staff | `staff.create` `staff.update` `staff.permissions` `salary.payable_set` `salary.payment` |
 | Settings | `settings.update` `template.update` |
 | WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
-| Groups | `group.members_marked` `group.members_add_queued` |
+| Groups | `group.members_marked` `group.members_add_queued` `group.members_checked` |
 | Other | `import.commit` `reconcile.mismatch` |
 
 ### 6.2 Actions (central `admin_audit_log`)

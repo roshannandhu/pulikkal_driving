@@ -73,6 +73,44 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }, 30_000);
 
+  async function addKiran() {
+    renderAt('/b/pulikkal/my-students', 'instructor.a@test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByLabelText(/group/i)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText(/^Name/i), { target: { value: 'Kiran Nair' } });
+    fireEvent.change(dialog.getByLabelText(/WhatsApp number/i), { target: { value: '9847077778' } });
+    fireEvent.click(dialog.getByRole('radio', { name: 'Male' }));
+    fireEvent.change(dialog.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  }
+
+  it('puts the new student in the group of their gender and says so (D-113)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-20T05:00:00Z'));
+      await addKiran();
+      expect(
+        await screen.findByText('Kiran Nair is being added to Pulikkal Boys Dec 2026.'),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
+  it('warns the instructor that the office will place a student when no group covers today (D-113)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2027-03-10T05:00:00Z'));
+      await addKiran();
+      expect(
+        await screen.findByText('No WhatsApp group covers today. The office will place Kiran Nair in a group.'),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
   it('Licence Only shows the note that the office looks after those students', async () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
     fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));

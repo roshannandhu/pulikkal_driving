@@ -81,7 +81,7 @@ describe('settings schemas (P2-T01)', () => {
 
   it('requires {gender} in groups pattern and allows instructor subset in settings response', () => {
     expect(
-      groupsSettingSchema.safeParse({ name_pattern: '{branch} {month}', first_member_phone: '' })
+      groupsSettingSchema.safeParse({ name_pattern: '{branch} {month}' })
         .success,
     ).toBe(false);
     expect(

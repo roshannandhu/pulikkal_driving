@@ -40,6 +40,10 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
        VALUES (11, 'grp-manual', 'Pulikkal Manual Group', 'female', '2027-01-01', '2027-01-31', 'manual', NULL, 'https://chat.whatsapp.com/MANUAL', 0, '2026-12-01T00:00:00Z', 1, 'Owner')`,
     ).run();
     await env.DB_BRANCH_PULIKKAL.prepare(
+      `INSERT INTO groups (id, uid, name, gender, start_date, end_date, wa_status, wa_group_jid, invite_link, archived, created_at, created_by, created_by_name)
+       VALUES (12, 'grp-nolink', 'Pulikkal Pending Group', 'male', '2027-02-01', '2027-02-28', 'pending', NULL, NULL, 0, '2026-12-01T00:00:00Z', 1, 'Owner')`,
+    ).run();
+    await env.DB_BRANCH_PULIKKAL.prepare(
       `INSERT INTO group_members (group_id, student_id, source, added_at, added_by, added_by_name)
        VALUES (10, 5, 'manual', '2026-12-05T00:00:00Z', 1, 'Owner'), (10, 3, 'manual', '2026-12-05T00:00:00Z', 1, 'Owner')`,
     ).run();
@@ -91,7 +95,7 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
     expect(bulkRes.status).toBe(200);
     expect(((await bulkRes.json()) as { queued: number }).queued).toBe(1);
 
-    // T-WA-25: EP-WA-10 announcement to_group_chat fails on manual group (`GROUP_NOT_READY`) and succeeds on ready group!
+    // T-WA-25: EP-WA-10 announcement to_group_chat fails on unlinked group (`GROUP_NOT_READY`) and succeeds on `manual` & `ready` groups (`BR-WA-49`)!
     const badChat = await SELF.fetch('http://example.com/api/wa/announce', {
       method: 'POST',
       headers: authHeaders(owner, {
@@ -102,12 +106,30 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
       body: JSON.stringify({
         body: 'Holiday tomorrow {branch_name}',
         scope: 'group',
-        group_id: 11,
+        group_id: 12,
         to_group_chat: true,
         dry_run: false,
       }),
     });
     expect(badChat.status).toBe(422);
+
+    const manualChat = await SELF.fetch('http://example.com/api/wa/announce', {
+      method: 'POST',
+      headers: authHeaders(owner, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'ann-manual-chat',
+      }),
+      body: JSON.stringify({
+        body: 'Manual group notice',
+        scope: 'group',
+        group_id: 11,
+        to_group_chat: true,
+        dry_run: false,
+      }),
+    });
+    expect(manualChat.status).toBe(200);
+    expect(((await manualChat.json()) as { queued: number }).queued).toBe(1);
 
     const groupChat = await SELF.fetch('http://example.com/api/wa/announce', {
       method: 'POST',
@@ -128,9 +150,12 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
     expect(((await groupChat.json()) as { queued: number }).queued).toBe(1);
 
     const chatOutbox = await env.DB_BRANCH_PULIKKAL.prepare(
-      "SELECT target_type, target, priority FROM wa_outbox WHERE template_kind = 'announcement' LIMIT 1",
-    ).first<{ target_type: string; target: string; priority: number }>();
-    expect(chatOutbox).toEqual({ target_type: 'group', target: '120363999@g.us', priority: 5 });
+      "SELECT target_type, target, priority FROM wa_outbox WHERE template_kind = 'announcement' ORDER BY id ASC",
+    ).all<{ target_type: string; target: string; priority: number }>();
+    expect(chatOutbox.results).toEqual([
+      { target_type: 'group', target: 'https://chat.whatsapp.com/MANUAL', priority: 5 },
+      { target_type: 'group', target: '120363999@g.us', priority: 5 },
+    ]);
   });
 
   it('T-FEE-17, T-ISO-09, T-WA-24, T-WA-28, T-WA-33..35: full 5-step scheduler, test reminders (ltest/dtest keys + 09:00 IST expiry), and branch settings isolation', async () => {
