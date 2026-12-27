@@ -6,7 +6,6 @@ import {
   categoryHasLicence,
   DEFAULT_STUDENT_CATEGORY,
   enrolGroupOutcome,
-  formatDate,
   formatINR,
   isCategoryOffered,
   standardFeePaise,
@@ -38,6 +37,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
+import { useBackFallback, useGoBack } from '../lib/back-navigation';
 import { useIsOffline } from '../lib/online';
 import {
   APP_NO_REQUIRED_TEXT,
@@ -54,7 +54,6 @@ import {
   type FieldKey,
   type FormValues,
   type Gender,
-  type Stage,
 } from '../lib/student-form';
 import { getCurrentBranchSlug } from '../session';
 import { hapticError } from '../motion/haptics';
@@ -81,24 +80,6 @@ const GENDER_LABEL: Record<Gender, string> = { male: 'Male', female: 'Female' };
 const METHOD_LABEL: Record<Method, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank', other: 'Other' };
 const METHODS: Method[] = ['cash', 'upi', 'bank', 'other'];
 const GENDERS: Gender[] = ['male', 'female'];
-// docs/07 section 8 stage labels, in the order of the stage diagram in docs/04.
-const STAGES: Stage[] = [
-  'enrolled',
-  'learners_applied',
-  'learners_passed',
-  'test_scheduled',
-  'test_passed',
-  'test_failed',
-  'licence_issued',
-];
-const STAGE_LABEL: Record<Exclude<Stage, 'test_scheduled'>, string> = {
-  enrolled: 'Enrolled',
-  learners_applied: "Learner's applied",
-  learners_passed: "Learner's passed",
-  test_passed: 'Test passed',
-  test_failed: 'Test failed',
-  licence_issued: 'Licence issued',
-};
 export type StudentFormScreenProps = { mode: 'add' } | { mode: 'edit'; studentId: number };
 
 // docs/09 SCR-STUDENT-FORM: the welcome message result shown after "Student added".
@@ -111,15 +92,6 @@ function welcomeText(message: string): string | null {
     default:
       return null;
   }
-}
-
-// docs/09 SCR-STUDENT-PROFILE stage badge: "Test on 27 Dec" (the year is left out).
-function stageLabel(stage: Stage, testDate: string | null): string {
-  if (stage === 'test_scheduled') {
-    const day = testDate ? formatDate(testDate).replace(/ \d{4}$/, '') : '—';
-    return `Test on ${day}`;
-  }
-  return STAGE_LABEL[stage];
 }
 
 function instructorChoices(
@@ -145,9 +117,11 @@ function confirmDiscard(onDiscard: () => void) {
 // Add (docs/10 MOB-STUDENT-FORM, docs/09 SCR-STUDENT-FORM) and edit of basic details. Step 1 is the
 // two category cards; step 2 is the form. Save is fixed at the bottom, above the keyboard.
 export function StudentFormScreen(props: StudentFormScreenProps) {
-  const router = useRouter();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const editId = props.mode === 'edit' ? props.studentId : null;
+  const backFallback = editId !== null ? `/(staff)/students/${editId}` : '/(staff)/(tabs)/students';
+  const goBack = useGoBack(backFallback);
+  useBackFallback(backFallback);
   const today = todayIST();
 
   const settings = useQuery({
@@ -174,7 +148,7 @@ export function StudentFormScreen(props: StudentFormScreenProps) {
     return (
       <View style={styles.screen}>
         {stack}
-        <EmptyState message={NOT_FOUND} actionLabel="Back" onAction={() => router.back()} />
+        <EmptyState message={NOT_FOUND} actionLabel="Back" onAction={goBack} />
       </View>
     );
   }
@@ -212,7 +186,7 @@ export function StudentFormScreen(props: StudentFormScreenProps) {
     return (
       <View style={styles.screen}>
         {stack}
-        <EmptyState message={NOT_FOUND} actionLabel="Back" onAction={() => router.back()} />
+        <EmptyState message={NOT_FOUND} actionLabel="Back" onAction={goBack} />
       </View>
     );
   }
@@ -239,6 +213,7 @@ interface StudentFormProps {
 
 function StudentForm({ student, licenceClasses, instructors, today }: StudentFormProps) {
   const router = useRouter();
+  const goBack = useGoBack(student ? `/(staff)/students/${student.id}` : '/(staff)/(tabs)/students');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -353,7 +328,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       },
       onForbidden: () => {
         allowLeave();
-        router.back();
+        goBack();
       },
     });
   }
@@ -396,7 +371,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       toast.success(SAVED);
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'student', id] });
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'students'] });
-      router.back();
+      goBack();
     } catch (err) {
       onSaveFailure(err);
     } finally {
@@ -415,7 +390,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       }
       if (Object.keys(built.body).length === 0) {
         allowLeave();
-        router.back();
+        goBack();
         return;
       }
       void saveEdit(student.id, confirm ? { ...built.body, confirm } : built.body);
@@ -564,24 +539,7 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
       onFocus={() => focusField('appNo')}
     />,
   );
-  const stageBlock = withLicence
-    ? wrap(
-        'stage',
-        <View style={styles.group}>
-          <GroupLabel label="Stage" />
-          <View style={styles.chipRow}>
-            {STAGES.map((stage) => (
-              <Chip
-                key={stage}
-                label={stageLabel(stage, student?.test_date ?? null)}
-                selected={values.stage === stage}
-                onPress={() => patch({ stage })}
-              />
-            ))}
-          </View>
-        </View>,
-      )
-    : null;
+  // D-116: the stage is not changed here; the Licence card of the profile does that.
   // D-091: with the stage Licence issued, the licence number (optional) and the date it was issued.
   const licenceBlock =
     withLicence && values.stage === 'licence_issued' ? (
@@ -763,7 +721,6 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
               {addressBlock}
               {classBlock}
               {appNoBlock}
-              {stageBlock}
               {licenceBlock}
               {instructorBlock}
               {notesBlock}

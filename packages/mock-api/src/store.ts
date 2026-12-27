@@ -26,6 +26,7 @@ import {
   type StoredSafetyClass,
   type StoredSender,
   type StoredUser,
+  SAMPLE_PASSWORD,
   buildSeedData,
 } from './seed';
 
@@ -145,7 +146,12 @@ function createStore(dataset: MockDataSet, rememberedUserEmail: string | null, c
   return {
     central: {
       branches: seed.branches.map((b) => ({ ...b })),
-      users: seed.users.map((u) => ({ ...u })),
+      // D-115: every sample user has the sample password and a user ID.
+      users: seed.users.map((u) => ({
+        username: u.email.split('@')[0] ?? null,
+        password: SAMPLE_PASSWORD,
+        ...u,
+      })),
       senders: seed.senders.map((s) => ({ ...s, branches: [...s.branches] })),
       adminAudit: seed.adminAudit.map((a) => ({ ...a })),
       nextBranchId: seed.branches.length + 1,
@@ -212,6 +218,14 @@ export function toBranchRef(branch: AdminBranch): BranchRef {
     name: branch.name,
     code_prefix: branch.code_prefix,
   };
+}
+
+// D-115: `login` is the Gmail address or the user ID.
+export function findUserByLogin(login: string): StoredUser | undefined {
+  const normalized = login.trim().toLowerCase();
+  return currentStore.central.users.find(
+    (u) => u.email.toLowerCase() === normalized || (u.username ?? null) === normalized,
+  );
 }
 
 export function findUserByEmail(email: string): StoredUser | undefined {

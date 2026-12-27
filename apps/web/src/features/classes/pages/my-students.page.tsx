@@ -153,7 +153,18 @@ export function useInstructorClassActions(slug: string) {
 export function MyStudentsPage() {
   const { slug = '' } = useParams<{ slug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [search, setSearch] = useState('');
+  const search = searchParams.get('q') ?? '';
+  function setSearch(nextValue: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextValue) next.set('q', nextValue);
+        else next.delete('q');
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const [drawerStudentId, setDrawerStudentId] = useState<number | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -350,6 +361,9 @@ export function MyStudentsPage() {
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
         keys={actions.keys}
+        onPlusOne={(s) => void actions.runPlusOne(s)}
+        onReduce={(s) => actions.setReduceStudent(s)}
+        isBusy={actions.busyStudentId === drawerStudent?.id}
         onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
         onAddExtraClass={
           actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined

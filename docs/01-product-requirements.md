@@ -26,7 +26,7 @@ Exact permissions: `12-security-and-permissions.md`.
 
 | # | Module | Summary |
 |---|---|---|
-| M1 | Sign-in and branches | Google sign-in button; a login page per branch; Super Admin switches between branches |
+| M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password that each person sets and changes themselves, with "Forgot password" by email (D-115); a login page per branch; Super Admin switches between branches |
 | M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
@@ -47,7 +47,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 
 | ID | Story | Delivered by |
 |---|---|---|
-| US-A1 | I sign in with Google and see both branches side by side: students, income, expenses, net, pending fees | `EP-ADM-07`, `SCR-ADMIN-OVERVIEW` |
+| US-A1 | I sign in, with Google or with my password (D-115), and see both branches side by side: students, income, expenses, net, pending fees | `EP-ADM-07`, `SCR-ADMIN-OVERVIEW` |
 | US-A2 | I open either branch and work in it exactly as its staff would | `SCR-SHELL` branch switcher |
 | US-A3 | I add a staff member's Gmail, choose one of the four roles and the branch, and can switch the account off at any time | `EP-ADM-05`, `EP-ADM-06`, `SCR-ADMIN-USERS` |
 | US-A4 | I link a WhatsApp number by scanning a QR code and choose which branch uses which number | `BR-WA-01..04`, `SCR-ADMIN-WA` |
@@ -83,6 +83,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S20 | I enter a paperwork job for a customer, take part payments, and move it from received to submitted at the RTO, finished and delivered, or cancel it with a reason | `BR-JOB-01..08`, `SCR-JOBS`, `SCR-JOB-FORM`, `MOB-JOBS`, `MOB-JOB` |
 | US-S21 | I see each day's vehicle log with the km run, fuel and other expenses, by vehicle and by driver, and I cancel a wrong entry with a reason | `BR-VEH-06`, `BR-VEH-08`, `SCR-MONEY`, `MOB-MONEY` |
 | US-S22 | I keep the list of our vehicles and the kinds of paperwork with their fees | `BR-VEH-01`, `BR-JOB-01`, `SCR-SETTINGS` |
+| US-S23 | On a student's page I see three things, classes, payment and licence, each with one button for what comes next; I undo a wrong licence step; and I am told who failed the test, who passed, and whose licence was issued this week (D-116) | `04` section 1 "The next step on the screens", `BR-DSH-07`, `SCR-STUDENT-PROFILE`, `MOB-STUDENT-PROFILE` |
 
 ### 4.3 Instructor
 
@@ -93,7 +94,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-I3 | If I tapped by mistake I reduce by one and give a reason | `BR-CLS-04` |
 | US-I4 | When a student pays me in cash or by UPI, I record it and the student gets the WhatsApp receipt (if the owner has switched this on for me) | `BR-FEE-15`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee (if the owner has switched this on for me) | `BR-CLS-11`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
-| US-I6 | I update a student's stage myself: learner's passed, test failed, test passed, licence issued | `BR-STU-17`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I6 | I move a student's licence forward myself with one button for the next step (learner's test applied, learner's test passed, driving test date, test passed or failed, licence issued), and I undo a wrong tap (D-116) | `BR-STU-17`, `04` section 1 "The next step on the screens", `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I7 | I add a new student and record the money I take, for the types the owner allows me | `BR-STU-19`, `MOB-ENROL`, `SCR-MY-STUDENTS` |
 
 ### 4.4 Vehicle In-charge
@@ -102,6 +103,14 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 |---|---|---|
 | US-V1 | At the end of the day I enter each vehicle's start km, end km, the fuel I bought and any other expense, and it is counted in the branch's expenses at once | `BR-VEH-02..05`, `MOB-VEHICLE-LOG`, `SCR-VEHICLE-LOG` |
 | US-V2 | I see my own entries, and nothing else of the school | `BR-VEH-08`, `12` §2 |
+
+### 4.5 Everyone who signs in (D-115)
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-P1 | Besides the Google button, I sign in by typing my Gmail address or my user ID, and my password | `EP-AUTH-07`, `SCR-LOGIN`, `MOB-LOGIN` |
+| US-P2 | I set my own password and my own user ID, and change them when I like. Nobody else sets them for me | `EP-AUTH-10`, `EP-AUTH-11`, the profile menu of `SCR-SHELL`, `MOB-MORE` |
+| US-P3 | When I forget my password I ask for a link by email, or I sign in with Google and set a new one | `EP-AUTH-08`, `EP-AUTH-09`, `SCR-FORGOT-PASSWORD`, `SCR-RESET-PASSWORD`, `MOB-FORGOT-PASSWORD` |
 
 ## 5. Requirements that apply everywhere
 

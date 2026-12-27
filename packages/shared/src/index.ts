@@ -33,3 +33,4 @@ export * from './schemas/reports';
 export * from './schemas/audit';
 export * from './types';
 export * from './client';
+export * from './licence-steps';

@@ -14,7 +14,7 @@ import {
 } from '@pulikkal/shared';
 import { Plus } from 'lucide-react';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { Link, useBlocker, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -28,6 +28,7 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
+import { usePageLeaveBlocker } from '../../../lib/back-navigation';
 import { handleApiError } from '../../../lib/error-handler';
 import { compressImage } from '../../../lib/image-compress';
 import { useMe } from '../../auth/api';
@@ -152,7 +153,7 @@ export function SettingsPage() {
   }, [settingsQuery.data]);
 
   const hasUnsaved = profileDirty || defaultsDirty || classesDirty || vehiclesDirty || kindsDirty;
-  const blocker = useBlocker(hasUnsaved);
+  const blocker = usePageLeaveBlocker(hasUnsaved);
 
   async function saveProfile() {
     setProfileErrors({});

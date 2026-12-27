@@ -2,7 +2,7 @@
 
 Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
 
-There are 12 stages. Stage B11 (D-113) changes what B07 built.
+There are 14 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built.
 
 The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
 
@@ -48,6 +48,8 @@ Node 22 or later, pnpm, and git (all already in use for the frontend track). Sta
 | B09 | 7 | The Android app, built on the mock, now runs against staging and passes the device script on two phones | one small and one large Android phone |
 | B10 | 8 | The `.exe` is installed, backups work, the owner's own students are imported, and the system goes live | a Windows PC; the existing student sheets; everyone's Gmail; a go-live date |
 | B11 | 5 (D-113) | Students are added to their group when enrolled; a group is made from its pasted link; "Check who joined" shows who is in the group | the spare number, two test phones and two test group links, for the real-phone checks only |
+| B12 | 1 (D-115) | A person signs in with a Gmail address or a user ID and a password, sets both from the profile menu, and gets a reset link by email | nothing for the build; for one real email, a Resend account made with your Gmail and its API key, typed by you into `.dev.vars` and `wrangler secret put` |
+| B13 | 6 (D-116) | The alerts bell tells staff and the owner who failed the driving test, who passed and whose licence was issued in the last 7 days; "Recent activity" names each stage in words. The one-tap licence steps and Undo of the student screens work against the real API | nothing |
 
 The same tasks, with owners, dependencies and marks, are in `docs/14-build-plan.md`. That copy is the authority.
 
@@ -59,12 +61,12 @@ Backend work uses agents the frontend track left idle, plus the usual checkers.
 |---|---|---|
 | `orchestrator` | Runs each stage: hands out the tasks, checks the evidence, marks the plan, writes the stage report | All |
 | `architect` | Settles any disagreement between documents; records decisions the owner makes | When needed |
-| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08 |
-| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log | B01, B02, B04, B05, B08 |
-| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10 |
+| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12 |
+| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115) | B01, B02, B04, B05, B08, B12 |
+| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13 |
 | `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07 |
 | `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07 |
-| `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10 |
+| `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10, B12 |
 | `desktop-packager` | The Windows `.exe` | B02 (proof only), B10 |
 | `content-writer` | Malayalam wording review | B05, B07, B10 |
 | `data-migration` | Importing the school's existing students | B10 |
@@ -1379,6 +1381,337 @@ REPORT in the format of backend-prompt.md section 5.
 - Press "Check who joined" on the group: the rows move to In the group and "Last checked" shows the time.
 
 **Needed before this stage:** for the real-phone checks only, the spare number, two test phones and the two test group links.
+
+### B12 · Sign-in with a password, user ID, "Forgot password" (D-115)
+
+**You will see:** the login page takes a Gmail address or a user ID and a password, beside the Google button, against the real API. Each person sets and changes their own password and user ID from the profile menu (web) or More (Android). "Forgot password?" emails a link through Resend that works once, for 30 minutes. Five wrong passwords lock password sign-in for that account for 15 minutes; the Google button still works.
+
+```text
+STAGE B12 · Sign-in with a password, user ID, "Forgot password" (D-115)
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/02-architecture.md §6.7.
+
+WHERE THINGS STAND
+The contracts are already written: packages/shared (schemas/auth.ts, errors.ts, permissions.ts, client.ts)
+and the mock API (packages/mock-api/src/routes/auth.ts) have EP-AUTH-07 to EP-AUTH-11, the five new error
+codes, and username and has_password on GET /api/me. The web and Android screens are built on the mock
+(P1-T23, P7-T21). apps/api has none of it, so `pnpm --filter api typecheck` FAILS today on the new shared
+shapes (the answer of /api/me, the five new rows of permissions.ts with no route). That failure is not a
+defect to report: making it pass is this stage. Do not change packages/shared to make it pass.
+
+GOAL
+Build D-115 in apps/api, as docs/16 D-115, docs/02 §6.7, docs/03 §2, docs/05 §4 and docs/12 §4 say, and
+nothing else:
+1. Central migration 0003 and the central Drizzle schema.
+2. src/lib/password.ts and src/lib/mail.ts.
+3. EP-AUTH-07 to EP-AUTH-11 in src/modules/auth/routes.ts, and username and has_password on EP-AUTH-04.
+4. RESEND_API_KEY and MAIL_FROM in src/env.ts, apps/api/.dev.vars.example and wrangler.jsonc (MAIL_FROM
+   only: a variable, not a secret).
+5. The local test seed gives the sample users the sample password and user IDs.
+6. The T-AUTH cases, the role matrix with 131 endpoints, both reviewers.
+The Google flows (EP-AUTH-01, EP-AUTH-02) must behave exactly as before.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+Nothing for the build and the tests: they use a fake Resend. For one real email only: a Resend account
+made with the owner's Gmail, and its API key. The OWNER types the key into apps/api/.dev.vars (local) and
+into `npx wrangler secret put RESEND_API_KEY` (staging, production). Never ask for the key in the
+conversation, never print it, never write it into any file that git tracks, a test, a report or a log
+(section 5 rule 6; AGENTS.md rule 10). Without the key the stage is still built and tested in full.
+
+AGENTS AND TASKS, IN THIS ORDER (row P1-T22 in docs/14-build-plan.md section 4)
+1. orchestrator            Read docs/14 P1-T22, P1-T23, P7-T21 and docs/16 D-115.
+2. database-builder        Migration 0003, the central Drizzle schema, the local test seed
+3. auth-security-builder   lib/password.ts, lib/mail.ts, the five endpoints, /api/me, env.ts
+4. devops-release          MAIL_FROM in apps/api/wrangler.jsonc (both environments); .dev.vars.example
+5. qa-tester               T-AUTH-12, T-AUTH-15 to T-AUTH-26, T-ROLE-18, the role matrix
+6. web-builder, mobile-builder   Re-check P1-T23 and P7-T21 (marked [m]) against the real API
+7. isolation-and-money-reviewer, code-reviewer   Review the stage
+8. orchestrator            Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-115, D-005, D-109 · docs/02 §2, §6 (all of it; §6.7 is new) · docs/03 §2, §7 · docs/05 §1, §2,
+§4 (EP-AUTH-01, 04, 07 to 11) · docs/12 §1, §2, §4, §5 (S20, S23 to S25), §6.2, §7, §9, §12 item 14 ·
+docs/13 §2, §3 (T-ROLE-18), §4 (T-AUTH-12, 15 to 26) · docs/15 §4.3, §4.4, §5 · docs/00 §7 (V-25, V-26) ·
+packages/shared/src/schemas/auth.ts, errors.ts, permissions.ts · packages/mock-api/src/routes/auth.ts
+(the order of the checks, to copy) · apps/api/src/modules/auth/routes.ts and src/lib/session.ts as they
+are now.
+
+BUILD, IN DETAIL
+P1-T22, database (database-builder)
+  - apps/api/migrations/central/0003_password_signin.sql, a NEW numbered file (section 5 rule 3; never
+    edit 0001): ALTER TABLE users ADD COLUMN username TEXT, password_hash TEXT, password_set_at TEXT,
+    failed_logins INTEGER NOT NULL DEFAULT 0, locked_until TEXT (one ALTER for each column). SQLite cannot
+    add a UNIQUE column, so: CREATE UNIQUE INDEX users_username ON users(username). CREATE TABLE
+    password_resets (id, user_id REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE, created_at,
+    expires_at, used_at) and CREATE INDEX password_resets_user ON password_resets(user_id, created_at).
+    Exactly docs/03 §2.
+  - src/db/central.schema.ts: the five columns and the table.
+  - apps/api/scripts/seed-e2e-local.mjs (and test/seed.ts): every sample user of docs/13 §2 gets the
+    sample password `pulikkal123`, stored as a real PBKDF2 hash in the documented format, and as user ID
+    the part of the email before `@` (owner, staff.a, instructor.a, vehicle.a, staff.b, instructor.b,
+    inactive). So real-API Playwright can sign in with a password. This is local and test data only:
+    scripts/seed-super-admin.mjs (the real first Super Admin) sets no password and no user ID.
+P1-T22, sign-in (auth-security-builder)
+  - src/lib/password.ts: hashPassword(password) and verifyPassword(password, stored), Web Crypto only
+    (crypto.subtle PBKDF2, SHA-256, 100,000 iterations, 16 random bytes of salt, 32 bytes out). Stored as
+    `pbkdf2$100000$<salt_b64>$<hash_b64>`. verifyPassword reads the iteration count from the stored
+    string and compares in constant time (no early exit on the first different byte). A stored value it
+    cannot parse verifies as false, never throws. No new dependency (section 5 rule 7).
+  - src/lib/mail.ts: sendMail(env, { to, subject, text }) → POST https://api.resend.com/emails with
+    plain fetch, Authorization: Bearer RESEND_API_KEY, from = MAIL_FROM. No SDK. It NEVER throws to its
+    caller: no key, a non-2xx answer and a thrown fetch are each logged (request ID, status; never the
+    key, the token or the link) and it returns false.
+  - src/modules/auth/routes.ts, reusing what EP-AUTH-01 already has. First move the part of EP-AUTH-01
+    that follows the user look-up (active check, the login_slug checks, the desktop hand-off, session
+    creation, last_login_at, the audit row, the three answer shapes) into one function that both routes
+    call; EP-AUTH-01 must answer exactly as before (T-AUTH-01 to 04, 08 stay green). Reuse
+    findUserWithBranchByEmail, enforceAuthRateLimit, the auth.login_refused audit rows, and
+    revokeAllUserSessionsQuery of src/lib/session.ts. Do not write a second copy of any of them.
+      EP-AUTH-07 POST /api/auth/password (public; enforceAuthRateLimit). Find the user by email when
+        login holds an `@`, else by username. No user, or no password_hash → BAD_CREDENTIALS (run one
+        dummy verifyPassword first, so the answer takes as long as a wrong password). locked_until in the
+        future → ACCOUNT_LOCKED, the password is not checked. Wrong password → failed_logins + 1, the
+        fifth sets locked_until = now + 15 minutes and the count to 0, in one statement that cannot lose
+        a count when two requests arrive together; → BAD_CREDENTIALS with an auth.login_refused row.
+        Right password → failed_logins 0, locked_until NULL, then the shared function above (so
+        USER_INACTIVE, WRONG_LOGIN_PAGE, WRONG_BRANCH come only after a right password), audit
+        auth.password_login.
+      EP-AUTH-08 POST /api/auth/forgot (public; enforceAuthRateLimit). Always 200 { ok: true }. Only for
+        an active user with fewer than 3 password_resets rows created in the last hour: generate 32
+        random bytes (generateRandomToken), store sha256Hex of it with expires_at = now + 30 minutes and
+        the audit row auth.password_reset_requested in ONE db.batch(); then sendMail to users.email with
+        the subject "Reset your password - Pulikkal Motor Driving School" and the link
+        `${APP_ORIGIN}/reset-password?token=<token>`, English text. A false from sendMail changes nothing.
+      EP-AUTH-09 POST /api/auth/reset (public; enforceAuthRateLimit). The token's hash must match a row
+        with used_at NULL, expires_at in the future and an active user, else RESET_LINK_INVALID. ONE
+        db.batch(): password_hash and password_set_at, failed_logins 0, locked_until NULL, used_at on
+        the row (with `WHERE used_at IS NULL`, and check the row count so two requests cannot both use
+        it), revokeAllUserSessionsQuery, audit auth.password_set. No session is created.
+      EP-AUTH-10 PUT /api/me/password (sessionMiddleware, requireRole('EP-AUTH-10'): all four roles).
+        When password_hash is set, current_password must verify, else WRONG_PASSWORD (also when it is
+        missing). ONE db.batch(): the new hash and password_set_at, revoke the user's sessions EXCEPT
+        the calling one, audit auth.password_set.
+      EP-AUTH-11 PUT /api/me/username (the same guards). null removes it. A unique-index failure, or a
+        look-up that finds another user, → USERNAME_TAKEN. ONE db.batch() with the audit row
+        auth.username_set.
+      EP-AUTH-04 GET /api/me: add username and has_password (password_hash IS NOT NULL). The hash itself
+        never leaves the server.
+    These two /api/me routes are not branch routes: they use the central database only and need no
+    X-Branch. The cross-site checks of docs/05 §1 apply to all five as to every non-GET cookie request;
+    the three public ones are called without a session, as EP-AUTH-01 is.
+  - Register each route with registerRouteMetadata, as the others are, so the generated matrices see it.
+  - src/env.ts: RESEND_API_KEY?: string (secret) and MAIL_FROM?: string.
+  - apps/api/.dev.vars.example, a new committed file: the four names of docs/15 §5 (GATEWAY_SECRET,
+    APP_ORIGIN, RESEND_API_KEY, MAIL_FROM) with placeholder text, no real value. Check that .gitignore
+    still ignores .dev.vars and does not ignore the example.
+P1-T22, configuration (devops-release)
+  - apps/api/wrangler.jsonc: MAIL_FROM under "vars" in both environments, as docs/15 §4.3 shows.
+    RESEND_API_KEY is never written there.
+RECHECK (docs/17 §6)
+  - P1-T23 (web) and P7-T21 (Android) against the real API: T-E2E-26 with `pnpm e2e` (the seed's
+    `staff.a` and `pulikkal123`); set a user ID and a password from the profile menu and from More; a
+    wrong password; the lockout text after five; the Vehicle In-charge signs in with a password and still
+    reaches only the vehicle log. For the reset link in the real-API run, read the token the fake Resend
+    received; do not add a route that returns it.
+
+CHECKS
+- pnpm --filter api typecheck: clean (it was red at the start of the stage; say so in the report).
+- pnpm --filter api test: T-AUTH-01 to T-AUTH-14 unchanged; T-AUTH-12 with username and has_password;
+  T-AUTH-15 to T-AUTH-26; T-ROLE-01 and T-ISO-01 generated with 131 endpoints; T-ROLE-18 (the Vehicle
+  In-charge reaches exactly seven endpoints: EP-AUTH-03, 04, 10, 11 and EP-VEH-01 to 03).
+- A unit test beside lib/password.ts (hash then verify; a wrong password; two hashes of one password
+  differ; a broken stored string is false) and beside lib/mail.ts (500, a thrown fetch and no key each
+  return false and do not throw).
+- pnpm --filter shared test (errors.ts against docs/05 §2: 58 codes; permissions against docs/05: 131).
+- pnpm lint, pnpm typecheck, pnpm test, pnpm e2e.
+- isolation-and-money-reviewer answers docs/12 §12 items 9, 12 and 14 with evidence; code-reviewer checks
+  the code against docs/02 §6.7 and docs/05 §4.
+- V-25 (docs/00 §7): with `wrangler dev`, and on staging if it is deployed, sign in with a password ten
+  times and read the CPU time; report the numbers to architect. Do not lower the iteration count.
+
+CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
+- Real delivery of the reset email to any address other than the Resend account's own Gmail: no domain
+  is verified in Resend (docs/15 §4.4, V-26), so Resend's test sender delivers only there. With the
+  owner's key in .dev.vars, one real email to the owner's own Gmail may be tried, with the owner
+  watching the inbox; without the key, nothing real is sent and the fake Resend is the proof.
+- The Cloudflare rate-limiting rule on /api/auth/* outside a deployed Worker (V-12).
+
+DO NOT
+- Add a dependency (no bcrypt, argon2, Resend SDK or mail library).
+- Log, return or audit a password, a hash, a reset token or the reset link. Never put RESEND_API_KEY in
+  wrangler.jsonc, a test, a report, a commit or the conversation.
+- Let any answer of EP-AUTH-07 or EP-AUTH-08 tell whether an account exists.
+- Let a failed email fail a request.
+- Let anyone set a password or a user ID for another person: no admin endpoint for it, no field on
+  EP-ADM-05 or EP-ADM-06.
+- Give the Vehicle In-charge any endpoint beyond the seven, or lock Google sign-in.
+- Change packages/shared, packages/mock-api or a screen to make a check pass. A real difference found in
+  the recheck goes through doc-change first.
+
+DONE WHEN
+Every check passes and no must fix is open. P1-T22 is marked [x]; P1-T23 and P7-T21 are marked [x] with
+today's date after the recheck. docs/reports/backend-B12.md is written and the work is committed locally.
+The real email and V-25 on staging are listed under "Not verified" if they were not run.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- On the login page type `staff.a` and `pulikkal123` (local test data): you land on the dashboard.
+- Profile menu → "User ID": choose your own. Profile menu → "Password": change it. Sign out and sign in with the new ones.
+- Type a wrong password five times: the page says to wait 15 minutes or use Google. The Google button still signs you in.
+- Press "Forgot password?" with the owner's own Gmail: the email arrives, the link opens "Set a new password", and it works once.
+
+**Needed before this stage:** nothing for the build. For one real email: a Resend account made with your Gmail and its API key, which you type yourself into `apps/api/.dev.vars` and into `wrangler secret put RESEND_API_KEY`. Do not paste the key into the conversation.
+
+### B13 · Three staff alerts and the stage's name in the activity log (D-116)
+
+**You will see:** the alerts bell of staff and of the owner says how many students failed the driving test, how many passed and wait for their licence, and how many licences were issued in the last 7 days, each row opening the right list. "Recent activity" reads "Arun set the stage of Rahul Kumar (PLK-00042) to Learner's passed" and no longer shows `learners_passed`. The new student screens of D-116 (three cards, the next-step button, Undo) already work against the real API, because they use endpoints that exist.
+
+```text
+STAGE B13 · Three staff alerts and the stage's name in the activity log (D-116)
+Repository: this folder. Follow backend-prompt.md section 5 and AGENTS.md. Work in apps/api only.
+
+WHERE THINGS STAND
+D-116 changed the student screens: three cards (Classes, Payment, Licence), one button for the next step
+of the licence, "Undo" on the toast, "Go back one step". The screens are built on the mock (P2-T22,
+P7-T22). The step logic and the one copy of the stage names are in packages/shared/src/licence-steps.ts
+(nextLicenceSteps, STAGE_LABELS, LICENCE_BAR, licenceBarIndex, previousStage), and the mock already
+answers the three alerts (packages/mock-api/src/routes/dashboard.ts). D-116 changed NO contract: no
+endpoint (131 still), no table, column or migration, no error code (58 still), no schema, no permission
+row. So apps/api needs only the two small things below.
+
+UNDO NEEDS NOTHING FROM THE SERVER
+"Undo" and "Go back one step" are ordinary requests to endpoints that exist: EP-STU-21 and EP-STU-08
+with null, EP-STU-04 with the earlier stage and the cleared date, EP-STU-18 with the earlier stage
+(docs/04 §1, "The next step on the screens", item 4). Do not add an undo endpoint, an "undo" flag, a
+stored history of stages, or any new behaviour to EP-STU-04, 07, 08, 18 or 21. This stage only PROVES
+that those calls put a student back (T-STU-38, T-STU-39). If a case fails because an endpoint does not
+do what docs/05 says (for example EP-STU-04 ignores `licence_issued_on: null`), that is a defect of the
+endpoint against its own document: fix it to match docs/05, say so in the report, and change nothing
+else. If docs/05 itself does not allow the call, stop and report to architect.
+
+GOAL
+1. Three alert counts in apps/api/src/modules/dashboard/alerts.service.ts.
+2. The `student.stage` audit summary names the stage by its label, in EP-STU-04 and EP-STU-18.
+3. The tests, both reviewers.
+
+AGENTS AND TASKS, IN THIS ORDER (row P6-T27 in docs/14-build-plan.md section 9)
+1. orchestrator            Read docs/14 P6-T27, P2-T22, P7-T22 and docs/16 D-116.
+2. api-builder             The three alerts; the audit summary
+3. qa-tester               T-DSH-07 (16 codes), T-DSH-17, T-DSH-18, T-STU-38, T-STU-39
+4. web-builder, mobile-builder   Re-check P2-T22 and P7-T22 (marked [m]) against the real API
+5. isolation-and-money-reviewer, code-reviewer   Review the stage
+6. orchestrator            Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-116 · docs/04 §1 (BR-STU-11, 12, 13, 15, 17, 20, 21 and "The next step on the screens"), §9
+(BR-DSH-03, BR-DSH-07 and the alert table) · docs/05 §3 (`Alert`), EP-DASH-03, EP-ADM-07, EP-STU-04,
+EP-STU-18 · docs/12 §6 (the sentence on `student.stage`), §6.3 · docs/13 §2 (the seed), T-DSH-07, 17, 18,
+T-STU-38, 39 · packages/shared/src/licence-steps.ts · packages/mock-api/src/routes/dashboard.ts (the
+three alerts: copy the level, the message and the link) · apps/api/src/modules/dashboard/
+alerts.service.ts and src/modules/students/service.ts as they are now.
+
+BUILD, IN DETAIL
+P6-T27, alerts (api-builder) — src/modules/dashboard/alerts.service.ts, in computeBranchAlerts
+  - Add three sums to the students query that is already there (one query, no new round trip):
+      TEST_FAILED   status = 'active' AND stage = 'test_failed' AND the student is current
+      TEST_PASSED   status = 'active' AND stage = 'test_passed' AND the student is current
+      LICENCE_ISSUED_RECENT   status = 'active' AND stage = 'licence_issued' AND licence_issued_on is
+                    one of the last 7 IST business dates, today included: licence_issued_on >= today − 6
+                    AND licence_issued_on <= today, with `today` from todayBusinessDate() and addDays,
+                    as the query already does for the test dates. Never use the UTC date or SQLite's
+                    date('now').
+    "Current" = not archived and not a past student (BR-STU-15), written as the query already writes
+    it for STUDENT_NO_GROUP and NO_INSTRUCTOR. A student at `test_failed` or `test_passed` is never a
+    past student, so `status = 'active'` is enough for the first two; a student whose licence is
+    issued IS a past student, so the third counts past students on purpose and only leaves out the
+    archived ones. Only the types with a licence have these stages (category IN ('learning_licence',
+    'licence_only')); a Learning student stays at `enrolled`.
+  - Push an alert only when its count is above 0, after NO_INSTRUCTOR and before RECONCILE_MISMATCH:
+      TEST_FAILED            level 'warning'  link `/b/${slug}/students?stage=test_failed`
+      TEST_PASSED            level 'info'     link `/b/${slug}/students?stage=test_passed`
+      LICENCE_ISSUED_RECENT  level 'info'     link `/b/${slug}/past-students`
+    with `count` and the message of the mock, word for word, singular and plural:
+      "1 student failed the driving test. Set a new test date." / "N students failed …"
+      "1 student passed the driving test. Record the licence when it is issued." / "N students passed …"
+      "1 licence was issued in the last 7 days. Check the balance and close the file." / "N licences were …"
+  - Roles: staff and super_admin, which is what EP-DASH-03 allows today. Add no role check and change
+    no permission row. EP-ADM-07 calls the same function, so the owner's overview gets the three
+    alerts with no further change; do not write a second copy there.
+P6-T27, audit summary (api-builder) — src/modules/students/service.ts
+  - A `student.stage` row, written by EP-STU-04 when the stage changes and by EP-STU-18 always, has a
+    summary that names the stage by STAGE_LABELS[stage] of `@pulikkal/shared`, never by the stored
+    value: "<actor name> set the stage of <student name> (<code>) to Learner's passed" (docs/12 §6).
+    Today EP-STU-18 writes "… updated stage of … to learners_passed" and EP-STU-04 writes "Updated
+    student …" for a stage change: both become the sentence above. Nothing else of the row changes:
+    the action, before_json and after_json, the actor, the batch.
+  - Import STAGE_LABELS from `@pulikkal/shared` (the package root exports it). Do NOT copy the labels
+    into apps/api. src/modules/reports/stage-label.ts holds such a copy today, with `test_failed`
+    missing: make getStageLabel read STAGE_LABELS too, or delete the file and use STAGE_LABELS at its
+    one caller, so one copy is left. apps/api has imported only subpaths of the shared package so far
+    (`@pulikkal/shared/dates`). If the root import breaks the Worker build or the typecheck, do not
+    work around it in apps/api: write under "Needs" that contracts-builder adds the subpath
+    `"./licence-steps": "./src/licence-steps.ts"` to the `exports` of packages/shared/package.json,
+    and the orchestrator gives that one line to contracts-builder inside this stage (section 5
+    rule 8). No other change outside apps/api.
+RECHECK (docs/17 §6)
+  - P2-T22 (web) and P7-T22 (Android) against the real API: T-E2E-27, 28 and 29 with `pnpm e2e`; on
+    the phone, device script steps 35 and 36. Look at: each next step, the toast with "Undo", "Go back
+    one step", the blocked card of A11, the instructor's "Licence issued" with its question and no
+    "Undo", the three alerts appearing and clearing, and "Recent activity" with the stage by its name.
+
+CHECKS
+- pnpm --filter api test: T-DSH-07 with 16 codes (13 before); T-DSH-17 (each of the three alerts
+  appears under its condition, with its level, count and link, for staff and for the owner; 403 for
+  the instructor and the Vehicle In-charge; each clears: a new test date, a licence date on the eighth
+  day back, an archived student); T-DSH-18 (both summaries hold the label and not the stored value,
+  and both rows are in `activity`); T-STU-38 (staff: each step forward and back, dates cleared, every
+  call audited); T-STU-39 (instructor: the stage goes back, the date stays, and after `licence_issued`
+  the next call is 403). T-STU-14, T-STU-27, T-STU-29, T-ROLE-17 and T-DSH-03 unchanged, except where
+  one of them asserts the old summary text: change that assertion to the new sentence and say so.
+- T-ROLE-01 and T-ISO-01 still generated with 131 endpoints; pnpm --filter shared test (58 error codes,
+  131 endpoints): the numbers must NOT move in this stage.
+- T-DSH-17 with the test clock at 2026-12-20T19:00:00Z as well (00:30 IST on the 21st): a licence
+  issued on 2026-12-15 counts and one issued on 2026-12-14 does not, which proves the IST date.
+- pnpm lint, pnpm typecheck, pnpm test, pnpm e2e. (If stage B12 is not done, `pnpm --filter api
+  typecheck` is already red from D-115: say so, and show that this stage adds no new error.)
+- isolation-and-money-reviewer: the three counts read only c.var.db of the request's branch (give two
+  branches different counts and read each); an instructor and a Vehicle In-charge get 403 from
+  EP-DASH-03 as before; no money row, cache column or outbox row is written by this stage.
+  code-reviewer: the code against docs/04 §9 and docs/12 §6; no second copy of the stage names is
+  left in apps/api; nothing was added that the documents do not ask for.
+
+CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
+- The alerts on staging with the school's real students, until staging has the build.
+- Steps 35 and 36 of the device script, if no phone is at hand: say that nobody has looked yet.
+
+DO NOT
+- Add or change an endpoint, a request or response shape, a table, a column, a migration, an error
+  code or a permission row. 131 endpoints and 58 error codes before and after.
+- Store an alert, or add a setting for the 7 days.
+- Change who may set a stage, the application-number rule (BR-STU-20), or what EP-STU-18 does with a
+  date: it sets dates and never clears one. An instructor's undo therefore leaves the pass date or the
+  test date in place (docs/04 §1 item 4). That is known and reported to the owner; do not "fix" it here.
+- Send a WhatsApp message, or write an outbox row, for a stage change or an undo.
+- Change packages/shared, packages/mock-api or a screen to make a check pass. A real difference found
+  in the recheck goes through doc-change first.
+
+DONE WHEN
+Every check passes and no must fix is open. P6-T27 is marked [x]; P2-T22 and P7-T22 are marked [x] with
+today's date after the recheck. docs/reports/backend-B13.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- As staff, open a student whose driving test is scheduled and press "Test failed". Open the bell: "1 student failed the driving test. Set a new test date." Click it: the Students list shows that student alone.
+- Press "Set new test date" on that student: the alert is gone.
+- Press "Test passed", then "Licence issued": the bell says one licence was issued in the last 7 days and opens Past students.
+- On the dashboard, "Recent activity" names each stage in words.
+
+**Needed before this stage:** nothing.
 
 ## 7. After the backend
 

@@ -68,7 +68,7 @@ export function LicenceIssuedDialog({
             Cancel
           </Button>
           <Button variant="primary" loading={saving} disabled={isOffline} onClick={submit}>
-            Save
+            Save step
           </Button>
         </>
       }

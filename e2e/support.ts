@@ -58,7 +58,9 @@ export async function signInBeforeLoad(page: Page, email: string): Promise<void>
 /** Moves to another address without reloading, so the mock keeps its data and its controls. */
 export async function goInApp(page: Page, to: string): Promise<void> {
   await page.evaluate((target) => {
-    window.history.pushState({}, '', target);
+    const prevIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+    const key = Math.random().toString(36).slice(2, 10);
+    window.history.pushState({ usr: null, key, idx: prevIdx + 1 }, '', target);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, to);
 }

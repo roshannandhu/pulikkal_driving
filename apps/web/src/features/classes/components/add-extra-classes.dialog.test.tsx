@@ -9,7 +9,7 @@ describe('AddExtraClassesDialog (F14B-S05, D-073)', () => {
   it('starts at the licence class extra fee, updates summary on fee edit, and sends fee_per_class_paise', async () => {
     renderAt('/b/pulikkal/students/4?tab=classes', 'staff.a@test');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Add extra classes' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add extra classes' }))[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'Add extra classes' });
     expect(dialog).toBeInTheDocument();
 
@@ -27,7 +27,7 @@ describe('AddExtraClassesDialog (F14B-S05, D-073)', () => {
     ).toBeInTheDocument();
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add classes' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Add extra classes' })).not.toBeInTheDocument(),
     );
@@ -56,13 +56,13 @@ describe('AddExtraClassesDialog (F14B-S05, D-073)', () => {
     try {
       renderAt('/b/pulikkal/students/4?tab=classes', 'staff.a@test');
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Add extra classes' }));
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Add extra classes' }))[0]!);
       await screen.findByRole('dialog', { name: 'Add extra classes' });
       const feeInput = screen.getByLabelText('Fee per class') as HTMLInputElement;
       await waitFor(() => expect(feeInput).toHaveValue('500'));
 
       fireEvent.change(screen.getByLabelText('Number of classes'), { target: { value: '2' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add classes' }));
 
       // Two classes at ₹500 each: the fee added comes from the answer's added_fee_paise.
       expect(await screen.findByText(/2 extra classes added\. Fee \+₹1,000\./)).toBeInTheDocument();

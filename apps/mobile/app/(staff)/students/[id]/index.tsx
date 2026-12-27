@@ -1,5 +1,6 @@
 import {
   ApiError,
+  STAGE_LABELS,
   categoryHasClasses,
   categoryHasLicence,
   cleanIndianPhone,
@@ -7,10 +8,12 @@ import {
   feeBeforeDiscount,
   formatDate,
   formatINR,
+  previousStage,
   studentCategoryLabel,
   toPaise,
   todayIST,
   type ConfirmItem,
+  type LicenceStep,
   type Method,
   type Payment,
   type Student,
@@ -23,6 +26,15 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
+import { useBackFallback, useGoBack } from '../../../../src/lib/back-navigation';
+import {
+  UNDONE_TEXT,
+  backConfirmText,
+  staffBackCalls,
+  staffTapBody,
+  stepSavedText,
+  type StaffCall,
+} from '../../../../src/lib/licence-step';
 import { useIsOffline } from '../../../../src/lib/online';
 import { APP_NO_FIRST_TEXT, buildPassedBody, skippedForAppNo } from '../../../../src/lib/passed';
 import { reminderText } from '../../../../src/lib/reminder';
@@ -37,7 +49,8 @@ import {
 import { CountUpText } from '../../../../src/motion/CountUpText';
 import { hapticError } from '../../../../src/motion/haptics';
 import { PressScale } from '../../../../src/motion/PressScale';
-import { HistoryRow, PROGRESS_LABEL } from '../../../../src/screens/ClassTapScreen';
+import { HistoryRow } from '../../../../src/screens/ClassTapScreen';
+import { StudentActionCards, type MoreItem } from '../../../../src/screens/StudentActionCards';
 import { getCurrentBranchSlug } from '../../../../src/session';
 import { ActionIconButton } from '../../../../src/ui/ActionIcons';
 import { Badge, type BadgeTone } from '../../../../src/ui/Badge';
@@ -48,13 +61,12 @@ import { DateField } from '../../../../src/ui/DateField';
 import { EmptyState } from '../../../../src/ui/EmptyState';
 import { Field } from '../../../../src/ui/Field';
 import { fontFamily } from '../../../../src/ui/fonts';
-import { Ring } from '../../../../src/ui/Ring';
 import { Sheet } from '../../../../src/ui/Sheet';
 import { Skeleton } from '../../../../src/ui/Skeleton';
 import { toast } from '../../../../src/ui/Toast';
 
 type Tab = 'payments' | 'classes';
-type SaveKind = 'remind' | 'passed' | 'learnersDate' | 'testDate' | 'discount' | 'stage';
+type SaveKind = 'remind' | 'passed' | 'learnersDate' | 'testDate' | 'discount' | 'stage' | 'step' | 'back';
 
 // Texts of docs/09 (SCR-STUDENT-PROFILE, SCR-DUES, SCR-STUDENTS) where docs/10 names none; docs/10 texts otherwise.
 const TEST_BEFORE_30_TEXT =
@@ -62,6 +74,8 @@ const TEST_BEFORE_30_TEXT =
 const NO_PAYMENTS = 'No payments yet.';
 const NO_CLASSES = 'No classes marked yet. Press +1 class after the first class.';
 const NO_CONNECTION = 'No internet connection';
+// Undo did not go through: another save was on its way, or the server skipped the student.
+const NOT_UNDONE = 'Not undone. Try "Go back one step" in More.';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'payments', label: 'Payments' },
@@ -82,17 +96,10 @@ const CATEGORY_TONE: Record<Student['category'], BadgeTone> = {
   learning: 'neutral',
   licence_only: 'dark',
 };
-const STAGE_PICK: Stage[] = [
-  'enrolled',
-  'learners_applied',
-  'learners_passed',
-  'test_scheduled',
-  'test_failed',
-  'test_passed',
-  'licence_issued',
-];
+// The order of the stage diagram in docs/04; the names are the one copy of `packages/shared` (D-116).
+const STAGE_PICK = Object.keys(STAGE_LABELS) as Stage[];
 
-// docs/07 section 8: stage labels and tones; "Test on 27 Dec" is built from the test date.
+// docs/07 section 8: stage tones. "Test on 27 Dec" is the caption of the step bar (D-116).
 const STAGE_TONE: Record<Student['stage'], BadgeTone> = {
   enrolled: 'neutral',
   learners_applied: 'info',
@@ -102,29 +109,11 @@ const STAGE_TONE: Record<Student['stage'], BadgeTone> = {
   test_passed: 'success',
   licence_issued: 'success',
 };
-const STAGE_LABEL: Record<Exclude<Student['stage'], 'test_scheduled'>, string> = {
-  enrolled: 'Enrolled',
-  learners_applied: "Learner's applied",
-  learners_passed: "Learner's passed",
-  test_failed: 'Test failed',
-  test_passed: 'Test passed',
-  licence_issued: 'Licence issued',
-};
-
 // docs/10 MOB-PAYMENT-FORM methods.
 const METHOD_LABEL: Record<Method, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank', other: 'Other' };
 
 function fullStudent(data: StudentDetailResponse | undefined): Student | null {
   return data && 'money' in data.student ? data.student : null;
-}
-
-function stageBadge(student: Student): { label: string; tone: BadgeTone } {
-  if (student.stage === 'test_scheduled') {
-    // Day and month only: the year is cut from the screen date ("27 Dec 2026" -> "27 Dec").
-    const day = student.test_date ? formatDate(student.test_date).replace(/ \d{4}$/, '') : '—';
-    return { label: `Test on ${day}`, tone: STAGE_TONE.test_scheduled };
-  }
-  return { label: STAGE_LABEL[student.stage], tone: STAGE_TONE[student.stage] };
 }
 
 // BR-SAF-08 (docs/04).
@@ -200,6 +189,8 @@ export default function StaffStudentProfileScreen() {
   const { id, groupNote } = useLocalSearchParams<{ id: string; groupNote?: string }>();
   const studentId = Number(id);
   const router = useRouter();
+  const goBack = useGoBack('/(staff)/(tabs)/students');
+  useBackFallback('/(staff)/(tabs)/students');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -231,6 +222,10 @@ export default function StaffStudentProfileScreen() {
   const [licenceNoText, setLicenceNoText] = useState('');
   const [issuedOnText, setIssuedOnText] = useState(today);
   const [stageErrors, setStageErrors] = useState<StageErrors>({});
+  // The next step a sheet was opened for, or that was tapped (D-116); null when the sheet was opened
+  // from More, which has no Undo.
+  const [stepMode, setStepMode] = useState<LicenceStep | null>(null);
+  const [backOpen, setBackOpen] = useState(false);
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
@@ -264,7 +259,7 @@ export default function StaffStudentProfileScreen() {
       return (
         <View style={styles.screen}>
           {stackTitle}
-          <EmptyState message="Student not found" actionLabel="Back" onAction={() => router.back()} />
+          <EmptyState message="Student not found" actionLabel="Back" onAction={goBack} />
         </View>
       );
     }
@@ -305,15 +300,16 @@ export default function StaffStudentProfileScreen() {
         )
       : student.money.total_fee_paise;
   const stageDirty =
-    stageValue !== student.stage ||
+    (stepMode === null && stageValue !== student.stage) ||
     licenceNoText !== (student.licence_no ?? '') ||
     issuedOnText !== (student.licence_issued_on ?? today);
   const digits = cleanIndianPhone(student.whatsapp);
   const balance = student.money.balance_paise;
-  const stage = stageBadge(student);
+  const stepBack = previousStage(student.stage);
   const category = { label: studentCategoryLabel(student.category), tone: CATEGORY_TONE[student.category] };
   const paymentStatus = PAYMENT_STATUS[student.money.payment_status];
   const progress = classesQuery.data?.progress;
+  const issuing = stepMode?.stage === 'licence_issued';
   const visibleTabs = hasClasses ? TABS : TABS.filter((item) => item.key !== 'classes');
 
   function studentRefresh() {
@@ -321,6 +317,91 @@ export default function StaffStudentProfileScreen() {
     void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'students'] });
     // The two test lists of MOB-HOME follow the dates and the pass set here (BR-DSH-08).
     void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'dashboard'] });
+  }
+
+  // The toast of a saved licence step, with Undo (D-116); a sheet opened from More keeps its own text.
+  function stepSaved(step: LicenceStep | null, from: Stage, plain: string) {
+    if (!step) {
+      toast.success(plain);
+      return;
+    }
+    toast.success(stepSavedText(step.label, student?.name ?? ''), {
+      label: 'Undo',
+      onPress: () => sendBack(step.stage, from),
+    });
+  }
+
+  // True when a call for many students (EP-STU-08, EP-STU-21) skipped this one: nothing was saved.
+  async function sendBackCall(call: StaffCall): Promise<boolean> {
+    if (call.ep === 'stu04') {
+      await api.epStu04(studentId, call.body);
+      return false;
+    }
+    const answer =
+      call.ep === 'stu08'
+        ? await sendWithActionKey(keys.current, 'back08', call.body, (key) =>
+            api.epStu08(call.body, { idempotencyKey: key }),
+          )
+        : await sendWithActionKey(keys.current, 'back21', call.body, (key) =>
+            api.epStu21(call.body, { idempotencyKey: key }),
+          );
+    return answer.updated === 0;
+  }
+
+  // Undo, and "Go back one step" (D-116): the stage before, and what the step had set is cleared.
+  // A failure is shown; the profile is read again either way.
+  function sendBack(current: Stage, back: Stage) {
+    if (inFlight.current) {
+      toast.error(NOT_UNDONE);
+      return;
+    }
+    void run(
+      'back',
+      async () => {
+        for (const call of staffBackCalls(studentId, current, back)) {
+          if (await sendBackCall(call)) return false;
+        }
+        return true;
+      },
+      (done) => {
+        setBackOpen(false);
+        if (done) toast.success(UNDONE_TEXT);
+        else toast.error(NOT_UNDONE);
+        studentRefresh();
+        void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
+      },
+      (err) => {
+        setBackOpen(false);
+        studentRefresh();
+        onSaveFailure(err);
+      },
+    );
+  }
+
+  // The next-step button of the Licence card. A step that asks nothing is saved on the tap
+  // (EP-STU-04); the others open the sheet that exists for them.
+  function onStep(step: LicenceStep) {
+    if (!student) return;
+    if (step.asks === 'learners_test_date') openLearnersDate(step);
+    else if (step.asks === 'passed_on') openPassed(step);
+    else if (step.asks === 'test_date') openTestDate(step);
+    else if (step.asks === 'licence') openStage(step);
+    else {
+      const body = staffTapBody(step);
+      if (!body) return;
+      const from = student.stage;
+      setStepMode(step);
+      void run(
+        'step',
+        () => api.epStu04(studentId, body),
+        () => {
+          stepSaved(step, from, '');
+          studentRefresh();
+          void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
+        },
+        (err) => onSaveFailure(err),
+      );
+    }
   }
 
   // One save at a time. The button is also disabled through `busy` until the answer arrives.
@@ -384,7 +465,8 @@ export default function StaffStudentProfileScreen() {
     );
   }
 
-  function openPassed() {
+  function openPassed(step: LicenceStep | null) {
+    setStepMode(step);
     setPassedOn(today);
     setPassedError(undefined);
     setPassedNoAppNo(false);
@@ -394,6 +476,7 @@ export default function StaffStudentProfileScreen() {
   // EP-STU-07, Idem. The pass does not touch groups (D-113).
   function savePassed() {
     const body = buildPassedBody(studentId, passedOn);
+    const from = student?.stage ?? 'enrolled';
     void run(
       'passed',
       () => sendWithActionKey(keys.current, 'passed', body, (key) => api.epStu07(body, { idempotencyKey: key })),
@@ -402,7 +485,7 @@ export default function StaffStudentProfileScreen() {
           setPassedNoAppNo(true);
           return;
         }
-        toast.success('Marked as passed.');
+        stepSaved(stepMode, from, 'Marked as passed.');
         setPassedOpen(false);
         studentRefresh();
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'alerts'] });
@@ -411,7 +494,8 @@ export default function StaffStudentProfileScreen() {
     );
   }
 
-  function openLearnersDate() {
+  function openLearnersDate(step: LicenceStep | null) {
+    setStepMode(step);
     setLearnersDate(student?.learners_test_date ?? today);
     setLearnersError(undefined);
     setLearnersOpen(true);
@@ -420,6 +504,7 @@ export default function StaffStudentProfileScreen() {
   // EP-STU-21, Idem (BR-STU-21, D-106). No soft rule. Setting the date moves Enrolled to Learner's applied.
   function saveLearnersDate() {
     const body = { student_ids: [studentId], learners_test_date: learnersDate };
+    const from = student?.stage ?? 'enrolled';
     void run(
       'learnersDate',
       () =>
@@ -429,14 +514,15 @@ export default function StaffStudentProfileScreen() {
       (answer) => {
         setLearnersOpen(false);
         if (skippedForAppNo(answer)) toast.error(APP_NO_FIRST_TEXT);
-        else if (answer.updated > 0) toast.success("Learner's test date saved");
+        else if (answer.updated > 0) stepSaved(stepMode, from, "Learner's test date saved");
         studentRefresh();
       },
       (err) => onSaveFailure(err, { fields: (f) => setLearnersError(f.learners_test_date) }),
     );
   }
 
-  function openTestDate() {
+  function openTestDate(step: LicenceStep | null) {
+    setStepMode(step);
     setTestDate(student?.test_date ?? today);
     setTestError(undefined);
     setTestOpen(true);
@@ -445,6 +531,7 @@ export default function StaffStudentProfileScreen() {
   // EP-STU-08, Idem. `confirm` is sent only after "Continue anyway" (BR-GEN-04).
   function saveTestDate(confirm?: string[]) {
     const body = { student_ids: [studentId], test_date: testDate, ...(confirm ? { confirm } : {}) };
+    const from = student?.stage ?? 'enrolled';
     void run(
       'testDate',
       () => sendWithActionKey(keys.current, 'testDate', body, (key) => api.epStu08(body, { idempotencyKey: key })),
@@ -452,7 +539,7 @@ export default function StaffStudentProfileScreen() {
         setTestOpen(false);
         setPendingConfirm(null);
         if (skippedForAppNo(answer)) toast.error(APP_NO_FIRST_TEXT);
-        else if (answer.updated > 0) toast.success('Test date saved.');
+        else if (answer.updated > 0) stepSaved(stepMode, from, 'Test date saved.');
         studentRefresh();
       },
       (err) => {
@@ -520,8 +607,11 @@ export default function StaffStudentProfileScreen() {
   }
 
   // EP-STU-04 (not Idem): the stage, and with Licence issued the licence number and date (D-091).
-  function openStage() {
-    setStageValue(student?.stage ?? 'enrolled');
+  // With the step "Licence issued" (D-116) the sheet asks only the licence number and the date;
+  // without a step it is "Change step by hand".
+  function openStage(step: LicenceStep | null) {
+    setStepMode(step);
+    setStageValue(step?.stage ?? student?.stage ?? 'enrolled');
     setLicenceNoText(student?.licence_no ?? '');
     setIssuedOnText(student?.licence_issued_on ?? today);
     setStageErrors({});
@@ -547,16 +637,17 @@ export default function StaffStudentProfileScreen() {
     // Learner's passed goes through its own sheet, so that the group step is not passed by (D-103).
     if (stageValue === 'learners_passed' && student.learners_passed_on === null) {
       setStageOpen(false);
-      openPassed();
+      openPassed(null);
       return;
     }
     const body = built.body;
+    const from = student.stage;
     void run(
       'stage',
       () => api.epStu04(studentId, body),
       () => {
         setStageOpen(false);
-        toast.success('Stage changed');
+        stepSaved(stepMode, from, 'Stage changed');
         studentRefresh();
       },
       (err) =>
@@ -565,6 +656,22 @@ export default function StaffStudentProfileScreen() {
         }),
     );
   }
+
+  // More (D-116): what is not one of the three cards. "Go back one step" is hidden at Enrolled.
+  const more: MoreItem[] = [
+    { label: 'Edit details', onPress: () => router.push(`/(staff)/students/${studentId}/edit`) },
+    { label: 'Give discount', onPress: openDiscount },
+    ...(hasLicence && student.learners_passed_on === null
+      ? [{ label: "Change learner's test date", onPress: () => openLearnersDate(null) }]
+      : []),
+    ...(hasLicence
+      ? [
+          { label: 'Change driving test date', onPress: () => openTestDate(null) },
+          ...(stepBack ? [{ label: 'Go back one step', onPress: () => setBackOpen(true) }] : []),
+          { label: 'Change step by hand', onPress: () => openStage(null) },
+        ]
+      : []),
+  ];
 
   function renderTab(): ReactNode {
     if (tab === 'payments') {
@@ -603,7 +710,7 @@ export default function StaffStudentProfileScreen() {
           </Text>
           <View style={styles.badgeRow}>
             <Badge label={category.label} tone={category.tone} />
-            {hasLicence ? <Badge label={stage.label} tone={stage.tone} /> : null}
+            {hasLicence ? <Badge label={STAGE_LABELS[student.stage]} tone={STAGE_TONE[student.stage]} /> : null}
             {student.past ? <Badge label="Past" tone="dark" /> : null}
           </View>
           <View style={styles.contactRow}>
@@ -623,6 +730,41 @@ export default function StaffStudentProfileScreen() {
 
       {archived ? <Banner message="Archived" tone="neutral" /> : null}
       {groupNote ? <Banner message={groupNote} tone="warning" /> : null}
+
+      <StudentActionCards
+        classes={
+          hasClasses && progress
+            ? {
+                studentId,
+                viewer: 'staff',
+                student,
+                progress,
+                ring: 'md',
+                onArchived: () => setArchivedNow(true),
+                onForbidden: goBack,
+              }
+            : null
+        }
+        payment={{
+          balancePaise: balance,
+          onTake: () => router.push(`/(staff)/students/${studentId}/pay`),
+          onRemind: sendReminder,
+          reminding: busy === 'remind',
+        }}
+        licence={
+          hasLicence
+            ? {
+                role: 'staff',
+                student,
+                onStep,
+                onAddAppNo: () => router.push(`/(staff)/students/${studentId}/edit`),
+                savingStage: busy === 'step' ? stepMode?.stage : null,
+              }
+            : null
+        }
+        more={archived ? [] : more}
+        disabled={saveDisabled || archived}
+      />
 
       <Card>
         {student.discount_paise > 0 ? (
@@ -652,30 +794,6 @@ export default function StaffStudentProfileScreen() {
         <Badge label={paymentStatus.label} tone={paymentStatus.tone} />
       </Card>
 
-      {hasClasses ? (
-        <Card>
-          <View style={styles.classRow}>
-            {progress ? (
-              <Ring completed={progress.completed_classes} total={progress.total_classes} size="md" />
-            ) : (
-              <Skeleton width={64} height={64} circle />
-            )}
-            {progress ? (
-              <Text style={styles.progressLabel} maxFontSizeMultiplier={1.3}>
-                {PROGRESS_LABEL[progress.class_status]}
-              </Text>
-            ) : null}
-          </View>
-          <Button
-            label="Open class counter"
-            variant="secondary"
-            size="md"
-            fullWidth
-            onPress={() => router.push(`/(staff)/students/${studentId}/classes`)}
-          />
-        </Card>
-      ) : null}
-
       <Card>
         <Detail label="Licence class" value={student.licence_class} />
         <Detail label="Enrolled" value={formatDate(student.enrol_date)} />
@@ -696,87 +814,6 @@ export default function StaffStudentProfileScreen() {
         <Detail label="Road Safety" value={safetyText(student.safety)} />
         <Detail label="Instructor" value={student.instructor?.name ?? '—'} />
       </Card>
-
-      {archived ? null : (
-        <View style={styles.actions}>
-          {balance > 0 ? (
-            <Button
-              label="Record payment"
-              variant="primary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              onPress={() => router.push(`/(staff)/students/${studentId}/pay`)}
-            />
-          ) : null}
-          {balance > 0 ? (
-            <Button
-              label="Send balance reminder"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              loading={busy === 'remind'}
-              onPress={sendReminder}
-            />
-          ) : null}
-          <Button
-            label="Give discount"
-            variant="secondary"
-            size="md"
-            fullWidth
-            disabled={saveDisabled}
-            onPress={openDiscount}
-          />
-          {hasLicence && student.learners_passed_on === null ? (
-            <Button
-              label="Mark learner's test passed"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              onPress={openPassed}
-            />
-          ) : null}
-          {hasLicence && student.learners_passed_on === null ? (
-            <Button
-              label="Set learner's test date"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              onPress={openLearnersDate}
-            />
-          ) : null}
-          {hasLicence ? (
-            <Button
-              label="Set test date"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              onPress={openTestDate}
-            />
-          ) : null}
-          {hasLicence ? (
-            <Button
-              label="Change stage"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={saveDisabled}
-              onPress={openStage}
-            />
-          ) : null}
-          <Button
-            label="Edit details"
-            variant="secondary"
-            size="md"
-            fullWidth
-            onPress={() => router.push(`/(staff)/students/${studentId}/edit`)}
-          />
-        </View>
-      )}
 
       <View style={styles.tabRow}>
         {visibleTabs.map((item) => {
@@ -808,8 +845,8 @@ export default function StaffStudentProfileScreen() {
             busy !== null,
           )
         }
-        title="Mark learner's test passed"
-        footer={<Button label="Confirm" fullWidth disabled={saveDisabled} loading={busy === 'passed'} onPress={savePassed} />}
+        title={stepMode?.label ?? "Learner's test passed"}
+        footer={<Button label="Save step" fullWidth disabled={saveDisabled} loading={busy === 'passed'} onPress={savePassed} />}
       >
         {passedNoAppNo ? <Banner tone="warning" message={APP_NO_FIRST_TEXT} /> : null}
         <DateField
@@ -831,10 +868,10 @@ export default function StaffStudentProfileScreen() {
             busy !== null,
           )
         }
-        title="Set learner's test date"
+        title={stepMode?.label ?? "Change learner's test date"}
         footer={
           <Button
-            label="Confirm"
+            label={stepMode ? 'Save step' : 'Save date'}
             fullWidth
             disabled={saveDisabled}
             loading={busy === 'learnersDate'}
@@ -856,10 +893,10 @@ export default function StaffStudentProfileScreen() {
         onClose={() =>
           closeSheet(testDate !== (student.test_date ?? today), () => setTestOpen(false), busy !== null)
         }
-        title="Set test date"
+        title={stepMode?.label ?? 'Change driving test date'}
         footer={
           <Button
-            label="Confirm"
+            label={stepMode ? 'Save step' : 'Save date'}
             fullWidth
             disabled={saveDisabled}
             loading={busy === 'testDate'}
@@ -876,7 +913,7 @@ export default function StaffStudentProfileScreen() {
         title={`Discount for ${student.name}`}
         footer={
           <Button
-            label="Save"
+            label="Save discount"
             fullWidth
             disabled={saveDisabled}
             loading={busy === 'discount'}
@@ -922,10 +959,10 @@ export default function StaffStudentProfileScreen() {
       <Sheet
         visible={stageOpen}
         onClose={() => closeSheet(stageDirty, () => setStageOpen(false), busy !== null)}
-        title="Change stage"
+        title={stepMode?.label ?? 'Change step by hand'}
         footer={
           <Button
-            label="Save"
+            label="Save step"
             fullWidth
             disabled={saveDisabled}
             loading={busy === 'stage'}
@@ -933,20 +970,18 @@ export default function StaffStudentProfileScreen() {
           />
         }
       >
-        <View style={styles.chipRow} accessibilityRole="radiogroup">
-          {STAGE_PICK.map((value) => (
-            <KindChip
-              key={value}
-              label={
-                value === 'test_scheduled'
-                  ? stageBadge({ ...student, stage: value }).label
-                  : STAGE_LABEL[value]
-              }
-              selected={stageValue === value}
-              onPress={() => setStageValue(value)}
-            />
-          ))}
-        </View>
+        {issuing ? null : (
+          <View style={styles.chipRow} accessibilityRole="radiogroup">
+            {STAGE_PICK.map((value) => (
+              <KindChip
+                key={value}
+                label={STAGE_LABELS[value]}
+                selected={stageValue === value}
+                onPress={() => setStageValue(value)}
+              />
+            ))}
+          </View>
+        )}
         {stageValue === 'licence_issued' ? (
           <>
             <Field
@@ -1000,6 +1035,32 @@ export default function StaffStudentProfileScreen() {
         ))}
       </Sheet>
 
+      <Sheet
+        visible={backOpen}
+        onClose={() => closeSheet(false, () => setBackOpen(false), busy !== null)}
+        title="Go back one step"
+        footer={
+          <>
+            <Button
+              label="Move back"
+              fullWidth
+              disabled={saveDisabled || stepBack === null}
+              loading={busy === 'back'}
+              onPress={() => stepBack && sendBack(student.stage, stepBack)}
+            />
+            <Button
+              label="Go back"
+              variant="secondary"
+              fullWidth
+              onPress={() => closeSheet(false, () => setBackOpen(false), busy !== null)}
+            />
+          </>
+        }
+      >
+        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+          {stepBack ? backConfirmText(student.name, stepBack) : ''}
+        </Text>
+      </Sheet>
     </ScrollView>
   );
 }
@@ -1087,20 +1148,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
     textAlign: 'right',
-  },
-  classRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[4],
-  },
-  progressLabel: {
-    flex: 1,
-    fontFamily: fontFamily.sans,
-    fontSize: typeScale.body.sizePhone,
-    color: colors.textSecondary,
-  },
-  actions: {
-    gap: space[2],
   },
   tabRow: {
     flexDirection: 'row',

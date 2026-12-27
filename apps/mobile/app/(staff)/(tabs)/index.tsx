@@ -78,6 +78,13 @@ export default function StaffHomeScreen() {
       router.push('/(staff)/whatsapp');
     } else if (code === 'STUDENT_NO_GROUP' || code === 'GROUP_TO_ADD') {
       router.push('/(staff)/groups');
+    } else if (code === 'TEST_FAILED') {
+      // D-116: the Students list, filtered to that stage.
+      router.push({ pathname: '/(staff)/(tabs)/students', params: { stage: 'test_failed' } });
+    } else if (code === 'TEST_PASSED') {
+      router.push({ pathname: '/(staff)/(tabs)/students', params: { stage: 'test_passed' } });
+    } else if (code === 'LICENCE_ISSUED_RECENT') {
+      router.push('/(staff)/past-students');
     } else {
       toast.info(alert.message);
     }
@@ -251,7 +258,7 @@ export default function StaffHomeScreen() {
           onPress={() => router.push('/(staff)/students/new')}
         />
         <Button
-          label="Record payment"
+          label="Take payment"
           variant="dark"
           size="md"
           style={styles.quickBtn}
@@ -359,7 +366,7 @@ export default function StaffHomeScreen() {
       <Sheet
         visible={paySearchOpen}
         onClose={() => setPaySearchOpen(false)}
-        title="Record payment"
+        title="Take payment"
         footer={
           <Button label="Cancel" variant="ghost" fullWidth onPress={() => setPaySearchOpen(false)} />
         }

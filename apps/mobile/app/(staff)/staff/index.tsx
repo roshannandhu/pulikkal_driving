@@ -18,6 +18,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '../../../src/api';
+import { useBackFallback } from '../../../src/lib/back-navigation';
 import { formatMonthLabel, shiftMonth } from '../../../src/lib/month';
 import { CountUpText } from '../../../src/motion/CountUpText';
 import { ListStagger } from '../../../src/motion/ListStagger';
@@ -78,6 +79,7 @@ function StaffSalaryRow({
 // MOB-STAFF list: Staff and salary overview by month (docs/10 §6, EP-STF-08, BR-SAL-01 to BR-SAL-06).
 export default function StaffSalaryListScreen() {
   const router = useRouter();
+  useBackFallback('/(staff)/(tabs)/more');
   const branchSlug = getCurrentBranchSlug() ?? '';
   const currentMonth = monthOf(todayIST());
   const nextMonth = shiftMonth(currentMonth, 1);

@@ -30,6 +30,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import {
   buildContactsFile,
   CONTACTS_UNAVAILABLE_TEXT,
@@ -145,6 +146,8 @@ export default function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = Number(id);
   const router = useRouter();
+  const goBack = useGoBack('/(staff)/groups');
+  useBackFallback('/(staff)/groups');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -248,7 +251,7 @@ export default function GroupDetailScreen() {
       refreshGroup();
     } catch (err) {
       hapticError();
-      handleMobileApiError(err, { onForbidden: () => router.back() });
+      handleMobileApiError(err, { onForbidden: goBack });
     } finally {
       inFlight.current = false;
       setMarking(false);
@@ -284,7 +287,7 @@ export default function GroupDetailScreen() {
       handleMobileApiError(err, {
         ruleMessages: ADD_RULE_MESSAGES,
         onRuleError: (message) => toast.error(message),
-        onForbidden: () => router.back(),
+        onForbidden: goBack,
       });
     } finally {
       inFlight.current = false;
@@ -311,7 +314,7 @@ export default function GroupDetailScreen() {
           GROUP_NOT_READY: 'This group has no invite link. Paste one first.',
         },
         onRuleError: (message) => toast.error(message),
-        onForbidden: () => router.back(),
+        onForbidden: goBack,
       });
     } finally {
       inFlight.current = false;
@@ -336,7 +339,7 @@ export default function GroupDetailScreen() {
       refreshGroup();
     } catch (err) {
       hapticError();
-      handleMobileApiError(err, { onForbidden: () => router.back() });
+      handleMobileApiError(err, { onForbidden: goBack });
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -370,7 +373,7 @@ export default function GroupDetailScreen() {
       handleMobileApiError(err, {
         ruleMessages: ADD_RULE_MESSAGES,
         onRuleError: (message) => toast.error(message),
-        onForbidden: () => router.back(),
+        onForbidden: goBack,
       });
     } finally {
       inFlight.current = false;

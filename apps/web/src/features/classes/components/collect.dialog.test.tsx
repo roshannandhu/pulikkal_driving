@@ -10,9 +10,9 @@ describe('CollectDialog (F14B-S03, D-073)', () => {
   it('shows UPI QR only when set (demo pulikkal), fills Full balance, and reuses Idempotency-Key after no answer', async () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
 
-    // Open A02's drawer and click Collect
+    // Open A02's drawer and click Take payment
     fireEvent.click(await screen.findByText(/PLK-00002/));
-    fireEvent.click(await screen.findByRole('button', { name: 'Collect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Balance ₹');
@@ -44,7 +44,7 @@ describe('CollectDialog (F14B-S03, D-073)', () => {
     });
 
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save payment' }));
       await waitFor(() => expect(keys.length).toBeGreaterThanOrEqual(1));
       await screen.findByText('Not saved. Check the internet and try again.');
       const firstKey = keys[0];
@@ -55,7 +55,7 @@ describe('CollectDialog (F14B-S03, D-073)', () => {
         appStatus.markOnline({ silent: true });
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save payment' }));
       await waitFor(() =>
         expect(screen.queryByRole('dialog', { name: /Collect from/i })).not.toBeInTheDocument(),
       );
@@ -70,7 +70,7 @@ describe('CollectDialog (F14B-S03, D-073)', () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
 
     fireEvent.click(await screen.findByText(/PLK-00002/));
-    fireEvent.click(await screen.findByRole('button', { name: 'Collect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }));
     await screen.findByRole('dialog');
     fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
     await waitFor(() => {

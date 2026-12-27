@@ -21,6 +21,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '../../src/api';
+import { resetToRoute } from '../../src/lib/back-navigation';
 import { formatMonthLabel, shiftMonth } from '../../src/lib/month';
 import { CountUpText } from '../../src/motion/CountUpText';
 import { ListStagger } from '../../src/motion/ListStagger';
@@ -98,7 +99,7 @@ export default function AdminOverviewScreen() {
   async function openBranch(slug: string) {
     queryClient.removeQueries({ queryKey: ['b'] });
     await setSelectedBranch(slug);
-    router.replace('/(staff)/(tabs)');
+    resetToRoute(router, '/(staff)/(tabs)');
   }
 
   async function handleConfirmSignOut() {
@@ -113,7 +114,7 @@ export default function AdminOverviewScreen() {
     await clearSession(false);
     setSignOutOpen(false);
     setSigningOut(false);
-    router.replace('/login');
+    resetToRoute(router, '/login');
   }
 
   const animateKey = `admin:${month}`;

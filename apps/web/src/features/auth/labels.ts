@@ -21,6 +21,13 @@ export const LOGIN_ERROR_TEXT: Record<string, string> = {
   HANDOFF_INVALID: 'Sign-in from the desktop app did not complete. Try again.',
 };
 
+// D-115: the texts the password screens share.
+export const LOGIN_REQUIRED_TEXT = 'Enter your Gmail address or user ID.';
+export const PASSWORD_REQUIRED_TEXT = 'Enter your password.';
+export const PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.';
+export const USERNAME_RULE_TEXT =
+  'Use 4 to 20 characters: small letters, numbers, dot or underscore.';
+
 export const SESSION_ENDED_TEXT = 'Please sign in again.';
 export const DESKTOP_ONLY_TEXT = 'This page must be opened from the desktop app.';
 export const GOOGLE_LOAD_FAILED_TEXT =

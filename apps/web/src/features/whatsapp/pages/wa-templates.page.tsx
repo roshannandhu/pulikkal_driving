@@ -7,7 +7,7 @@ import {
 } from '@pulikkal/shared';
 import { ArrowLeft, Copy, RotateCcw, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -26,6 +26,7 @@ import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { WaPreview } from '../../../components/ui/WaPreview';
 import { api } from '../../../lib/api';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton, useOverlayBackHandler } from '../../../lib/back-navigation';
 import '../../../styles/malayalam-font.css';
 import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
@@ -53,8 +54,25 @@ export function WaTemplatesPage() {
   const otherBranches = branches.filter((b) => b.slug !== slug);
   const branchName = settingsQuery.data?.profile.name ?? slug;
 
-  const [selectedKind, setSelectedKind] = useState<WaTemplateKind>('welcome');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const kindParam = searchParams.get('kind');
+  const selectedKind: WaTemplateKind =
+    kindParam && ALL_KINDS.includes(kindParam as WaTemplateKind)
+      ? (kindParam as WaTemplateKind)
+      : 'welcome';
+  function setSelectedKind(kind: WaTemplateKind) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (kind && kind !== 'welcome') next.set('kind', kind);
+        else next.delete('kind');
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const [phoneShowEditor, setPhoneShowEditor] = useState(false);
+  useOverlayBackHandler(isPhone && phoneShowEditor, () => setPhoneShowEditor(false));
   const [draftBody, setDraftBody] = useState('');
   const [draftEnabled, setDraftEnabled] = useState(true);
   const [debouncedBody, setDebouncedBody] = useState('');
@@ -472,6 +490,8 @@ export function WaTemplatesPage() {
 
   return (
     <div className="space-y-5">
+      <BackButton fallback={`/b/${slug}/whatsapp`} fallbackLabel="Back to WhatsApp" />
+
       <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
         Message templates
       </h1>

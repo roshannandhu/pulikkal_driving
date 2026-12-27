@@ -27,6 +27,72 @@ export const authGoogleRequestSchema = z
     }
   });
 
+// D-115: sign-in with a password. `login` is the Gmail address or the user ID.
+export const USERNAME_PATTERN = /^[a-z0-9._]{4,20}$/;
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 72;
+
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(USERNAME_PATTERN, 'Use 4 to 20 characters: letters, numbers, dot or underscore.');
+
+export const newPasswordSchema = z
+  .string()
+  .min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters.`)
+  .max(PASSWORD_MAX, `Use at most ${PASSWORD_MAX} characters.`);
+
+const loginIdSchema = z.string().trim().toLowerCase().min(1).max(254);
+
+// EP-AUTH-07: POST /api/auth/password. The answer has the shapes of EP-AUTH-01.
+export const authPasswordRequestSchema = z
+  .object({
+    login: loginIdSchema,
+    password: z.string().min(1).max(PASSWORD_MAX),
+    login_slug: z.string().min(1),
+    client: clientKindSchema,
+    state: z.string().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.client === 'desktop' && (!data.state || data.state.length < 43)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['state'],
+        message: 'State must be at least 43 characters for desktop sign-in',
+      });
+    }
+    if (data.login_slug === 'app' && data.client !== 'android') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['login_slug'],
+        message: 'login_slug "app" is only accepted for the Android client',
+      });
+    }
+  });
+
+// EP-AUTH-08: POST /api/auth/forgot. The answer is the same whether the account exists or not.
+export const authForgotRequestSchema = z.object({ login: loginIdSchema }).strict();
+export const authOkResponseSchema = z.object({ ok: z.literal(true) }).strict();
+
+// EP-AUTH-09: POST /api/auth/reset. `token` comes from the emailed link.
+export const authResetRequestSchema = z
+  .object({ token: z.string().min(20).max(200), new_password: newPasswordSchema })
+  .strict();
+
+// EP-AUTH-10: PUT /api/me/password. `current_password` is left out only when no password is set yet.
+export const mePasswordRequestSchema = z
+  .object({
+    current_password: z.string().min(1).max(PASSWORD_MAX).optional(),
+    new_password: newPasswordSchema,
+  })
+  .strict();
+
+// EP-AUTH-11: PUT /api/me/username. null removes the user ID.
+export const meUsernameRequestSchema = z.object({ username: usernameSchema.nullable() }).strict();
+export const meUsernameResponseSchema = z.object({ username: z.string().nullable() }).strict();
+
 export const authGoogleWebResponseSchema = z
   .object({
     user: userSchema,
@@ -74,6 +140,9 @@ export const meResponseSchema = z
     branches: z.array(branchRefSchema),
     // BR-STU-18: the signed-in instructor's switches; null for the other roles.
     instructor: instructorPermissionsSchema.nullable(),
+    // D-115: the signed-in person's user ID, and whether a password is set.
+    username: z.string().nullable(),
+    has_password: z.boolean(),
   })
   .strict();
 

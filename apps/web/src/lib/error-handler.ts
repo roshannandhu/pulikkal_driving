@@ -12,7 +12,7 @@ export interface ErrorHandlerContext {
   /** Screen-specific message map for rule codes. */
   ruleMessages?: Record<string, string>;
   /** Navigation helper for BRANCH_FORBIDDEN / BRANCH_REQUIRED redirects. */
-  navigate?: (to: string) => void;
+  navigate?: (to: string, options?: { replace?: boolean }) => void;
   /** Current user's home path for BRANCH_FORBIDDEN redirects. */
   userHome?: string;
   /** Refetch hook when an action gets NOT_FOUND. */
@@ -55,7 +55,7 @@ export function handleApiError(error: unknown, context: ErrorHandlerContext = {}
 
     case 'BRANCH_FORBIDDEN':
       if (context.navigate && context.userHome) {
-        context.navigate(context.userHome);
+        context.navigate(context.userHome, { replace: true });
       } else {
         toast.error('You do not have access to this branch.');
       }
@@ -63,7 +63,7 @@ export function handleApiError(error: unknown, context: ErrorHandlerContext = {}
 
     case 'BRANCH_REQUIRED':
       if (context.navigate) {
-        context.navigate('/admin');
+        context.navigate('/admin', { replace: true });
       } else {
         toast.error(error.message);
       }

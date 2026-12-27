@@ -115,7 +115,7 @@ export function ExtraClassDialog({ open, onOpenChange, slug, student, keys }: Ex
             disabled={isOffline}
             onClick={() => void handleAdd()}
           >
-            Add
+            Add classes
           </Button>
         </>
       }

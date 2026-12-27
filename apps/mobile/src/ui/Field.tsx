@@ -26,6 +26,8 @@ export interface FieldProps {
   editable?: boolean;
   maxLength?: number;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  autoCorrect?: boolean;
+  secureTextEntry?: boolean;
   accessibilityLabel?: string;
   containerStyle?: StyleProp<ViewStyle>;
   onBlur?: () => void;
@@ -47,6 +49,8 @@ export function Field({
   editable = true,
   maxLength,
   autoCapitalize,
+  autoCorrect,
+  secureTextEntry,
   accessibilityLabel,
   containerStyle,
   onBlur,
@@ -88,6 +92,8 @@ export function Field({
           editable={editable}
           maxLength={maxLength}
           autoCapitalize={autoCapitalize}
+          autoCorrect={autoCorrect}
+          secureTextEntry={secureTextEntry}
           accessibilityLabel={accessibilityLabel ?? label}
           maxFontSizeMultiplier={1.3}
           onFocus={() => {

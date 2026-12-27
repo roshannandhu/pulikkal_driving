@@ -5,6 +5,7 @@ import { Stack, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../../src/api';
+import { useBackFallback } from '../../../src/lib/back-navigation';
 import {
   JOB_STATUS_CHIPS,
   JOB_STATUS_TONE,
@@ -32,6 +33,7 @@ const SEARCH_DELAY_MS = 300;
 // MOB-JOBS: the register of paperwork jobs (docs/10 §6, BR-JOB-08, D-108).
 export default function JobsScreen() {
   const router = useRouter();
+  useBackFallback('/(staff)/(tabs)/more');
   const branchSlug = getCurrentBranchSlug() ?? '';
 
   const [search, setSearch] = useState('');

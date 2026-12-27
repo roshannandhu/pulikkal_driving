@@ -2,7 +2,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import { X } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useOverlayBackHandler } from '../../lib/back-navigation';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { dialogIn, dialogOut, MOTION_CONSTANTS, sheetIn, sheetOut } from '../motion/transitions';
 import { cn } from './cn';
@@ -61,7 +62,6 @@ export function Dialog({
 }: DialogProps) {
   const isPhone = useIsPhone();
   const { reduceMotion } = useReduceMotion();
-  const dialogKey = useId();
   const [discardOpen, setDiscardOpen] = useState(false);
 
   const dirtyRef = useRef(dirty);
@@ -71,10 +71,6 @@ export function Dialog({
 
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
-  const pushedHistoryRef = useRef(false);
-  const pushedHrefRef = useRef<string | null>(null);
-  const closingViaPopRef = useRef(false);
-  const pendingBackRef = useRef(false);
 
   // Remember the element that had focus before this controlled dialog opened.
   useEffect(() => {
@@ -98,70 +94,8 @@ export function Dialog({
     onOpenChangeRef.current(false);
   }, []);
 
-  // Phone Back button support — uses queueMicrotask cleanup cancellation so React StrictMode's
-  // synchronous mount -> cleanup -> remount reuses the single pushed entry without firing a stale popstate.
-  useEffect(() => {
-    if (!open || !isPhone || typeof window === 'undefined') return;
-    pendingBackRef.current = false;
-
-    if (!pushedHistoryRef.current) {
-      const base =
-        typeof window.history.state === 'object' && window.history.state !== null
-          ? (window.history.state as Record<string, unknown>)
-          : {};
-      window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
-      pushedHistoryRef.current = true;
-      pushedHrefRef.current = window.location.href;
-      closingViaPopRef.current = false;
-    }
-
-    const handlePopState = () => {
-      if (!pushedHistoryRef.current) return;
-      if (window.history.state && window.history.state.pmDialogId === dialogKey) return;
-      pushedHistoryRef.current = false;
-      if (dirtyRef.current) {
-        const base =
-          typeof window.history.state === 'object' && window.history.state !== null
-            ? (window.history.state as Record<string, unknown>)
-            : {};
-        window.history.pushState({ ...base, pmDialogId: dialogKey }, '');
-        pushedHistoryRef.current = true;
-        pushedHrefRef.current = window.location.href;
-        setDiscardOpen(true);
-      } else {
-        pushedHrefRef.current = null;
-        closingViaPopRef.current = true;
-        onOpenChangeRef.current(false);
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      if (pushedHistoryRef.current && !closingViaPopRef.current) {
-        pendingBackRef.current = true;
-        queueMicrotask(() => {
-          if (!pendingBackRef.current) return;
-          pendingBackRef.current = false;
-          const stillOnPushedHref =
-            pushedHrefRef.current !== null && window.location.href === pushedHrefRef.current;
-          if (
-            pushedHistoryRef.current &&
-            stillOnPushedHref &&
-            window.history.state &&
-            window.history.state.pmDialogId === dialogKey
-          ) {
-            pushedHistoryRef.current = false;
-            pushedHrefRef.current = null;
-            window.history.back();
-          } else {
-            pushedHistoryRef.current = false;
-            pushedHrefRef.current = null;
-          }
-        });
-      }
-    };
-  }, [open, isPhone, dialogKey]);
+  // Browser Back closes the dialog (or prompts Discard when dirty) at every width without altering the URL (D-114).
+  useOverlayBackHandler(open, requestClose);
 
   useEffect(() => {
     if (!open) {

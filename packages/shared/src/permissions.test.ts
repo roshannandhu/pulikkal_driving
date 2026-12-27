@@ -30,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 126 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 131 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(126);
-    expect(keys.length).toBe(126);
-    expect(new Set(keys).size).toBe(126);
+    expect(docIds.size).toBe(131);
+    expect(keys.length).toBe(131);
+    expect(new Set(keys).size).toBe(131);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -139,21 +139,21 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
   });
 
   // T-ROLE-18 (D-109): the unit half. A role added later gets nothing by default.
-  it('lists exactly five endpoints for the Vehicle In-charge', () => {
+  it('lists exactly seven endpoints for the Vehicle In-charge (D-109, D-115)', () => {
     const ids = (Object.keys(PERMISSIONS) as EndpointId[]).filter((ep) => {
       const perm = PERMISSIONS[ep];
       return Array.isArray(perm) && perm.includes('vehicle_incharge');
     });
-    expect(ids.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
+    expect(ids.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
     for (const ep of ids) expect(isRoleAllowed(ep, 'vehicle_incharge')).toBe(true);
 
-    // "SA ST IN" never includes the new role; "any signed-in" is used on the two sign-in endpoints only.
+    // "SA ST IN" never includes the new role; "any signed-in" is used on the sign-in endpoints and the person's own password and user ID only.
     expect(SA_ST_IN).toEqual(['super_admin', 'staff', 'instructor']);
     expect(ANY_SIGNED_IN).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
     const anySignedIn = (Object.keys(PERMISSIONS) as EndpointId[]).filter(
       (ep) => PERMISSIONS[ep] === ANY_SIGNED_IN,
     );
-    expect(anySignedIn).toEqual(['EP-AUTH-03', 'EP-AUTH-04']);
+    expect(anySignedIn).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11']);
   });
 
   it('gives the vehicle log and paperwork endpoints the roles of docs/05 section 13 (D-108, D-110)', () => {

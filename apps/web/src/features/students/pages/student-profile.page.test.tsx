@@ -11,15 +11,27 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     expect(await screen.findByText(/Page not found/i)).toBeInTheDocument();
   });
 
-  it('shows archived banner and disabled Edit button for archived student A09', async () => {
+  it('shows archived banner and a disabled Edit details for archived student A09', async () => {
     renderAt('/b/pulikkal/students/9', 'staff.a@test');
     expect(await screen.findByText(/Archived on/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    const main = document.getElementById('main-content')!;
+    fireEvent.keyDown(within(main).getByRole('button', { name: 'More' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Edit details' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    // Restore takes the place of Archive.
+    expect(screen.getByRole('menuitem', { name: 'Restore' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Archive' })).not.toBeInTheDocument();
   });
 
   it('switches to Payments and History tabs from ?tab= query param', async () => {
     renderAt('/b/pulikkal/students/2?tab=payments', 'staff.a@test');
-    expect(await screen.findByRole('button', { name: 'Refund' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Payments', selected: true })).toBeInTheDocument();
+    // D-116: Refund and the payment button are not repeated on the tab.
+    expect(screen.queryByRole('button', { name: 'Refund' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Take payment' })).toHaveLength(1);
 
     renderAt('/b/pulikkal/students/2?tab=history', 'staff.a@test');
     expect(await screen.findByText('Nothing recorded yet.')).toBeInTheDocument();
@@ -45,7 +57,7 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
 
   it('reminds twice showing queued then already reminded today, and blocked text for A10', async () => {
     const first = renderAt('/b/pulikkal/students/2', 'staff.a@test');
-    const remindBtn = await screen.findByRole('button', { name: 'Remind' });
+    const remindBtn = await screen.findByRole('button', { name: 'Send reminder' });
     fireEvent.click(remindBtn);
     expect(await screen.findByText('Reminder queued for Rahul Menon.')).toBeInTheDocument();
     fireEvent.click(remindBtn);
@@ -55,7 +67,7 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     first.unmount();
 
     renderAt('/b/pulikkal/students/10', 'staff.a@test');
-    const blockedRemind = await screen.findByRole('button', { name: 'Remind' });
+    const blockedRemind = await screen.findByRole('button', { name: 'Send reminder' });
     fireEvent.click(blockedRemind);
     expect(await screen.findByText(/is marked Do not message\./i)).toBeInTheDocument();
   });

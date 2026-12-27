@@ -1,4 +1,12 @@
-import { ApiError, formatINR, todayIST, upcomingTests, type StudentLite } from '@pulikkal/shared';
+import {
+  ApiError,
+  STAGE_LABELS,
+  categoryHasLicence,
+  formatINR,
+  todayIST,
+  upcomingTests,
+  type StudentLite,
+} from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -9,6 +17,7 @@ import { ListStagger } from '../../../src/motion/ListStagger';
 import { PressScale } from '../../../src/motion/PressScale';
 import { TestListCard } from '../../../src/screens/TestListCard';
 import { getCurrentBranchSlug, useSession } from '../../../src/session';
+import { Badge } from '../../../src/ui/Badge';
 import { Button } from '../../../src/ui/Button';
 import { Card } from '../../../src/ui/Card';
 import { EmptyState } from '../../../src/ui/EmptyState';
@@ -93,6 +102,10 @@ function StudentRow({
           <Text style={styles.meta} maxFontSizeMultiplier={1.3}>
             {PROGRESS_LABEL[student.classes.class_status]}
           </Text>
+          {/* D-116: the licence stage, for the types with a licence. */}
+          {categoryHasLicence(student.category) ? (
+            <Badge label={STAGE_LABELS[student.stage]} style={styles.stage} />
+          ) : null}
           {student.balance_paise > 0 ? (
             <Text style={styles.balance} maxFontSizeMultiplier={1.3}>
               Balance {formatINR(student.balance_paise)}
@@ -296,6 +309,9 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.sans,
     fontSize: typeScale.label.sizePhone,
     color: colors.textMuted,
+  },
+  stage: {
+    alignSelf: 'flex-start',
   },
   balance: {
     fontFamily: fontFamily.sansSemiBold,

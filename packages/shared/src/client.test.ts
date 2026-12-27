@@ -1148,11 +1148,13 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       user,
       branches: [],
       instructor: { collect_fees: true, add_extra_classes: false, add_students: ['learning'] },
+      username: 'arun',
+      has_password: true,
     });
     const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
     expect((await client.epAuth04()).instructor?.add_students).toEqual(['learning']);
 
-    const staffMock = mock({ user: { ...user, role: 'staff' }, branches: [], instructor: null });
+    const staffMock = mock({ user: { ...user, role: 'staff' }, branches: [], instructor: null, username: null, has_password: false });
     const staffClient = createApiClient({ client: 'web', fetch: staffMock, validateResponses: true });
     expect((await staffClient.epAuth04()).instructor).toBeNull();
   });

@@ -23,6 +23,7 @@ import { LPlate } from '../../../components/ui/LPlate';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
+import { BackButton } from '../../../lib/back-navigation';
 import { useSettings } from '../../settings/api';
 import { usePastFolders, useStudents } from '../api';
 import { licenceClassLabel } from '../labels';
@@ -287,6 +288,8 @@ export function PastStudentsPage() {
 
   return (
     <div className="space-y-5">
+      <BackButton fallback={`/b/${slug}/students`} fallbackLabel="Back to students" />
+
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
           Past students

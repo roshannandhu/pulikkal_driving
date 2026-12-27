@@ -1,26 +1,38 @@
 import {
+  ApiError,
   categoryHasLicence,
   formatDate,
-  formatINR,
   formatPhoneDisplay,
+  previousStage,
+  STAGE_LABELS,
   studentMarkVariant,
   type ClassEntry,
+  type InstructorStageRequest,
   type LicenceClassItem,
+  type LicenceStep,
   type StudentLite,
 } from '@pulikkal/shared';
-import { CalendarCheck, MessageCircle, Phone } from 'lucide-react';
+import { CalendarCheck, ListChecks, MessageCircle, Phone, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { Badge } from '../../../components/ui/Badge';
-import { STAGE_BADGE } from '../../../components/ui/badge-tones';
-import { Button } from '../../../components/ui/Button';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Drawer } from '../../../components/ui/Drawer';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { LPlate } from '../../../components/ui/LPlate';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
-import type { IdempotencyKeys } from '../../../lib/idempotency';
+import { toast } from '../../../components/ui/Toast';
+import { handleApiError } from '../../../lib/error-handler';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { StudentActionCards } from '../../students/components/StudentActionCards';
 import { licenceClassLabel } from '../../students/labels';
-import { useClassLog } from '../api';
+import {
+  canUndoStep,
+  instructorRestoreBody,
+  snapshotOf,
+  stepSavedMessage,
+  type LicenceSnapshot,
+} from '../../students/lib/licence-step-actions';
+import { useClassLog, useSetProgress } from '../api';
 import { ProgressDialog } from './progress.dialog';
 
 export interface MyStudentDrawerProps {
@@ -29,13 +41,22 @@ export interface MyStudentDrawerProps {
   onOpenChange: (open: boolean) => void;
   licenceClasses?: LicenceClassItem[];
   isOffline?: boolean;
+  onPlusOne: (student: StudentLite) => void;
+  onReduce: (student: StudentLite) => void;
+  /** A +1 of this student is being saved. */
+  isBusy?: boolean;
   /** Passed only while the instructor's `collect_fees` switch is on (D-093). */
   onCollect?: (student: StudentLite) => void;
   /** Passed only while `add_extra_classes` is on. */
   onAddExtraClass?: (student: StudentLite) => void;
-  /** The key map of the host page, for the Progress dialog (D-084). */
+  /** The key map of the host page, for the licence steps (D-084). */
   keys: IdempotencyKeys;
 }
+
+const STEP_RULE_MESSAGES = {
+  FORBIDDEN: 'You are not allowed to do this. Ask the office.',
+  APP_NO_REQUIRED: 'Ask the office to add the application number.',
+};
 
 export function formatClassEntryTitle(entry: ClassEntry): string {
   if (entry.kind === 'class') return `Class ${entry.count_after} completed`;
@@ -71,7 +92,9 @@ export function toClassTimelineItems(entries: ClassEntry[]): TimelineItem[] {
 }
 
 /**
- * Student details and class history drawer for instructors (docs/09 SCR-MY-STUDENTS).
+ * Student details, the three action cards and the class history, for instructors (docs/09
+ * SCR-MY-STUDENTS, D-116). The next licence step is one button; a saved step can be undone from its
+ * toast, except "Licence issued", after which the student has left the instructor's list.
  */
 export function MyStudentDrawer({
   slug,
@@ -79,12 +102,68 @@ export function MyStudentDrawer({
   onOpenChange,
   licenceClasses,
   isOffline = false,
+  onPlusOne,
+  onReduce,
+  isBusy = false,
   onCollect,
   onAddExtraClass,
   keys,
 }: MyStudentDrawerProps) {
   const classLogQuery = useClassLog(slug, student?.id ?? null, Boolean(student));
-  const [progressOpen, setProgressOpen] = useState(false);
+  const progressMutation = useSetProgress(slug);
+  /** The open step dialog; `step` is null for "Change step by hand". */
+  const [dialog, setDialog] = useState<{ step: LicenceStep | null; before: LicenceSnapshot } | null>(
+    null,
+  );
+  const [goBackOpen, setGoBackOpen] = useState(false);
+  /** The student whose step the server refused for the missing application number (BR-STU-20). */
+  const [appNoMissingId, setAppNoMissingId] = useState<number | null>(null);
+
+  function sendStage(studentId: number, body: InstructorStageRequest) {
+    return sendWithKey(keys, 'progress:' + studentId, body, (key) =>
+      progressMutation.mutateAsync({ studentId, body, idempotencyKey: key }),
+    );
+  }
+
+  /** Undo and "Go back one step": the earlier stage. Says so only when it happened. */
+  async function restore(studentId: number, before: LicenceSnapshot) {
+    try {
+      await sendStage(studentId, instructorRestoreBody(before));
+      setGoBackOpen(false);
+      toast.success('Undone.');
+    } catch (err) {
+      handleApiError(err, { ruleMessages: STEP_RULE_MESSAGES });
+    }
+  }
+
+  function stepSaved(target: StudentLite, step: LicenceStep, before: LicenceSnapshot) {
+    toast.success(
+      stepSavedMessage(step.label, target.name),
+      canUndoStep('instructor', step.stage)
+        ? {
+            duration: 10_000,
+            action: { label: 'Undo', onClick: () => void restore(target.id, before) },
+          }
+        : undefined,
+    );
+  }
+
+  async function runStep(target: StudentLite, step: LicenceStep) {
+    const before = snapshotOf(target);
+    if (step.asks !== 'none') {
+      setDialog({ step, before });
+      return;
+    }
+    try {
+      await sendStage(target.id, { stage: step.stage });
+      stepSaved(target, step, before);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'APP_NO_REQUIRED') setAppNoMissingId(target.id);
+      else handleApiError(err, { ruleMessages: STEP_RULE_MESSAGES });
+    }
+  }
+
+  const backStage = student ? previousStage(student.stage) : null;
 
   return (
     <Drawer
@@ -123,6 +202,49 @@ export function MyStudentDrawer({
             </a>
           </div>
 
+          <StudentActionCards
+            role="instructor"
+            headingAs="h3"
+            student={student}
+            classes={student.classes}
+            balancePaise={student.balance_paise}
+            permissions={{
+              collect_fees: Boolean(onCollect),
+              add_extra_classes: Boolean(onAddExtraClass),
+            }}
+            disabled={isOffline}
+            onPlusOne={() => onPlusOne(student)}
+            plusOneBusy={isBusy}
+            onReduce={() => onReduce(student)}
+            onAddExtraClasses={() => onAddExtraClass?.(student)}
+            onTakePayment={() => onCollect?.(student)}
+            onStep={(step) => void runStep(student, step)}
+            stepBusy={progressMutation.isPending}
+            appNoMissing={appNoMissingId === student.id}
+            moreItems={
+              categoryHasLicence(student.category)
+                ? [
+                    ...(backStage
+                      ? [
+                          {
+                            label: 'Go back one step',
+                            icon: <Undo2 className="h-4 w-4" aria-hidden="true" />,
+                            disabled: isOffline,
+                            onSelect: () => setGoBackOpen(true),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: 'Change step by hand',
+                      icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+                      disabled: isOffline,
+                      onSelect: () => setDialog({ step: null, before: snapshotOf(student) }),
+                    },
+                  ]
+                : []
+            }
+          />
+
           <dl className="grid grid-cols-2 gap-3 rounded-md border border-border bg-subtle p-4 text-[13px]">
             <div>
               <dt className="font-semibold text-text-muted">WhatsApp</dt>
@@ -144,24 +266,6 @@ export function MyStudentDrawer({
                 {licenceClassLabel(student.licence_class, licenceClasses)}
               </dd>
             </div>
-            {categoryHasLicence(student.category) && (
-              <div>
-                <dt className="font-semibold text-text-muted">Stage</dt>
-                <dd className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <Badge tone={STAGE_BADGE[student.stage].tone}>
-                    {STAGE_BADGE[student.stage].label}
-                  </Badge>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={isOffline}
-                    onClick={() => setProgressOpen(true)}
-                  >
-                    Update
-                  </Button>
-                </dd>
-              </div>
-            )}
             {categoryHasLicence(student.category) && !student.learners_passed_on && (
               <div>
                 <dt className="font-semibold text-text-muted">Learner&apos;s test date</dt>
@@ -179,36 +283,6 @@ export function MyStudentDrawer({
               </div>
             )}
           </dl>
-
-          <div className="space-y-3 rounded-md border border-border bg-surface p-4">
-            <p className="tabular text-[14px] font-semibold text-text">
-              Balance {formatINR(student.balance_paise)}
-            </p>
-            {(onCollect || onAddExtraClass) && (
-              <div className="flex flex-wrap gap-2">
-                {onCollect && student.balance_paise > 0 && (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={isOffline}
-                    onClick={() => onCollect(student)}
-                  >
-                    Collect
-                  </Button>
-                )}
-                {onAddExtraClass && (
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    disabled={isOffline}
-                    onClick={() => onAddExtraClass(student)}
-                  >
-                    Add extra class
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
 
           <div className="space-y-3">
             <h3 className="text-[14px] font-bold text-text">Class history</h3>
@@ -232,11 +306,28 @@ export function MyStudentDrawer({
           <ProgressDialog
             slug={slug}
             student={student}
-            open={progressOpen}
-            onOpenChange={setProgressOpen}
+            open={dialog !== null}
+            onOpenChange={(open) => {
+              if (!open) setDialog(null);
+            }}
             keys={keys}
+            step={dialog?.step}
+            onAppNoMissing={() => setAppNoMissingId(student.id)}
             onSaved={(past) => {
+              if (dialog?.step) stepSaved(student, dialog.step, dialog.before);
               if (past) onOpenChange(false);
+            }}
+          />
+          <ConfirmDialog
+            open={goBackOpen}
+            onOpenChange={setGoBackOpen}
+            title={
+              backStage ? `Move ${student.name} back to ${STAGE_LABELS[backStage]}?` : undefined
+            }
+            confirmLabel="Move back"
+            loading={progressMutation.isPending}
+            onConfirm={() => {
+              if (backStage) void restore(student.id, { ...snapshotOf(student), stage: backStage });
             }}
           />
         </div>

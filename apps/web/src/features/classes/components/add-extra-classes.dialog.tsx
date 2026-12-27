@@ -148,7 +148,7 @@ export function AddExtraClassesDialog({
             disabled={isOffline}
             onClick={() => void handleAdd()}
           >
-            Add
+            Add classes
           </Button>
         </>
       }

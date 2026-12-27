@@ -1,7 +1,14 @@
-import { ApiError, type AuthGoogleRequest } from '@pulikkal/shared';
+import {
+  ApiError,
+  type AuthGoogleRequest,
+  type AuthPasswordRequest,
+  type AuthResetRequest,
+  type MePasswordRequest,
+} from '@pulikkal/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
+import { resetNavigationHistory } from '../../lib/back-navigation';
 import { queryKeys } from '../../lib/query-keys';
 import { getLastLoginPath } from '../../lib/storage';
 
@@ -47,6 +54,41 @@ export function useGoogleLogin() {
   });
 }
 
+// D-115: sign-in with a password (EP-AUTH-07 to EP-AUTH-11).
+export function usePasswordLogin() {
+  return useMutation({
+    mutationFn: (body: AuthPasswordRequest) => api.epAuth07(body),
+  });
+}
+
+export function useForgotPassword() {
+  return useMutation({
+    mutationFn: (login: string) => api.epAuth08({ login }),
+  });
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: (body: AuthResetRequest) => api.epAuth09(body),
+  });
+}
+
+export function useSetPassword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MePasswordRequest) => api.epAuth10(body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+export function useSetUsername() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (username: string | null) => api.epAuth11({ username }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
 export function useLogout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -55,6 +97,7 @@ export function useLogout() {
     mutationFn: () => api.epAuth03(),
     onSettled: () => {
       queryClient.clear();
+      resetNavigationHistory();
       navigate(getLastLoginPath(), { replace: true });
     },
   });

@@ -23,6 +23,12 @@ export interface LearnersPassedDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
+  /**
+   * D-116: the dialog saves a licence step of one student. The title is the step's name, the button
+   * reads "Save step", and when the pass is saved the dialog closes and the caller shows the message
+   * (with Undo) in `onSaved`. A skipped student still gets the result screen, which says why.
+   */
+  step?: { label: string; onSaved: () => void };
 }
 
 /**
@@ -35,6 +41,7 @@ export function LearnersPassedDialog({
   open,
   onOpenChange,
   onDone,
+  step,
 }: LearnersPassedDialogProps) {
   const isOffline = useIsOffline();
   const mutation = useMarkLearnersPassed(slug);
@@ -73,8 +80,13 @@ export function LearnersPassedDialog({
         }),
       );
       // The result dialog confirms the save ("2 marked as passed"); a toast would cover its list on a phone.
-      setResult(res);
       onDone?.();
+      if (step && res.skipped.length === 0) {
+        step.onSaved();
+        onOpenChange(false);
+        return;
+      }
+      setResult(res);
     } catch {
       toast.error("Could not mark learner's test passed. Try again.");
     }
@@ -130,7 +142,7 @@ export function LearnersPassedDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
-      title="Mark learner's test passed"
+      title={step?.label ?? "Mark learner's test passed"}
       footer={
         <>
           <Button variant="ghost" disabled={mutation.isPending} onClick={() => onOpenChange(false)}>
@@ -142,7 +154,7 @@ export function LearnersPassedDialog({
             disabled={isOffline || students.length === 0}
             onClick={() => void handleSave()}
           >
-            Save
+            {step ? 'Save step' : 'Save'}
           </Button>
         </>
       }

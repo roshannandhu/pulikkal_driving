@@ -11,7 +11,6 @@ import {
   type Transaction,
 } from '@pulikkal/shared';
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Pencil,
@@ -20,7 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -37,6 +36,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton } from '../../../lib/back-navigation';
 import { useMe } from '../../auth/api';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useUpdateTransaction } from '../../money/api';
@@ -72,7 +72,20 @@ export function StaffDetailPage() {
 
   const currentMonth = useMemo(() => monthOf(todayIST()), []);
   const currentYear = currentMonth.slice(0, 4);
-  const [year, setYear] = useState(currentYear);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const yearParam = searchParams.get('year');
+  const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : currentYear;
+  function setYear(nextYear: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextYear && nextYear !== currentYear) next.set('year', nextYear);
+        else next.delete('year');
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(() => new Set([currentMonth]));
 
   const [editStaffOpen, setEditStaffOpen] = useState(false);
@@ -239,13 +252,7 @@ export function StaffDetailPage() {
 
   return (
     <div className="space-y-5">
-      <Link
-        to={`/b/${slug}/staff`}
-        className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text md:min-h-0"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back to staff
-      </Link>
+      <BackButton fallback={`/b/${slug}/staff`} fallbackLabel="Back to staff" />
 
       <Card>
         <CardBody className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">

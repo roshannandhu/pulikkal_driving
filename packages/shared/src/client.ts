@@ -9,6 +9,8 @@ import {
 } from './schemas/admin';
 import {
   authGoogleResponseSchema,
+  authOkResponseSchema,
+  meUsernameResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   publicBranchResponseSchema,
@@ -139,8 +141,15 @@ import type {
   AdminUsersListResponse,
   AdminUsersQuery,
   ArchiveStudentRequest,
+  AuthForgotRequest,
   AuthGoogleRequest,
   AuthGoogleResponse,
+  AuthOkResponse,
+  AuthPasswordRequest,
+  AuthResetRequest,
+  MePasswordRequest,
+  MeUsernameRequest,
+  MeUsernameResponse,
   BulkCommitRequest,
   BulkCommitResponse,
   BulkValidateRequest,
@@ -533,6 +542,52 @@ export function createApiClient(options: ApiClientOptions) {
         method: 'GET',
         path: '/api/health',
         schema: healthResponseSchema,
+        requestOptions,
+      });
+    },
+    // D-115: password sign-in, reset and the person's own credentials.
+    epAuth07(body: AuthPasswordRequest, requestOptions?: RequestOptions): Promise<AuthGoogleResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/auth/password',
+        body,
+        schema: authGoogleResponseSchema,
+        requestOptions,
+      });
+    },
+    epAuth08(body: AuthForgotRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/auth/forgot',
+        body,
+        schema: authOkResponseSchema,
+        requestOptions,
+      });
+    },
+    epAuth09(body: AuthResetRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return request({
+        method: 'POST',
+        path: '/api/auth/reset',
+        body,
+        schema: authOkResponseSchema,
+        requestOptions,
+      });
+    },
+    epAuth10(body: MePasswordRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return request({
+        method: 'PUT',
+        path: '/api/me/password',
+        body,
+        schema: authOkResponseSchema,
+        requestOptions,
+      });
+    },
+    epAuth11(body: MeUsernameRequest, requestOptions?: RequestOptions): Promise<MeUsernameResponse> {
+      return request({
+        method: 'PUT',
+        path: '/api/me/username',
+        body,
+        schema: meUsernameResponseSchema,
         requestOptions,
       });
     },

@@ -126,7 +126,8 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: /Rahul Menon — open class history/ }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'More' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change step by hand' }));
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Progress of Rahul Menon' }));
     fireEvent.change(dialog.getByLabelText(/^Stage/), { target: { value: 'licence_issued' } });
@@ -134,7 +135,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     fireEvent.change(dialog.getByLabelText('Licence number'), { target: { value: 'KL10 2026 00099' } });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save step' }));
 
     await waitFor(() => {
       const post = fetchSpy.mock.calls.find(
@@ -153,7 +154,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     );
   }, 30_000);
 
-  it('hides Add student, Collect and Add extra class once the owner switches them off (D-093)', async () => {
+  it('hides Add student, Take payment and Add extra classes once the owner switches them off (D-093)', async () => {
     await ownerPatchesArun({ collect_fees: false, add_extra_classes: false, add_students: [] });
 
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
@@ -161,16 +162,17 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
       await screen.findByRole('button', { name: /\+1 class for Rahul Menon/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add student' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Add extra class for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add extra classes for/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Rahul Menon — open class history/ }));
     const drawer = within(await screen.findByRole('dialog'));
     // The balance is always shown (D-073); the money buttons are not drawn.
     expect(await drawer.findByText(/^Balance ₹/)).toBeInTheDocument();
-    expect(drawer.queryByRole('button', { name: 'Collect' })).not.toBeInTheDocument();
-    expect(drawer.queryByRole('button', { name: 'Add extra class' })).not.toBeInTheDocument();
-    // Updating the stage needs no switch.
-    expect(drawer.getByRole('button', { name: 'Update' })).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'Take payment' })).not.toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'Add extra classes' })).not.toBeInTheDocument();
+    // The licence step needs no switch (Rahul Menon has passed the learner's test).
+    expect(drawer.getByRole('button', { name: 'Set driving test date' })).toBeInTheDocument();
+    expect(drawer.getByRole('button', { name: '+1 class' })).toBeInTheDocument();
   }, 30_000);
 
   it('offers only the types whose switch is on', async () => {

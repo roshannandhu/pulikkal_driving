@@ -3,14 +3,17 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
-// F21, D-113: when an instructor sets "Learner's passed", the Progress dialog asks the date only and the pass
+// F21, D-113: when an instructor sets "Learner's passed" by hand (More, D-116), the Progress dialog asks the date only and the pass
 // does not touch groups. instructor.a@test is Arun; Aarav Nair (A01, a boy, no pass date) and Rahul Menon
 // (A02, passed already) are his students.
 
 async function openProgress(name: string) {
   renderAt('/b/pulikkal/my-students', 'instructor.a@test');
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`${name} — open class history`) }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+  // D-116: "Update" is gone; picking any stage is "Change step by hand" under More.
+  expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'More' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Change step by hand' }));
   return within(await screen.findByRole('dialog', { name: `Progress of ${name}` }));
 }
 
@@ -32,7 +35,7 @@ describe('the Progress dialog of an instructor (F21-S04, D-113: no group at a pa
     expect(dialog.getAllByRole('combobox')).toHaveLength(1);
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save step' }));
 
     await waitFor(() => {
       const post = fetchSpy.mock.calls.find(
@@ -55,7 +58,7 @@ describe('the Progress dialog of an instructor (F21-S04, D-113: no group at a pa
     choosePassed(dialog, '2026-12-15');
 
     controls.set({ failNext: { on: 'save', code: 'APP_NO_REQUIRED' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save step' }));
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'Ask the office to add the application number.',

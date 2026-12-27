@@ -171,7 +171,7 @@ export default function DevKitScreen() {
           <Button label="WhatsApp button" variant="whatsapp" onPress={() => {}} />
           <Button label="Loading state" variant="primary" loading onPress={() => {}} />
           <Button label="Disabled state" variant="secondary" disabled onPress={() => {}} />
-          <Button label="+1 class done" variant="primary" size="xl" fullWidth onPress={() => {}} />
+          <Button label="+1 class" variant="primary" size="xl" fullWidth onPress={() => {}} />
         </View>
       </Card>
 

@@ -12,6 +12,7 @@ import { Stack, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactElement } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError } from '../../src/api';
+import { useBackFallback } from '../../src/lib/back-navigation';
 import {
   NO_PAST_FILTERS,
   activeFilterCount,
@@ -86,6 +87,7 @@ function PastRow({ student, onPress }: { student: StudentRow; onPress: () => voi
 // number, joining date, instructor and other filters. Staff and Super Admin only.
 export default function PastStudentsScreen() {
   const router = useRouter();
+  useBackFallback('/(staff)/(tabs)/more');
   const branchSlug = getCurrentBranchSlug() ?? '';
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');

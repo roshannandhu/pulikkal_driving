@@ -13,6 +13,9 @@ export interface SessionSnapshot {
   selectedBranchSlug: string | null;
   // BR-STU-18, D-093: the signed-in instructor's five switches from EP-AUTH-04; null for other roles.
   instructor: InstructorPermissions | null;
+  // D-115: the person's user ID and whether a password is set, from EP-AUTH-04.
+  username: string | null;
+  hasPassword: boolean;
   expiredNotice: boolean;
 }
 
@@ -23,6 +26,8 @@ let session: SessionSnapshot = {
   branches: [],
   selectedBranchSlug: null,
   instructor: null,
+  username: null,
+  hasPassword: false,
   expiredNotice: false,
 };
 
@@ -83,6 +88,8 @@ export function setBootstrappedSignedOut(expiredNotice = false): void {
     branches: [],
     selectedBranchSlug: null,
     instructor: null,
+    username: null,
+    hasPassword: false,
     expiredNotice,
   };
   emit();
@@ -99,6 +106,8 @@ export function setSignedInSession(params: {
   user: User;
   branches: BranchRef[];
   instructor?: InstructorPermissions | null;
+  username: string | null;
+  hasPassword: boolean;
   preferredBranchSlug?: string | null;
 }): void {
   const validPreferred =
@@ -116,6 +125,8 @@ export function setSignedInSession(params: {
     selectedBranchSlug:
       params.user.role === 'super_admin' ? validPreferred : params.user.branch_slug,
     instructor: params.instructor ?? null,
+    username: params.username,
+    hasPassword: params.hasPassword,
     expiredNotice: false,
   };
   emit();
@@ -124,6 +135,12 @@ export function setSignedInSession(params: {
 /** The switches were read again (after a FORBIDDEN, or by the owner's change): the screens follow. */
 export function setInstructorPermissions(instructor: InstructorPermissions | null): void {
   session = { ...session, instructor };
+  emit();
+}
+
+/** EP-AUTH-04 was read again after a password or user ID was saved (D-115). */
+export function setAccount(account: { username: string | null; hasPassword: boolean }): void {
+  session = { ...session, ...account };
   emit();
 }
 
@@ -145,6 +162,8 @@ export async function clearSession(expired = false): Promise<void> {
     branches: [],
     selectedBranchSlug: null,
     instructor: null,
+    username: null,
+    hasPassword: false,
     expiredNotice: expired,
   };
   await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});

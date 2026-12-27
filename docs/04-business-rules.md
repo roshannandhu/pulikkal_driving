@@ -51,6 +51,25 @@ enrolled → learners_applied → learners_passed → test_scheduled → test_pa
 
 Staff may also move a stage by hand in either direction; every move is audited.
 
+**The next step on the screens (D-116).** The screens do not ask the user to pick a stage. They offer the next step of the table below, as one button (two after a scheduled test). This changes no rule: BR-STU-11, BR-STU-12, BR-STU-17, BR-STU-20 and BR-STU-21 are as written above, the endpoints are the ones those rules name, and who may set a stage is unchanged. The table is one function, `nextLicenceSteps` of `packages/shared/src/licence-steps.ts`, which every screen uses; the stage names come from `STAGE_LABELS` of the same file.
+
+| Stage now | Button | Asks for | Staff call | Instructor call |
+|---|---|---|---|---|
+| `enrolled` | Learner's test applied | Staff: the learner's test date. Instructor: nothing | `EP-STU-21` (BR-STU-21) | `EP-STU-18` `{ stage: "learners_applied" }` |
+| `learners_applied` | Learner's test passed | The date passed (today unless changed) | `EP-STU-07` (BR-STU-11) | `EP-STU-18` with `passed_on` |
+| `learners_passed` | Set driving test date | The test date | `EP-STU-08` (BR-STU-12) | `EP-STU-18` `{ stage: "test_scheduled", test_date }` |
+| `test_scheduled` | Test passed · Test failed (two buttons; "Test passed" is the main one) | Nothing | `EP-STU-04` `{ stage }` | `EP-STU-18` `{ stage }` |
+| `test_failed` | Set new test date | The test date | `EP-STU-08` | `EP-STU-18` `{ stage: "test_scheduled", test_date }` |
+| `test_passed` | Licence issued | The licence number (optional) and the date issued (today unless changed) | `EP-STU-04` `{ stage: "licence_issued", licence_no, licence_issued_on }` | `EP-STU-18` with the same fields |
+| `licence_issued` | None | | | |
+
+1. A Learning student has no step (BR-STU-12). A step that asks for nothing is saved on the tap.
+2. **Blocked.** When the step needs the application number and the student has none (BR-STU-20), the button is not offered. Staff are offered "Add application number"; an instructor is told to ask the office. The server still refuses the request by itself (`APP_NO_REQUIRED`, `no_app_no`).
+3. The soft rule `TEST_BEFORE_30_DAYS` of BR-STU-12 is asked as before.
+4. **Undo and "Go back one step"** are ordinary stage changes: the screen sends the existing endpoints, the server knows nothing of an "undo", and each call writes its own audit row (BR-GEN-02). The stage goes back one place: `learners_applied` to `enrolled`, `learners_passed` to `learners_applied`, `test_scheduled` to `learners_passed`, `test_failed` and `test_passed` to `test_scheduled`, `licence_issued` to `test_passed`. For staff the date that belongs to the step left behind is cleared with it: the learner's test date (`EP-STU-21` with `null`), the pass date (`EP-STU-04` with the earlier `stage` and `learners_passed_on: null` in one request), the test date (`EP-STU-08` with `null`, then `EP-STU-04` with the earlier `stage` when clearing did not already give it), the licence date and number (`EP-STU-04` with `stage: "test_passed"`, `licence_issued_on: null` and `licence_no: null`). An instructor sends `EP-STU-18` with the earlier stage; that endpoint sets dates and never clears one (BR-STU-17), so a pass date or a test date stays until staff clear it. Moving back to `learners_passed` or a later stage needs the application number like any other move (BR-STU-20).
+5. An instructor cannot undo "Licence issued": the student is then a past student and outside the instructor's reach (BR-STU-13, BR-STU-17). Staff can.
+6. Picking any stage by hand stays possible for staff and for the instructor, as "Change step by hand".
+
 ## 2. Classes (`BR-CLS`)
 
 | ID | Rule |
@@ -220,6 +239,9 @@ A header is given to the first field in this order that it matches and that is s
 | `GROUP_FAILED` | — | Removed (D-113): the software no longer creates groups |
 | `GROUP_TO_ADD` | staff, super_admin | Members of groups that are not archived who need a person: not added, no add queued and no link sent (count; BR-GRP-04). This is how staff are told that a student marked as passed could not be added by the software (D-103) |
 | `NO_INSTRUCTOR` | staff, super_admin | Current students whose type has classes and who have no instructor (count) |
+| `TEST_FAILED` | staff, super_admin | Current students (BR-STU-15) at the stage `test_failed` (count; D-116). Level `warning`. Link `/b/{slug}/students?stage=test_failed`. It clears when a new test date is set |
+| `TEST_PASSED` | staff, super_admin | Current students at the stage `test_passed` (count; D-116). Level `info`. Link `/b/{slug}/students?stage=test_passed`. It clears when the licence is recorded as issued |
+| `LICENCE_ISSUED_RECENT` | staff, super_admin | Students who are not archived, at the stage `licence_issued`, whose `licence_issued_on` is one of the last 7 business dates, today included (count; D-116). Level `info`. Link `/b/{slug}/past-students`. It clears by itself on the eighth day, or when the stage is moved back |
 | `RECONCILE_MISMATCH` | super_admin | The nightly check found a difference |
 
 ## 10. Demo behaviours that change

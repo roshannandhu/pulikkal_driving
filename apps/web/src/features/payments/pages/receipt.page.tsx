@@ -1,11 +1,12 @@
 import { ApiError, formatDate, formatINR, studentCategoryLabel } from '@pulikkal/shared';
 import { ArrowLeft, Printer, Share2 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { IconButton } from '../../../components/ui/IconButton';
 import { LaneDivider } from '../../../components/ui/LaneDivider';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
+import { useGoBack } from '../../../lib/back-navigation';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useSettings } from '../../settings/api';
 import { licenceClassLabel } from '../../students/labels';
@@ -23,7 +24,7 @@ function formatDDMMYYYY(iso: string): string {
  */
 export function ReceiptPage() {
   const { slug = '', id: idParam = '' } = useParams<{ slug: string; id: string }>();
-  const navigate = useNavigate();
+  const { goBack } = useGoBack(`/b/${slug}/payments`);
   const isPhone = useIsPhone();
   const paymentId = /^[1-9]\d*$/.test(idParam) ? Number(idParam) : null;
 
@@ -86,7 +87,7 @@ export function ReceiptPage() {
               aria-label="Back"
               title="Back"
               icon={<ArrowLeft className="h-5 w-5" />}
-              onClick={() => navigate(-1)}
+              onClick={goBack}
             />
             <div className="flex items-center gap-2">
               {canNativeShare ? (
@@ -125,7 +126,7 @@ export function ReceiptPage() {
             <Button
               variant="ghost"
               icon={<ArrowLeft className="h-4 w-4" />}
-              onClick={() => navigate(-1)}
+              onClick={goBack}
             >
               Back
             </Button>

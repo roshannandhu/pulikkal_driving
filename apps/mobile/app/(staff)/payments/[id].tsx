@@ -8,11 +8,12 @@ import {
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Print from 'expo-print';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
+import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import { useIsOffline } from '../../../src/lib/online';
 import {
   buildReceiptHtml,
@@ -48,7 +49,8 @@ function isMessageResult(val: string | undefined): val is MessageResult {
 export default function ReceiptScreen() {
   const { id, msg, fresh } = useLocalSearchParams<{ id: string; msg?: string; fresh?: string }>();
   const paymentId = Number(id);
-  const router = useRouter();
+  const goBack = useGoBack('/(staff)/(tabs)/payments');
+  useBackFallback('/(staff)/(tabs)/payments');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -94,7 +96,7 @@ export default function ReceiptScreen() {
                 : 'No internet connection'
           }
           actionLabel={notFound ? 'Back' : 'Retry'}
-          onAction={notFound ? () => router.back() : () => void receiptQuery.refetch()}
+          onAction={notFound ? goBack : () => void receiptQuery.refetch()}
         />
       </View>
     );
@@ -327,7 +329,7 @@ export default function ReceiptScreen() {
           variant="secondary"
           size="md"
           fullWidth
-          onPress={() => router.back()}
+          onPress={goBack}
         />
         {!isCancelled ? (
           <Button

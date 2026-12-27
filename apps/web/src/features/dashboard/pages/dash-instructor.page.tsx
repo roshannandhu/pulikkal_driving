@@ -235,6 +235,9 @@ export function DashInstructorPage() {
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
         keys={actions.keys}
+        onPlusOne={(s) => void actions.runPlusOne(s)}
+        onReduce={(s) => actions.setReduceStudent(s)}
+        isBusy={actions.busyStudentId === drawerStudent?.id}
         onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
         onAddExtraClass={
           actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined

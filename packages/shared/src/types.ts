@@ -21,6 +21,13 @@ import type {
   authGoogleRequestSchema,
   authGoogleResponseSchema,
   authGoogleWebResponseSchema,
+  authForgotRequestSchema,
+  authOkResponseSchema,
+  authPasswordRequestSchema,
+  authResetRequestSchema,
+  mePasswordRequestSchema,
+  meUsernameRequestSchema,
+  meUsernameResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   publicBranchResponseSchema,
@@ -63,6 +70,13 @@ export type TestSessionWebResponse = z.infer<typeof testSessionWebResponseSchema
 export type TestSessionAndroidResponse = z.infer<typeof testSessionAndroidResponseSchema>;
 export type TestSessionResponse = z.infer<typeof testSessionResponseSchema>;
 export type MeResponse = z.infer<typeof meResponseSchema>;
+export type AuthPasswordRequest = z.input<typeof authPasswordRequestSchema>;
+export type AuthForgotRequest = z.input<typeof authForgotRequestSchema>;
+export type AuthResetRequest = z.infer<typeof authResetRequestSchema>;
+export type AuthOkResponse = z.infer<typeof authOkResponseSchema>;
+export type MePasswordRequest = z.infer<typeof mePasswordRequestSchema>;
+export type MeUsernameRequest = z.input<typeof meUsernameRequestSchema>;
+export type MeUsernameResponse = z.infer<typeof meUsernameResponseSchema>;
 export type PublicBranchResponse = z.infer<typeof publicBranchResponseSchema>;
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 

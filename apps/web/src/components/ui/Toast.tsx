@@ -5,6 +5,12 @@ import { useIsPhone } from './use-is-phone';
 
 type ToastKind = 'success' | 'error' | 'info';
 
+/** An optional button on the toast (for example Undo, D-116) and how long the toast stays, in ms. */
+export interface ToastOptions {
+  action?: { label: string; onClick: () => void };
+  duration?: number;
+}
+
 const barColor: Record<ToastKind, string> = {
   success: 'border-l-success',
   error: 'border-l-red',
@@ -16,11 +22,13 @@ function ToastBody({
   kind,
   message,
   detail,
+  action,
 }: {
   id: string | number;
   kind: ToastKind;
   message: string;
   detail?: string;
+  action?: ToastOptions['action'];
 }) {
   const Icon = kind === 'success' ? CheckCircle2 : kind === 'error' ? AlertCircle : Info;
   // info uses the infoBorder token on black for high icon contrast (>12:1).
@@ -32,7 +40,9 @@ function ToastBody({
       role={kind === 'error' ? 'alert' : 'status'}
       aria-live={kind === 'error' ? 'assertive' : 'polite'}
       className={cn(
-        'flex w-[calc(100vw-32px)] min-w-[260px] max-w-[400px] items-start gap-2.5 rounded-md border-l-4 bg-black px-4 py-3 text-[14px] leading-[1.4] text-white shadow-md md:w-auto',
+        // pointer-events-auto: an open drawer or dialog switches pointer events off for the rest of
+        // the page, and the buttons of a toast (Undo, Dismiss) must still take a tap.
+        'pointer-events-auto flex w-[calc(100vw-32px)] min-w-[260px] max-w-[400px] items-start gap-2.5 rounded-md border-l-4 bg-black px-4 py-3 text-[14px] leading-[1.4] text-white shadow-md md:w-auto',
         barColor[kind],
       )}
     >
@@ -41,6 +51,18 @@ function ToastBody({
         <p>{message}</p>
         {detail && <p className="mt-0.5 text-[12px] text-text-subtle">{detail}</p>}
       </div>
+      {action && (
+        <button
+          type="button"
+          onClick={() => {
+            sonnerToast.dismiss(id);
+            action.onClick();
+          }}
+          className="focus-ring-on-dark -my-1.5 inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-2 text-[14px] font-bold text-white underline underline-offset-2 hover:bg-charcoal md:min-h-[32px]"
+        >
+          {action.label}
+        </button>
+      )}
       <button
         type="button"
         aria-label="Dismiss"
@@ -78,10 +100,11 @@ export function Toaster() {
 }
 
 export const toast = {
-  success(message: string) {
-    return sonnerToast.custom((id) => <ToastBody id={id} kind="success" message={message} />, {
-      duration: 3400,
-    });
+  success(message: string, options?: ToastOptions) {
+    return sonnerToast.custom(
+      (id) => <ToastBody id={id} kind="success" message={message} action={options?.action} />,
+      { duration: options?.duration ?? 3400 },
+    );
   },
   info(message: string) {
     return sonnerToast.custom((id) => <ToastBody id={id} kind="info" message={message} />, {

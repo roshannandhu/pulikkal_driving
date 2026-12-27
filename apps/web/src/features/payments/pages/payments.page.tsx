@@ -148,11 +148,14 @@ export function PaymentsPage() {
   }
 
   function openRecordPayment() {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('pay', '1');
-      return next;
-    });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('pay', '1');
+        return next;
+      },
+      { replace: true },
+    );
   }
 
   const filterControls = (

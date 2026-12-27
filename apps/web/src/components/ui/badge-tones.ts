@@ -6,9 +6,11 @@ import {
   GROUP_MEMBER_STATE_LABELS,
   GROUP_STEP_LABELS,
   jobStatusLabel,
+  STAGE_LABELS,
   type GroupMemberState,
   type GroupStep,
   type JobStatus,
+  type StudentStage,
 } from '@pulikkal/shared';
 
 export type BadgeTone =
@@ -51,23 +53,16 @@ export const CATEGORY_BADGE: Record<'learning_licence' | 'learning' | 'licence_o
   licence_only: { label: 'Licence Only', tone: 'dark' },
 };
 
-export type StudentStage =
-  | 'enrolled'
-  | 'learners_applied'
-  | 'learners_passed'
-  | 'test_scheduled'
-  | 'test_failed'
-  | 'test_passed'
-  | 'licence_issued';
+export type { StudentStage };
 
 export const STAGE_BADGE: Record<StudentStage, BadgeDescriptor> = {
-  enrolled: { label: 'Enrolled', tone: 'neutral' },
-  learners_applied: { label: "Learner's applied", tone: 'info' },
-  learners_passed: { label: "Learner's passed", tone: 'info' },
-  test_scheduled: { label: 'Test scheduled', tone: 'dark' },
-  test_failed: { label: 'Test failed', tone: 'danger' },
-  test_passed: { label: 'Test passed', tone: 'success' },
-  licence_issued: { label: 'Licence issued', tone: 'success' },
+  enrolled: { label: STAGE_LABELS.enrolled, tone: 'neutral' },
+  learners_applied: { label: STAGE_LABELS.learners_applied, tone: 'info' },
+  learners_passed: { label: STAGE_LABELS.learners_passed, tone: 'info' },
+  test_scheduled: { label: STAGE_LABELS.test_scheduled, tone: 'dark' },
+  test_failed: { label: STAGE_LABELS.test_failed, tone: 'danger' },
+  test_passed: { label: STAGE_LABELS.test_passed, tone: 'success' },
+  licence_issued: { label: STAGE_LABELS.licence_issued, tone: 'success' },
 };
 
 export function formatStageBadge(stage: StudentStage, testDateLabel?: string): BadgeDescriptor {

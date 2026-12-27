@@ -18,7 +18,7 @@ import {
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
   Alert,
@@ -32,6 +32,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import { formatMonthLabel, shiftMonth } from '../../../src/lib/month';
 import { useIsOffline } from '../../../src/lib/online';
 import { permissionNotice, permissionPatch, type PermissionChange } from '../../../src/lib/permissions';
@@ -77,7 +78,8 @@ interface PayErrors {
 export default function StaffSalaryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const staffId = Number(id);
-  const router = useRouter();
+  const goBack = useGoBack('/(staff)/staff');
+  useBackFallback('/(staff)/staff');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -254,7 +256,7 @@ export default function StaffSalaryDetailScreen() {
           setPayOpen(false);
           setPendingConfirm(items);
         },
-        onForbidden: () => router.back(),
+        onForbidden: goBack,
       });
     } finally {
       inFlight.current = false;

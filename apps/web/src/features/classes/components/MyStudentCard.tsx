@@ -147,9 +147,9 @@ export function MyStudentCard({
               disabled={isOffline}
               onClick={() => onAddExtraClass(student)}
               className="min-h-[48px] flex-1"
-              aria-label={`Add extra class for ${student.name}`}
+              aria-label={`Add extra classes for ${student.name}`}
             >
-              Add extra class
+              Add extra classes
             </Button>
           ) : (
             <Button

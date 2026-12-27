@@ -16,7 +16,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | Lists | `?limit=` (default 50, max 200; a larger value is `VALIDATION`) and `?cursor=`. Response `{ "items": [...], "next_cursor": string \| null }` |
 | Unknown fields | Rejected (`VALIDATION`). Schemas are strict |
 | Roles | `SA` = super_admin, `ST` = staff, `IN` = instructor, `VI` = vehicle_incharge (D-109). The roles on each endpoint here are the source for `packages/shared/src/permissions.ts` |
-| Vehicle In-charge | A `VI` user may call `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, and nothing else: every other endpoint that needs a user session answers `403 FORBIDDEN` (D-109). "SA ST IN" on an endpoint never includes `VI`. Code never takes "not an instructor" to mean staff: a check names the roles it allows (`12` section 2) |
+| Vehicle In-charge | A `VI` user may call `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, and `EP-AUTH-10` and `EP-AUTH-11` for their own password and user ID (D-115), and nothing else: every other endpoint that needs a user session answers `403 FORBIDDEN` (D-109). "SA ST IN" on an endpoint never includes `VI`. Code never takes "not an instructor" to mean staff: a check names the roles it allows (`12` section 2) |
 | Client header | `X-Client: web \| desktop \| android`, stored in `audit_log.client` |
 
 ### Error shape
@@ -36,7 +36,9 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 400 | `BRANCH_REQUIRED` | Super Admin called a branch route without a valid `X-Branch` |
 | 401 | `UNAUTHENTICATED` | No session, or it is expired or revoked |
 | 401 | `GOOGLE_TOKEN_INVALID` | Google ID token failed verification |
-| 403 | `FORBIDDEN` | The role may not use this endpoint (a Vehicle In-charge on anything but the five endpoints of section 1, D-109), the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
+| 401 | `BAD_CREDENTIALS` | Password sign-in: the login is unknown, the account has no password, or the password is wrong. The answer does not say which (D-115) |
+| 403 | `WRONG_PASSWORD` | `EP-AUTH-10`: the current password is wrong |
+| 403 | `FORBIDDEN` | The role may not use this endpoint (a Vehicle In-charge on anything but the seven endpoints of section 1, D-109, D-115), the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
 | 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
 | 403 | `NOT_REGISTERED` | Google email is not in `users` |
 | 403 | `USER_INACTIVE` | The user is switched off |
@@ -54,6 +56,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 409 | `SENDER_IN_USE` | A sender assigned to a branch cannot be deleted |
 | 409 | `LAST_SUPER_ADMIN` | The only active Super Admin cannot be switched off or demoted |
 | 409 | `WRONG_STATUS` | The record's current status does not allow this action (for example retrying a message that is not `failed` or `expired`; a paperwork job moved back, changed or paid after it was cancelled, or cancelled after it was delivered: BR-JOB-03 to 05) |
+| 409 | `USERNAME_TAKEN` | `EP-AUTH-11`: another user has this user ID |
 | 409 | `VEHICLE_LOG_EXISTS` | The vehicle already has an entry for that day that is not cancelled (BR-VEH-04, D-110) |
 | 422 | `GROUP_NAME_LOCKED` | Removed (D-113): a group's name can always be changed (BR-GRP-09) |
 | 422 | `CATEGORY_NOT_ALLOWED` | A transaction cannot be moved to or from the salary category (BR-TXN-04), and the general endpoints cannot create an entry in the `paperwork` category or move one into it (BR-TXN-03, D-108) |
@@ -67,6 +70,8 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 422 | `UNKNOWN_BINDING` | Branch creation named a binding the Worker does not have |
 | 422 | `FILE_TOO_LARGE` `FILE_TYPE` | Upload rules |
 | 422 | `HANDOFF_INVALID` | Desktop hand-off code wrong, used or expired |
+| 422 | `RESET_LINK_INVALID` | `EP-AUTH-09`: the token of the reset link is wrong, used or expired |
+| 429 | `ACCOUNT_LOCKED` | Password sign-in: 5 wrong passwords in a row. Password sign-in is refused for that account for 15 minutes; Google sign-in still works (D-115) |
 | 429 | `RATE_LIMITED` | Too many sign-in attempts |
 | 500 | `INTERNAL` | Unexpected. The response carries a `request_id` |
 | 503 | `SERVICE_LIMIT` | A platform daily limit was reached (02, section 10) |
@@ -260,13 +265,48 @@ Complete the `.exe` hand-off. **Roles** public.
 **Roles** any signed-in (SA ST IN VI). **204**. Revokes the current session and clears the cookie.
 
 ### EP-AUTH-04 · `GET /api/me`
-**Roles** any signed-in (SA ST IN VI). **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null }`. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles. For a Vehicle In-charge `user.role` is `vehicle_incharge`, `user.staff_id` is the linked staff row and `instructor` is `null` (D-109).
+**Roles** any signed-in (SA ST IN VI). **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null, username: string | null, has_password: boolean }`. `username` is the person's user ID or `null`; `has_password` tells whether a password is set (D-115). Neither the password nor its hash is ever returned. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles. For a Vehicle In-charge `user.role` is `vehicle_incharge`, `user.staff_id` is the linked staff row and `instructor` is `null` (D-109).
 
 ### EP-AUTH-05 · `GET /api/public/branches/:slug`
 Login page branding. **Roles** public. **200** `{ slug, name }`. **Errors** `NOT_FOUND`.
 
 ### EP-AUTH-06 · `GET /api/health`
 **Roles** public. **200** `{ ok: true, time: string }`. Used by the `.exe` loader and by monitoring.
+
+### EP-AUTH-07 · `POST /api/auth/password`
+Sign in with a password (D-115). **Roles** public.
+**Body** `{ login: string, password: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }`. `login` is the Gmail address or the user ID, trimmed and lower-cased. `login_slug`, `client` and `state` follow the rules of `EP-AUTH-01`.
+**200** the shapes of `EP-AUTH-01`: web `{ user, home }` + `Set-Cookie sid`; android `{ user, token, home }`; desktop `{ handoff_code }` and no cookie.
+**Errors** `BAD_CREDENTIALS` `ACCOUNT_LOCKED` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `RATE_LIMITED`.
+**Notes** An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. Each wrong password adds 1 to `users.failed_logins`; the fifth in a row locks password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`, answered without checking the password). A right password sets the count to 0, and only then are the login-page rules checked, as in `EP-AUTH-01`. Updates `last_login_at`. Audit `auth.password_login`; a refusal writes `auth.login_refused`. See `02`, section 6.7.
+
+### EP-AUTH-08 · `POST /api/auth/forgot`
+Ask for a reset link (D-115). **Roles** public.
+**Body** `{ login: string }`: the Gmail address or the user ID.
+**200** `{ ok: true }`, always: whether the account exists or not, is switched off, or has had its emails for the hour.
+**Errors** `RATE_LIMITED`.
+**Notes** For an active user with fewer than 3 reset rows in the last hour: one batch inserts a `password_resets` row (the SHA-256 hash of a 32-byte random token, `expires_at` 30 minutes ahead) and the audit row `auth.password_reset_requested`; then the link `{APP_ORIGIN}/reset-password?token=<token>` is emailed to `users.email` through Resend, subject "Reset your password - Pulikkal Motor Driving School". A failed send is logged and the answer is still `{ ok: true }`.
+
+### EP-AUTH-09 · `POST /api/auth/reset`
+Set a new password with the token of the emailed link (D-115). **Roles** public.
+**Body** `{ token: string, new_password: string }` (`new_password` 8 to 72 characters).
+**200** `{ ok: true }`. No session is created: the person signs in next.
+**Errors** `RESET_LINK_INVALID` `VALIDATION` `RATE_LIMITED`.
+**Notes** The token must match an unused row of `password_resets` that has not expired and whose user is active. One batch: store the new `password_hash` and `password_set_at`, set `failed_logins` to 0 and clear `locked_until`, mark the row used, revoke all the user's sessions, audit `auth.password_set`.
+
+### EP-AUTH-10 · `PUT /api/me/password`
+Set or change one's own password (D-115). **Roles** any signed-in (SA ST IN VI).
+**Body** `{ current_password?: string, new_password: string }` (`new_password` 8 to 72 characters). `current_password` is required when a password is set, and ignored when none is.
+**200** `{ ok: true }`.
+**Errors** `WRONG_PASSWORD` `VALIDATION`.
+**Notes** One batch: store the new `password_hash` and `password_set_at`, revoke the user's other sessions (the session that made the call stays), audit `auth.password_set`.
+
+### EP-AUTH-11 · `PUT /api/me/username`
+Set, change or remove one's own user ID (D-115). **Roles** any signed-in (SA ST IN VI).
+**Body** `{ username: string | null }`: 4 to 20 characters of `a-z 0-9 . _`, trimmed and lower-cased; `null` removes it.
+**200** `{ username: string | null }`.
+**Errors** `USERNAME_TAKEN` `VALIDATION`.
+**Notes** Audit `auth.username_set`.
 
 ## 5. Super Admin: central data (no branch)
 
@@ -336,7 +376,7 @@ The response lists every sender in the central database, including ones the gate
 | EP-SET-03 | `GET /api/settings/payment-qr` | SA ST IN | — | the picture of `settings.payment_qr`, `Cache-Control: private, max-age=300` | BR-FEE-16 (D-073). `NOT_FOUND` when none is set. Read only from the resolved branch's bucket |
 | EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests: { learners: StudentRow[], driving: StudentRow[] }, activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03, BR-DSH-08 (D-107). `tests` replaces `tests_soon`: each list holds every active student with that test from today to today + 7, with or without a balance, by date and then by name, and has no longest length |
 | EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04. The app builds the instructor's two test lists from `learners_test_date`, `learners_passed_on` and `test_date` of `items` (BR-DSH-08) |
-| EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07 |
+| EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07. The codes, who sees each and what it counts: the alert table of `04` section 9. D-116 added `TEST_FAILED` (`warning`), `TEST_PASSED` (`info`) and `LICENCE_ISSUED_RECENT` (`info`), each with a `count` and a `link`; the shape `Alert` did not change |
 | EP-DASH-04 | `GET /api/search?q=` | SA ST IN | `q` at least 2 characters | `{ items: { id, code, name, whatsapp, category, status, past }[] }` max 8 | Matches name (contains), code, phone digits, application number, licence number. Past students are found too (`past`: BR-STU-15). Instructors: own students of BR-STU-13 only |
 
 ## 8. Students (branch)
@@ -585,6 +625,6 @@ The four kinds added by D-111 have the roles of the table above (SA ST); a Vehic
 
 ## 18. Endpoint count and checks
 
-- 6 sign-in and public, 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **126 endpoints** (127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
-- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly five endpoints.
+- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **131 endpoints** (D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly seven endpoints (D-109, D-115).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

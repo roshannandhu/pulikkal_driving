@@ -3,6 +3,7 @@ import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import { X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { useOverlayBackHandler } from '../../lib/back-navigation';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { drawerIn, drawerOut } from '../motion/transitions';
 import { cn } from './cn';
@@ -48,6 +49,8 @@ export function Drawer({
     }
     wasOpenRef.current = open;
   }, [open]);
+
+  useOverlayBackHandler(open, () => onOpenChange(false));
 
   const initial = reduceMotion
     ? { opacity: 0 }

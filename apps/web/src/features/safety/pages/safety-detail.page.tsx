@@ -1,7 +1,7 @@
 import { ApiError, formatDate, type Attendance } from '@pulikkal/shared';
-import { ArrowLeft, CalendarDays, MapPin, MessageSquare, Pencil, Phone, Plus } from 'lucide-react';
+import { CalendarDays, MapPin, MessageSquare, Pencil, Phone, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { SAFETY_STATUS_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
@@ -15,6 +15,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Tabs } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton } from '../../../lib/back-navigation';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGroups } from '../../groups/api';
@@ -195,13 +196,10 @@ export function SafetyDetailPage() {
   return (
     <div className="space-y-5">
       <div>
-        <Link
-          to={`/b/${slug}/safety-classes`}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-semibold text-text-secondary hover:text-text md:min-h-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Road Safety Class
-        </Link>
+        <BackButton
+          fallback={`/b/${slug}/safety-classes`}
+          fallbackLabel="Back to Road Safety Class"
+        />
       </div>
 
       {errorBanner && (

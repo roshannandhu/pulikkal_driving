@@ -11,6 +11,7 @@ import {
 } from './guards';
 import { NotFoundPage } from '../features/errors/pages/not-found.page';
 import { appStatus } from '../lib/app-status';
+import { resetNavigationHistory } from '../lib/back-navigation';
 import { loginPathForPathname } from '../lib/branch-url';
 
 const SA: readonly Role[] = ['super_admin'];
@@ -107,6 +108,21 @@ export function buildRoutes(): RouteObject[] {
       lazy: async () => {
         const { LoginPage } = await import('../features/auth/pages/login.page');
         return { Component: () => <LoginPage variant="desktop" /> };
+      },
+    },
+    // D-115: public password pages, outside the signed-in shell like the login pages.
+    {
+      path: '/forgot-password',
+      lazy: async () => {
+        const { ForgotPasswordPage } = await import('../features/auth/pages/forgot-password.page');
+        return { Component: ForgotPasswordPage };
+      },
+    },
+    {
+      path: '/reset-password',
+      lazy: async () => {
+        const { ResetPasswordPage } = await import('../features/auth/pages/reset-password.page');
+        return { Component: ResetPasswordPage };
       },
     },
     {
@@ -511,6 +527,7 @@ export function registerUnauthenticatedRedirect(queryClient: QueryClient): () =>
       return;
     }
     queryClient.clear();
+    resetNavigationHistory();
     const loginPath = loginPathForPathname(pathname);
     const next = encodeURIComponent(`${pathname}${loc.search}`);
     void router.navigate(`${loginPath}?next=${next}`, { replace: true });

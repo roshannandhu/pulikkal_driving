@@ -551,7 +551,7 @@ export default function PaymentsTabScreen() {
                   </View>
                 </View>
                 <Button
-                  label="Record payment"
+                  label="Take payment"
                   variant="primary"
                   size="md"
                   fullWidth
@@ -653,7 +653,7 @@ export default function PaymentsTabScreen() {
       <Sheet
         visible={paySearchOpen}
         onClose={() => setPaySearchOpen(false)}
-        title="Record payment"
+        title="Take payment"
         footer={
           <Button
             label="Cancel"

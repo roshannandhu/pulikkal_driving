@@ -85,6 +85,7 @@ export function StudentsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [localNewOpen, setLocalNewOpen] = useState(false);
   const [learnersOpen, setLearnersOpen] = useState(false);
   const [testDateOpen, setTestDateOpen] = useState(false);
   const [learnersDateOpen, setLearnersDateOpen] = useState(false);
@@ -185,24 +186,22 @@ export function StudentsPage() {
   }
 
   function openNewDialog() {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('new', '1');
-      next.delete('edit');
-      return next;
-    });
+    setLocalNewOpen(true);
   }
 
   function closeFormDialog() {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete('new');
-        next.delete('edit');
-        return next;
-      },
-      { replace: true },
-    );
+    setLocalNewOpen(false);
+    if (searchParams.has('new') || searchParams.has('edit')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('new');
+          next.delete('edit');
+          return next;
+        },
+        { replace: true },
+      );
+    }
   }
 
   function handleSelectionChange(next: Set<string>) {
@@ -212,7 +211,8 @@ export function StudentsPage() {
     setSelectedIds(next);
   }
 
-  const isNewOpen = searchParams.get('new') === '1';
+  const isUrlNewOpen = searchParams.get('new') === '1';
+  const isNewOpen = localNewOpen || isUrlNewOpen;
   const editParam = searchParams.get('edit');
   const editId = editParam && /^[1-9]\d*$/.test(editParam) ? Number(editParam) : null;
 
@@ -679,11 +679,14 @@ export function StudentsPage() {
                 iconOnly: true,
                 icon: <IndianRupee className="h-4 w-4" />,
                 onClick: () =>
-                  setSearchParams((prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set('pay', String(r.id));
-                    return next;
-                  }),
+                  setSearchParams(
+                    (prev) => {
+                      const next = new URLSearchParams(prev);
+                      next.set('pay', String(r.id));
+                      return next;
+                    },
+                    { replace: true },
+                  ),
               },
             ]}
             aria-label="Students list"
@@ -708,6 +711,7 @@ export function StudentsPage() {
           slug={slug}
           mode={editId !== null ? 'edit' : 'create'}
           studentId={editId}
+          replaceOnCreate={isUrlNewOpen}
         />
       )}
 

@@ -1,13 +1,13 @@
 import { ApiError, todayIST, type Attendance, type AttendanceStatus, type SafetyClass } from '@pulikkal/shared';
 import { CheckCheck, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useBlocker } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { usePageLeaveBlocker } from '../../../lib/back-navigation';
 import { useSaveSafetyAttendance } from '../api';
 
 export interface AttendanceListProps {
@@ -55,7 +55,7 @@ export function AttendanceList({
   }, [attendance, draft]);
 
   const isDirty = changedMarks.length > 0;
-  const blocker = useBlocker(isDirty);
+  const blocker = usePageLeaveBlocker(isDirty);
 
   function setStatus(studentId: number, status: AttendanceStatus) {
     setDraft((prev) => ({ ...prev, [studentId]: status }));

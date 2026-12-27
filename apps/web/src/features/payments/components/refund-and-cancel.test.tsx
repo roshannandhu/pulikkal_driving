@@ -1,5 +1,5 @@
 import { controls } from '@pulikkal/mock-api';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
@@ -8,8 +8,11 @@ describe('Refund and Cancel payment dialogs (F09-S11)', () => {
 
   it('refuses refund without a reason on profile', async () => {
     renderAt('/b/pulikkal/students/2?tab=payments', 'staff.a@test');
-    const refundBtn = await screen.findByRole('button', { name: 'Refund' });
-    fireEvent.click(refundBtn);
+    // D-116: Refund is under More.
+    await screen.findByRole('heading', { level: 1 });
+    const main = document.getElementById('main-content')!;
+    fireEvent.keyDown(within(main).getByRole('button', { name: 'More' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Refund' }));
 
     expect(
       await screen.findByText(

@@ -1,6 +1,13 @@
 import {
+  authForgotRequestSchema,
   authGoogleRequestSchema,
   authGoogleResponseSchema,
+  authOkResponseSchema,
+  authPasswordRequestSchema,
+  authResetRequestSchema,
+  mePasswordRequestSchema,
+  meUsernameRequestSchema,
+  meUsernameResponseSchema,
   errorMessage,
   errorStatus,
   healthResponseSchema,
@@ -9,11 +16,19 @@ import {
   testSessionRequestSchema,
   testSessionResponseSchema,
 } from '@pulikkal/shared';
-import type { AuthGoogleRequest, TestSessionRequest } from '@pulikkal/shared';
+import type {
+  AuthGoogleRequest,
+  AuthResetRequest,
+  ErrorCode,
+  MePasswordRequest,
+  TestSessionRequest,
+} from '@pulikkal/shared';
+import type { StoredUser } from '../seed';
 import { instructorPermissionsOf } from '../derive';
 import {
   appendAdminAudit,
   findUserByEmail,
+  findUserByLogin,
   homeForUser,
   setRememberedUserEmail,
   toBranchRef,
@@ -21,7 +36,180 @@ import {
 } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
+const MAX_WRONG_PASSWORDS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+const RESET_LINK_MS = 30 * 60 * 1000;
+
+function fail(code: ErrorCode): never {
+  throw new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
+}
+
+// The checks and the answer that every way of signing in shares (EP-AUTH-01, EP-AUTH-07).
+function finishSignIn(
+  user: StoredUser,
+  req: { login_slug: string; client: string },
+  now: Date,
+  how: string,
+) {
+  if (!user.active) fail('USER_INACTIVE');
+  if (req.client === 'desktop') return { handoff_code: `mock-handoff-${now.getTime()}` };
+  if (req.login_slug === 'admin' && user.role !== 'super_admin') fail('WRONG_LOGIN_PAGE');
+  if (
+    req.login_slug !== 'admin' &&
+    req.login_slug !== 'app' &&
+    user.role !== 'super_admin' &&
+    user.branch_slug !== req.login_slug
+  ) {
+    fail('WRONG_BRANCH');
+  }
+
+  user.last_login_at = now.toISOString();
+  const home =
+    req.login_slug === 'admin' || req.login_slug === 'app'
+      ? homeForUser(user)
+      : `/b/${req.login_slug}`;
+
+  appendAdminAudit({
+    actor: user,
+    action: how === 'password' ? 'auth.password_login' : 'auth.login',
+    entity: 'users',
+    entity_id: user.id,
+    summary: `${user.name} signed in (mock)`,
+    client: req.client,
+  });
+
+  if (req.client === 'android') {
+    return { user: toPublicUser(user), token: `mock.${user.email}`, home };
+  }
+  setRememberedUserEmail(user.email);
+  return { user: toPublicUser(user), home };
+}
+
 export const authRoutes: RouteEntry[] = [
+  {
+    ep: 'EP-AUTH-07',
+    method: 'POST',
+    path: '/api/auth/password',
+    public: true,
+    request: authPasswordRequestSchema,
+    response: authGoogleResponseSchema,
+    run({ body, now }) {
+      const req = body as { login: string; password: string; login_slug: string; client: string };
+      const user = findUserByLogin(req.login);
+      // An unknown login and a wrong password give the same answer.
+      if (!user || !user.password) fail('BAD_CREDENTIALS');
+      if ((user.locked_until ?? 0) > now.getTime()) fail('ACCOUNT_LOCKED');
+      if (user.password !== req.password) {
+        user.failed_logins = (user.failed_logins ?? 0) + 1;
+        if (user.failed_logins >= MAX_WRONG_PASSWORDS) {
+          user.failed_logins = 0;
+          user.locked_until = now.getTime() + LOCK_MS;
+        }
+        fail('BAD_CREDENTIALS');
+      }
+      user.failed_logins = 0;
+      user.locked_until = null;
+      return finishSignIn(user, req, now, 'password');
+    },
+  },
+  {
+    ep: 'EP-AUTH-08',
+    method: 'POST',
+    path: '/api/auth/forgot',
+    public: true,
+    request: authForgotRequestSchema,
+    response: authOkResponseSchema,
+    run({ body, now }) {
+      const user = findUserByLogin((body as { login: string }).login);
+      if (user?.active) {
+        user.reset_token = `mock-reset-${user.id}-${now.getTime()}`;
+        user.reset_expires = now.getTime() + RESET_LINK_MS;
+        // The mock sends no email: the link is printed so the flow can be clicked through.
+        console.info(`[mock mail] to ${user.email}: /reset-password?token=${user.reset_token}`);
+      }
+      // The same answer whether the account exists or not.
+      return { ok: true };
+    },
+  },
+  {
+    ep: 'EP-AUTH-09',
+    method: 'POST',
+    path: '/api/auth/reset',
+    public: true,
+    request: authResetRequestSchema,
+    response: authOkResponseSchema,
+    run({ body, now, store }) {
+      const req = body as AuthResetRequest;
+      const user = store.central.users.find((u) => u.reset_token === req.token);
+      if (!user || !user.active || (user.reset_expires ?? 0) < now.getTime()) {
+        fail('RESET_LINK_INVALID');
+      }
+      user.password = req.new_password;
+      user.reset_token = null;
+      user.reset_expires = null;
+      user.failed_logins = 0;
+      user.locked_until = null;
+      appendAdminAudit({
+        actor: user,
+        action: 'auth.password_set',
+        entity: 'users',
+        entity_id: user.id,
+        summary: `${user.name} set a new password with an emailed link`,
+        client: 'web',
+      });
+      return { ok: true };
+    },
+  },
+  {
+    ep: 'EP-AUTH-10',
+    method: 'PUT',
+    path: '/api/me/password',
+    request: mePasswordRequestSchema,
+    response: authOkResponseSchema,
+    run({ body, user, client }) {
+      const req = body as MePasswordRequest;
+      const current = user!;
+      // The current password is asked for whenever one is set.
+      if (current.password && current.password !== req.current_password) fail('WRONG_PASSWORD');
+      current.password = req.new_password;
+      appendAdminAudit({
+        actor: current,
+        action: 'auth.password_set',
+        entity: 'users',
+        entity_id: current.id,
+        summary: `${current.name} changed their password`,
+        client: client ?? 'web',
+      });
+      return { ok: true };
+    },
+  },
+  {
+    ep: 'EP-AUTH-11',
+    method: 'PUT',
+    path: '/api/me/username',
+    request: meUsernameRequestSchema,
+    response: meUsernameResponseSchema,
+    run({ body, user, store, client }) {
+      const username = (body as { username: string | null }).username;
+      const current = user!;
+      if (
+        username !== null &&
+        store.central.users.some((u) => u.id !== current.id && (u.username ?? null) === username)
+      ) {
+        fail('USERNAME_TAKEN');
+      }
+      current.username = username;
+      appendAdminAudit({
+        actor: current,
+        action: 'auth.username_set',
+        entity: 'users',
+        entity_id: current.id,
+        summary: `${current.name} ${username ? `set the user ID ${username}` : 'removed their user ID'}`,
+        client: client ?? 'web',
+      });
+      return { username };
+    },
+  },
   {
     ep: 'EP-AUTH-01',
     method: 'POST',
@@ -40,58 +228,7 @@ export const authRoutes: RouteEntry[] = [
           message: errorMessage('NOT_REGISTERED'),
         });
       }
-      if (!user.active) {
-        throw new MockHttpError({
-          status: errorStatus('USER_INACTIVE'),
-          code: 'USER_INACTIVE',
-          message: errorMessage('USER_INACTIVE'),
-        });
-      }
-
-      if (req.client === 'desktop') {
-        return { handoff_code: `mock-handoff-${now.getTime()}` };
-      }
-
-      if (req.login_slug === 'admin' && user.role !== 'super_admin') {
-        throw new MockHttpError({
-          status: errorStatus('WRONG_LOGIN_PAGE'),
-          code: 'WRONG_LOGIN_PAGE',
-          message: errorMessage('WRONG_LOGIN_PAGE'),
-        });
-      }
-      if (
-        req.login_slug !== 'admin' &&
-        req.login_slug !== 'app' &&
-        user.role !== 'super_admin' &&
-        user.branch_slug !== req.login_slug
-      ) {
-        throw new MockHttpError({
-          status: errorStatus('WRONG_BRANCH'),
-          code: 'WRONG_BRANCH',
-          message: errorMessage('WRONG_BRANCH'),
-        });
-      }
-
-      user.last_login_at = now.toISOString();
-      const home =
-        req.login_slug === 'admin' || req.login_slug === 'app'
-          ? homeForUser(user)
-          : `/b/${req.login_slug}`;
-
-      appendAdminAudit({
-        actor: user,
-        action: 'auth.login',
-        entity: 'users',
-        entity_id: user.id,
-        summary: `${user.name} signed in (mock)`,
-        client: req.client,
-      });
-
-      if (req.client === 'android') {
-        return { user: toPublicUser(user), token: `mock.${user.email}`, home };
-      }
-      setRememberedUserEmail(user.email);
-      return { user: toPublicUser(user), home };
+      return finishSignIn(user, req, now, 'google');
     },
   },
   {
@@ -168,6 +305,8 @@ export const authRoutes: RouteEntry[] = [
         // BR-STU-18: the instructor's switches; null for the other roles.
         instructor:
           current.role === 'instructor' ? instructorPermissionsOf(branchStore, current) : null,
+        username: current.username ?? null,
+        has_password: Boolean(current.password),
       };
     },
   },

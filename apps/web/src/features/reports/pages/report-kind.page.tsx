@@ -6,8 +6,8 @@ import {
   type EpRep01Query,
   type ReportRow,
 } from '@pulikkal/shared';
-import { ArrowLeft, Download, FileBarChart2, Printer } from 'lucide-react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Download, FileBarChart2, Printer } from 'lucide-react';
+import { useParams, useSearchParams } from 'react-router';
 import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -17,6 +17,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import { BackButton } from '../../../lib/back-navigation';
 import { downloadCsv, reportCsvFilename, reportToCsv } from '../../../lib/csv-export';
 import { useMe } from '../../auth/api';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
@@ -252,13 +253,7 @@ export function ReportKindPage() {
     <div className="min-w-0 space-y-5">
       <div className="no-print flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Link
-            to={`/b/${slug}/reports`}
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text md:min-h-0"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to reports</span>
-          </Link>
+          <BackButton fallback={`/b/${slug}/reports`} fallbackLabel="Back to reports" />
           <h1 className="mt-1 font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
             {meta.title}
           </h1>

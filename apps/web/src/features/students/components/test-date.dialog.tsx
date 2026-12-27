@@ -55,6 +55,11 @@ export interface TestDateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
+  /**
+   * D-116: the dialog saves a licence step. The title is the step's name, the date cannot be cleared,
+   * the button reads "Save step", and the caller shows the message (with Undo) in `onSaved`.
+   */
+  step?: { label: string; onSaved: () => void };
 }
 
 export function TestDateDialog({
@@ -64,6 +69,7 @@ export function TestDateDialog({
   open,
   onOpenChange,
   onDone,
+  step,
 }: TestDateDialogProps) {
   const isOffline = useIsOffline();
   const drivingMutation = useSetTestDate(slug);
@@ -88,7 +94,7 @@ export function TestDateDialog({
 
   async function submit(confirmed?: string[]) {
     if (!clearDate && !testDate) {
-      setError(texts.required);
+      setError(step ? `Choose the ${texts.field.toLowerCase()}.` : texts.required);
       return;
     }
     setError(undefined);
@@ -115,7 +121,8 @@ export function TestDateDialog({
           toast.error('Add the application number first. Use Edit.');
           return;
         }
-        toast.success(clearDate ? texts.cleared : texts.saved);
+        if (step) step.onSaved();
+        else toast.success(clearDate ? texts.cleared : texts.saved);
       } else {
         toast.success(
           `${clearDate ? texts.clearedFor : texts.setFor} ${res.updated} students.${skippedLine(res.skipped)}`,
@@ -150,7 +157,7 @@ export function TestDateDialog({
         open={open}
         onOpenChange={onOpenChange}
         size="sm"
-        title={texts.title}
+        title={step?.label ?? texts.title}
         footer={
           <>
             <Button
@@ -166,7 +173,7 @@ export function TestDateDialog({
               disabled={isOffline || studentIds.length === 0}
               onClick={() => void submit()}
             >
-              Save
+              {step ? 'Save step' : 'Save'}
             </Button>
           </>
         }
@@ -182,14 +189,16 @@ export function TestDateDialog({
             }}
             error={error}
           />
-          <Checkbox
-            label={texts.clear}
-            checked={clearDate}
-            onCheckedChange={(checked) => {
-              setClearDate(checked);
-              if (checked && error) setError(undefined);
-            }}
-          />
+          {!step && (
+            <Checkbox
+              label={texts.clear}
+              checked={clearDate}
+              onCheckedChange={(checked) => {
+                setClearDate(checked);
+                if (checked && error) setError(undefined);
+              }}
+            />
+          )}
         </div>
       </Dialog>
 

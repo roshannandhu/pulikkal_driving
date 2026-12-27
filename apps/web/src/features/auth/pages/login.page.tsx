@@ -12,6 +12,7 @@ import { Input } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { resetNavigationHistory } from '../../../lib/back-navigation';
 import { homeForUser, isPathInsideHome } from '../../../lib/branch-url';
 import {
   invokeCancelHandoff,
@@ -21,6 +22,7 @@ import {
 import { setLastLoginPath } from '../../../lib/storage';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useGoogleLogin, useMe, usePublicBranch } from '../api';
+import { PasswordSignInForm } from '../components/password-sign-in.form';
 import {
   DESKTOP_ONLY_TEXT,
   GOOGLE_LOAD_FAILED_TEXT,
@@ -236,6 +238,7 @@ export function LoginPage({ variant }: LoginPageProps) {
     const loginPath = variant === 'admin' ? '/admin/login' : `/b/${loginSlug}/login`;
     setLastLoginPath(loginPath);
     queryClient.clear();
+    resetNavigationHistory();
     const next = searchParams.get('next');
     const target = isPathInsideHome(next, res.home) ? next! : res.home;
     navigate(target, { replace: true });
@@ -248,7 +251,7 @@ export function LoginPage({ variant }: LoginPageProps) {
     if (options?.autoRedirect && desktopPort !== null) {
       const target = `http://127.0.0.1:${desktopPort}/?code=${encodeURIComponent(code)}&state=${encodeURIComponent(desktopState)}`;
       window.setTimeout(() => {
-        window.location.href = target;
+        window.location.replace(target);
       }, 1500);
     }
   }
@@ -291,7 +294,9 @@ export function LoginPage({ variant }: LoginPageProps) {
   function handlePasteCodeContinue() {
     const code = pastedCode.trim();
     if (!code) return;
-    window.location.href = `/api/auth/desktop/finish?code=${encodeURIComponent(code)}&state=${encodeURIComponent(handoffStateFromShell)}`;
+    window.location.replace(
+      `/api/auth/desktop/finish?code=${encodeURIComponent(code)}&state=${encodeURIComponent(handoffStateFromShell)}`,
+    );
   }
 
   async function handleCopyCode() {
@@ -529,6 +534,25 @@ export function LoginPage({ variant }: LoginPageProps) {
                           )}
                         </div>
                       )}
+
+                      {/* D-115: sign-in with a password, under the Google button */}
+                      {!isMockMode && (
+                        <div className="flex items-center gap-3 text-[12px] text-text-muted">
+                          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                          or
+                          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                        </div>
+                      )}
+                      <PasswordSignInForm
+                        variant={variant}
+                        loginSlug={loginSlug}
+                        desktopState={desktopState || undefined}
+                        onWebSuccess={handleWebSuccess}
+                        onDesktopHandoff={(code) =>
+                          handleDesktopHandoff(code, { autoRedirect: true })
+                        }
+                        onError={(err) => setErrorText(mapLoginError(err))}
+                      />
 
                       {LazyLocalSignInPanel && (
                         <Suspense fallback={<Skeleton shape="stat" className="h-44 w-full" />}>

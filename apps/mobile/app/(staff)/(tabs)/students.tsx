@@ -1,10 +1,12 @@
 import {
+  STAGE_LABELS,
   categoryHasClasses,
   formatINR,
   studentMarkVariant,
   type StudentCategory,
   type StudentLite,
   type StudentRow,
+  type StudentStage,
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -149,6 +151,7 @@ export default function StaffStudentsScreen() {
     group_id?: string;
     instructor_id?: string;
     wa?: 'invalid' | 'blocked';
+    stage?: string;
   }>();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const [search, setSearch] = useState('');
@@ -159,6 +162,8 @@ export default function StaffStudentsScreen() {
     params.instructor_id,
   );
   const [waFilter, setWaFilter] = useState<'invalid' | 'blocked' | undefined>(params.wa);
+  // D-116: the alerts "Test failed" and "Test passed" open the list at that stage. Any other text is no filter.
+  const stageFilter = params.stage && params.stage in STAGE_LABELS ? (params.stage as StudentStage) : undefined;
   // Rows fade in on the first load only (M-list-stagger, first page only).
   const [fadeInRows, setFadeInRows] = useState(true);
 
@@ -191,6 +196,7 @@ export default function StaffStudentsScreen() {
       groupFilter ?? null,
       instructorFilter ?? null,
       waFilter ?? null,
+      stageFilter ?? null,
     ],
     queryFn: ({ pageParam }) =>
       api.epStu01({
@@ -199,6 +205,7 @@ export default function StaffStudentsScreen() {
         group_id: groupFilter,
         instructor_id: instructorFilter,
         wa: waFilter,
+        stage: stageFilter,
         q: query || undefined,
         limit: PAGE_LIMIT,
         cursor: pageParam,
@@ -230,7 +237,8 @@ export default function StaffStudentsScreen() {
     chipKey !== 'all' ||
     Boolean(groupFilter) ||
     Boolean(instructorFilter) ||
-    Boolean(waFilter);
+    Boolean(waFilter) ||
+    Boolean(stageFilter);
   let emptyContent: ReactElement;
   if (listQuery.isLoading) {
     emptyContent = (
@@ -318,6 +326,20 @@ export default function StaffStudentsScreen() {
             <View style={[styles.chip, styles.chipOn]}>
               <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
                 Not on WhatsApp ×
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
+        {stageFilter ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Clear ${STAGE_LABELS[stageFilter]} filter`}
+            onPress={() => router.setParams({ stage: undefined })}
+            style={styles.chipHit}
+          >
+            <View style={[styles.chip, styles.chipOn]}>
+              <Text style={[styles.chipText, styles.chipTextOn]} maxFontSizeMultiplier={1.3}>
+                {STAGE_LABELS[stageFilter]} ×
               </Text>
             </View>
           </Pressable>

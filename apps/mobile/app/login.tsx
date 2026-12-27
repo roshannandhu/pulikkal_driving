@@ -7,12 +7,16 @@ import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import logoPng from '../assets/logo.png';
 import { api, API_BASE_URL, completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
+import { resetToRoute } from '../src/lib/back-navigation';
 import { signInWithGoogleNative } from '../src/lib/google-signin';
+import { signInErrors, type SignInErrors } from '../src/lib/password-forms';
 import { homeRouteOf, NO_APP_ROLE_TEXT } from '../src/lib/roles';
 import { LoginIntro } from '../src/motion/LoginIntro';
 import { clearSession, useSession } from '../src/session';
 import { Badge } from '../src/ui/Badge';
 import { Button } from '../src/ui/Button';
+import { Card } from '../src/ui/Card';
+import { Field } from '../src/ui/Field';
 import { fontFamily } from '../src/ui/fonts';
 
 const SAMPLE_USERS = [
@@ -38,6 +42,12 @@ export default function LoginScreen() {
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  // D-115: sign-in with a password (EP-AUTH-07).
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<SignInErrors>({});
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const version = Constants.expoConfig?.version ?? '0.1.0';
   // A signed-in role the app does not know was sent here by the index gate (docs/10 §4 step 6, D-109).
@@ -50,7 +60,7 @@ export default function LoginScreen() {
   }, [denied]);
 
   async function handleGoogleSignIn() {
-    if (IS_MOCK_MODE || googleBusy || busyEmail) return;
+    if (IS_MOCK_MODE || googleBusy || busyEmail || passwordBusy) return;
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
     if (!webClientId) {
       setErrorText('Google sign-in is not configured in this build.');
@@ -79,7 +89,7 @@ export default function LoginScreen() {
         setErrorText(NO_APP_ROLE_TEXT);
         return;
       }
-      router.replace(home);
+      resetToRoute(router, home);
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
@@ -91,8 +101,46 @@ export default function LoginScreen() {
     }
   }
 
+  async function handlePasswordSignIn() {
+    if (passwordBusy || googleBusy || busyEmail) return;
+    const errors = signInErrors(login, password);
+    setFieldErrors(errors);
+    if (errors.login || errors.password) return;
+    setErrorText(null);
+    setPasswordError(null);
+    setPasswordBusy(true);
+    try {
+      const authRes = await api.epAuth07({
+        login: login.trim(),
+        password,
+        login_slug: 'app',
+        client: 'android',
+      });
+      if (!('token' in authRes) || !authRes.token) {
+        setPasswordError('Unexpected sign-in answer.');
+        return;
+      }
+      const me = await completeTokenSignIn(authRes.token);
+      const home = homeRouteOf(me.user.role);
+      if (!home) {
+        await clearSession(false);
+        setPasswordError(NO_APP_ROLE_TEXT);
+        return;
+      }
+      resetToRoute(router, home);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setPasswordError(LOGIN_ERROR_TEXT[err.code] ?? err.message);
+      } else {
+        setPasswordError('No internet connection');
+      }
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   async function handleSampleSignIn(email: string) {
-    if (busyEmail || googleBusy) return;
+    if (busyEmail || googleBusy || passwordBusy) return;
     setErrorText(null);
     setBusyEmail(email);
     try {
@@ -117,7 +165,7 @@ export default function LoginScreen() {
         setErrorText(NO_APP_ROLE_TEXT);
         return;
       }
-      router.replace(home);
+      resetToRoute(router, home);
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
@@ -156,7 +204,7 @@ export default function LoginScreen() {
           size="md"
           fullWidth
           loading={googleBusy}
-          disabled={IS_MOCK_MODE || Boolean(busyEmail) || googleBusy}
+          disabled={IS_MOCK_MODE || Boolean(busyEmail) || googleBusy || passwordBusy}
           onPress={() => void handleGoogleSignIn()}
         />
 
@@ -168,6 +216,59 @@ export default function LoginScreen() {
           </View>
         ) : null}
 
+        <Text style={styles.divider} maxFontSizeMultiplier={1.3}>
+          or
+        </Text>
+
+        <Card style={styles.form}>
+          <Field
+            label="Gmail or user ID"
+            value={login}
+            onChangeText={setLogin}
+            error={fieldErrors.login}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            error={fieldErrors.password}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {passwordError ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+                {passwordError}
+              </Text>
+            </View>
+          ) : null}
+          <Button
+            label="Sign in"
+            variant="primary"
+            size="md"
+            fullWidth
+            loading={passwordBusy}
+            disabled={Boolean(busyEmail) || googleBusy || passwordBusy}
+            onPress={() => void handlePasswordSignIn()}
+          />
+          <Button
+            label="Forgot password?"
+            variant="ghost"
+            size="sm"
+            fullWidth
+            disabled={passwordBusy}
+            onPress={() => router.push('/forgot-password')}
+          />
+        </Card>
+
+        <Text style={styles.formHelp} maxFontSizeMultiplier={1.3}>
+          First time? Sign in with Google, then set a password from your profile menu.
+        </Text>
+
         {IS_MOCK_MODE || __DEV__ ? (
           <View style={styles.localPanel}>
             <Text style={styles.localTitle} maxFontSizeMultiplier={1.3}>
@@ -178,7 +279,7 @@ export default function LoginScreen() {
               return (
                 <Pressable
                   key={u.email}
-                  disabled={Boolean(busyEmail)}
+                  disabled={Boolean(busyEmail) || passwordBusy}
                   onPress={() => void handleSampleSignIn(u.email)}
                   accessibilityRole="button"
                   accessibilityLabel={`Sign in as ${u.name}, ${u.detail}`}
@@ -262,6 +363,21 @@ const styles = StyleSheet.create({
     fontSize: typeScale.body.sizePhone,
     fontWeight: '500',
     color: colors.dangerText,
+    textAlign: 'center',
+  },
+  divider: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.body.sizePhone,
+    color: colors.textOnBlack,
+    textAlign: 'center',
+  },
+  form: {
+    gap: space[4],
+  },
+  formHelp: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.caption.sizePhone,
+    color: colors.textOnBlack,
     textAlign: 'center',
   },
   localPanel: {

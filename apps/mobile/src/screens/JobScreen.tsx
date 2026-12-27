@@ -27,6 +27,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
+import { useBackFallback, useGoBack } from '../lib/back-navigation';
 import {
   CANCEL_JOB_TEXT,
   JOB_RULE_MESSAGES,
@@ -92,6 +93,8 @@ export function JobScreen({ jobId }: { jobId?: number }) {
 
 function JobAdd() {
   const router = useRouter();
+  const goBack = useGoBack('/(staff)/paperwork');
+  useBackFallback('/(staff)/paperwork');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -127,11 +130,18 @@ function JobAdd() {
       values.note.trim() !== '' ||
       values.payAmount.trim() !== '');
 
-  usePreventRemove(busy || dirty, ({ repeat }) => {
+  const allowLeave = usePreventRemove(busy || dirty, ({ repeat }) => {
     if (busy) return;
     Alert.alert('Discard changes?', undefined, [
       { text: 'Go back', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: repeat },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          allowLeave();
+          repeat();
+        },
+      },
     ]);
   });
 
@@ -165,6 +175,7 @@ function JobAdd() {
         void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'dashboard'] });
       }
       // The check is seen, then the job opens in place of the form.
+      allowLeave();
       openTimer.current = setTimeout(() => {
         router.replace({ pathname: '/(staff)/paperwork/[id]', params: { id: String(saved.job.id) } });
       }, 350);
@@ -177,7 +188,10 @@ function JobAdd() {
           if (code === 'AMOUNT_EXCEEDS_BALANCE') setErrors({ payAmount: message });
           else toast.error(message);
         },
-        onForbidden: () => router.back(),
+        onForbidden: () => {
+          allowLeave();
+          goBack();
+        },
       });
     } finally {
       inFlight.current = false;
@@ -351,6 +365,7 @@ type JobSheet =
   | { kind: 'payment'; payment: Transaction; cancelStep: boolean };
 
 function JobDetail({ jobId }: { jobId: number }) {
+  useBackFallback('/(staff)/paperwork');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();

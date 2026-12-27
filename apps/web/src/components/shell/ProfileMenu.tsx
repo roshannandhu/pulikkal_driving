@@ -1,13 +1,18 @@
 import type { User } from '@pulikkal/shared';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { LogOut } from 'lucide-react';
-import { lazy, type ReactNode, Suspense } from 'react';
+import { AtSign, KeyRound, LogOut } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { Switch } from '../ui/Switch';
-import { useLogout } from '../../features/auth/api';
+import { useLogout, useMe } from '../../features/auth/api';
+import { PasswordDialog } from '../../features/auth/components/password.dialog';
+import { UsernameDialog } from '../../features/auth/components/username.dialog';
 import { ROLE_LABELS } from '../../features/auth/labels';
 
 const isDevOrMock = import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock';
+
+const ITEM_CLASS =
+  'flex min-h-[40px] cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-[14px] text-text outline-none hover:bg-muted focus:bg-muted data-[disabled]:opacity-50';
 
 const LazyDevMenuItem = isDevOrMock
   ? lazy(() => import('../../dev/dev-menu-item').then((m) => ({ default: m.DevMenuItem })))
@@ -24,7 +29,8 @@ export interface ProfileMenuProps {
 
 /**
  * Profile menu opened from TopBar avatar and Sidebar user block (docs/09 §4.3).
- * Includes Reduce animations switch, dev-only Developer pages item, and Sign out.
+ * Includes Reduce animations switch, Password and User ID (D-115), dev-only Developer pages item,
+ * and Sign out.
  */
 export function ProfileMenu({
   user,
@@ -36,10 +42,13 @@ export function ProfileMenu({
 }: ProfileMenuProps) {
   const { reduceMotion, setReduceMotion } = useReduceMotion();
   const logout = useLogout();
+  const me = useMe().data;
+  const [dialog, setDialog] = useState<'password' | 'username' | null>(null);
 
   return (
-    // Not modal: a modal menu locks the page's scroll, and after the page has been scrolled
-    // (for example after a save) the top bar moves and the menu opens above the screen (F14-FIX-04).
+    <>
+    {/* Not modal: a modal menu locks the page's scroll, and after the page has been scrolled
+        (for example after a save) the top bar moves and the menu opens above the screen (F14-FIX-04). */}
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -72,6 +81,25 @@ export function ProfileMenu({
             />
           </DropdownMenu.Item>
 
+          {/* D-115: the person's own password and user ID. The menu's onAction is not called:
+              it closes the phone drawer, which would unmount the dialog with it. */}
+          <DropdownMenu.Item
+            disabled={!me}
+            onSelect={() => setDialog('password')}
+            className={ITEM_CLASS}
+          >
+            <KeyRound className="h-4 w-4 text-text-muted" aria-hidden="true" />
+            <span>Password</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            disabled={!me}
+            onSelect={() => setDialog('username')}
+            className={ITEM_CLASS}
+          >
+            <AtSign className="h-4 w-4 text-text-muted" aria-hidden="true" />
+            <span>User ID</span>
+          </DropdownMenu.Item>
+
           {LazyDevMenuItem && (
             <Suspense fallback={null}>
               <LazyDevMenuItem onNavigate={onAction} />
@@ -94,5 +122,16 @@ export function ProfileMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    <PasswordDialog
+      open={dialog === 'password'}
+      onOpenChange={(open) => setDialog(open ? 'password' : null)}
+      hasPassword={me?.has_password ?? false}
+    />
+    <UsernameDialog
+      open={dialog === 'username'}
+      onOpenChange={(open) => setDialog(open ? 'username' : null)}
+      username={me?.username ?? null}
+    />
+    </>
   );
 }

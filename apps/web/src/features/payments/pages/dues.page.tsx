@@ -145,11 +145,14 @@ export function DuesPage() {
   }
 
   function openPayForStudent(studentId: number) {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('pay', String(studentId));
-      return next;
-    });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('pay', String(studentId));
+        return next;
+      },
+      { replace: true },
+    );
   }
 
   const columns: DataTableColumn<DuesItem>[] = [

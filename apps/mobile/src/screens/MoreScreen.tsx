@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { api, IS_MOCK_MODE } from '../api';
+import { resetToRoute } from '../lib/back-navigation';
 import { signOutFromGoogleNative } from '../lib/google-signin';
 import { onlineState } from '../lib/online';
 import { isOfficeRole, ROLE_LABELS } from '../lib/roles';
@@ -22,6 +23,7 @@ import { Card } from '../ui/Card';
 import { Sheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
 import { fontFamily } from '../ui/fonts';
+import { AccountCard } from './AccountCard';
 
 const COMMON_ERROR_CODES: ErrorCode[] = [
   'INTERNAL',
@@ -272,7 +274,7 @@ export function MoreScreen() {
       setSignOutOpen(false);
       queryClient.clear();
       await clearSession(false);
-      router.replace('/login');
+      resetToRoute(router, '/login');
     }
   }
 
@@ -322,7 +324,7 @@ export function MoreScreen() {
             onPress={() => {
               void setSelectedBranch(null).then(() => {
                 queryClient.removeQueries({ queryKey: ['b'] });
-                router.replace('/(admin)/overview');
+                resetToRoute(router, '/(admin)/overview');
               });
             }}
             accessibilityRole="button"
@@ -338,6 +340,8 @@ export function MoreScreen() {
           </Pressable>
         </Card>
       ) : null}
+
+      <AccountCard />
 
       <Card>
         <View style={styles.switchRow}>

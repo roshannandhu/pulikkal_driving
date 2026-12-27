@@ -86,10 +86,25 @@ CREATE TABLE users (
   last_login_at TEXT,
   created_at    TEXT    NOT NULL,
   created_by    INTEGER,
+  username        TEXT    UNIQUE,                        -- D-115: the user ID; NULL = none; lower case, 4 to 20 of a-z 0-9 . _
+  password_hash   TEXT,                                  -- D-115: 'pbkdf2$100000$<salt_b64>$<hash_b64>'; NULL = no password set
+  password_set_at TEXT,
+  failed_logins   INTEGER NOT NULL DEFAULT 0,            -- wrong passwords in a row
+  locked_until    TEXT,                                  -- password sign-in is refused until this moment (ACCOUNT_LOCKED)
   CHECK ((role = 'super_admin' AND branch_id IS NULL) OR (role <> 'super_admin' AND branch_id IS NOT NULL)),
   CHECK (role NOT IN ('instructor','vehicle_incharge') OR staff_id IS NOT NULL)
 );
 CREATE INDEX users_branch ON users(branch_id);
+
+CREATE TABLE password_resets (                           -- D-115: one row for each reset email
+  id         INTEGER PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  token_hash TEXT    NOT NULL UNIQUE,                    -- SHA-256 hex of the token in the emailed link
+  created_at TEXT    NOT NULL,
+  expires_at TEXT    NOT NULL,                           -- created_at + 30 minutes
+  used_at    TEXT
+);
+CREATE INDEX password_resets_user ON password_resets(user_id, created_at);
 
 CREATE TABLE sessions (
   id           INTEGER PRIMARY KEY,
@@ -150,6 +165,8 @@ Seed rows (central):
 |---|---|
 | `branches` | `(1,'pulikkal','Pulikkal Motor Driving School','PLK','DB_BRANCH_PULIKKAL','FILES_PULIKKAL',NULL,1,…)` and `(2,'branch2','Pulikkal Motor Driving School, Branch 2','PM2','DB_BRANCH_BRANCH2','FILES_BRANCH2',NULL,1,…)` |
 | `users` | The first Super Admin, inserted by the seed command with the owner's Google email |
+
+**Password sign-in (D-115).** The five password columns of `users` and the table `password_resets` are added by `central/0003_password_signin.sql`. SQLite cannot add a `UNIQUE` column with `ALTER TABLE`, so that file adds `username` as a plain column and makes it unique with `CREATE UNIQUE INDEX users_username ON users(username)`. `users.email` stays compulsory. A password is never stored, only `password_hash`; a reset token is never stored, only `token_hash` (`02`, section 6.7). The index of `password_resets` serves the count of "at most 3 emails in an hour for one account". The first Super Admin of the seed command has no user ID and no password: the owner signs in with Google once and sets them. The local test seed gives its sample users the sample password and a user ID (`13`, section 2).
 
 ## 3. Branch database
 

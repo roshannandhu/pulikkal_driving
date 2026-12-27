@@ -200,6 +200,42 @@ export function computeBranchAlerts(
     });
   }
 
+  // D-116: the licence steps the office acts on. Each count clears when the office acts.
+  const current = branch.students.filter((s) => s.status === 'active');
+  const testFailed = current.filter((s) => s.stage === 'test_failed').length;
+  if (testFailed > 0) {
+    alerts.push({
+      code: 'TEST_FAILED',
+      level: 'warning',
+      count: testFailed,
+      message: `${testFailed} ${testFailed === 1 ? 'student' : 'students'} failed the driving test. Set a new test date.`,
+      link: `/b/${branch.slug}/students?stage=test_failed`,
+    });
+  }
+  const testPassed = current.filter((s) => s.stage === 'test_passed').length;
+  if (testPassed > 0) {
+    alerts.push({
+      code: 'TEST_PASSED',
+      level: 'info',
+      count: testPassed,
+      message: `${testPassed} ${testPassed === 1 ? 'student' : 'students'} passed the driving test. Record the licence when it is issued.`,
+      link: `/b/${branch.slug}/students?stage=test_passed`,
+    });
+  }
+  const weekAgo = addDays(today, -7);
+  const issued = current.filter(
+    (s) => s.stage === 'licence_issued' && s.licence_issued_on != null && s.licence_issued_on > weekAgo,
+  ).length;
+  if (issued > 0) {
+    alerts.push({
+      code: 'LICENCE_ISSUED_RECENT',
+      level: 'info',
+      count: issued,
+      message: `${issued} ${issued === 1 ? 'licence was' : 'licences were'} issued in the last 7 days. Check the balance and close the file.`,
+      link: `/b/${branch.slug}/past-students`,
+    });
+  }
+
   const failedMsgs = branch.outbox.filter((o) => o.status === 'failed').length;
   if (failedMsgs > 0) {
     alerts.push({

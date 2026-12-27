@@ -36,7 +36,7 @@ export function NotFoundPage({ standalone = false }: NotFoundPageProps) {
           message="Page not found. This page does not exist, or it belongs to another branch."
           primaryAction={{
             label: actionLabel,
-            onClick: () => navigate(destination),
+            onClick: () => navigate(destination, { replace: true }),
           }}
         />
       </div>

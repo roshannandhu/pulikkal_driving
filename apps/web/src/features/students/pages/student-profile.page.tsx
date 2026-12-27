@@ -6,29 +6,19 @@ import {
   formatPhoneDisplay,
   type AuditEntry,
   type Student,
-  type StudentStage,
   categoryHasClasses,
   categoryHasLicence,
   feeBeforeDiscount,
   studentCategoryLabel,
   studentMarkVariant,
 } from '@pulikkal/shared';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
-  ArrowLeft,
   Archive,
-  BellOff,
-  BadgePercent,
-  Calendar,
   ExternalLink,
   FileText,
   IndianRupee,
   MessageSquare,
-  MoreVertical,
-  Pencil,
-  RotateCcw,
   TriangleAlert,
-  Users,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -42,50 +32,30 @@ import {
 } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
-import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { LoadMore } from '../../../components/ui/LoadMore';
 import { LPlate } from '../../../components/ui/LPlate';
 import { ProgressRing } from '../../../components/ui/ProgressRing';
-import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import { Stepper } from '../../../components/ui/Stepper';
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 import { Timeline, type TimelineItem } from '../../../components/ui/Timeline';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
-import { handleApiError } from '../../../lib/error-handler';
+import { BackButton } from '../../../lib/back-navigation';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { ClassesTab } from '../../classes/components/ClassesTab';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
-import { usePayments, useRemindStudent } from '../../payments/api';
+import { usePayments } from '../../payments/api';
 import { CancelPaymentDialog } from '../../payments/components/cancel-payment.dialog';
 import { PaymentsTable } from '../../payments/components/PaymentsTable';
-import { RefundDialog } from '../../payments/components/refund.dialog';
 import { useSettings } from '../../settings/api';
 import { useSendTemplate, useStudentMessages } from '../../whatsapp/api';
 import { MessagesTable } from '../../whatsapp/components/MessagesTable';
-import { formatReminderToast, formatSkipReason } from '../../whatsapp/labels';
-import {
-  useArchiveStudent,
-  useRestoreStudent,
-  useStudent,
-  useStudentHistory,
-  useUpdateStudent,
-} from '../api';
-import { DiscountDialog } from '../components/discount.dialog';
-import { LearnersPassedDialog } from '../components/learners-passed.dialog';
-import { LicenceIssuedDialog } from '../components/licence-issued.dialog';
-import { StudentFormDialog } from '../components/student-form.dialog';
-import { TestDateDialog } from '../components/test-date.dialog';
-import {
-  GENDER_LABELS,
-  licenceClassLabel,
-  STAGE_LABELS,
-  STAGE_ORDER,
-  STUDENT_FORM_RULE_MESSAGES,
-} from '../labels';
+import { formatSkipReason } from '../../whatsapp/labels';
+import { useStudent, useStudentHistory } from '../api';
+import { StaffStudentActions } from '../components/StaffStudentActions';
+import { GENDER_LABELS, licenceClassLabel } from '../labels';
 
 function isStaffStudent(val: unknown): val is Student {
   return Boolean(val && typeof val === 'object' && 'money' in val);
@@ -133,20 +103,8 @@ export function StudentProfilePage() {
   });
   const messagesQuery = useStudentMessages(slug, studentId);
 
-  const updateMutation = useUpdateStudent(slug, studentId ?? 0);
-  const archiveMutation = useArchiveStudent(slug, studentId ?? 0);
-  const restoreMutation = useRestoreStudent(slug, studentId ?? 0);
-  const remindMutation = useRemindStudent(slug);
   const sendTemplateMutation = useSendTemplate(slug);
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const [refundOpen, setRefundOpen] = useState(false);
-  const [learnersOpen, setLearnersOpen] = useState(false);
-  const [discountOpen, setDiscountOpen] = useState(false);
-  const [licenceOpen, setLicenceOpen] = useState(false);
-  const [testDateOpen, setTestDateOpen] = useState(false);
-  const [learnersDateOpen, setLearnersDateOpen] = useState(false);
   const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
 
@@ -208,101 +166,7 @@ export function StudentProfilePage() {
   const isArchived = student.status === 'archived';
   const payBadge = PAYMENT_STATUS_BADGE[student.money.payment_status];
   const stageBadge = STAGE_BADGE[student.stage];
-  const stageIndex = Math.max(0, STAGE_ORDER.indexOf(student.stage));
   const licenceClasses = settingsQuery.data?.licence_classes;
-
-  async function handleToggleWaBlocked() {
-    if (!student) return;
-    const next = !student.wa_blocked;
-    try {
-      await updateMutation.mutateAsync({ wa_blocked: next });
-      toast.success(
-        next ? 'No WhatsApp messages will be sent to this student.' : 'Messages are on again.',
-      );
-    } catch (err) {
-      handleApiError(err);
-    }
-  }
-
-  async function handleStageChange(nextStage: string) {
-    if (!student || nextStage === student.stage) return;
-    // Licence issued asks the licence number and date first (D-091).
-    if (nextStage === 'licence_issued') {
-      setLicenceOpen(true);
-      return;
-    }
-    // Learner's passed goes through its dialog, so that the group step is not passed by (D-103).
-    if (nextStage === 'learners_passed' && !student.learners_passed_on) {
-      setLearnersOpen(true);
-      return;
-    }
-    try {
-      await updateMutation.mutateAsync({ stage: nextStage as StudentStage });
-      toast.success(`Stage changed to ${STAGE_LABELS[nextStage as StudentStage]}.`);
-    } catch (err) {
-      // APP_NO_REQUIRED (BR-STU-20): a toast with the text of SCR-STUDENT-FORM.
-      handleApiError(err, { ruleMessages: STUDENT_FORM_RULE_MESSAGES });
-    }
-  }
-
-  async function handleLicenceIssued(licenceNo: string | null, issuedOn: string) {
-    if (!student) return;
-    try {
-      await updateMutation.mutateAsync({
-        stage: 'licence_issued',
-        licence_no: licenceNo,
-        licence_issued_on: issuedOn,
-      });
-      setLicenceOpen(false);
-      toast.success(
-        `Stage changed to ${STAGE_LABELS.licence_issued}. ${student.name} is now under Past students.`,
-      );
-    } catch (err) {
-      handleApiError(err, { ruleMessages: STUDENT_FORM_RULE_MESSAGES });
-    }
-  }
-
-  async function handleArchive(reason?: string) {
-    if (!reason) return;
-    try {
-      await archiveMutation.mutateAsync(reason);
-      setArchiveOpen(false);
-      toast.success('Archived.');
-    } catch (err) {
-      handleApiError(err);
-    }
-  }
-
-  async function handleRestore() {
-    try {
-      await restoreMutation.mutateAsync();
-      toast.success('Restored.');
-    } catch (err) {
-      handleApiError(err);
-    }
-  }
-
-  async function handleRemind() {
-    if (!student) return;
-    try {
-      const res = await sendWithKey(idemKeys.current, 'remind:' + student.id, null, (key) =>
-        remindMutation.mutateAsync({
-          studentId: student.id,
-          idempotencyKey: key,
-        }),
-      );
-      const msg = formatReminderToast(student.name, res.message);
-      if (msg.tone === 'success') toast.success(msg.text);
-      else if (msg.tone === 'error') toast.error(msg.text);
-      else toast.info(msg.text);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'NO_BALANCE') {
-        toast.error('There is no balance to remind about.');
-      } else {
-        toast.error('Could not send reminder. Try again.');
-      }
-    }
-  }
 
   async function handleResendWelcome() {
     if (!student) return;
@@ -378,6 +242,22 @@ export function StudentProfilePage() {
                         ],
                       ]
                     : []),
+                  ...(categoryHasLicence(student.category)
+                    ? [
+                        [
+                          "Learner's test date",
+                          student.learners_test_date ? formatDate(student.learners_test_date) : '—',
+                        ],
+                        [
+                          "Learner's test passed on",
+                          student.learners_passed_on ? formatDate(student.learners_passed_on) : '—',
+                        ],
+                        [
+                          'Driving test date',
+                          student.test_date ? formatDate(student.test_date) : '—',
+                        ],
+                      ]
+                    : []),
                   ['Address', student.address ?? '—'],
                   ['Notes', student.notes ?? '—'],
                 ].map(([label, val]) => (
@@ -396,33 +276,7 @@ export function StudentProfilePage() {
           {/* Right summary cards */}
           <div className="space-y-4 lg:col-span-6">
             <Card>
-              <CardHeader
-                action={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<BadgePercent className="h-3.5 w-3.5" />}
-                      disabled={isArchived || isOffline}
-                      onClick={() => setDiscountOpen(true)}
-                    >
-                      Discount
-                    </Button>
-                    {student.money.balance_paise > 0 && (
-                      <Button
-                        variant="whatsapp"
-                        size="sm"
-                        icon={<MessageSquare className="h-3.5 w-3.5" />}
-                        loading={remindMutation.isPending}
-                        disabled={isArchived || isOffline}
-                        onClick={() => void handleRemind()}
-                      >
-                        Remind
-                      </Button>
-                    )}
-                  </div>
-                }
-              >
+              <CardHeader>
                 <CardTitle as="h2">Fee</CardTitle>
               </CardHeader>
               <CardBody className="space-y-3">
@@ -509,49 +363,6 @@ export function StudentProfilePage() {
               </Card>
             )}
 
-            {categoryHasLicence(student.category) && (
-              <Card>
-                <CardHeader>
-                  <CardTitle as="h2">Licence progress</CardTitle>
-                </CardHeader>
-                <CardBody className="space-y-4">
-                  <Stepper
-                    variant="status"
-                    currentIndex={stageIndex}
-                    steps={STAGE_ORDER.map((st) => ({
-                      id: st,
-                      label: STAGE_LABELS[st],
-                      failed: st === 'test_failed',
-                    }))}
-                  />
-                  <div className="space-y-1 text-[13px] text-text-secondary">
-                    {student.learners_test_date && (
-                      <p>Learner&apos;s test on {formatDate(student.learners_test_date)}</p>
-                    )}
-                    {student.learners_passed_on && (
-                      <p>Learner&apos;s test passed on {formatDate(student.learners_passed_on)}</p>
-                    )}
-                    {student.test_date && <p>Test date: {formatDate(student.test_date)}</p>}
-                    {student.stage === 'licence_issued' && (
-                      <p>
-                        Licence {student.licence_no ?? '—'}
-                        {student.licence_issued_on
-                          ? ` · issued ${formatDate(student.licence_issued_on)}`
-                          : ''}
-                      </p>
-                    )}
-                  </div>
-                  <Select
-                    label="Change stage"
-                    value={student.stage}
-                    disabled={isArchived || isOffline || updateMutation.isPending}
-                    onChange={(v) => void handleStageChange(v)}
-                    options={STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
-                  />
-                </CardBody>
-              </Card>
-            )}
-
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               {/* Groups belong to the types with a licence (D-090). */}
               {categoryHasLicence(student.category) && (
@@ -617,31 +428,6 @@ export function StudentProfilePage() {
                 {formatINR(student.money.balance_paise)}
               </span>
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={isOffline || student.money.paid_paise <= 0}
-                onClick={() => setRefundOpen(true)}
-              >
-                Refund
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<IndianRupee className="h-4 w-4" />}
-                disabled={isArchived || isOffline}
-                onClick={() =>
-                  setSearchParams((prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set('pay', String(student.id));
-                    return next;
-                  })
-                }
-              >
-                Record payment
-              </Button>
-            </div>
           </div>
 
           {paymentsQuery.isLoading ? (
@@ -664,13 +450,16 @@ export function StudentProfilePage() {
                       isArchived
                         ? undefined
                         : {
-                            label: 'Record payment',
+                            label: 'Take payment',
                             onClick: () =>
-                              setSearchParams((prev) => {
-                                const next = new URLSearchParams(prev);
-                                next.set('pay', String(student.id));
-                                return next;
-                              }),
+                              setSearchParams(
+                                (prev) => {
+                                  const next = new URLSearchParams(prev);
+                                  next.set('pay', String(student.id));
+                                  return next;
+                                },
+                                { replace: true },
+                              ),
                           }
                     }
                   />
@@ -781,13 +570,7 @@ export function StudentProfilePage() {
 
   return (
     <div className="space-y-5">
-      <Link
-        to={`/b/${slug}/students`}
-        className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-text-secondary hover:text-text md:min-h-0"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <span>Back to students</span>
-      </Link>
+      <BackButton fallback={`/b/${slug}/students`} fallbackLabel="Back to students" />
 
       {student.wa_invalid && (
         <div
@@ -862,129 +645,10 @@ export function StudentProfilePage() {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              icon={<IndianRupee className="h-4 w-4" />}
-              disabled={isArchived || isOffline}
-              onClick={() =>
-                setSearchParams((prev) => {
-                  const next = new URLSearchParams(prev);
-                  next.set('pay', String(student.id));
-                  return next;
-                })
-              }
-            >
-              Record payment
-            </Button>
-            <Button
-              variant="secondary"
-              icon={<Pencil className="h-4 w-4" />}
-              className="hidden md:inline-flex"
-              disabled={isArchived || isOffline}
-              onClick={() => setEditOpen(true)}
-            >
-              Edit
-            </Button>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <Button variant="ghost" icon={<MoreVertical className="h-4 w-4" />}>
-                  More
-                </Button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  sideOffset={4}
-                  className="z-(--z-dropdown) min-w-[200px] rounded-sm border border-border bg-surface p-1 shadow-sm"
-                >
-                  <DropdownMenu.Item
-                    disabled={isArchived || isOffline}
-                    onSelect={() => setEditOpen(true)}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:hidden"
-                  >
-                    <Pencil className="h-4 w-4" aria-hidden="true" />
-                    <span>Edit</span>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    disabled={isOffline || student.money.paid_paise <= 0}
-                    onSelect={() => setRefundOpen(true)}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                  >
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    <span>Refund</span>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    disabled={isArchived || isOffline}
-                    onSelect={() => setDiscountOpen(true)}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                  >
-                    <BadgePercent className="h-4 w-4" aria-hidden="true" />
-                    <span>Discount</span>
-                  </DropdownMenu.Item>
-                  {categoryHasLicence(student.category) && !student.learners_passed_on && (
-                    <DropdownMenu.Item
-                      disabled={isArchived || isOffline}
-                      onSelect={() => setLearnersDateOpen(true)}
-                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                    >
-                      <Calendar className="h-4 w-4" aria-hidden="true" />
-                      <span>Set learner&apos;s test date</span>
-                    </DropdownMenu.Item>
-                  )}
-                  {categoryHasLicence(student.category) && !student.learners_passed_on && (
-                    <DropdownMenu.Item
-                      disabled={isArchived || isOffline}
-                      onSelect={() => setLearnersOpen(true)}
-                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                    >
-                      <Users className="h-4 w-4" aria-hidden="true" />
-                      <span>Mark learner&apos;s test passed</span>
-                    </DropdownMenu.Item>
-                  )}
-                  {categoryHasLicence(student.category) && (
-                    <DropdownMenu.Item
-                      disabled={isArchived || isOffline}
-                      onSelect={() => setTestDateOpen(true)}
-                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                    >
-                      <Calendar className="h-4 w-4" aria-hidden="true" />
-                      <span>Set test date</span>
-                    </DropdownMenu.Item>
-                  )}
-                  <DropdownMenu.Item
-                    disabled={isArchived || isOffline}
-                    onSelect={() => void handleToggleWaBlocked()}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                  >
-                    <BellOff className="h-4 w-4" aria-hidden="true" />
-                    <span>{student.wa_blocked ? 'Allow WhatsApp messages' : 'Do not message'}</span>
-                  </DropdownMenu.Item>
-                  {isArchived ? (
-                    <DropdownMenu.Item
-                      disabled={isOffline}
-                      onSelect={() => void handleRestore()}
-                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                    >
-                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                      <span>Restore</span>
-                    </DropdownMenu.Item>
-                  ) : (
-                    <DropdownMenu.Item
-                      disabled={isOffline}
-                      onSelect={() => setArchiveOpen(true)}
-                      className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-danger-text outline-none data-[highlighted]:bg-muted data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 md:min-h-[36px]"
-                    >
-                      <Archive className="h-4 w-4" aria-hidden="true" />
-                      <span>Archive</span>
-                    </DropdownMenu.Item>
-                  )}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          </div>
         </CardBody>
       </Card>
+
+      <StaffStudentActions slug={slug} student={student} keys={idemKeys.current} />
 
       <Tabs
         items={tabItems}
@@ -992,27 +656,6 @@ export function StudentProfilePage() {
         onValueChange={setTab}
         aria-label="Student profile sections"
       />
-
-      {editOpen && (
-        <StudentFormDialog
-          open={editOpen}
-          keys={idemKeys.current}
-          onOpenChange={setEditOpen}
-          slug={slug}
-          mode="edit"
-          studentId={student.id}
-        />
-      )}
-
-      {refundOpen && (
-        <RefundDialog
-          open={refundOpen}
-          keys={idemKeys.current}
-          onOpenChange={setRefundOpen}
-          slug={slug}
-          student={student}
-        />
-      )}
 
       <CancelPaymentDialog
         open={Boolean(cancelTarget)}
@@ -1023,65 +666,11 @@ export function StudentProfilePage() {
         payment={cancelTarget}
       />
 
-      <ConfirmDialog
-        open={archiveOpen}
-        onOpenChange={setArchiveOpen}
-        title="Archive this student?"
-        consequence="Archived students get no messages and cannot take payments or classes."
-        confirmLabel="Archive"
-        confirmVariant="danger-outline"
-        requireReason
-        loading={archiveMutation.isPending}
-        onConfirm={(reason) => void handleArchive(reason)}
-      />
-
-      <DiscountDialog
-        slug={slug}
-        student={student}
-        open={discountOpen}
-        onOpenChange={setDiscountOpen}
-        keys={idemKeys.current}
-      />
-      <LicenceIssuedDialog
-        student={student}
-        open={licenceOpen}
-        saving={updateMutation.isPending}
-        onOpenChange={setLicenceOpen}
-        onSave={(no, on) => void handleLicenceIssued(no, on)}
-      />
-      <LearnersPassedDialog
-        slug={slug}
-        students={[{ id: student.id }]}
-        open={learnersOpen}
-        onOpenChange={setLearnersOpen}
-      />
-
-      <TestDateDialog
-        slug={slug}
-        studentIds={[student.id]}
-        open={testDateOpen}
-        onOpenChange={setTestDateOpen}
-      />
-
-      <TestDateDialog
-        slug={slug}
-        kind="learners"
-        studentIds={[student.id]}
-        open={learnersDateOpen}
-        onOpenChange={setLearnersDateOpen}
-      />
-
       <AddToGroupDialog
         slug={slug}
         studentIds={[student.id]}
         open={addToGroupOpen}
         onOpenChange={setAddToGroupOpen}
-      />
-
-      <span
-        className="sr-only"
-        data-branch={slug}
-        onClick={() => navigate(`/b/${slug}/students`)}
       />
     </div>
   );

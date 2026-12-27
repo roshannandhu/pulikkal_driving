@@ -11,7 +11,7 @@ import {
 } from '@pulikkal/shared';
 import { Download, UploadCloud } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { Button, ButtonGroup } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -27,6 +27,7 @@ import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton, usePageLeaveBlocker } from '../../../lib/back-navigation';
 import { createIdempotencyKey } from '../../../lib/idempotency';
 import { useWaEstimate } from '../../whatsapp/api';
 import { formatEstimateDuration, formatEstimateFinishTime } from '../../whatsapp/labels';
@@ -156,7 +157,7 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
     return () => window.removeEventListener('beforeunload', handler);
   }, [importing]);
 
-  const blocker = useBlocker(importing);
+  const blocker = usePageLeaveBlocker(importing);
 
   function handleDownloadTemplate() {
     const baseCols = [
@@ -424,6 +425,8 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
 
   return (
     <div className="space-y-5">
+      <BackButton fallback={`/b/${slug}/students`} fallbackLabel="Back to students" />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
           Import students
@@ -821,7 +824,10 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
                   <Button variant="secondary" onClick={resetAll}>
                     Import another file
                   </Button>
-                  <Button variant="primary" onClick={() => navigate(`/b/${slug}/students`)}>
+                  <Button
+                    variant="primary"
+                    onClick={() => navigate(`/b/${slug}/students`, { replace: true })}
+                  >
                     View students
                   </Button>
                 </ButtonGroup>

@@ -12,7 +12,7 @@ export const SA_ST: readonly Role[] = ['super_admin', 'staff'];
 const IN_ONLY: readonly Role[] = ['instructor'];
 // "SA ST IN" of docs/05 never includes the Vehicle In-charge (D-109).
 export const SA_ST_IN: readonly Role[] = ['super_admin', 'staff', 'instructor'];
-// Any signed-in user: only EP-AUTH-03 and EP-AUTH-04.
+// Any signed-in user: only EP-AUTH-03, EP-AUTH-04, EP-AUTH-10 and EP-AUTH-11 (D-115).
 export const ANY_SIGNED_IN: readonly Role[] = ['super_admin', 'staff', 'instructor', 'vehicle_incharge'];
 const SA_ST_VI: readonly Role[] = ['super_admin', 'staff', 'vehicle_incharge'];
 const VI_ONLY: readonly Role[] = ['vehicle_incharge'];
@@ -25,6 +25,11 @@ export const PERMISSIONS = {
   'EP-AUTH-04': ANY_SIGNED_IN,
   'EP-AUTH-05': 'public',
   'EP-AUTH-06': 'public',
+  'EP-AUTH-07': 'public',
+  'EP-AUTH-08': 'public',
+  'EP-AUTH-09': 'public',
+  'EP-AUTH-10': ANY_SIGNED_IN,
+  'EP-AUTH-11': ANY_SIGNED_IN,
 
   // Section 5: Super Admin central data (16 endpoints; EP-ADM-09 is unused)
   'EP-ADM-01': SA,

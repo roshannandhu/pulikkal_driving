@@ -93,9 +93,9 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | Mutation (endpoint) | Invalidates under `['b',slug,…]` |
 |---|---|
 | Add student (EP-STU-02), import chunk (EP-STU-10) | `students`, `dashboard`, `payments`, `dues`, `wa` |
-| Edit, archive, restore (EP-STU-04, 05, 06) | `students`, `dues`, `dashboard`, `groups` |
+| Edit, archive, restore (EP-STU-04, 05, 06) | `students`, `dues`, `dashboard`, `groups`; a change of `stage` also `alerts` (D-116) |
 | Learner's test passed (EP-STU-07) | `students`, `groups`, `alerts`, `wa` |
-| Test date (EP-STU-08) | `students`, `dues`, `dashboard` |
+| Test date (EP-STU-08) | `students`, `dues`, `dashboard`, `alerts` |
 | Learner's test date (EP-STU-21) | `students`, `dashboard` |
 | Class +1, −1, correction (EP-CLS-02) | `students`, `dashboard` |
 | Payment, refund, cancel (EP-PAY-02, 03, 05) | `payments`, `dues`, `students`, `dashboard`, `cash`, `wa` |
@@ -143,6 +143,8 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | `/admin/login` | SCR-LOGIN (admin variant) | public | Signed in: as `/` |
 | `/b/:slug/login` | SCR-LOGIN (branch variant) | public | Signed in: as `/`. Unknown slug: SCR-NOT-FOUND |
 | `/desktop-login` | SCR-LOGIN (desktop variant) | public | — |
+| `/forgot-password` | SCR-FORGOT-PASSWORD | public | — |
+| `/reset-password` | SCR-RESET-PASSWORD | public | — |
 | `/admin` | SCR-ADMIN-OVERVIEW | SA | ST, IN, VI → `/b/<own slug>` |
 | `/admin/branches` | SCR-ADMIN-BRANCHES | SA | same |
 | `/admin/users` | SCR-ADMIN-USERS | SA | same |
@@ -180,6 +182,14 @@ Guards, applied in this order by `guards.tsx`:
 3. `RequireRole`: the redirect in the table.
 
 **Vehicle In-charge (D-109).** `/b/:slug` is the only signed-in route a VI may open, and it shows SCR-VEHICLE-LOG there, as an instructor gets SCR-DASH-INSTRUCTOR there. On every other route of the table, under `/b/:slug/…` and under `/admin`, a VI is sent to `/b/<own slug>`; the rows above do not repeat this. `RequireRole` lists the roles a route allows. It never lets a role in because it is "not an instructor".
+
+**Back navigation (D-114).** Every detail and sub-page Back control uses the shared `useGoBack(fallbackPath)` helper (`apps/web/src/lib/back-navigation.ts`) rather than a fixed `<Link>` or raw `navigate(-1)`:
+
+- When safe in-app history exists for the signed-in user's role and branch (never `/login`, never a route disallowed for that role), Back moves back one step in history, preserving URL query filters, search, and tabs (`SCR-STUDENTS`, `SCR-PAST-STUDENTS`, `SCR-PAYMENTS`, `SCR-DUES`, `SCR-GROUPS`, `SCR-GROUP-DETAIL`, `SCR-MONEY`, `SCR-JOBS`, `SCR-STAFF`, `SCR-STAFF-DETAIL`, `SCR-WA-LOG`, `SCR-WA-TEMPLATES`, `SCR-REPORTS`, `SCR-MY-STUDENTS`, `SCR-AUDIT`, `SCR-ADMIN-AUDIT`, `SCR-ADMIN-USERS`).
+- When there is no safe history (opened by direct link, refresh, or new tab), Back replaces the route with the screen's logical parent: `SCR-STUDENT-PROFILE` → `/b/:slug/students`; `SCR-BULK-IMPORT` → `/b/:slug/students`; `SCR-PAST-STUDENTS` → `/b/:slug/students`; `SCR-RECEIPT` → `/b/:slug/payments`; `SCR-GROUP-DETAIL` → `/b/:slug/groups`; `SCR-SAFETY-DETAIL` → `/b/:slug/safety-classes`; `SCR-STAFF-DETAIL` → `/b/:slug/staff`; `SCR-REPORTS/:kind` → `/b/:slug/reports`; `SCR-WA-TEMPLATES` and `SCR-WA-SETTINGS` → `/b/:slug/whatsapp`; `SCR-NOT-FOUND` → role home (or `/admin/login` when signed out).
+- After a successful create/save/import that moves to another route (such as `SCR-STUDENT-FORM` opened via `?new=1` from another screen, or `SCR-BULK-IMPORT` completion), navigation uses `replace: true` so Back never re-opens a finished form. Opening a dialog on the current page never pushes a duplicate history entry.
+- Any open `CMP-Dialog`, `CMP-ConfirmDialog`, `CMP-Drawer`, or `CMP-CommandMenu` closes first on browser Back at every viewport width (phone and desktop) without leaving the page behind it.
+- Login, logout, and `401` redirects use `replace: true` and reset in-app back history so Back after login never returns to `SCR-LOGIN`, and Back after logout never reveals a signed-in screen.
 
 The developer pages `/dev/mock`, `/dev/components` and `/dev/motion` are not in this table. They are registered only in development and in mock mode, and are specified in `17`, section 3.
 
@@ -250,8 +260,8 @@ Height 64 px (56 px on phones). From 768 px, left to right: menu button (768 to 
 |---|---|
 | CMP-BranchSwitcher | SA only. Lists `['me'].branches` and "Owner view". Choosing one clears the query cache and navigates to `/b/<slug>` or `/admin`. The current branch name is always visible in the control so the Super Admin knows which branch is open |
 | CMP-CommandMenu | Opens with Ctrl+K (Cmd+K on Mac), or the search trigger. Typing at least 2 characters calls EP-DASH-04 after 250 ms and shows up to 8 students (name, code, phone, type badge, "Past" badge, "Archived" badge; past students are found too, D-091). Enter opens `/b/:slug/students/<id>` for SA and ST, or the student drawer of SCR-MY-STUDENTS for IN. With an empty box, SA and ST see three shortcuts: "Add student", "Record payment", "Add expense". Not available in the owner area, and never for a VI: the menu is not mounted and Ctrl+K does nothing |
-| CMP-AlertsDrawer | SA and ST, inside a branch. Reads EP-DASH-03, refetched every 60 s and when the window regains focus. The bell shows the number of alerts with level `warning` or `danger`. Each row: level colour, `message`, `count`; clicking navigates to `link`. Empty text: "Nothing needs attention" |
-| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor", "Vehicle In-charge") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
+| CMP-AlertsDrawer | SA and ST, inside a branch. Reads EP-DASH-03, refetched every 60 s and when the window regains focus. The bell shows the number of alerts with level `warning` or `danger`. Each row: level colour, `message`, `count`; clicking navigates to `link`. The three alerts of D-116 need nothing new here: `TEST_FAILED` and `TEST_PASSED` open SCR-STUDENTS with the Stage filter set (`?stage=test_failed`, `?stage=test_passed`), and `LICENCE_ISSUED_RECENT` opens SCR-PAST-STUDENTS; their messages come from the server. Empty text: "Nothing needs attention" |
+| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor", "Vehicle In-charge") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). Two items for every role (D-115): "Password" and "User ID", each opening a CMP-Dialog (a bottom sheet below 768 px), described under SCR-SHELL. "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
 
 ## 5. Screens
 
@@ -259,17 +269,18 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 ### SCR-LOGIN · `/admin/login`, `/b/:slug/login`, `/desktop-login`
 
-- **Purpose** Sign in with Google. Three variants share one page component.
+- **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115). Three variants share one page component.
 - **Roles** Public.
 - **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
-- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area.
+- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Sign in with Google, then set a password from your profile menu."
 - **Phone layout** One column. Black band 40% of the height with the logo at 112 px; white card below with the same content. The Google button is full width.
-- **Components** CMP-Card, CMP-Button, CMP-Skeleton (branch name), CMP-Input (paste code, `.exe` only).
+- **Components** CMP-Card, CMP-Button, CMP-Skeleton (branch name), CMP-Input (the two fields of the password form; paste code, `.exe` only).
 - **Variant rules**
   - Admin: `login_slug` = `"admin"`.
   - Branch: `login_slug` = the URL slug. EP-AUTH-05 answering `NOT_FOUND` shows SCR-NOT-FOUND.
   - Desktop: reads `port`, `state` and `slug` from the query. If `port` is not a whole number from 1024 to 65535 or `state` is shorter than 43 characters, show only "This page must be opened from the desktop app." Otherwise show the Google button; `login_slug` = `slug` (default `"admin"`).
   - Inside the `.exe` (`window.__TAURI__` exists) the admin and branch variants replace Google's button with a CMP-Button primary "Sign in with Google" that asks the shell to open `/desktop-login` in the system browser, and a link "Enter a code instead" that reveals a CMP-Input and a "Continue" button (`11`).
+  - Password form (D-115): shown in every variant, under the Google button or what stands in its place. The admin and branch variants send `client: "web"`, also inside the `.exe`: a password needs no system browser, so the session starts in the app window itself. The desktop variant sends `client: "desktop"` with `state` and shows the same hand-off panel as the Google button.
   - Local sign-in: in development and in mock mode the page also shows the local sign-in panel of `17`, section 3. In mock mode it takes the place of Google's button.
 - **Actions**
 
@@ -277,13 +288,19 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 |---|---|---|---|---|---|
 | Google button (admin, branch) | Google's | Posts `{ credential, login_slug, client: "web" }` | EP-AUTH-01 | Store the current path in `pm.lastLogin`; go to `next` if it is a path inside the returned `home`, else to `home` | Text from the table below in the error area |
 | Google button (desktop) | Google's | Posts `{ credential, login_slug, client: "desktop", state }` | EP-AUTH-01 | Show the hand-off panel: "Returning to the desktop app…", the `handoff_code` in a copy box, a 120 s countdown, and the link "Open the app". After 1.5 s navigate to `http://127.0.0.1:<port>/?code=<handoff_code>&state=<state>` | Same error texts |
+| "Sign in" (admin, branch) | primary | Posts `{ login, password, login_slug, client: "web" }` | EP-AUTH-07 | As the Google button | Text from the table below in the error area; the password field is emptied |
+| "Sign in" (desktop) | primary | Posts `{ login, password, login_slug, client: "desktop", state }` | EP-AUTH-07 | The hand-off panel, as the Google button (desktop) | Same error texts |
 | "Continue" with a pasted code (`.exe`) | primary | Navigates the window to `/api/auth/desktop/finish?code=…&state=…` | EP-AUTH-02 | The API redirects into the app | The login page reopens with `?error=HANDOFF_INVALID` |
 
-- **States** Loading: skeleton in place of the branch name; the Google button appears when Google's script has loaded; if it has not loaded after 8 s show "Google sign-in could not load. Check the internet and reload." with a "Reload" button. Hand-off countdown at 0: "Code expired. Sign in again." with a "Start again" button that reloads the page.
+- **States** Loading: skeleton in place of the branch name; the Google button appears when Google's script has loaded; if it has not loaded after 8 s show "Google sign-in could not load. Check the internet and reload." with a "Reload" button. Hand-off countdown at 0: "Code expired. Sign in again." with a "Start again" button that reloads the page. The password form does not wait for Google's script. While "Sign in" is being sent the button shows its loading state and the fields are disabled.
 - **Validation messages**
 
 | Code | Text |
 |---|---|
+| "Gmail or user ID" empty | Enter your Gmail address or user ID. |
+| "Password" empty | Enter your password. |
+| `BAD_CREDENTIALS` | The server's message: "The Gmail address, user ID or password is wrong." |
+| `ACCOUNT_LOCKED` | The server's message: "Too many wrong passwords. Wait 15 minutes, or sign in with Google." |
 | `NOT_REGISTERED` | This Google account is not registered. Ask the owner to add your Gmail address. |
 | `USER_INACTIVE` | This account has been switched off. Contact the owner. |
 | `WRONG_BRANCH` | This account belongs to another branch. Use your own branch's login page. |
@@ -295,11 +312,54 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Motion** M-login-intro once per page load, M-lane-bg on the black panel.
 
+### SCR-FORGOT-PASSWORD · `/forgot-password`
+
+- **Purpose** Ask for a link to set a new password (D-115).
+- **Roles** Public.
+- **Data** None.
+- **Desktop layout** The two panels of SCR-LOGIN. Right panel: heading "Forgot password"; CMP-Input "Gmail or user ID"; CMP-Button primary "Send reset link"; the link "Back to sign in" (to the path in `pm.lastLogin`, else `/admin/login`); and the note, always visible: "No email? Sign in with the Google button, then set a new password from your profile menu."
+- **Phone layout** As SCR-LOGIN: black band, then the white card with the same content. The button is full width.
+- **Components** CMP-Card, CMP-Input, CMP-Button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| "Send reset link" | primary | Posts `{ login }` | EP-AUTH-08 | In place of the form, always: "If this account exists, a link was sent to its Gmail. It works for 30 minutes." The note and "Back to sign in" stay | The error text of section 2 in the error area |
+
+- **States** Sending: the button shows its loading state. The answer is the same whether the account exists or not, so the page never says that a login is unknown.
+- **Validation messages** "Gmail or user ID" empty: "Enter your Gmail address or user ID." `RATE_LIMITED`: as SCR-LOGIN.
+- **Motion** M-login-intro once per page load, M-lane-bg on the black panel.
+
+### SCR-RESET-PASSWORD · `/reset-password?token=…`
+
+- **Purpose** Set a new password from the emailed link (D-115). The link opens this page, also on a phone; the Android app has no such screen.
+- **Roles** Public.
+- **Data** None. The token is read from the query and sent only with the save.
+- **Desktop layout** The two panels of SCR-LOGIN. Right panel: heading "Set a new password"; CMP-Input "New password" and CMP-Input "Repeat new password" (both type `password`); the help "At least 8 characters."; CMP-Button primary "Save password".
+- **Phone layout** As SCR-LOGIN. The button is full width.
+- **Components** CMP-Card, CMP-Input, CMP-Button.
+- **Actions**
+
+| Control | Variant | Does | Endpoint | Success | Failure |
+|---|---|---|---|---|---|
+| "Save password" | primary | Posts `{ token, new_password }` | EP-AUTH-09 | In place of the form: "Password saved. You can sign in with it now." and the link "Go to sign in" (to the path in `pm.lastLogin`, else `/admin/login`). No session is started | `RESET_LINK_INVALID`: the server's message with the link "Ask for a new link" to `/forgot-password`, in place of the form |
+
+- **States** No `token` in the URL: the `RESET_LINK_INVALID` text and "Ask for a new link", with no form.
+- **Validation messages**
+
+| Field or code | Text |
+|---|---|
+| "New password" shorter than 8 characters | Use at least 8 characters. |
+| The two fields differ | The two passwords are not the same. |
+| `RESET_LINK_INVALID` | The server's message: "This link is wrong, used or expired. Ask for a new one." |
+
+- **Motion** M-login-intro once per page load, M-lane-bg on the black panel.
+
 ### SCR-SHELL · wraps every signed-in route
 
 - **Purpose** Frame, navigation, branch context, alerts, search, session.
 - **Roles** SA ST IN VI.
-- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3. For a VI the shell calls only EP-AUTH-04 and EP-AUTH-03: the alerts and the search are not asked for, because the server would answer `FORBIDDEN` (D-109).
+- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3. For a VI the shell calls only EP-AUTH-04 and EP-AUTH-03, and EP-AUTH-10 and EP-AUTH-11 from the profile menu (D-115): the alerts and the search are not asked for, because the server would answer `FORBIDDEN` (D-109).
 - **Desktop layout** CMP-Sidebar at the left, CMP-TopBar across the top of the content column, the page below with the padding of `07`, section 3 and a maximum content width of 1440 px.
 - **Phone layout** CMP-TopBar, the page with 16 px padding and bottom padding equal to the bottom navigation height plus 24 px, CMP-BottomNav fixed at the bottom. Toasts sit above the bottom navigation.
 - **Components** CMP-Sidebar, CMP-TopBar, CMP-BottomNav, CMP-BranchSwitcher, CMP-CommandMenu, CMP-AlertsDrawer, CMP-Avatar, CMP-Switch, CMP-Toast.
@@ -311,9 +371,15 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Command menu typing | — | Searches students | EP-DASH-04 | Result list | Row "Search is not available right now." |
 | Alerts bell | CMP-IconButton | Opens the drawer | EP-DASH-03 | List | Drawer shows "Could not load alerts." with "Try again" |
 | Sign out | ghost | Ends the session | EP-AUTH-03 | Clear cache, go to `pm.lastLogin` | Clear cache and go anyway |
+| "Save" in the Password dialog | primary | Sends `{ current_password?, new_password }` | EP-AUTH-10 | Close; toast "Password saved."; refetch `['me']` | `WRONG_PASSWORD`: the server's message under "Current password". Other errors: section 2 |
+| "Save" in the User ID dialog | primary | Sends `{ username }` | EP-AUTH-11 | Close; toast "User ID saved."; refetch `['me']` | `USERNAME_TAKEN`: the server's message under the field. Other errors: section 2 |
+| "Remove user ID" | secondary | Sends `{ username: null }` | EP-AUTH-11 | Close; toast "User ID removed."; refetch `['me']` | Section 2 |
+
+- **Password dialog (D-115)** Title "Set password" when `has_password` of EP-AUTH-04 is false, "Change password" when it is true. Fields: "Current password" (only when `has_password`), "New password", "Repeat new password"; button "Save".
+- **User ID dialog (D-115)** Title "User ID". Field "User ID", prefilled with `username`; help "4 to 20 characters: small letters, numbers, dot or underscore. You can sign in with it instead of your Gmail."; button "Save"; and "Remove user ID" (secondary), only when one is set.
 
 - **States** While `['me']` loads: the app-start view of `07`, section 9 (the logo with the spinner ring on black). If the session ends while the app is open, the next request's `UNAUTHENTICATED` sends the user to the login page with `?next=`.
-- **Validation messages** None.
+- **Validation messages** Password dialog: "Use at least 8 characters."; "The two passwords are not the same."; `WRONG_PASSWORD`: "The current password is wrong." User ID dialog: "Use 4 to 20 characters: small letters, numbers, dot or underscore."; `USERNAME_TAKEN`: "This user ID is taken. Choose another."
 - **Motion** M-page on every route change, M-drawer for the sidebar drawer and the alerts drawer, M-toast.
 
 ### SCR-ADMIN-OVERVIEW · `/admin`
@@ -496,20 +562,24 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Desktop layout** "Hello, {name}". Four CMP-StatCard: My students, Marked today, Marked this month, Almost done. Then two CMP-Card side by side, "Learner's tests" and "Driving tests" (D-107), built in the browser from `items`: the instructor's own students whose `learners_test_date` (with no `learners_passed_on`) or `test_date` is from today to today + 7, under the headings and in the order of SCR-DASH. A row shows the name, the code and, under "Next 7 days", the date. There is no amount and no button. A card with no student is not drawn. CMP-SegmentedControl "Class date: Today / Yesterday" (default Today, returns to Today on reload). Then the student cards of SCR-MY-STUDENTS in a 2-column grid, students who are not completed first, then by name.
 - **Phone layout** Stat cards 2 × 2, the two test cards one under the other, the date control full width, cards in one column.
 - **Components** CMP-StatCard, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Button, CMP-Dialog, CMP-ConfirmDialog, CMP-Textarea.
-- **Actions** The same "+1 class", "−1", "Collect" and "Add extra class" controls as SCR-MY-STUDENTS (EP-CLS-02, EP-PAY-09, EP-CLS-03).
+- **Actions** The cards and the drawer of SCR-MY-STUDENTS, with the same controls: "+1 class" and "−1" on a card, and in the drawer the three cards "Classes", "Payment" and "Licence" with "More" (D-116; EP-CLS-02, EP-PAY-09, EP-CLS-03, EP-STU-18).
 - **States** Loading: skeletons. Empty: CMP-EmptyState "No students are assigned to you yet. Ask the office to assign students."
 - **Validation messages** As SCR-MY-STUDENTS.
 - **Motion** M-count-up, M-class-tick, M-course-complete, M-press.
 
 ### SCR-MY-STUDENTS · `/b/:slug/my-students`
 
-- **Purpose** The instructor's students with large class buttons and each student's class history.
+- **Purpose** The instructor's students with large class buttons, and for each student one view with the classes, the payment and the next step of the licence (D-116).
 - **Roles** IN.
-- **Data** EP-STU-01 with `q` (returns `StudentLite[]`, own students). Drawer: EP-STU-03 and EP-CLS-01. The UPI QR for "Collect": EP-SET-01 (`payment_qr`) and EP-SET-03. The instructor's permissions: `instructor` of EP-AUTH-04 (BR-STU-18). "Add student": `enrol_options` of EP-SET-01.
-- **Permissions** (D-093) "Collect" is shown only while `collect_fees` is on, "Add extra class" only while `add_extra_classes` is on, and "Add student" only while `add_students` has at least one type. A control that is off is not drawn at all.
-- **Desktop layout** Search field, the "Class date" control and, at the right of that row, "Add student" (primary), then cards in a 2-column grid. Each card: CMP-ProgressRing 72 px with "12 / 25" inside, name, code, licence class, stage CMP-Badge, "48 h done · 13 classes left", test date when set, the line "Balance ₹5,000" when the balance is above 0 (D-073), and two buttons side by side: "−1" (secondary, lg, 96 px wide, disabled at 0) and "+1 class" (primary, lg, fills the rest, disabled when completed). A completed student's card shows a green "Completed" badge, and in place of the disabled "+1 class" the button "Add extra class" (primary, lg).
+- **Data** EP-STU-01 with `q` (returns `StudentLite[]`, own students). Drawer: EP-STU-03 and EP-CLS-01. The UPI QR for "Take payment": EP-SET-01 (`payment_qr`) and EP-SET-03. The instructor's permissions: `instructor` of EP-AUTH-04 (BR-STU-18). "Add student": `enrol_options` of EP-SET-01.
+- **Permissions** (D-093) "Take payment" is shown only while `collect_fees` is on, "Add extra classes" only while `add_extra_classes` is on, and "Add student" only while `add_students` has at least one type. A control that is off is not drawn at all: an instructor without `collect_fees` sees the balance and no button. The licence steps need no switch (D-092).
+- **Desktop layout** Search field, the "Class date" control and, at the right of that row, "Add student" (primary), then cards in a 2-column grid. Each card: CMP-ProgressRing 72 px with "12 / 25" inside, name, code, licence class, stage CMP-Badge, "48 h done · 13 classes left", test date when set, the line "Balance ₹5,000" when the balance is above 0 (D-073), and two buttons side by side: "−1" (secondary, lg, 96 px wide, disabled at 0) and "+1 class" (primary, lg, fills the rest, disabled when completed). A completed student's card shows a green "Completed" badge, and in place of the disabled "+1 class" the button "Add extra classes" (primary, lg).
 - **Phone layout** One column. Buttons are 48 px high. The card body (not the buttons) opens the drawer.
-- **Drawer (CMP-Drawer)** Name, code, phone with "Call" (`tel:`) and "WhatsApp" (`https://wa.me/91…`) links, alternative phone, gender, licence class, stage, learner's test date (while no pass date is recorded), test date; then CMP-Timeline of `ClassEntry` rows: "Class 12 completed" or "Reduced by 1" or "Correction +2", the class date, who taught, the note, who recorded it and when, and the count after. Beside the stage, for a student whose type has a licence, "Update" (ghost, sm) opens the Progress dialog (D-092); a Learning student shows no stage. Between the details and the timeline, the balance and two buttons: "Collect" (primary; hidden when the balance is 0) and "Add extra class" (secondary) (D-073).
+- **Drawer (CMP-Drawer)** Name, code, phone with "Call" (`tel:`) and "WhatsApp" (`https://wa.me/91…`) links, alternative phone, gender, licence class, stage, learner's test date (while no pass date is recorded), test date; then CMP-Timeline of `ClassEntry` rows: "Class 12 completed" or "Reduced by 1" or "Correction +2", the class date, who taught, the note, who recorded it and when, and the count after. A Learning student shows no stage. There is no "Update" button (D-116). Between the details and the timeline come the **student actions** (the pattern of `07` section 5.7), one card under the other because the drawer is narrow:
+  - **Classes**: "12 of 25" and the hours; "+1 class" (primary, with the date of the page's "Class date" control); "−1" (secondary); "Add extra classes" (ghost; only while `add_extra_classes` is on). When the course is complete, "Add extra classes" is the primary button; without the switch the card shows the green "Completed" badge and no main button.
+  - **Payment**: "Balance ₹5,000", or "Fully paid"; "Take payment" (primary; only while `collect_fees` is on and the balance is above 0). No "Send reminder": an instructor sends no messages. Without the switch: the balance line only.
+  - **Licence** (a type with a licence; not drawn for Learning): the licence step bar and the next-step button or buttons of `nextLicenceSteps(student, 'instructor')` (`04` section 1). When the step is blocked for want of the application number: no step button, and the lines "Needs the application number." and "Ask the office to add the application number."
+  - **More** (secondary; a type with a licence only): "Go back one step" (hidden at Enrolled) and "Change step by hand".
 - **Components** CMP-Input, CMP-SegmentedControl, CMP-Card, CMP-ProgressRing, CMP-Badge, CMP-Button, CMP-Drawer, CMP-Timeline, CMP-Dialog, CMP-Textarea, CMP-ConfirmDialog, CMP-MoneyField, CMP-Select, CMP-DateField, CMP-PhoneField.
 - **Actions**
 
@@ -517,10 +587,14 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 |---|---|---|---|---|---|
 | +1 class | primary, lg | Sends `{ action: "complete", class_date }` with a key made at the tap; the button shows its loading state | EP-CLS-02 | M-class-tick on the ring; toast "Class 13 of 25 saved for Rahul."; when `completed_course` is true, M-course-complete and toast "Rahul has completed all 25 classes." | `SAME_DAY_CLASS` → CMP-ConfirmDialog "A class is already marked on this date for Rahul. Add another?"; other texts below; no answer → toast "Not saved. Check the internet and tap again." and the same key is kept for the next tap on this student until a definite answer, for the same body only (D-082, D-084) |
 | −1 | secondary, lg | Opens a dialog: "Reduce one class for Rahul. Now 13 of 25, after 12 of 25." with a required "Reason" CMP-Textarea; "Reduce" sends `{ action: "reduce", note }` | EP-CLS-02 | Ring updates; toast "Reduced to 12 of 25." | Texts below |
-| Collect → Save | primary | Dialog "Collect from Rahul" (D-073): "Balance ₹5,000"; Amount\* (CMP-MoneyField, chip "Full balance"); Method\* (CMP-SegmentedControl Cash / UPI, starts on Cash); with UPI, the branch QR picture 220 px wide with the caption "Scan to pay" when one is set (nothing when none is set), and Reference ("UPI reference", optional); the line "Balance after: ₹…". One key for the same amount, method and reference, kept until a definite answer, also across closing and reopening the dialog (D-084). "Save" sends `{ amount_paise, method, reference }` | EP-PAY-09 | Toast "₹2,000 received from Rahul. Receipt {receipt_no}." plus the message line of SCR-PAYMENT-FORM; the balance updates | Texts below |
-| Add extra class → Add | primary | Dialog "Extra classes for Rahul" (D-073): Number of classes (number field, 1 to 20, default 1) and the line "₹500 per class · ₹500 will be added to the fee · new total 26 classes"; the fee per class is the student's `extra_class_fee_paise` and cannot be changed here. One key for the same count, kept until a definite answer, also across closing and reopening the dialog (D-084). "Add" sends `{ count }` | EP-CLS-03 | The ring's total updates; toast "1 extra class added for Rahul. Fee +₹500." plus the message line of SCR-PAYMENT-FORM | Texts below |
-| Update → Save | primary | Dialog "Progress of Rahul" (D-092): Stage\* (CMP-Select of the seven stages, labels of `07` section 8). With "Learner's passed": "Date passed"\* (CMP-DateField, default today). The pass does not touch groups (D-113). With the test stage: "Test date" (optional). With "Licence issued": "Licence number" (optional, up to 30 characters), "Licence issued on" (default today) and the note "Rahul will leave your list." "Save" sends `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on? }` | EP-STU-18 | Toast "Progress saved for Rahul." and the dialog closes. When `past` is true the drawer closes and the card leaves the list | `TEST_BEFORE_30_DAYS` → the confirm of "Set test date" on SCR-STUDENTS; `APP_NO_REQUIRED` → the text below in a warning panel inside the dialog, which stays open and saves nothing (D-105); texts below |
-| Add student → Save | primary | Dialog "Add student" (D-094): Type\* (radio cards of the types in `enrol_options`, in the order of `07` section 8, the first one chosen), Name\*, WhatsApp number\*, Gender\* (Male / Female), Date of birth\* (CMP-DateField, D-105), Licence class\* (the classes offered for the chosen type), the line "Fee ₹9,500" from `standard_fee_paise`, "Amount taken now" (CMP-MoneyField, optional, up to the fee), and, once an amount is typed, Method (Cash / UPI, with the QR as in Collect) and Reference. With Licence Only the note "The office looks after Licence Only students. This student will not be in your list." One key for the same body (D-084). "Save" sends `{ category, name, whatsapp, gender, dob, licence_class, payment? }` | EP-STU-19 | Toast "{name} added ({code}). Balance {balance}." and, with a payment, "Receipt {receipt_no}." plus the message line of SCR-PAYMENT-FORM, and the sentence for the group (the paragraph "The group at enrolment" of SCR-STUDENTS, D-113); the list reloads | `DUPLICATE_PHONE` → the confirm of SCR-STUDENT-FORM; texts below |
+| Take payment → Save payment | primary | Dialog "Take payment from Rahul" (D-073): "Balance ₹5,000"; Amount\* (CMP-MoneyField, chip "Full balance"); Method\* (CMP-SegmentedControl Cash / UPI, starts on Cash); with UPI, the branch QR picture 220 px wide with the caption "Scan to pay" when one is set (nothing when none is set), and Reference ("UPI reference", optional); the line "Balance after: ₹…". One key for the same amount, method and reference, kept until a definite answer, also across closing and reopening the dialog (D-084). "Save payment" sends `{ amount_paise, method, reference }` | EP-PAY-09 | Toast "₹2,000 received from Rahul. Receipt {receipt_no}." plus the message line of SCR-PAYMENT-FORM; the balance updates | Texts below |
+| Add extra classes → Add classes | primary | Dialog "Extra classes for Rahul" (D-073): Number of classes (number field, 1 to 20, default 1) and the line "₹500 per class · ₹500 will be added to the fee · new total 26 classes"; the fee per class is the student's `extra_class_fee_paise` and cannot be changed here. One key for the same count, kept until a definite answer, also across closing and reopening the dialog (D-084). "Add classes" sends `{ count }` | EP-CLS-03 | The ring's total updates; toast "1 extra class added for Rahul. Fee +₹500." plus the message line of SCR-PAYMENT-FORM | Texts below |
+| Next step (Licence card) | primary ("Test failed": secondary) | The button or buttons of `nextLicenceSteps(student, 'instructor')` (`04` section 1, D-116). "Learner's test applied", "Test passed" and "Test failed" ask nothing and send `{ stage }` on the click. "Learner's test passed" opens a dialog with "Date passed"\* (CMP-DateField, default today) and sends `{ stage: "learners_passed", passed_on }`; the pass does not touch groups (D-113). "Set driving test date" and "Set new test date" open a dialog with "Test date"\* and send `{ stage: "test_scheduled", test_date }`. The main button of these dialogs is "Save step". "Licence issued" is the row below | EP-STU-18 | Toast "{button label} saved for {name}." ("Learner's test passed saved for Rahul.") with the button "Undo", for 10 s; the bar, the stage badge and the step button move on | `TEST_BEFORE_30_DAYS` → the confirm of "Set test date" on SCR-STUDENTS; `APP_NO_REQUIRED` → toast with the text below, and the card shows its blocked state; nothing is saved (D-105); texts below |
+| Licence issued (Licence card, at Test passed) | primary | Dialog with "Licence number" (optional, up to 30 characters) and "Licence issued on" (default today), main button "Save step". Then CMP-ConfirmDialog "Mark the licence as issued? {name} will leave your list. This cannot be undone here." with "Go back" and "Mark as issued". Sends `{ stage: "licence_issued", licence_no?, licence_issued_on? }` | EP-STU-18 | Toast "Licence issued saved for {name}." with **no** "Undo": `past` is true, the drawer closes and the card leaves the list, and the API refuses the instructor any further change (BR-STU-13) | Texts below |
+| Undo (on the toast) | — | Sends `{ stage }` with the stage the student had before the step (`04` section 1, item 4). A date the step set is not cleared by this call: EP-STU-18 never clears one | EP-STU-18 | Toast "Undone." | The error is shown as a toast and the student is read again; the screen never says "Undone." for a call that failed |
+| Go back one step (More) | — | CMP-ConfirmDialog "Move {name} back to {earlier stage label}?" with "Go back" and "Move back"; then the same call as Undo. Hidden at Enrolled | EP-STU-18 | Toast "Undone." | Toast |
+| Change step by hand (More) → Save step | primary | The dialog that "Update" opened before D-116, titled "Change step by hand" (D-092): Step\* (CMP-Select of the seven stages, names of `STAGE_LABELS`). With "Learner's passed": "Date passed"\* (default today). With the test stage: "Test date" (optional). With "Licence issued": "Licence number" (optional, up to 30 characters), "Licence issued on" (default today) and the note "Rahul will leave your list.", and the confirm of the row "Licence issued" above. "Save step" sends `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on? }` | EP-STU-18 | Toast "Stage changed to {label}." and the dialog closes. When `past` is true the drawer closes and the card leaves the list | `TEST_BEFORE_30_DAYS` → the confirm of "Set test date" on SCR-STUDENTS; `APP_NO_REQUIRED` → the text below in a warning panel inside the dialog, which stays open and saves nothing (D-105); texts below |
+| Add student → Save | primary | Dialog "Add student" (D-094): Type\* (radio cards of the types in `enrol_options`, in the order of `07` section 8, the first one chosen), Name\*, WhatsApp number\*, Gender\* (Male / Female), Date of birth\* (CMP-DateField, D-105), Licence class\* (the classes offered for the chosen type), the line "Fee ₹9,500" from `standard_fee_paise`, "Amount taken now" (CMP-MoneyField, optional, up to the fee), and, once an amount is typed, Method (Cash / UPI, with the QR as in "Take payment") and Reference. With Licence Only the note "The office looks after Licence Only students. This student will not be in your list." One key for the same body (D-084). "Save" sends `{ category, name, whatsapp, gender, dob, licence_class, payment? }` | EP-STU-19 | Toast "{name} added ({code}). Balance {balance}." and, with a payment, "Receipt {receipt_no}." plus the message line of SCR-PAYMENT-FORM, and the sentence for the group (the paragraph "The group at enrolment" of SCR-STUDENTS, D-113); the list reloads | `DUPLICATE_PHONE` → the confirm of SCR-STUDENT-FORM; texts below |
 
 - **States** Loading: card skeletons. Empty with no search: as SCR-DASH-INSTRUCTOR. Empty with a search: "No student matches "{q}"."
 - **Validation messages**
@@ -530,17 +604,17 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Reason | Give a reason of at least 5 characters. |
 | `CLASS_COUNT_OUT_OF_RANGE` (on +1) | All classes are already completed for this student. |
 | `CLASS_COUNT_OUT_OF_RANGE` (on −1) | The count is already 0. |
-| `CLASS_COUNT_OUT_OF_RANGE` (on Add extra class) | The total cannot go above 100 classes. |
+| `CLASS_COUNT_OUT_OF_RANGE` (on Add extra classes) | The total cannot go above 100 classes. |
 | Amount | Enter an amount of ₹1 or more. |
 | `AMOUNT_EXCEEDS_BALANCE` | The amount is more than the balance of {balance}. Enter {balance} or less. |
 | Number of classes | Enter a number from 1 to 20. |
 | `STUDENT_ARCHIVED` | This student is archived. Ask the office. |
 | `FORBIDDEN` (+1, −1) | This student is not assigned to you. |
-| `FORBIDDEN` (Collect, Add extra class, Update, Add student) | You are not allowed to do this. Ask the office. (The screen then reads EP-AUTH-04 again, so a control that was switched off disappears.) |
+| `FORBIDDEN` (Take payment, Add extra classes, a licence step, Add student) | You are not allowed to do this. Ask the office. (The screen then reads EP-AUTH-04 again, so a control that was switched off disappears.) |
 | Date passed, Licence issued on | Choose a date that is not after today. |
 | Licence number | Use up to 30 characters. |
 | Name, WhatsApp number, Gender, Date of birth, Licence class (Add student) | The texts of SCR-STUDENT-FORM |
-| `APP_NO_REQUIRED` (Update) | Ask the office to add the application number. |
+| `APP_NO_REQUIRED` (a licence step) | Ask the office to add the application number. |
 | Amount taken now | Enter an amount from ₹1 up to the fee. |
 
 - **Motion** M-class-tick, M-course-complete, M-press, M-ring-draw when cards first appear, M-drawer, M-dialog.
@@ -591,7 +665,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Roles** SA ST.
 - **Data** EP-SET-01 (`licence_classes`, `class_defaults`); EP-STF-01 with `instructors=1`; when editing, EP-STU-03.
 - **Desktop layout** CMP-Dialog 820 px wide. Adding opens the form at once, with the type at its top: three radio cards in a row (stacked on phones), always in this order: "Learning + Licence" ({total_classes} classes × {hours_per_class} hours, and the licence), "Learning" ({total_classes} classes × {hours_per_class} hours) and "Licence Only". "Learning + Licence" is chosen when the form opens (D-090). A type with classes whose fee is 0 for every active class is disabled, with the hint "Set its fee in Settings". Form in two columns: Name\*, WhatsApp number\*, Gender\* (CMP-SegmentedControl Male / Female), Date of birth\* (CMP-DateField; required when a student is added, D-105), Licence class\* (active classes; for a type with classes, the classes whose fee for that type is 0 are left out), Enrolment date\* (default today), the line "Standard fee ₹9,500" (the fee of the class for the type; it is not typed, D-095), Discount (CMP-MoneyField, optional, from 0 up to the standard fee) with a required "Reason for the discount" once it is above 0, the line "Fee to pay ₹9,000", Instructor (types with classes only; "Not assigned" by default), Alternative phone, Licence application number (optional here, with the hint "Needed before the learner's test and the driving test", BR-STU-20), Address (full width), Notes (full width). Then a section "First payment (optional)": Amount, Method (Cash, UPI, Bank, Other), Reference, and the line "Balance after this payment: ₹…". Footer: "Cancel" (ghost), "Save student" (primary).
-- **Edit differences** No type cards, no discount fields and no first-payment section: the type is shown as a heading with a "Change type" control that follows BR-STU-09, and the discount is changed from the profile ("Discount", SCR-STUDENT-PROFILE). The enrolment date is shown and cannot be changed. "Total fee" is shown as a field: when it differs from the saved value, a required field "Reason for changing the fee" appears (BR-STU-08, for corrections). For a type with a licence, "Stage" is shown; with "Licence issued" chosen, "Licence number" (up to 30 characters) and "Licence issued on" follow. For a type with classes, "Total classes" is shown; changing it reveals a required "Reason for changing the classes". "Date of birth" carries no star here: a student who has none (added before D-105, or imported) is saved without it, and once it is filled it cannot be emptied. Choosing the stage "Learner's passed" or a later one while "Licence application number" is empty is refused (`APP_NO_REQUIRED`, text below, under that field); typing the number in the same save is enough. Footer button: "Save changes".
+- **Edit differences** No type cards, no discount fields and no first-payment section: the type is shown as a heading with a "Change type" control that follows BR-STU-09, and the discount is changed from the profile ("Give discount" under "More", SCR-STUDENT-PROFILE). The enrolment date is shown and cannot be changed. "Total fee" is shown as a field: when it differs from the saved value, a required field "Reason for changing the fee" appears (BR-STU-08, for corrections). There is no "Stage" field (D-116): the stage is moved from the Licence card of the profile, and by hand from "More" there. For a student whose stage is Licence issued, "Licence number" (up to 30 characters) and "Licence issued on" are shown, so that they can be added or corrected (D-091). For a type with classes, "Total classes" is shown; changing it reveals a required "Reason for changing the classes". "Date of birth" carries no star here: a student who has none (added before D-105, or imported) is saved without it, and once it is filled it cannot be emptied. The form no longer sends a stage, so it does not meet `APP_NO_REQUIRED` by itself; the text below is the one the profile shows for that code. Footer button: "Save changes".
 - **Phone layout** Bottom sheet at 92% height, one column, the footer fixed at the bottom of the sheet.
 - **Components** CMP-Dialog, CMP-Input, CMP-PhoneField, CMP-SegmentedControl, CMP-Select, CMP-DateField, CMP-MoneyField, CMP-Textarea, CMP-Button, CMP-ConfirmDialog, CMP-LPlate.
 - **Actions**
@@ -664,41 +738,49 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** Everything about one student, and every action on them.
 - **Roles** SA ST.
 - **Data** EP-STU-03 always. Per tab: Payments EP-PAY-01 with `student_id` and `opening=yes`; Classes EP-CLS-01, and EP-SET-01 (`licence_classes`) for the extra class fee; Messages EP-STU-15; History EP-STU-14. Pickers: EP-GRP-01, EP-STF-01.
-- **Desktop layout** "Back to students" link. Header CMP-Card: CMP-Avatar 52 px, name, code, CMP-LPlate (its `licence` variant for Licence Only) with the type's name, payment status badge, stage badge (a type with a licence), "Past" badge when `past`, "Archived" badge when archived; under it WhatsApp number (opens `https://wa.me/91…`), enrolment date, instructor. Banners: red when `wa_invalid` ("This number is not on WhatsApp, so messages are not sent. Correct the number."); grey when archived ("Archived on {date}: {reason}"). Header actions at the right: "Record payment" (primary), "Edit" (secondary), and a "More" menu: "Refund", "Discount" (BR-FEE-18), "Set learner's test date" and "Mark learner's test passed" (a type with a licence, only when no pass date), "Set test date" (a type with a licence), "Do not message" (CMP-Switch), "Archive" or "Restore". CMP-Tabs: Overview, Payments, Classes (types with classes only), Messages, History; the tab is kept in `?tab=`.
-  - **Overview.** Left: details list (every field of `Student`, "—" when empty). Right, cards in this order: Fee (when a discount was given, the lines "Standard fee ₹9,500" and "Discount ₹500 · {reason}"; then fee to pay, paid, balance, status, "Remind" when the balance is above 0, and "Discount" (ghost, sm)); Classes (a type with classes: CMP-ProgressRing `md`, hours done and left, status label, "Open classes"); Licence progress (a type with a licence: the seven stages as CMP-Stepper `status` with the current one marked, "Learner's test on {date}" (when that date is set, D-106), "Learner's test passed on {date}", "Test date {date} ({n} days left)", "Licence {licence_no} · issued {date}" when the stage is Licence issued, with "—" for a missing number, and a CMP-Select "Change stage"); Group (the group's name as a link, or "Not in a group" with "Add to group"); Road Safety Class (the text of BR-SAF-08).
-  - **Payments.** A line "Total ₹… · Paid ₹… · Balance ₹…", buttons "Record payment" and "Refund". CMP-DataTable: Receipt no., Date, Type (Payment, Refund, with "Opening" badge when `opening`), Amount, Method, Reference, Recorded by (a fee taken by an instructor reads "Collected by {name}"; for cash, a CMP-Badge "With instructor" until it is handed in, then "Handed in {date}"; D-073), Status; a cancelled row shows its amount struck through, and the reason; actions "Receipt" and "Cancel".
+- **Desktop layout** "Back to students" link. Header CMP-Card: CMP-Avatar 52 px, name, code, CMP-LPlate (its `licence` variant for Licence Only) with the type's name, payment status badge, stage badge (a type with a licence), "Past" badge when `past`, "Archived" badge when archived; under it WhatsApp number (opens `https://wa.me/91…`), enrolment date, instructor. Banners: red when `wa_invalid` ("This number is not on WhatsApp, so messages are not sent. Correct the number."); grey when archived ("Archived on {date}: {reason}"). The header card carries no action buttons (D-116). Under the banners, on every tab, the **student actions** (below). Then CMP-Tabs: Overview, Payments, Classes (types with classes only), Messages, History; the tab is kept in `?tab=`.
+  - **Student actions (D-116; the pattern of `07` section 5.7).** Three CMP-Card in a row from 1024 px, one under the other below that, then the button "More".
+    - **Classes** (a type with classes; not drawn for Licence Only): "12 of 25", "48 h done · 13 classes left"; "+1 class" (primary; it sends today and the assigned instructor, and the Classes tab is where another date or instructor is chosen); "−1" (secondary, 96 px wide, disabled at 0); "Add extra classes" (ghost). When the course is complete, "Add extra classes" is the primary button and "+1 class" is not drawn.
+    - **Payment**: "Balance ₹2,500", or "Fully paid" when the balance is 0; "Take payment" (primary); "Send reminder" (whatsapp, sm; only while the balance is above 0).
+    - **Licence** (a type with a licence; not drawn for Learning): the licence step bar (CMP-Stepper `status`, five steps, `07` section 5.4) and the next-step button or buttons of `nextLicenceSteps(student, 'staff')` (`04` section 1). After a scheduled test: "Test passed" (primary) and "Test failed" (secondary). When the step is blocked for want of the application number (BR-STU-20): no step button, the line "Needs the application number." and the button "Add application number" (secondary), which opens SCR-STUDENT-FORM. After Licence issued: the bar full and the line "Licence issued on {date}."
+    - **More** (secondary; a menu, a bottom sheet on phones), in this order: "Edit details" · "Give discount" (BR-FEE-18) · "Refund" · "Change a test date" (two items for a type with a licence: "Learner's test date", only while no pass date is recorded, and "Driving test date"; they open the dialogs of SCR-STUDENTS) · "Go back one step" (a type with a licence; hidden at Enrolled) · "Change step by hand" (a type with a licence) · "Do not message", or "Allow WhatsApp messages" when the student is marked Do not message · "Archive", or "Restore" for an archived student.
+  - **Overview.** Left: details list (every field of `Student`, "—" when empty). Right, cards in this order: Fee (when a discount was given, the lines "Standard fee ₹9,500" and "Discount ₹500 · {reason}"; then fee to pay, paid, balance, status; no buttons: the actions are in the Payment card and under More, D-116); Classes (a type with classes: CMP-ProgressRing `md`, hours done and left, status label, "Open classes"); Licence progress (a type with a licence: "Learner's test on {date}" (when that date is set, D-106), "Learner's test passed on {date}", "Test date {date} ({n} days left)", "Licence {licence_no} · issued {date}" when the stage is Licence issued, with "—" for a missing number; the step bar and the step buttons are in the Licence card above, and there is no "Change stage" select, D-116); Group (the group's name as a link, or "Not in a group" with "Add to group"); Road Safety Class (the text of BR-SAF-08).
+  - **Payments.** A line "Total ₹… · Paid ₹… · Balance ₹…"; no buttons here ("Take payment" is in the Payment card and "Refund" under More, D-116). CMP-DataTable: Receipt no., Date, Type (Payment, Refund, with "Opening" badge when `opening`), Amount, Method, Reference, Recorded by (a fee taken by an instructor reads "Collected by {name}"; for cash, a CMP-Badge "With instructor" until it is handed in, then "Handed in {date}"; D-073), Status; a cancelled row shows its amount struck through, and the reason; actions "Receipt" and "Cancel".
   - **Classes.** CMP-ProgressRing 160 px with the count, "−1" (secondary, lg) and "+1 class" (primary, lg), a CMP-DateField "Class date" (from the enrolment date to today) and a CMP-Select "Instructor" (default the assigned one). Secondary buttons "Add extra classes" (D-073), "Correction" and "Change total classes". Below, CMP-Timeline of `ClassEntry` rows as in the SCR-MY-STUDENTS drawer.
   - **Messages.** "Resend welcome" (secondary). CMP-DataTable: When, Type, Status badge (with attempts and the last error on hover), Text (first 60 characters; opens the whole text in CMP-WaPreview), actions by status as in SCR-WA-LOG.
   - **History.** CMP-Timeline of `AuditEntry`: summary, who, when; a row opens to show the changed fields.
-- **Phone layout** The header stacks; "Record payment" stays visible, everything else is in "More". Tabs scroll sideways inside their own bar. Each tab's two columns become one. Tables become cards.
-- **Components** CMP-Card, CMP-Avatar, CMP-LPlate, CMP-Badge, CMP-Tabs, CMP-ProgressRing, CMP-Stepper, CMP-Select, CMP-DataTable, CMP-Timeline, CMP-WaPreview, CMP-Dialog, CMP-ConfirmDialog, CMP-Switch, CMP-Button, CMP-DateField, CMP-MoneyField, CMP-Textarea, CMP-LoadMore.
+- **Phone layout** The header stacks. The three cards stack under it in the order Classes, Payment, Licence, each with its main button full width and 48 px tall; "More" is full width under them and opens a bottom sheet. Tabs scroll sideways inside their own bar. Each tab's two columns become one. Tables become cards.
+- **Components** CMP-Card, CMP-Avatar, CMP-LPlate, CMP-Badge, CMP-Tabs, CMP-ProgressRing, CMP-Stepper, CMP-Select, CMP-DataTable, CMP-Timeline, CMP-WaPreview, CMP-Dialog, CMP-ConfirmDialog, CMP-Button, CMP-Toast (with "Undo"), CMP-DateField, CMP-MoneyField, CMP-Textarea, CMP-LoadMore; the "More" menu is the shadcn `dropdown-menu`.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
-| Record payment | primary | Opens SCR-PAYMENT-FORM for this student | EP-PAY-02 | See SCR-PAYMENT-FORM | — |
-| Refund → Save refund | primary | Dialog: "Paid so far ₹…. After the refund ₹…."; Amount, Method, Reason, Reference, Date (default today); sends them | EP-PAY-03 | Toast "Refund {receipt_no} saved." plus the message line of SCR-PAYMENT-FORM | `REFUND_EXCEEDS_PAID` text below |
+| Take payment (Payment card) | primary | Opens SCR-PAYMENT-FORM for this student | EP-PAY-02 | See SCR-PAYMENT-FORM | — |
+| Refund (More) → Save refund | primary | Dialog: "Paid so far ₹…. After the refund ₹…."; Amount, Method, Reason, Reference, Date (default today); sends them | EP-PAY-03 | Toast "Refund {receipt_no} saved." plus the message line of SCR-PAYMENT-FORM | `REFUND_EXCEEDS_PAID` text below |
 | Cancel (payment row) | danger-outline | The cancel dialog of SCR-PAYMENTS | EP-PAY-05 | As SCR-PAYMENTS | As SCR-PAYMENTS |
-| Remind | whatsapp, sm | Queues one balance reminder | EP-PAY-07 | Result texts of SCR-DUES | Toast |
-| Edit | secondary | Opens SCR-STUDENT-FORM | EP-STU-04 | — | — |
-| Change stage | CMP-Select | Sends `{ stage }`. Choosing "Learner's passed" for a student with no pass date opens the dialog of "Mark learner's test passed" instead, so the group step is not passed by (D-103). Choosing "Licence issued" first opens a dialog with "Licence number" (optional, up to 30 characters) and "Licence issued on" (default today), and sends `{ stage, licence_no, licence_issued_on }` (D-091) | EP-STU-04 | Toast "Stage changed to {label}."; with Licence issued also "{name} is now under Past students." | Select returns; `APP_NO_REQUIRED` → toast with the text of SCR-STUDENT-FORM |
-| Discount → Save | primary | Dialog "Discount for {name}" (D-095): the lines "Fee before discount ₹9,500" (the fee to pay plus the present discount) and "Paid ₹3,000"; Discount (CMP-MoneyField; 0 removes it); Reason\* once it is above 0; the line "Fee to pay ₹9,000". One key for the same body (D-084). Sends `{ discount_paise, reason }` | EP-STU-17 | Toast "Discount saved. Fee to pay ₹9,000." or "Discount removed." | `FEE_BELOW_PAID` → the text of SCR-STUDENT-FORM, under the field; texts below |
-| Set learner's test date | — | The dialog of SCR-STUDENTS ("Learner's test date" and "Clear the learner's test date"); sends `{ student_ids: [id], learners_test_date }` | EP-STU-21 | Toast "Learner's test date saved." or "Learner's test date cleared."; the stage badge reads Learner's applied, or Enrolled again (BR-STU-21) | The one-student text of "Skipped students" on SCR-STUDENTS |
-| Mark learner's test passed | — | The dialog of SCR-STUDENTS for this one student; sends `{ student_ids: [id], passed_on }` | EP-STU-07 | The result dialog of SCR-STUDENTS, whose title confirms the save; no toast, because on a phone it would cover the result | Toast |
-| Set test date | — | The dialog of SCR-STUDENTS (test date and "Clear the test date"); sends `{ student_ids: [id], test_date }` | EP-STU-08 | Toast "Test date saved." | `TEST_BEFORE_30_DAYS` → confirm "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?"; the one-student text of "Skipped students" on SCR-STUDENTS |
-| Do not message | CMP-Switch | Sends `{ wa_blocked }` | EP-STU-04 | Toast "No WhatsApp messages will be sent to this student." or "Messages are on again." | Switch returns |
-| Archive | danger-outline | Dialog "Archived students get no messages and cannot take payments or classes." with Reason | EP-STU-05 | Toast "Archived." | Text below |
-| Restore | secondary | Restores | EP-STU-06 | Toast "Restored." | Toast |
+| Send reminder (Payment card) | whatsapp, sm | Queues one balance reminder | EP-PAY-07 | Result texts of SCR-DUES | Toast |
+| Edit details (More) | — | Opens SCR-STUDENT-FORM | EP-STU-04 | — | — |
+| Next step (Licence card) | primary ("Test failed": secondary) | The button or buttons of `nextLicenceSteps(student, 'staff')` (`04` section 1, D-116). "Learner's test applied" opens the learner's test date dialog of SCR-STUDENTS; "Learner's test passed" the "Date passed" dialog (default today); "Set driving test date" and "Set new test date" the test date dialog; "Licence issued" a dialog with "Licence number" (optional, up to 30 characters) and "Licence issued on" (default today), which sends `{ stage, licence_no, licence_issued_on }` (D-091). The main button of each of these dialogs is "Save step". "Test passed" and "Test failed" ask nothing and send `{ stage }` on the click | EP-STU-21 · EP-STU-07 · EP-STU-08 · EP-STU-04 | Toast "{button label} saved for {name}." ("Learner's test passed saved for Rahul.") with the button "Undo", for 10 s; with Licence issued the toast adds "{name} is now under Past students." The bar, the stage badge and the step button move on | `TEST_BEFORE_30_DAYS` → the confirm of "Change a test date" below; `APP_NO_REQUIRED`, or the student skipped with `no_app_no` → toast with the text of SCR-STUDENT-FORM, and the card shows its blocked state; any other error → toast, and nothing changes on the screen |
+| Undo (on the toast) | — | Puts the student back as they were before the step: the earlier stage, and the date the step set cleared. It sends the calls of `04` section 1, item 4 | EP-STU-21 · EP-STU-04 · EP-STU-08 | Toast "Undone." | The error is shown as a toast and the student is read again, so the screen shows what is really saved; the screen never says "Undone." for a call that failed |
+| Go back one step (More) | — | CMP-ConfirmDialog "Move {name} back to {earlier stage label}?" with "Go back" and "Move back"; then the same calls as Undo, at any later time. Hidden at Enrolled | EP-STU-21 · EP-STU-04 · EP-STU-08 | Toast "Undone." | Toast |
+| Change step by hand (More) → Save step | primary | Dialog "Change step by hand": "Step" (CMP-Select of the seven stages, names of `STAGE_LABELS`), with the rules the "Change stage" select had before D-116. Choosing "Learner's passed" for a student with no pass date shows "Date passed" and sends EP-STU-07 instead. Choosing "Licence issued" shows "Licence number" and "Licence issued on" and sends `{ stage, licence_no, licence_issued_on }`. Any other choice sends `{ stage }` | EP-STU-04 · EP-STU-07 | Toast "Stage changed to {label}."; with Licence issued also "{name} is now under Past students." | The dialog stays open; `APP_NO_REQUIRED` → the text of SCR-STUDENT-FORM inside the dialog |
+| Add application number (Licence card, when blocked) | secondary | Opens SCR-STUDENT-FORM (the same as "Edit details") | EP-STU-04 | After the save the step button appears | — |
+| Give discount (More) → Save discount | primary | Dialog "Discount for {name}" (D-095): the lines "Fee before discount ₹9,500" (the fee to pay plus the present discount) and "Paid ₹3,000"; Discount (CMP-MoneyField; 0 removes it); Reason\* once it is above 0; the line "Fee to pay ₹9,000". One key for the same body (D-084). Sends `{ discount_paise, reason }` | EP-STU-17 | Toast "Discount saved. Fee to pay ₹9,000." or "Discount removed." | `FEE_BELOW_PAID` → the text of SCR-STUDENT-FORM, under the field; texts below |
+| Change a test date (More) → Learner's test date | — | The dialog of SCR-STUDENTS ("Learner's test date" and "Clear the learner's test date"); sends `{ student_ids: [id], learners_test_date }`. Offered while no pass date is recorded | EP-STU-21 | Toast "Learner's test date saved." or "Learner's test date cleared."; the stage badge reads Learner's applied, or Enrolled again (BR-STU-21) | The one-student text of "Skipped students" on SCR-STUDENTS |
+| Change a test date (More) → Driving test date | — | The dialog of SCR-STUDENTS (test date and "Clear the test date"); sends `{ student_ids: [id], test_date }` | EP-STU-08 | Toast "Test date saved." | `TEST_BEFORE_30_DAYS` → confirm "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?"; the one-student text of "Skipped students" on SCR-STUDENTS |
+| Do not message / Allow WhatsApp messages (More) | menu item | Sends `{ wa_blocked }`: true from "Do not message", false from "Allow WhatsApp messages" | EP-STU-04 | Toast "No WhatsApp messages will be sent to this student." or "Messages are on again." | Toast; the item keeps its text |
+| Archive (More) | danger-outline | Dialog "Archived students get no messages and cannot take payments or classes." with Reason | EP-STU-05 | Toast "Archived." | Text below |
+| Restore (More) | — | Restores | EP-STU-06 | Toast "Restored." | Toast |
 | Add to group | secondary | Group picker; sends `{ student_ids: [id] }` to the chosen group | EP-GRP-05 | Toast "Added to {group}. The software adds them on WhatsApp, or sends the link." | `GENDER_MISMATCH` → confirm |
 | +1 class | primary, lg | Sends `{ action: "complete", class_date, instructor_staff_id }` | EP-CLS-02 | As SCR-MY-STUDENTS | As SCR-MY-STUDENTS |
 | −1 | secondary, lg | Reason dialog; sends `{ action: "reduce", note }` | EP-CLS-02 | As SCR-MY-STUDENTS | As SCR-MY-STUDENTS |
 | Correction → Save | primary | Dialog: "Change by" (a whole number, negative to lower) and Reason; shows "Now {n}, after {m}"; sends `{ action: "correct", delta, note }` | EP-CLS-02 | Toast "Class count corrected to {m} of {total}." | Text below |
 | Change total classes → Save | primary | Dialog: new total and Reason; sends `{ total_classes, classes_change_reason }` | EP-STU-04 | Toast "Total classes is now {n}." | Text below |
-| Add extra classes → Add | primary | Dialog (D-073): Number of classes (1 to 20, default 1); Fee per class (CMP-MoneyField, starts at the licence class's extra class fee and may be changed for this student); the line "Adds ₹1,000 to the fee. New total {n} classes. New balance ₹…". One key for the same count and fee, kept until a definite answer, also across closing and reopening the dialog (D-084). Sends `{ count, fee_per_class_paise }` | EP-CLS-03 | Toast "{count} extra classes added. The fee is now ₹…." (the figure is `total_fee_paise` of the answer, staff and Super Admin only; D-087) plus the message line of SCR-PAYMENT-FORM | Texts below |
+| Add extra classes → Add classes | primary | Dialog (D-073): Number of classes (1 to 20, default 1); Fee per class (CMP-MoneyField, starts at the licence class's extra class fee and may be changed for this student); the line "Adds ₹1,000 to the fee. New total {n} classes. New balance ₹…". One key for the same count and fee, kept until a definite answer, also across closing and reopening the dialog (D-084). Sends `{ count, fee_per_class_paise }` | EP-CLS-03 | Toast "{count} extra classes added. The fee is now ₹…." (the figure is `total_fee_paise` of the answer, staff and Super Admin only; D-087) plus the message line of SCR-PAYMENT-FORM | Texts below |
 | Resend welcome | secondary | Sends `{ kind: "welcome", student_ids: [id], dry_run: false }` | EP-WA-11 | Toast "Welcome message queued." or, when the student is in `skipped`, the reason text of SCR-DUES | Toast |
 | Message row: Retry, Cancel, Mark as sent | sm | As SCR-WA-LOG | EP-WA-07, EP-WA-08, EP-WA-09 | As SCR-WA-LOG | As SCR-WA-LOG |
 
-- **States** Loading: header and tab skeletons. Unknown ID: SCR-NOT-FOUND. Per-tab empty texts: Payments "No payments yet." with "Record payment"; Classes "No classes marked yet. Press +1 class after the first class."; Messages "No messages for this student."; History "Nothing recorded yet." An archived student shows every action except "Restore", "Refund" and "Receipt" as disabled.
+- **States** Loading: header and tab skeletons. Unknown ID: SCR-NOT-FOUND. Per-tab empty texts: Payments "No payments yet."; Classes "No classes marked yet. Press +1 class after the first class."; Messages "No messages for this student."; History "Nothing recorded yet." An archived student shows every action except "Restore", "Refund" and "Receipt" as disabled.
 - **Validation messages**
 
 | Field or code | Text |
@@ -1464,7 +1546,7 @@ Chip tones are those of `07`, section 8.
 
 ## 6. Cross-check: endpoints and the screens that call them
 
-Every endpoint of `05` sections 4, 5 and 7 to 17 (125 endpoints; the two gateway endpoints of section 6 are not called by the web app). A screen may call only the endpoints listed against it here.
+Every endpoint of `05` sections 4, 5 and 7 to 17 (129 endpoints; the two gateway endpoints of section 6 are not called by the web app). A screen may call only the endpoints listed against it here.
 
 | Endpoint | Screens |
 |---|---|
@@ -1474,6 +1556,11 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (125 endpoints; the two gateway
 | EP-AUTH-04 | SCR-SHELL, SCR-MY-STUDENTS, SCR-VEHICLE-LOG (through the shell) |
 | EP-AUTH-05 | SCR-LOGIN |
 | EP-AUTH-06 | SCR-ERROR |
+| EP-AUTH-07 | SCR-LOGIN |
+| EP-AUTH-08 | SCR-FORGOT-PASSWORD |
+| EP-AUTH-09 | SCR-RESET-PASSWORD |
+| EP-AUTH-10 | SCR-SHELL (profile menu, "Password") |
+| EP-AUTH-11 | SCR-SHELL (profile menu, "User ID") |
 | EP-ADM-01 | SCR-ADMIN-BRANCHES, SCR-ADMIN-USERS, SCR-ADMIN-WA |
 | EP-ADM-02 | SCR-ADMIN-BRANCHES |
 | EP-ADM-03 | SCR-ADMIN-BRANCHES, SCR-ADMIN-WA |

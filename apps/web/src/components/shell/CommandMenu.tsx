@@ -5,6 +5,7 @@ import { IndianRupee, Plus, Search, Wallet, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useStudentSearch } from '../../features/students/api';
+import { useOverlayBackHandler } from '../../lib/back-navigation';
 import { Badge } from '../ui/Badge';
 import { CATEGORY_BADGE, STUDENT_FLAG_BADGE } from '../ui/badge-tones';
 import { IconButton } from '../ui/IconButton';
@@ -25,6 +26,8 @@ export function CommandMenu({ open, onOpenChange, slug, role }: CommandMenuProps
   const navigate = useNavigate();
   const [rawQuery, setRawQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+
+  useOverlayBackHandler(open, () => onOpenChange(false));
 
   useEffect(() => {
     if (!open) {

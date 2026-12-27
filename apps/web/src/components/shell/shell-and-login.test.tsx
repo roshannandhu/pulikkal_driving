@@ -256,10 +256,9 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
     // Valid desktop params + handoff panel
     const validState = 'a'.repeat(43);
     const goodDesktop = renderAt(`/desktop-login?port=12345&state=${validState}&slug=pulikkal`);
-    expect(
-      await screen.findByTestId('local-sign-in-panel', {}, { timeout: 10_000 }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const localPanel = await screen.findByTestId('local-sign-in-panel', {}, { timeout: 10_000 });
+    // The password form (D-115) has its own "Sign in" button.
+    fireEvent.click(within(localPanel).getByRole('button', { name: 'Sign in' }));
     expect(
       await screen.findByTestId('desktop-handoff-panel', {}, { timeout: 10_000 }),
     ).toBeInTheDocument();

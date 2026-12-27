@@ -2,6 +2,7 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useOverlayBackHandler } from '../../lib/back-navigation';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { dialogIn, dialogOut, MOTION_CONSTANTS, sheetIn, sheetOut } from '../motion/transitions';
 import { Button, ButtonGroup, type ButtonVariant } from './Button';
@@ -64,6 +65,10 @@ export function ConfirmDialog({
       setReasonError(undefined);
     }
   }, [open]);
+
+  useOverlayBackHandler(open, () => {
+    if (!loading) onOpenChange(false);
+  });
 
   const isSoftRule = Boolean(softRules && softRules.length > 0);
   const resolvedTitle = title ?? (isSoftRule ? 'Please confirm' : 'Are you sure?');

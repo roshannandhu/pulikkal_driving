@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import { useBackFallback } from '../../../src/lib/back-navigation';
 import { useIsOffline } from '../../../src/lib/online';
 import { hapticError, hapticSuccess } from '../../../src/motion/haptics';
 import { ListStagger } from '../../../src/motion/ListStagger';
@@ -61,6 +62,7 @@ interface PeriodBucket {
 // MOB-GROUPS list: batch periods and WhatsApp groups (docs/10 §6, EP-GRP-01, EP-GRP-02, BR-GRP-01 to BR-GRP-10).
 export default function GroupsListScreen() {
   const router = useRouter();
+  useBackFallback('/(staff)/(tabs)/more');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();

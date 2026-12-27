@@ -113,7 +113,7 @@ export function DiscountDialog({ slug, student, open, onOpenChange, keys }: Disc
             disabled={isOffline}
             onClick={() => void submit()}
           >
-            Save
+            Save discount
           </Button>
         </>
       }

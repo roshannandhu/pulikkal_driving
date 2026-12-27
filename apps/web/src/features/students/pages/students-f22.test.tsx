@@ -33,14 +33,13 @@ describe("SCR-STUDENTS: the learner's test date (F22)", () => {
 });
 
 describe("SCR-STUDENT-PROFILE: the learner's test date and the application number (F22)", () => {
-  it('shows the date under Licence progress', async () => {
+  it('shows the date in the student details', async () => {
     renderAt('/b/pulikkal/students/12', 'staff.a@test');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Roshan Kumar' }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(`Learner's test on ${formatDate(addDays(todayIST(), 1))}`),
-    ).toBeInTheDocument();
+    const row = screen.getByText("Learner's test date").parentElement!;
+    expect(row).toHaveTextContent(formatDate(addDays(todayIST(), 1)));
   }, 30_000);
 
   it('sets the date from the More menu, and the stage reads Learner-s applied (EP-STU-21)', async () => {
@@ -49,7 +48,7 @@ describe("SCR-STUDENT-PROFILE: the learner's test date and the application numbe
     const main = within(document.getElementById('main-content')!);
     const before = main.queryAllByText("Learner's applied").length;
     openMore();
-    fireEvent.click(await screen.findByRole('menuitem', { name: "Set learner's test date" }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: "Change learner's test date" }));
     const dialog = within(await screen.findByRole('dialog', { name: "Set learner's test date" }));
     fireEvent.change(dialog.getByLabelText("Learner's test date"), {
       target: { value: '2026-12-27' },
@@ -57,7 +56,7 @@ describe("SCR-STUDENT-PROFILE: the learner's test date and the application numbe
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText("Learner's test date saved.")).toBeInTheDocument();
-    expect(await screen.findByText("Learner's test on 27 Dec 2026")).toBeInTheDocument();
+    expect(await screen.findByText('27 Dec 2026')).toBeInTheDocument();
     // The stage badge of the header now reads Learner's applied too (BR-STU-21).
     await waitFor(() =>
       expect(main.queryAllByText("Learner's applied").length).toBeGreaterThan(before),
@@ -68,7 +67,7 @@ describe("SCR-STUDENT-PROFILE: the learner's test date and the application numbe
     renderAt('/b/pulikkal/students/11', 'staff.a@test');
     expect(await screen.findByRole('heading', { level: 1, name: 'Nikhil Babu' })).toBeInTheDocument();
     openMore();
-    fireEvent.click(await screen.findByRole('menuitem', { name: "Set learner's test date" }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: "Change learner's test date" }));
     const dialog = within(await screen.findByRole('dialog', { name: "Set learner's test date" }));
     fireEvent.change(dialog.getByLabelText("Learner's test date"), {
       target: { value: '2026-12-27' },
@@ -78,10 +77,13 @@ describe("SCR-STUDENT-PROFILE: the learner's test date and the application numbe
       await screen.findByText('Add the application number first. Use Edit.'),
     ).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.change(await screen.findByLabelText('Change stage'), {
-      target: { value: 'test_passed' },
-    });
+    openMore();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change step by hand' }));
+    const byHand = within(await screen.findByRole('dialog', { name: 'Change step by hand' }));
+    fireEvent.change(byHand.getByLabelText('Stage'), { target: { value: 'test_passed' } });
+    fireEvent.click(byHand.getByRole('button', { name: 'Save step' }));
     expect(
       await screen.findByText(
         "Add the licence application number first. It is needed before the learner's test and the driving test.",

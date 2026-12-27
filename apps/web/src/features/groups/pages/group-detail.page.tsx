@@ -14,7 +14,6 @@ import {
   type GroupMember,
 } from '@pulikkal/shared';
 import {
-  ArrowLeft,
   CheckCheck,
   Contact,
   Copy,
@@ -24,7 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import {
   GROUP_MEMBER_BADGE,
@@ -45,6 +44,7 @@ import { Tabs } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton } from '../../../lib/back-navigation';
 import { downloadVcard } from '../../../lib/csv-export';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
@@ -107,7 +107,19 @@ export function GroupDetailPage() {
   const removeMemberMutation = useRemoveGroupMember(slug);
 
   const isPhone = useIsPhone();
-  const [tab, setTab] = useState('to_add');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'in_group' ? 'in_group' : 'to_add';
+  function setTab(nextTab: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextTab === 'in_group') next.set('tab', 'in_group');
+        else next.delete('tab');
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const [toAddSel, setToAddSel] = useState<Set<string>>(() => new Set());
   const [inGroupSel, setInGroupSel] = useState<Set<string>>(() => new Set());
   const [sendTarget, setSendTarget] = useState<{ id: number; name: string }[] | null>(null);
@@ -555,13 +567,7 @@ export function GroupDetailPage() {
   return (
     <div className="space-y-5">
       <div>
-        <Link
-          to={`/b/${slug}/groups`}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-semibold text-text-secondary hover:text-text md:min-h-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to groups
-        </Link>
+        <BackButton fallback={`/b/${slug}/groups`} fallbackLabel="Back to groups" />
       </div>
 
       <Card>

@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { PageTransition } from '../motion/PageTransition';
 import { useAlerts } from '../../features/dashboard/api';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
+import { OverlayBackBlocker, useTrackNavigation } from '../../lib/back-navigation';
 import { homeForUser } from '../../lib/branch-url';
 import { type IdempotencyKeys } from '../../lib/idempotency';
 import { BottomNav } from './BottomNav';
@@ -44,6 +45,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const homePath = homeForUser(user);
+  useTrackNavigation(user);
 
   // Each control names the roles it serves (D-109); a Vehicle In-charge gets none of the three.
   const inBranch = area === 'branch' && Boolean(slug);
@@ -85,6 +87,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-bg">
+      <OverlayBackBlocker />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-(--z-toast) focus:rounded-sm focus:bg-black focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
@@ -122,7 +125,7 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
           <RouteErrorBoundary
             homePath={homePath}
             resetKey={location.pathname}
-            onGoHome={() => navigate(homePath)}
+            onGoHome={() => navigate(homePath, { replace: true })}
           >
             <PageTransition key={location.pathname}>
               <Outlet />

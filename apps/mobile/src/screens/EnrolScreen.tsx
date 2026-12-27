@@ -1,7 +1,7 @@
 import { ApiError, enrolGroupOutcome, formatINR, studentCategoryLabel, todayIST, toPaise } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, usePreventRemove, useRouter } from 'expo-router';
+import { Stack, usePreventRemove } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
   Alert,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError, refreshInstructorPermissions } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
+import { useBackFallback, useGoBack } from '../lib/back-navigation';
 import {
   buildEnrolBody,
   enrolClassesFor,
@@ -48,7 +49,8 @@ const GENDERS: { value: Gender; label: string }[] = [
 // "Add student" for an instructor (docs/10 MOB-ENROL, BR-STU-19, D-094): a short form at the standard fee,
 // with the money taken now, which stays "with the instructor" until handed in (BR-FEE-15).
 export function EnrolScreen() {
-  const router = useRouter();
+  const goBack = useGoBack('/(instructor)/(tabs)');
+  useBackFallback('/(instructor)/(tabs)');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -90,7 +92,7 @@ export function EnrolScreen() {
     return (
       <View style={styles.screen}>
         {stackTitle}
-        <EmptyState message={NOT_ALLOWED} actionLabel="Back" onAction={() => router.back()} />
+        <EmptyState message={NOT_ALLOWED} actionLabel="Back" onAction={goBack} />
       </View>
     );
   }
@@ -104,7 +106,7 @@ export function EnrolScreen() {
         fileKey={fileKey}
         onDone={() => {
           void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'instructor-dashboard'] });
-          router.back();
+          goBack();
         }}
         offline={offline}
       />
@@ -125,7 +127,7 @@ function EnrolForm({
   offline: boolean;
   onDone: () => void;
 }) {
-  const router = useRouter();
+  const goBack = useGoBack('/(instructor)/(tabs)');
   const branchSlug = getCurrentBranchSlug() ?? '';
   const [category, setCategory] = useState<Category>(types[0]!);
   const [name, setName] = useState('');
@@ -222,7 +224,7 @@ function EnrolForm({
         toast.error(NOT_ALLOWED);
         void refreshInstructorPermissions();
         allowLeave();
-        router.back();
+        goBack();
         return;
       }
       handleMobileApiError(err, {

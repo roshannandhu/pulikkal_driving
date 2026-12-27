@@ -9,7 +9,7 @@ import {
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
@@ -22,6 +22,7 @@ import {
   View,
 } from 'react-native';
 import { api, handleMobileApiError } from '../../src/api';
+import { useBackFallback, useGoBack } from '../../src/lib/back-navigation';
 import { formatMinutesAsClock } from '../../src/lib/month';
 import { useIsOffline } from '../../src/lib/online';
 import {
@@ -101,7 +102,8 @@ function formatPauseReason(reason: string | null): string {
 
 // MOB-WA-STATUS: WhatsApp sender status, queue counts, message log & manual actions (docs/10 §6, BR-WA-18).
 export default function WhatsAppStatusScreen() {
-  const router = useRouter();
+  const goBack = useGoBack('/(staff)/(tabs)/more');
+  useBackFallback('/(staff)/(tabs)/more');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -220,7 +222,7 @@ export default function WhatsAppStatusScreen() {
     } catch (err) {
       hapticError();
       handleMobileApiError(err, {
-        onForbidden: () => router.back(),
+        onForbidden: goBack,
       });
     } finally {
       inFlight.current = false;

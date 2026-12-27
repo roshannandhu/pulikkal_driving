@@ -19,13 +19,19 @@ export function getBranchSlugFromPathname(pathname: string): string | null {
   }
 }
 
-export function isPathInsideHome(next: string | null | undefined, home: string): boolean {
-  if (!next || !home) return false;
-  if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return false;
-  for (let i = 0; i < next.length; i++) {
-    const code = next.charCodeAt(i);
+/** A path of this app: never another site, whatever a link put in the query string. */
+export function isSafeInAppPath(path: string | null | undefined): path is string {
+  if (!path) return false;
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return false;
+  for (let i = 0; i < path.length; i++) {
+    const code = path.charCodeAt(i);
     if (code < 0x20 || code === 0x7f) return false;
   }
+  return true;
+}
+
+export function isPathInsideHome(next: string | null | undefined, home: string): boolean {
+  if (!isSafeInAppPath(next) || !home) return false;
   return next === home || next.startsWith(`${home}/`) || next.startsWith(`${home}?`);
 }
 

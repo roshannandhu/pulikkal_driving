@@ -14,6 +14,7 @@ import {
   useOnlineMonitor,
 } from '../src/lib/online';
 import { ReduceMotionProvider } from '../src/motion/reduce';
+import { useSession } from '../src/session';
 import { Banner } from '../src/ui/Banner';
 import { Button } from '../src/ui/Button';
 import { ToastProvider } from '../src/ui/Toast';
@@ -21,12 +22,19 @@ import { fontFamily } from '../src/ui/fonts';
 
 function AppShell({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const session = useSession();
   const isOffline = useIsOffline();
   const isServiceLimit = useIsServiceLimit();
 
   useEffect(() => {
     void bootstrapSession();
   }, []);
+
+  useEffect(() => {
+    if (session.status === 'signed_out') {
+      queryClient.clear();
+    }
+  }, [queryClient, session.status]);
 
   const checkHealth = useCallback(() => api.epAuth06(), []);
   const handleRecovered = useCallback(() => {
@@ -93,6 +101,7 @@ export default function RootLayout() {
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="index" />
                   <Stack.Screen name="login" />
+                  <Stack.Screen name="forgot-password" />
                   <Stack.Screen
                     name="dev-kit"
                     options={{

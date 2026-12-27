@@ -11,7 +11,7 @@ import {
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, usePreventRemove, useRouter } from 'expo-router';
+import { Stack, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../src/lib/action-key';
+import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import {
   choosePhoto,
   isTooLarge,
@@ -79,7 +80,8 @@ function normalizeVehicle(raw: string): string {
 
 // MOB-TXN-FORM (docs/10 §6 & §7, BR-TXN-01 to BR-TXN-03, D-082, D-084, D-085, D-086).
 export default function NewTransactionScreen() {
-  const router = useRouter();
+  const goBack = useGoBack('/(staff)/(tabs)/money');
+  useBackFallback('/(staff)/(tabs)/money');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -153,11 +155,18 @@ export default function NewTransactionScreen() {
       odometerText.trim() !== '' ||
       station.trim() !== '');
 
-  usePreventRemove(busy || dirty, ({ repeat }) => {
+  const allowLeave = usePreventRemove(busy || dirty, ({ repeat }) => {
     if (busy) return;
     Alert.alert('Discard changes?', undefined, [
       { text: 'Go back', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: repeat },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          allowLeave();
+          repeat();
+        },
+      },
     ]);
   });
 
@@ -364,8 +373,9 @@ export default function NewTransactionScreen() {
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'transactions'] });
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'vehicles'] });
+      allowLeave();
       backTimer.current = setTimeout(() => {
-        router.back();
+        goBack();
       }, 350);
     } catch (err) {
       hapticError();
@@ -384,7 +394,10 @@ export default function NewTransactionScreen() {
           });
         },
         onConfirmRequired: (items) => setPendingConfirm(items),
-        onForbidden: () => router.back(),
+        onForbidden: () => {
+          allowLeave();
+          goBack();
+        },
       });
     } finally {
       inFlight.current = false;

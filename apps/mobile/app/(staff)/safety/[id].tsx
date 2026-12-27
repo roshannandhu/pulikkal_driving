@@ -10,7 +10,7 @@ import {
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -21,6 +21,7 @@ import {
   View,
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../src/api';
+import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import { useIsOffline } from '../../../src/lib/online';
 import { hapticError, hapticSuccess } from '../../../src/motion/haptics';
 import { PressScale } from '../../../src/motion/PressScale';
@@ -44,7 +45,8 @@ const STATUS_META: Record<SafetyClassStatus, { label: string; tone: BadgeTone }>
 export default function SafetyClassDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const classId = Number(id);
-  const router = useRouter();
+  const goBack = useGoBack('/(staff)/safety');
+  useBackFallback('/(staff)/safety');
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -113,11 +115,18 @@ export default function SafetyClassDetailScreen() {
     );
   }, [rawAttendance, search]);
 
-  usePreventRemove(changedMarks.length > 0 || saving, ({ repeat }) => {
+  const allowLeave = usePreventRemove(changedMarks.length > 0 || saving, ({ repeat }) => {
     if (saving) return;
     Alert.alert('Discard changes?', undefined, [
       { text: 'Go back', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: repeat },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          allowLeave();
+          repeat();
+        },
+      },
     ]);
   });
 
@@ -166,7 +175,10 @@ export default function SafetyClassDetailScreen() {
         ruleMessages: {
           ATTENDANCE_TOO_EARLY: 'Attendance opens on the class date',
         },
-        onForbidden: () => router.back(),
+        onForbidden: () => {
+          allowLeave();
+          goBack();
+        },
       });
     } finally {
       inFlight.current = false;

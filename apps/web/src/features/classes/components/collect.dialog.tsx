@@ -131,7 +131,7 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
             disabled={isOffline}
             onClick={() => void handleSave()}
           >
-            Save
+            Save payment
           </Button>
         </>
       }

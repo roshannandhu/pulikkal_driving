@@ -24,6 +24,14 @@ export const ERRORS = {
     status: 401,
     message: 'Google sign-in could not be verified. Try signing in again.',
   },
+  BAD_CREDENTIALS: {
+    status: 401,
+    message: 'The Gmail address, user ID or password is wrong.',
+  },
+  WRONG_PASSWORD: {
+    status: 403,
+    message: 'The current password is wrong.',
+  },
   FORBIDDEN: {
     status: 403,
     message: 'You do not have access to this.',
@@ -208,6 +216,18 @@ export const ERRORS = {
   HANDOFF_INVALID: {
     status: 422,
     message: 'The sign-in code is wrong or expired. Start sign-in again from the desktop app.',
+  },
+  USERNAME_TAKEN: {
+    status: 409,
+    message: 'This user ID is taken. Choose another.',
+  },
+  RESET_LINK_INVALID: {
+    status: 422,
+    message: 'This link is wrong, used or expired. Ask for a new one.',
+  },
+  ACCOUNT_LOCKED: {
+    status: 429,
+    message: 'Too many wrong passwords. Wait 15 minutes, or sign in with Google.',
   },
   RATE_LIMITED: {
     status: 429,

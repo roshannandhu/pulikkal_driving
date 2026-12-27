@@ -6,6 +6,7 @@ import { AppProviders, createAppQueryClient } from './app/providers';
 import { buildRoutes } from './app/router';
 import { toast } from './components/ui/Toast';
 import { appStatus } from './lib/app-status';
+import { resetNavigationHistory, resetOverlayStackForTests } from './lib/back-navigation';
 
 let currentMockEmail: string | null = null;
 
@@ -37,6 +38,8 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
     };
     currentMockEmail = null;
     localStorage.clear();
+    resetNavigationHistory();
+    resetOverlayStackForTests();
     appStatus.resetForTests(false);
     controls.set({ data, speed: 'instant', offline: false, failNext: null });
     controls.reset();
@@ -55,6 +58,8 @@ export function setupMockApp(data: MockDataSet = 'demo'): void {
     globalThis.Request = OriginalRequest;
     globalThis.fetch = originalFetch;
     appStatus.resetForTests(false);
+    resetNavigationHistory();
+    resetOverlayStackForTests();
     vi.restoreAllMocks();
   });
 }
@@ -77,6 +82,8 @@ export async function setDirectAddsPerDay(value: number): Promise<void> {
 }
 
 export function renderAt(path: string, userEmail: string | null = null) {
+  resetNavigationHistory();
+  resetOverlayStackForTests();
   currentMockEmail = userEmail;
   installMockApi({
     remember: {

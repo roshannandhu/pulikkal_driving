@@ -18,6 +18,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '../../../src/api';
+import { useBackFallback } from '../../../src/lib/back-navigation';
 import { ListStagger } from '../../../src/motion/ListStagger';
 import { PressScale } from '../../../src/motion/PressScale';
 import { getCurrentBranchSlug } from '../../../src/session';
@@ -74,6 +75,7 @@ function SafetyClassRow({
 // MOB-SAFETY list: Road Safety Classes, upcoming first (docs/10 §6, EP-SAF-01, BR-SAF-01 to BR-SAF-09).
 export default function SafetyClassListScreen() {
   const router = useRouter();
+  useBackFallback('/(staff)/(tabs)/more');
   const branchSlug = getCurrentBranchSlug() ?? '';
   const today = todayIST();
   const [fadeInRows, setFadeInRows] = useState(true);

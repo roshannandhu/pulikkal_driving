@@ -167,11 +167,14 @@ export function DashPage() {
             variant="secondary"
             icon={<IndianRupee className="h-4 w-4" />}
             onClick={() =>
-              setSearchParams((prev) => {
-                const next = new URLSearchParams(prev);
-                next.set('pay', '1');
-                return next;
-              })
+              setSearchParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set('pay', '1');
+                  return next;
+                },
+                { replace: true },
+              )
             }
           >
             Record payment

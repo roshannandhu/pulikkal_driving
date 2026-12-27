@@ -23,6 +23,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 13 | A spare WhatsApp number and two test phones | The tests on real phones (`13` section 7). Direct adding to groups is proved on the spare number for seven days before any number of the school uses it (V-22); one test phone is set so that only its contacts can add it to groups | Before Phase 4, and again in Phase 5 |
 | 14 | The vehicles of each branch: number, name and fuel (petrol or diesel) | `settings.vehicles`, typed on the Settings screen; the list is empty until then (D-110) | Before Phase 6 ends |
 | 15 | The kinds of paperwork the school does, with the fee of each | `settings.paperwork_kinds`; the seeded fees are placeholders (D-108) | Before Phase 6 ends |
+| 16 | A Resend account (free plan), made with the owner's Gmail, and its API key | The "Forgot password" email (D-115). No domain is needed to start (section 4.4) | Before password sign-in is used in production |
 
 ## 2. Monthly cost
 
@@ -34,6 +35,7 @@ Estimates; prices are checked on the day of purchase.
 | VPS for WhatsApp | About ₹400 to ₹600 a month | The only fixed monthly cost |
 | Domain name | About ₹800 to ₹1,200 a year | Not needed if the `workers.dev` address is used |
 | Google sign-in | ₹0 | |
+| Resend (reset email) | ₹0 | Free plan; verify the current allowance at build time |
 | GitHub private repository and Actions | ₹0 | Free allowance is far above one weekly job |
 | Expo EAS builds and updates | ₹0 | Free plan has a monthly build allowance; verify the current number at build time |
 | Google Play developer account | US$25 once | Only for a Play Store release |
@@ -99,6 +101,7 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
   "vars": {
     "APP_ORIGIN": "https://<APP_DOMAIN>",
     "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
+    "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
     "SESSION_COOKIE_NAME": "sid"
   },
   "d1_databases": [
@@ -122,6 +125,7 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
       "vars": {
         "APP_ORIGIN": "https://<staging address>",
         "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
+        "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
         "SESSION_COOKIE_NAME": "sid"
       },
       "d1_databases": [
@@ -142,7 +146,7 @@ Variables and bindings are not inherited by an environment, so the `staging` blo
 
 The binding names are fixed by `03`. `middleware/branch.ts` is the only code that reads the `DB_BRANCH_*` and `FILES_*` bindings (`02`, section 4).
 
-### 4.4 Secret
+### 4.4 Secrets
 
 ```
 openssl rand -base64 32                       # make the value once; keep it for the VPS
@@ -150,7 +154,16 @@ npx wrangler secret put GATEWAY_SECRET
 npx wrangler secret put GATEWAY_SECRET --env staging      # a different value
 ```
 
-`GATEWAY_SECRET` is the only Worker secret. It is never written into `wrangler.jsonc`.
+The reset email of password sign-in (D-115) needs a second secret, the API key of the Resend account:
+
+```
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put RESEND_API_KEY --env staging
+```
+
+`GATEWAY_SECRET` and `RESEND_API_KEY` are the only Worker secrets. They are never written into `wrangler.jsonc`, a document, a commit or a chat message. The sender of the email is the variable `MAIL_FROM` (4.3).
+
+**No domain is verified in Resend.** `MAIL_FROM` is therefore Resend's test sender (`onboarding@resend.dev`), and with it Resend delivers only to the Resend account's own Gmail, which is the owner's. So "Forgot password" reaches the Super Admin only. Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu; the screens say so (`02`, section 6.7). To send to everyone later: verify a domain in Resend (DNS records), set `MAIL_FROM` to an address of that domain and deploy. No code changes. Without `RESEND_API_KEY` the Worker sends no email, logs it, and every request still succeeds.
 
 ### 4.5 Migrations
 
@@ -233,7 +246,11 @@ pnpm --filter api test                        # API only, runs in the Workers ru
 ```
 GATEWAY_SECRET=local-dev-secret
 APP_ORIGIN=http://localhost:5173
+RESEND_API_KEY=<the key of the Resend account; leave the line out to send no email>
+MAIL_FROM=Pulikkal Motor Driving School <onboarding@resend.dev>
 ```
+
+`apps/api/.dev.vars.example` is committed and lists these four names with no real value. Without a verified Resend domain a reset email reaches only the Resend account's own Gmail (section 4.4), so locally the reset flow can be tried end to end only for that address; the tests use a fake Resend (`T-AUTH-20`). The sample users of the local test seed have the password `pulikkal123` and a user ID (`13`, section 2).
 
 Google sign-in works on `http://localhost:5173` because that origin is listed in section 3. Use Chrome or Edge locally; they accept the `Secure` cookie on `localhost`.
 
@@ -622,6 +639,12 @@ The first full check against the free limits is task `P8-T06`.
 2. Cloudflare → D1 and Workers metrics: find which limit was hit.
 3. If it was Worker requests, raise the gateway's poll interval to 30 seconds (`02`, section 10).
 4. If it happens twice, move to the Cloudflare paid plan (US$5 a month) in the dashboard. No code change.
+
+### 11.11 Someone forgot their password (D-115)
+1. They press the Google button on the login page and sign in as before. The Google button is never locked.
+2. A person who has never set a password: profile menu (web) or More (Android) → "Password" → type a new one.
+3. "Forgot password?" on the login page sends a link to the account's Gmail. Until a domain is verified in Resend (section 4.4) this email reaches only the owner's own account.
+4. "Too many wrong passwords": wait 15 minutes, or use the Google button.
 
 ## 12. Go-live order
 

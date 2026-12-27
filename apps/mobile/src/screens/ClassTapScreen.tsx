@@ -1,34 +1,40 @@
 import {
   ApiError,
-  addDays,
+  STAGE_LABELS,
   categoryHasLicence,
   cleanIndianPhone,
-  extraClassesSummary,
   formatDate,
   formatINR,
+  previousStage,
   todayIST,
   toPaise,
   type ClassEntry,
-  type ClassProgress,
   type ConfirmItem,
-  type EpCls01Response,
-  type EpCls02Request,
+  type LicenceStep,
   type Student,
   type StudentLite,
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Image, Linking, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError, refreshInstructorPermissions } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
+import { useBackFallback, useGoBack } from '../lib/back-navigation';
 import { useIsOffline } from '../lib/online';
-import { buildProgressBody, progressBlockText, type ProgressErrors, type Stage } from '../lib/progress';
-import { ClassTick } from '../motion/ClassTick';
-import { CourseComplete } from '../motion/CourseComplete';
+import {
+  UNDONE_TEXT,
+  backConfirmText,
+  instructorBackBody,
+  instructorStepBody,
+  issuedConfirmText,
+  stepHasUndo,
+  stepSavedText,
+  type StepErrors,
+} from '../lib/licence-step';
+import { buildProgressBody, progressBlockText, type Stage } from '../lib/progress';
 import { hapticError, hapticSuccess } from '../motion/haptics';
-import { PressScale } from '../motion/PressScale';
 import { getCurrentBranchSlug, useSession } from '../session';
 import { ActionIconButton } from '../ui/ActionIcons';
 import { Banner } from '../ui/Banner';
@@ -40,47 +46,23 @@ import { fontFamily } from '../ui/fonts';
 import { Sheet } from '../ui/Sheet';
 import { Skeleton } from '../ui/Skeleton';
 import { toast } from '../ui/Toast';
+import { Chip, NOT_ALLOWED, NOT_ASSIGNED } from './ClassesCard';
+import { StudentActionCards, type MoreItem } from './StudentActionCards';
 
 type Viewer = 'instructor' | 'staff';
-type SaveKind = 'complete' | 'reduce' | 'collect' | 'extra' | 'progress';
-type Direction = 'up' | 'down' | null;
-
-// Progress labels of BR-CLS-09 (docs/04). The API sends the status; the app only names it.
-export const PROGRESS_LABEL: Record<ClassProgress['class_status'], string> = {
-  not_started: 'Not started',
-  in_progress: 'In progress',
-  almost: 'Almost completed',
-  completed: 'Completed',
-};
+type SaveKind = 'collect' | 'progress' | 'back';
 
 // Texts from docs/10 (MOB-CLASS-TAP) and docs/09 (SCR-MY-STUDENTS).
-const NOT_ASSIGNED = 'This student is no longer assigned to you';
-const NOT_ALLOWED = 'You are not allowed to do this. Ask the office.';
 const TEST_BEFORE_30_TEXT =
   "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?";
-// docs/07 section 8 stage labels, in the order of the stage diagram in docs/04.
-const STAGE_CHOICES: { value: Stage; label: string }[] = [
-  { value: 'enrolled', label: 'Enrolled' },
-  { value: 'learners_applied', label: "Learner's applied" },
-  { value: 'learners_passed', label: "Learner's passed" },
-  { value: 'test_scheduled', label: 'Test scheduled' },
-  { value: 'test_failed', label: 'Test failed' },
-  { value: 'test_passed', label: 'Test passed' },
-  { value: 'licence_issued', label: 'Licence issued' },
-];
+// The order of the stage diagram in docs/04; the names are the one copy of `packages/shared` (D-116).
+const STAGE_CHOICES = Object.keys(STAGE_LABELS) as Stage[];
+// Undo was pressed while another save was on its way: nothing was sent, and the toast says so.
+const NOT_UNDONE = 'Not undone. Use "Go back one step" in More.';
 const ARCHIVED_NOTE = 'This student is archived. Ask the office.';
-const SAME_DAY_TEXT = 'A class is already marked for this date. Add another?';
-const REASON_SHORT = 'Give a reason of at least 5 characters.';
-const MIN_REASON = 5;
-const MAX_REASON = 200;
-const MAX_EXTRA = 20;
 
 function isFull(student: Student | StudentLite): student is Student {
   return 'money' in student;
-}
-
-function classesLeftText(left: number): string {
-  return left === 1 ? '1 class left' : `${left} classes left`;
 }
 
 // Texts of docs/09 (SCR-MY-STUDENTS drawer). An opening row uses the glossary term of docs/00.
@@ -89,18 +71,6 @@ function historyKind(entry: ClassEntry): string {
   if (entry.kind === 'reduce') return 'Reduced by 1';
   if (entry.kind === 'correction') return `Correction ${entry.delta > 0 ? '+' : ''}${entry.delta}`;
   return 'Opening figure';
-}
-
-// The line of docs/10: "₹500 per class · ₹500 added to the fee · new total 26". Built from the shared helper.
-function extraLine(
-  count: number,
-  feePerClassPaise: number | null,
-  balancePaise: number,
-  totalClasses: number,
-): string | null {
-  if (feePerClassPaise === null) return null;
-  const summary = extraClassesSummary({ count, feePerClassPaise, balancePaise, totalClasses });
-  return `${formatINR(feePerClassPaise)} per class · ${formatINR(summary.addedFeePaise)} added to the fee · new total ${summary.newTotalClasses}`;
 }
 
 // The branch QR picture (EP-SET-03) comes back as a Blob; the Image component needs a data URI.
@@ -113,21 +83,6 @@ export function blobToDataUri(blob: Blob): Promise<string> {
     };
     reader.readAsDataURL(blob);
   });
-}
-
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return (
-    <PressScale
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      style={[styles.chip, selected && styles.chipSelected]}
-    >
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]} maxFontSizeMultiplier={1.3}>
-        {label}
-      </Text>
-    </PressScale>
-  );
 }
 
 export function HistoryRow({ entry, total }: { entry: ClassEntry; total: number }) {
@@ -156,15 +111,16 @@ export function HistoryRow({ entry, total }: { entry: ClassEntry; total: number 
 
 // One class counter for one student (docs/10 MOB-CLASS-TAP). Used by the instructor and the staff routes.
 export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewer: Viewer }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
   const isInstructor = viewer === 'instructor';
+  const backFallback = isInstructor ? '/(instructor)/(tabs)' : `/(staff)/students/${studentId}`;
+  const goBack = useGoBack(backFallback);
+  useBackFallback(backFallback);
   // BR-STU-18, D-093: a control whose switch is off is not drawn. Staff and the owner have no switches.
   const { instructor } = useSession();
   const today = todayIST();
-  const yesterday = addDays(today, -1);
 
   const studentKey = ['b', branchSlug, 'student', studentId] as const;
   const classesKey = [...studentKey, 'classes'] as const;
@@ -192,32 +148,26 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
   const fileKey = settingsQuery.data?.payment_qr?.file_key ?? null;
   const failure = studentQuery.error ?? classesQuery.error;
 
-  const [classDate, setClassDate] = useState(today);
-  const [tick, setTick] = useState<{ key: number; direction: Direction }>({ key: 0, direction: null });
-  const [courseDone, setCourseDone] = useState(false);
   const [archivedNow, setArchivedNow] = useState(false);
   const [busy, setBusy] = useState<SaveKind | null>(null);
-  const [pendingConfirm, setPendingConfirm] = useState<{ classDate: string; items: ConfirmItem[] } | null>(
-    null,
-  );
-  const [reduceOpen, setReduceOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState<string>();
   const [collectOpen, setCollectOpen] = useState(false);
   const [amountText, setAmountText] = useState('');
   const [method, setMethod] = useState<'cash' | 'upi'>('cash');
   const [reference, setReference] = useState('');
   const [amountError, setAmountError] = useState<string>();
   const [referenceError, setReferenceError] = useState<string>();
-  const [extraOpen, setExtraOpen] = useState(false);
-  const [count, setCount] = useState(1);
   const [progressOpen, setProgressOpen] = useState(false);
+  // The next step the Progress sheet was opened for, or that was tapped; null is "Change step by hand".
+  const [stepMode, setStepMode] = useState<LicenceStep | null>(null);
+  const [backOpen, setBackOpen] = useState(false);
+  // The API refused a step with APP_NO_REQUIRED: the Licence card says so until the screen is opened again.
+  const [appNoMissing, setAppNoMissing] = useState(false);
   const [stageValue, setStageValue] = useState<Stage>('enrolled');
   const [passedOn, setPassedOn] = useState(today);
   const [testDate, setTestDate] = useState('');
   const [licenceNo, setLicenceNo] = useState('');
   const [issuedOn, setIssuedOn] = useState(today);
-  const [progressErrors, setProgressErrors] = useState<ProgressErrors>({});
+  const [progressErrors, setProgressErrors] = useState<StepErrors>({});
   const [progressConfirm, setProgressConfirm] = useState<ConfirmItem[] | null>(null);
   // A refusal that leaves the sheet open with a warning banner (APP_NO_REQUIRED, D-105).
   const [progressBlock, setProgressBlock] = useState<string | null>(null);
@@ -235,8 +185,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
   const goBackOnce = useCallback(() => {
     if (left.current) return;
     left.current = true;
-    router.back();
-  }, [router]);
+    goBack();
+  }, [goBack]);
 
   // A student no longer assigned to this instructor: back to the list with the text of docs/10.
   useEffect(() => {
@@ -248,14 +198,6 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
 
   function refreshAll() {
     void queryClient.invalidateQueries({ queryKey: studentKey });
-    void queryClient.invalidateQueries({ queryKey: listKey });
-  }
-
-  function setClassesCache(next: ClassProgress, entry?: ClassEntry) {
-    queryClient.setQueryData<EpCls01Response>(classesKey, (old) =>
-      old ? { progress: next, items: entry ? [entry, ...old.items] : old.items } : old,
-    );
-    void queryClient.invalidateQueries({ queryKey: classesKey });
     void queryClient.invalidateQueries({ queryKey: listKey });
   }
 
@@ -288,16 +230,12 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     } = {},
   ) {
     if (err instanceof ApiError && err.code !== 'CONFIRM_REQUIRED') hapticError();
-    // docs/10 MOB-CLASS-TAP: FORBIDDEN on Collect, Add extra class or Update progress means the switch was
-    // turned off: say so, read EP-AUTH-04 again, and the control disappears (D-093).
-    if (
-      err instanceof ApiError &&
-      err.code === 'FORBIDDEN' &&
-      (handlers.kind === 'collect' || handlers.kind === 'extra' || handlers.kind === 'progress')
-    ) {
+    // docs/10 MOB-CLASS-TAP: FORBIDDEN on Take payment or a licence step means the switch was turned
+    // off: say so, read EP-AUTH-04 again, and the control disappears (D-093).
+    if (err instanceof ApiError && err.code === 'FORBIDDEN' && handlers.kind) {
       setCollectOpen(false);
-      setExtraOpen(false);
       setProgressOpen(false);
+      setBackOpen(false);
       toast.error(NOT_ALLOWED);
       void refreshInstructorPermissions();
       return;
@@ -312,71 +250,10 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
           setArchivedNow(true);
           return;
         }
-        if (code === 'CLASS_COUNT_OUT_OF_RANGE' || code === 'AMOUNT_EXCEEDS_BALANCE') refreshAll();
+        if (code === 'AMOUNT_EXCEEDS_BALANCE') refreshAll();
         toast.error(message);
       },
     });
-  }
-
-  function showTick(direction: 'up' | 'down') {
-    setTick((t) => ({ key: t.key + 1, direction }));
-  }
-
-  // EP-CLS-02 complete. `confirm` is set only when the user chose "Continue anyway" (BR-GEN-04).
-  function sendComplete(date: string, extra: { confirm?: string[] }) {
-    const body: EpCls02Request = { action: 'complete', class_date: date, ...extra };
-    void save(
-      'complete',
-      () =>
-        sendWithActionKey(keys.current, 'complete', body, (key) =>
-          api.epCls02(studentId, body, { idempotencyKey: key }),
-        ),
-      (answer) => {
-        setCourseDone(answer.completed_course);
-        showTick('up');
-        setClassesCache(answer.progress, answer.entry);
-        toast.success(`Class ${answer.progress.completed_classes} of ${answer.progress.total_classes} saved`);
-      },
-      (err) => onSaveFailure(err, { confirm: (list) => setPendingConfirm({ classDate: date, items: list }) }),
-    );
-  }
-
-  function continueAnyway() {
-    if (!pendingConfirm) return;
-    const { classDate: date, items: list } = pendingConfirm;
-    setPendingConfirm(null);
-    sendComplete(date, { confirm: list.map((item) => item.code) });
-  }
-
-  function pickDate(date: string) {
-    setClassDate(date);
-  }
-
-  function openReduce() {
-    setReason('');
-    setReasonError(undefined);
-    setReduceOpen(true);
-  }
-
-  function saveReduce() {
-    const note = reason.trim();
-    if (note.length < MIN_REASON) return;
-    const body: EpCls02Request = { action: 'reduce', note };
-    void save(
-      'reduce',
-      () =>
-        sendWithActionKey(keys.current, 'reduce', body, (key) =>
-          api.epCls02(studentId, body, { idempotencyKey: key }),
-        ),
-      (answer) => {
-        setReduceOpen(false);
-        setCourseDone(answer.completed_course);
-        showTick('down');
-        setClassesCache(answer.progress, answer.entry);
-        toast.success(`Reduced to ${answer.progress.completed_classes} of ${answer.progress.total_classes}`);
-      },
-      (err) => onSaveFailure(err, { fields: (f) => setReasonError(f.note) }),
-    );
   }
 
   function openCollect() {
@@ -420,35 +297,12 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     );
   }
 
-  function openExtra() {
-    setCount(1);
-    setExtraOpen(true);
-  }
-
-  function saveExtra() {
-    const n = count;
-    const body = { count: n };
-    void save(
-      'extra',
-      () =>
-        sendWithActionKey(keys.current, 'extra', body, (key) =>
-          api.epCls03(studentId, body, { idempotencyKey: key }),
-        ),
-      (answer) => {
-        setExtraOpen(false);
-        setCourseDone(false);
-        setClassesCache(answer.progress);
-        toast.success(`${n} extra class${n === 1 ? '' : 'es'} added`);
-        refreshAll();
-      },
-      (err) => onSaveFailure(err, { kind: 'extra' }),
-    );
-  }
-
   // EP-STU-18, Idem (BR-STU-17, D-092): the instructor sets the stage of an own student. A student who is
   // past (the licence is issued) leaves the list, so the screen goes back.
-  function openProgress() {
-    setStageValue(student?.stage ?? 'enrolled');
+  // With a step (D-116) the sheet asks only what that step needs; without one it is "Change step by hand".
+  function openProgress(step: LicenceStep | null) {
+    setStepMode(step);
+    setStageValue(step?.stage ?? student?.stage ?? 'enrolled');
     setPassedOn(today);
     setTestDate(student?.test_date ?? '');
     setLicenceNo('');
@@ -459,12 +313,23 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     setProgressOpen(true);
   }
 
-  function saveProgress(confirm?: string[]) {
-    const built = buildProgressBody(
-      { stage: stageValue, passedOn, testDate, licenceNo, licenceIssuedOn: issuedOn },
-      today,
-      confirm,
-    );
+  // The next-step button of the Licence card: a step that asks nothing is saved on the tap.
+  function onStep(step: LicenceStep) {
+    if (step.asks !== 'none') {
+      openProgress(step);
+      return;
+    }
+    setStepMode(step);
+    saveProgress(undefined, step);
+  }
+
+  // `tapped` is the step saved on the tap: `stepMode` is not set yet in that same press.
+  function saveProgress(confirm?: string[], tapped?: LicenceStep) {
+    const step = tapped ?? stepMode;
+    const fields = { passedOn, testDate, licenceNo, licenceIssuedOn: issuedOn };
+    const built = step
+      ? instructorStepBody(step, fields, today, confirm)
+      : buildProgressBody({ stage: stageValue, ...fields }, today, confirm);
     if ('errors' in built) {
       setProgressErrors(built.errors);
       return;
@@ -472,6 +337,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     setProgressErrors({});
     setProgressBlock(null);
     const body = built.body;
+    const from = student?.stage;
+    const name = student?.name ?? '';
     void save(
       'progress',
       () =>
@@ -482,20 +349,30 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
         setProgressConfirm(null);
         hapticSuccess();
         refreshAll();
-        // The pass does not touch groups (D-113).
-        toast.success('Progress saved');
+        // The pass does not touch groups (D-113). Undo for a next step, never for Licence issued (D-116).
+        if (step && from && stepHasUndo(step, 'instructor')) {
+          toast.success(stepSavedText(step.label, name), { label: 'Undo', onPress: () => sendBack(from) });
+        } else {
+          toast.success(step ? stepSavedText(step.label, name) : 'Progress saved');
+        }
         setProgressOpen(false);
         if (answer.past) goBackOnce();
       },
       (err) => {
         setProgressConfirm(null);
-        // docs/10 MOB-CLASS-TAP: no application number, so nothing is saved and the sheet stays open
-        // with the banner; an instructor cannot type the number (BR-STU-17, D-105).
+        // docs/10 MOB-CLASS-TAP: no application number, so nothing is saved; an instructor cannot type
+        // the number (BR-STU-17, D-105). The sheet stays open with the banner; a step saved on the tap
+        // has no sheet, so it is a toast. The Licence card then shows the blocked state (D-116).
         const block = err instanceof ApiError ? progressBlockText(err.code) : null;
         if (block) {
           hapticError();
-          setProgressBlock(block);
-          setProgressOpen(true);
+          setAppNoMissing(true);
+          if (tapped) {
+            toast.error(block);
+          } else {
+            setProgressBlock(block);
+            setProgressOpen(true);
+          }
           return;
         }
         onSaveFailure(err, {
@@ -507,10 +384,36 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
           fields: (f) =>
             setProgressErrors({
               passedOn: f.passed_on,
+              testDate: f.test_date,
               licenceNo: f.licence_no,
               licenceIssuedOn: f.licence_issued_on,
             }),
         });
+      },
+    );
+  }
+
+  // Undo, and "Go back one step" (D-116): EP-STU-18 with the stage before. A failure is shown.
+  function sendBack(back: Stage) {
+    if (inFlight.current) {
+      toast.error(NOT_UNDONE);
+      return;
+    }
+    const body = instructorBackBody(back);
+    void save(
+      'back',
+      () =>
+        sendWithActionKey(keys.current, 'back', body, (key) =>
+          api.epStu18(studentId, body, { idempotencyKey: key }),
+        ),
+      () => {
+        setBackOpen(false);
+        refreshAll();
+        toast.success(UNDONE_TEXT);
+      },
+      (err) => {
+        setBackOpen(false);
+        onSaveFailure(err, { kind: 'back' });
       },
     );
   }
@@ -564,27 +467,25 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
   }
 
   const full = isFull(student) ? student : null;
-  const completed = progress.completed_classes;
   const total = progress.total_classes;
-  const classesLeft = total - completed;
-  const hoursDone = completed * progress.hours_per_class;
-  const courseCompleted = progress.class_status === 'completed';
   const balance = isFull(student) ? student.money.balance_paise : student.balance_paise;
-  const feePerClass = isFull(student)
-    ? (settingsQuery.data?.licence_classes?.find((c) => c.code === student.licence_class)
-        ?.extra_class_fee_paise ?? null)
-    : student.extra_class_fee_paise;
   const archived = archivedNow || full?.status === 'archived';
   const saving = busy !== null;
   const saveDisabled = offline || archived || saving;
   const digits = cleanIndianPhone(student.whatsapp);
   const amountPaise = toPaise(amountText);
-  const reasonTrimmed = reason.trim();
-  const extraText = extraLine(count, feePerClass, balance, total);
   const canCollect = isInstructor && balance > 0 && Boolean(instructor?.collect_fees);
-  const canAddExtra = !isInstructor || Boolean(instructor?.add_extra_classes);
   const canUpdateProgress = isInstructor && categoryHasLicence(student.category);
-  const progressDirty = stageValue !== student.stage || licenceNo.trim() !== '' || testDate !== (student.test_date ?? '');
+  const stepBack = previousStage(student.stage);
+  // More (D-116). "Go back one step" is hidden at Enrolled.
+  const more: MoreItem[] = canUpdateProgress
+    ? [
+        ...(stepBack ? [{ label: 'Go back one step', onPress: () => setBackOpen(true) }] : []),
+        { label: 'Change step by hand', onPress: () => openProgress(null) },
+      ]
+    : [];
+  const issuing = stepMode?.stage === 'licence_issued';
+  const progressDirty = (stepMode === null && stageValue !== student.stage) || licenceNo.trim() !== '' || testDate !== (student.test_date ?? '');
 
   return (
     <View style={styles.screen}>
@@ -621,172 +522,48 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
 
             {archived ? <Banner message={ARCHIVED_NOTE} tone="neutral" /> : null}
 
-            <View style={styles.ringWrap}>
-              <ClassTick
-                completed={completed}
-                total={total}
-                size="lg"
-                direction={tick.direction}
-                tickKey={tick.key}
-              />
-              <Text style={styles.hours} maxFontSizeMultiplier={1.3}>
-                {hoursDone} h done · {classesLeftText(classesLeft)}
-              </Text>
-              <Text style={styles.progressLabel} maxFontSizeMultiplier={1.3}>
-                {PROGRESS_LABEL[progress.class_status]}
-              </Text>
-              <CourseComplete visible={courseDone} />
-            </View>
-
-            {isInstructor ? (
-              <View style={styles.chipRow}>
-                <Chip label="Today" selected={classDate === today} onPress={() => pickDate(today)} />
-                <Chip label="Yesterday" selected={classDate === yesterday} onPress={() => pickDate(yesterday)} />
-              </View>
-            ) : (
-              <DateField
-                label="Class date"
-                value={classDate}
-                onChange={pickDate}
-                minimumDate={full?.enrol_date}
-                maximumDate={today}
-              />
-            )}
-
-            <View style={styles.actions}>
-              {courseCompleted && canAddExtra ? (
-                <Button
-                  label="Add extra class"
-                  variant="primary"
-                  size="xl"
-                  fullWidth
-                  disabled={saveDisabled}
-                  onPress={openExtra}
-                />
-              ) : (
-                <Button
-                  label="+1 class done"
-                  variant="primary"
-                  size="xl"
-                  fullWidth
-                  loading={busy === 'complete'}
-                  disabled={saveDisabled || courseCompleted}
-                  onPress={() => sendComplete(classDate, {})}
-                />
-              )}
-              <Button
-                label="Reduce by 1"
-                variant="secondary"
-                size="md"
-                fullWidth
-                disabled={saveDisabled || completed <= 0}
-                onPress={openReduce}
-              />
-              {balance > 0 ? (
-                <Text style={styles.balance} maxFontSizeMultiplier={1.3}>
-                  Balance {formatINR(balance)}
-                </Text>
-              ) : null}
-              {canCollect ? (
-                <Button
-                  label="Collect"
-                  variant="secondary"
-                  size="md"
-                  fullWidth
-                  disabled={saveDisabled}
-                  onPress={openCollect}
-                />
-              ) : null}
-              {!courseCompleted && canAddExtra ? (
-                <Button
-                  label="Add extra class"
-                  variant="secondary"
-                  size="md"
-                  fullWidth
-                  disabled={saveDisabled}
-                  onPress={openExtra}
-                />
-              ) : null}
-              {canUpdateProgress ? (
-                <Button
-                  label="Update progress"
-                  variant="secondary"
-                  size="md"
-                  fullWidth
-                  disabled={saveDisabled}
-                  onPress={openProgress}
-                />
-              ) : null}
-            </View>
+            <StudentActionCards
+              classes={{
+                studentId,
+                viewer,
+                student,
+                progress,
+                ring: 'lg',
+                onArchived: () => setArchivedNow(true),
+                onForbidden: goBackOnce,
+              }}
+              payment={{ balancePaise: balance, onTake: canCollect ? openCollect : undefined }}
+              licence={
+                canUpdateProgress
+                  ? {
+                      role: 'instructor',
+                      student: {
+                        category: student.category,
+                        stage: student.stage,
+                        test_date: student.test_date,
+                        licence_app_no: appNoMissing ? null : undefined,
+                      },
+                      onStep,
+                      savingStage: busy === 'progress' && !progressOpen ? stepMode?.stage : null,
+                    }
+                  : null
+              }
+              more={more}
+              disabled={saveDisabled}
+            />
           </View>
         }
       />
-
-      <Sheet
-        visible={pendingConfirm !== null}
-        onClose={() => setPendingConfirm(null)}
-        title="Please confirm"
-        footer={
-          <>
-            <Button
-              label="Continue anyway"
-              fullWidth
-              disabled={saveDisabled}
-              loading={busy === 'complete'}
-              onPress={continueAnyway}
-            />
-            <Button label="Go back" variant="secondary" fullWidth onPress={() => setPendingConfirm(null)} />
-          </>
-        }
-      >
-        {pendingConfirm?.items.map((item) => (
-          <Text key={item.code} style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-            {item.code === 'SAME_DAY_CLASS' ? SAME_DAY_TEXT : item.message}
-          </Text>
-        ))}
-      </Sheet>
-
-      <Sheet
-        visible={reduceOpen}
-        onClose={() => closeUnlessDirty(reasonTrimmed !== '', () => setReduceOpen(false))}
-        title="Reduce by 1"
-        footer={
-          <Button
-            label="Confirm"
-            fullWidth
-            disabled={saveDisabled || reasonTrimmed.length < MIN_REASON}
-            loading={busy === 'reduce'}
-            onPress={saveReduce}
-          />
-        }
-      >
-        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-          {`Reduce one class for ${student.name}. Now ${completed} of ${total}, after ${completed - 1} of ${total}.`}
-        </Text>
-        <Field
-          label="Reason"
-          required
-          value={reason}
-          onChangeText={setReason}
-          multiline
-          numberOfLines={3}
-          maxLength={MAX_REASON}
-          error={
-            reasonError ??
-            (reasonTrimmed !== '' && reasonTrimmed.length < MIN_REASON ? REASON_SHORT : undefined)
-          }
-        />
-      </Sheet>
 
       <Sheet
         visible={collectOpen}
         onClose={() =>
           closeUnlessDirty(amountText.trim() !== '' || reference.trim() !== '', () => setCollectOpen(false))
         }
-        title={`Collect from ${student.name}`}
+        title={`Take payment from ${student.name}`}
         footer={
           <Button
-            label={amountPaise ? `Save ${formatINR(amountPaise)}` : 'Save'}
+            label={amountPaise ? `Save ${formatINR(amountPaise)}` : 'Save payment'}
             style={styles.saveButton}
             fullWidth
             disabled={saveDisabled || !amountPaise}
@@ -847,28 +624,40 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       <Sheet
         visible={progressOpen}
         onClose={() => closeUnlessDirty(progressDirty, () => setProgressOpen(false))}
-        title={`Progress of ${student.name}`}
+        title={stepMode ? stepMode.label : `Progress of ${student.name}`}
         footer={
-          <Button
-            label="Save"
-            fullWidth
-            disabled={saveDisabled}
-            loading={busy === 'progress'}
-            onPress={() => saveProgress()}
-          />
+          <>
+            <Button
+              label={issuing ? 'Mark as issued' : 'Save step'}
+              fullWidth
+              disabled={saveDisabled}
+              loading={busy === 'progress'}
+              onPress={() => saveProgress()}
+            />
+            {issuing ? (
+              <Button
+                label="Go back"
+                variant="secondary"
+                fullWidth
+                onPress={() => closeUnlessDirty(false, () => setProgressOpen(false))}
+              />
+            ) : null}
+          </>
         }
       >
         {progressBlock ? <Banner tone="warning" message={progressBlock} /> : null}
-        <View style={styles.chipRow} accessibilityRole="radiogroup">
-          {STAGE_CHOICES.map((choice) => (
-            <Chip
-              key={choice.value}
-              label={choice.label}
-              selected={stageValue === choice.value}
-              onPress={() => setStageValue(choice.value)}
-            />
-          ))}
-        </View>
+        {stepMode ? null : (
+          <View style={styles.chipRow} accessibilityRole="radiogroup">
+            {STAGE_CHOICES.map((value) => (
+              <Chip
+                key={value}
+                label={STAGE_LABELS[value]}
+                selected={stageValue === value}
+                onPress={() => setStageValue(value)}
+              />
+            ))}
+          </View>
+        )}
         {stageValue === 'learners_passed' ? (
           <DateField
             label="Date passed"
@@ -880,7 +669,16 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
           />
         ) : null}
         {stageValue === 'test_scheduled' ? (
-          <DateField label="Test date" value={testDate} onChange={setTestDate} />
+          <DateField
+            label="Test date"
+            required={stepMode !== null}
+            value={testDate}
+            onChange={(date) => {
+              setTestDate(date);
+              setProgressErrors((current) => ({ ...current, testDate: undefined }));
+            }}
+            error={progressErrors.testDate}
+          />
         ) : null}
         {stageValue === 'licence_issued' ? (
           <>
@@ -904,7 +702,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
               error={progressErrors.licenceIssuedOn}
             />
             <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-              {`${student.name} will leave your list.`}
+              {issuing ? issuedConfirmText(student.name) : `${student.name} will leave your list.`}
             </Text>
           </>
         ) : null}
@@ -935,50 +733,30 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
       </Sheet>
 
       <Sheet
-        visible={extraOpen}
-        onClose={() => closeUnlessDirty(count !== 1, () => setExtraOpen(false))}
-        title={`Extra classes for ${student.name}`}
+        visible={backOpen}
+        onClose={() => closeUnlessDirty(false, () => setBackOpen(false))}
+        title="Go back one step"
         footer={
-          <Button
-            label="Confirm"
-            fullWidth
-            disabled={saveDisabled || extraText === null}
-            loading={busy === 'extra'}
-            onPress={saveExtra}
-          />
+          <>
+            <Button
+              label="Move back"
+              fullWidth
+              disabled={saveDisabled || stepBack === null}
+              loading={busy === 'back'}
+              onPress={() => stepBack && sendBack(stepBack)}
+            />
+            <Button
+              label="Go back"
+              variant="secondary"
+              fullWidth
+              onPress={() => closeUnlessDirty(false, () => setBackOpen(false))}
+            />
+          </>
         }
       >
-        <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>
-          Number of classes
+        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+          {stepBack ? backConfirmText(student.name, stepBack) : ''}
         </Text>
-        <View style={styles.stepper}>
-          <Button
-            label="−"
-            variant="secondary"
-            size="md"
-            style={styles.stepButton}
-            accessibilityLabel="One fewer class"
-            disabled={count <= 1}
-            onPress={() => setCount((c) => c - 1)}
-          />
-          <Text style={styles.stepValue} maxFontSizeMultiplier={1.3}>
-            {count}
-          </Text>
-          <Button
-            label="+"
-            variant="secondary"
-            size="md"
-            style={styles.stepButton}
-            accessibilityLabel="One more class"
-            disabled={count >= MAX_EXTRA}
-            onPress={() => setCount((c) => c + 1)}
-          />
-        </View>
-        {extraText ? (
-          <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
-            {extraText}
-          </Text>
-        ) : null}
       </Sheet>
     </View>
   );
@@ -1023,56 +801,11 @@ const styles = StyleSheet.create({
     gap: space[2],
     marginTop: space[1],
   },
-  ringWrap: {
-    alignItems: 'center',
-    gap: space[2],
-    paddingVertical: space[2],
-  },
-  hours: {
-    fontFamily: fontFamily.sansSemiBold,
-    fontSize: typeScale.body.sizePhone,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  progressLabel: {
-    fontFamily: fontFamily.sans,
-    fontSize: typeScale.label.sizePhone,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space[2],
     justifyContent: 'center',
-  },
-  chip: {
-    minHeight: 44,
-    minWidth: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
-    paddingHorizontal: space[4],
-  },
-  chipSelected: {
-    backgroundColor: colors.black,
-    borderColor: colors.black,
-  },
-  chipText: {
-    fontFamily: fontFamily.sansSemiBold,
-    fontSize: typeScale.body.sizePhone,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  chipTextSelected: {
-    color: colors.white,
-  },
-  actions: {
-    gap: space[2],
   },
   balance: {
     fontFamily: fontFamily.sansSemiBold,
@@ -1130,23 +863,6 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     minHeight: 56,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space[4],
-  },
-  stepButton: {
-    minWidth: 56,
-  },
-  stepValue: {
-    minWidth: 64,
-    fontFamily: fontFamily.display,
-    fontSize: typeScale.kpi.sizePhone,
-    fontWeight: '700',
-    color: colors.text,
-    textAlign: 'center',
   },
   qr: {
     alignItems: 'center',

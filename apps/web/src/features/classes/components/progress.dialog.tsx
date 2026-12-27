@@ -1,6 +1,7 @@
 import {
   ApiError,
   todayIST,
+  type LicenceStep,
   type StudentLite,
   type StudentStage,
 } from '@pulikkal/shared';
@@ -27,6 +28,14 @@ export interface ProgressDialogProps {
   keys: IdempotencyKeys;
   /** Called after a save; `past` is true when the student left the list (licence issued). */
   onSaved?: (past: boolean) => void;
+  /**
+   * D-116: the dialog saves this one licence step. The stage is fixed and not shown, the title is the
+   * step's name, a test date must be given, "Licence issued" asks before it saves, and the caller
+   * shows the message in `onSaved`. Left out, the dialog is "Change step by hand": any stage.
+   */
+  step?: LicenceStep | null;
+  /** The server refused for the missing application number (BR-STU-20). */
+  onAppNoMissing?: () => void;
 }
 
 const DATE_MESSAGE = 'Choose a date that is not after today.';
@@ -46,6 +55,8 @@ export function ProgressDialog({
   onOpenChange,
   keys,
   onSaved,
+  step,
+  onAppNoMissing,
 }: ProgressDialogProps) {
   const isOffline = useIsOffline();
   const mutation = useSetProgress(slug);
@@ -60,9 +71,11 @@ export function ProgressDialog({
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [appNoMissing, setAppNoMissing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [issueConfirmOpen, setIssueConfirmOpen] = useState(false);
+  const stepStage = step?.stage;
   useEffect(() => {
     if (!open) return;
-    setStage(student.stage);
+    setStage(stepStage ?? student.stage);
     setPassedOn(today);
     setTestDate(student.test_date ?? '');
     setLicenceNo('');
@@ -71,12 +84,14 @@ export function ProgressDialog({
     setRuleError(null);
     setAppNoMissing(false);
     setConfirmOpen(false);
-  }, [open, student.id, student.stage, student.test_date, today]);
+    setIssueConfirmOpen(false);
+  }, [open, student.id, student.stage, student.test_date, today, stepStage]);
 
   function validate(): Record<string, string> {
     const next: Record<string, string> = {};
     if (stage === 'learners_passed' && (!passedOn || passedOn > today))
       next.passed_on = DATE_MESSAGE;
+    if (step && stage === 'test_scheduled' && !testDate) next.test_date = 'Choose the test date.';
     if (stage === 'licence_issued') {
       if (licenceNo.trim().length > 30) next.licence_no = 'Use up to 30 characters.';
       if (!issuedOn || issuedOn > today) next.licence_issued_on = DATE_MESSAGE;
@@ -84,12 +99,17 @@ export function ProgressDialog({
     return next;
   }
 
-  async function save(confirmed?: string[]) {
+  async function save(confirmed?: string[], issueConfirmed = false) {
     const invalid = validate();
     setErrors(invalid);
     setRuleError(null);
     setAppNoMissing(false);
     if (Object.keys(invalid).length > 0) return;
+    // D-116: an instructor cannot undo "Licence issued", so the step asks first.
+    if (step && stage === 'licence_issued' && !issueConfirmed) {
+      setIssueConfirmOpen(true);
+      return;
+    }
 
     const body = {
       stage,
@@ -108,8 +128,9 @@ export function ProgressDialog({
         mutation.mutateAsync({ studentId: student.id, body, idempotencyKey: key }),
       );
       setConfirmOpen(false);
+      setIssueConfirmOpen(false);
       onSaved?.(res.past);
-      toast.success(`Progress saved for ${student.name}.`);
+      if (!step) toast.success(`Progress saved for ${student.name}.`);
       onOpenChange(false);
     } catch (err) {
       if (
@@ -127,7 +148,9 @@ export function ProgressDialog({
       // Nothing was saved and the dialog stays open (docs/09 SCR-MY-STUDENTS).
       if (err instanceof ApiError && err.code === 'APP_NO_REQUIRED') {
         setConfirmOpen(false);
+        setIssueConfirmOpen(false);
         setAppNoMissing(true);
+        onAppNoMissing?.();
         return;
       }
       handleApiError(err, {
@@ -143,7 +166,7 @@ export function ProgressDialog({
         open={open}
         onOpenChange={onOpenChange}
         size="sm"
-        title={`Progress of ${student.name}`}
+        title={step ? step.label : `Progress of ${student.name}`}
         footer={
           <>
             <Button
@@ -159,7 +182,7 @@ export function ProgressDialog({
               disabled={isOffline}
               onClick={() => void save()}
             >
-              Save
+              Save step
             </Button>
           </>
         }
@@ -181,13 +204,15 @@ export function ProgressDialog({
               {APP_NO_MESSAGE}
             </p>
           )}
-          <Select
-            label="Stage"
-            required
-            value={stage}
-            onChange={(v) => setStage(v as StudentStage)}
-            options={STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
-          />
+          {!step && (
+            <Select
+              label="Stage"
+              required
+              value={stage}
+              onChange={(v) => setStage(v as StudentStage)}
+              options={STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
+            />
+          )}
           {stage === 'learners_passed' && (
             <DateField
               label="Date passed"
@@ -201,6 +226,7 @@ export function ProgressDialog({
           {stage === 'test_scheduled' && (
             <DateField
               label="Test date"
+              required={Boolean(step)}
               value={testDate}
               onChange={setTestDate}
               error={errors.test_date}
@@ -240,6 +266,16 @@ export function ProgressDialog({
         confirmLabel="Save anyway"
         loading={mutation.isPending}
         onConfirm={() => void save(['TEST_BEFORE_30_DAYS'])}
+      />
+
+      <ConfirmDialog
+        open={issueConfirmOpen}
+        onOpenChange={setIssueConfirmOpen}
+        title="Mark the licence as issued?"
+        consequence={`${student.name} will leave your list. This cannot be undone here.`}
+        confirmLabel="Mark as issued"
+        loading={mutation.isPending}
+        onConfirm={() => void save(undefined, true)}
       />
     </>
   );

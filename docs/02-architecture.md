@@ -44,6 +44,8 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Desktop | Tauri 2 shell that loads the live web app | Always the latest version; tiny installer |
 | Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query | Native app from TypeScript; iOS later from the same code |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
+| Email | Resend, called with plain `fetch` (`POST https://api.resend.com/emails`); no SDK. Secret `RESEND_API_KEY`, variable `MAIL_FROM` | One kind of email, the password reset link (D-115). No new dependency |
+| Password hashing | PBKDF2-SHA-256 through Web Crypto, which the Workers runtime has built in | No new dependency (D-115) |
 | Tests | Vitest with the Workers pool (API), Vitest + Testing Library + `axe-core` (web, D-067), Vitest for the pure modules of `apps/mobile/src/lib` (D-079), Playwright (end to end) | See `13` |
 | Package manager | pnpm workspaces | One repository, shared code |
 | Dev tooling | ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, `@types/node` | Workspace lint, custom rules (`T-ISO-06`, S5), formatting, and Node/Vitest types (D-065) |
@@ -96,7 +98,7 @@ The complete dependency list of each app is in its own document: web in `07` and
 │   │       ├── env.ts          binding types
 │   │       ├── middleware/     error.ts, headers.ts, session.ts, role.ts, branch.ts, idempotency.ts, gateway-auth.ts
 │   │       ├── db/             central.schema.ts, branch.schema.ts, client.ts
-│   │       ├── lib/            ids.ts, time.ts, google.ts, session.ts, r2.ts, audit.ts
+│   │       ├── lib/            ids.ts, time.ts, google.ts, session.ts, password.ts, mail.ts, r2.ts, audit.ts
 │   │       ├── modules/        auth/ admin/ settings/ dashboard/ students/ classes/ payments/
 │   │       │                   groups/ safety/ transactions/ vehicle-log/ jobs/ staff/ reports/ files/ audit/
 │   │       │                   (each: routes.ts, service.ts, queries.ts, *.test.ts)
@@ -189,9 +191,10 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 
 ### 6.1 Identity
 
-- Only Google sign-in. No passwords are stored.
-- The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused.
+- There are three ways to sign in (D-115): the Google button; a Gmail address and a password; a user ID and a password. All three lead to the same account and the same kind of session. The password ways are in section 6.7.
+- The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused. Nobody registers themselves, and a Gmail address is compulsory for every account.
 - The first Super Admin is inserted by a seed command (`15`, section 4).
+- A password is never stored: only its hash is (section 6.7).
 
 ### 6.2 Login pages
 
@@ -258,8 +261,59 @@ The browser tab then shows "You can close this tab". The redirect target is alwa
 | Token | 32 random bytes, base64url. Only its SHA-256 hash is stored |
 | Lifetime | Web and desktop: 7 days after last use. Android: 30 days after last use |
 | Sliding | `last_seen_at` and `expires_at` are updated at most once per hour per session |
-| Revocation | Logout, user deactivated, role or branch changed: all that user's sessions are revoked at once |
+| Revocation | Logout, user deactivated, role or branch changed: all that user's sessions are revoked at once. Password reset: all that user's sessions. Password changed: all that user's sessions except the one that made the change (D-115) |
 | Check | Every request reads the session and the user from the central database |
+
+### 6.7 Password sign-in (D-115)
+
+The Google flows of sections 6.3 to 6.5 are unchanged. This section adds the two password ways.
+
+**Signing in** (`EP-AUTH-07`). The login form sends `login` (the Gmail address or the user ID), `password`, and the same `login_slug`, `client` and `state` as `EP-AUTH-01`. The answer has the shapes of `EP-AUTH-01`, so each client keeps its session as before: cookie on the web, token on Android, hand-off code for `client: "desktop"`.
+
+- A `login` with an `@` is looked up by `users.email`; any other by `users.username`.
+- The login-page rules of section 6.2 apply as they do for Google (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`), after the password has been found right.
+- An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. The answer gives no hint which.
+- **Lockout.** Each wrong password adds 1 to `users.failed_logins`. The fifth in a row sets `users.locked_until` to 15 minutes ahead. While it is in the future, `EP-AUTH-07` answers `ACCOUNT_LOCKED` for that account without checking the password. A right password and a reset set the count to 0 and clear the lock. Google sign-in is never locked.
+
+**User ID.** Optional and unique. Lower case, 4 to 20 characters of `a-z 0-9 . _`, so it can never look like an email. The person sets, changes or removes it (`EP-AUTH-11`). A taken one answers `USERNAME_TAKEN`.
+
+**First password.** Nobody is given a password. The person sets it, in one of two ways:
+
+1. Sign in once with Google, then "Password" in the profile menu (`EP-AUTH-10`). No current password is asked while none is set.
+2. "Forgot password" on the login screen.
+
+**Changing the password** (`EP-AUTH-10`). The current password is required when one is set; a wrong one answers `WRONG_PASSWORD`. The person's other sessions are revoked; the one that made the change stays.
+
+**Forgot password** (`EP-AUTH-08`, then `EP-AUTH-09`).
+
+```mermaid
+sequenceDiagram
+  participant B as Browser or app
+  participant A as API
+  participant C as Central DB
+  participant R as Resend
+  participant M as The account's Gmail
+  B->>A: POST /api/auth/forgot {login}
+  A->>C: find active user; count reset rows of the last hour
+  A->>C: insert password_resets (token hash, expires in 30 min) + audit row
+  A->>R: POST /emails (link with the token)
+  A-->>B: {ok:true}  (always, account or not)
+  R-->>M: "Reset your password - Pulikkal Motor Driving School"
+  M->>B: person opens {APP_ORIGIN}/reset-password?token=…
+  B->>A: POST /api/auth/reset {token, new_password}
+  A->>C: batch: set password_hash, clear lock, mark token used,<br/>revoke all sessions, audit row
+  A-->>B: {ok:true}
+```
+
+- The answer of `EP-AUTH-08` is always `{ ok: true }`: an unknown login, an inactive account, the hourly limit and a failed send all look the same from outside.
+- At most 3 emails in an hour for one account. A fourth request sends nothing.
+- The token is 32 random bytes, base64url. Only its SHA-256 hash is stored (`password_resets.token_hash`). It works once and for 30 minutes. A wrong, used or expired token answers `RESET_LINK_INVALID`.
+- The email is in English and goes to the account's Gmail (`users.email`), never to an address typed on the screen.
+- The page `/reset-password` is a web page. The emailed link opens it, also on a phone.
+
+**Hashing.** A password has 8 to 72 characters. It is stored as PBKDF2-SHA-256 through Web Crypto: 100,000 iterations (the most the Workers runtime allows; V-25), a 16-byte random salt, written as `pbkdf2$100000${salt_b64}${hash_b64}` in `users.password_hash`. The check compares in constant time. The code is `apps/api/src/lib/password.ts`.
+
+**Email.** `apps/api/src/lib/mail.ts` calls Resend with `fetch`. A failed send is logged and never fails the request. No domain is verified in Resend, so with Resend's test sender the email reaches only the Resend account's own Gmail, which is the Super Admin's (`15`, section 4.4; V-26). Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu. The screens say so.
 
 ## 7. Data flow for a payment
 

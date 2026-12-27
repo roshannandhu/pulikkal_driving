@@ -7,6 +7,7 @@ import { TabIcon } from '../../../src/ui/TabIcon';
 export default function VehicleTabsLayout() {
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerStyle: { backgroundColor: colors.black },
         headerTintColor: colors.white,

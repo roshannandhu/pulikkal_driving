@@ -7,6 +7,7 @@ import {
   getCurrentToken,
   loadStoredSessionToken,
   setBootstrappedSignedOut,
+  setAccount,
   setPendingToken,
   setInstructorPermissions,
   setSignedInSession,
@@ -116,6 +117,8 @@ export async function bootstrapSession(): Promise<void> {
       user: me.user,
       branches: me.branches,
       instructor: me.instructor,
+      username: me.username,
+      hasPassword: me.has_password,
       preferredBranchSlug: lastBranch,
     });
   } catch (err) {
@@ -135,13 +138,15 @@ export async function completeTokenSignIn(token: string) {
     user: me.user,
     branches: me.branches,
     instructor: me.instructor,
+    username: me.username,
+    hasPassword: me.has_password,
     preferredBranchSlug: null,
   });
   return me;
 }
 
 /**
- * docs/10 MOB-CLASS-TAP, MOB-ENROL: after a FORBIDDEN on Collect, Add extra class, Update progress or
+ * docs/10 MOB-CLASS-TAP, MOB-ENROL: after a FORBIDDEN on Take payment, Add extra classes, a licence step or
  * Add student (a switch was turned off), EP-AUTH-04 is read again so the control disappears (D-093).
  */
 export async function refreshInstructorPermissions(): Promise<void> {
@@ -150,6 +155,16 @@ export async function refreshInstructorPermissions(): Promise<void> {
     setInstructorPermissions(me.instructor);
   } catch {
     // The next sign-in or refresh reads it again; the screen keeps what it has.
+  }
+}
+
+/** docs/10 MOB-MORE (D-115): after a password or a user ID is saved, EP-AUTH-04 is read again. */
+export async function refreshAccount(): Promise<void> {
+  try {
+    const me = await api.epAuth04();
+    setAccount({ username: me.username, hasPassword: me.has_password });
+  } catch {
+    // The next sign-in reads it again; the screen keeps what it has.
   }
 }
 

@@ -6,7 +6,7 @@ import type {
   StudentGender,
   StudentStage,
 } from '@pulikkal/shared';
-import { formatDate, studentCategoryLabel } from '@pulikkal/shared';
+import { formatDate, STAGE_LABELS, studentCategoryLabel } from '@pulikkal/shared';
 
 export const CATEGORY_LABELS: Record<StudentCategory, string> = {
   learning_licence: studentCategoryLabel('learning_licence'),
@@ -26,25 +26,9 @@ export const METHOD_LABELS: Record<Method, string> = {
   other: 'Other',
 };
 
-export const STAGE_ORDER: readonly StudentStage[] = [
-  'enrolled',
-  'learners_applied',
-  'learners_passed',
-  'test_scheduled',
-  'test_failed',
-  'test_passed',
-  'licence_issued',
-] as const;
-
-export const STAGE_LABELS: Record<StudentStage, string> = {
-  enrolled: 'Enrolled',
-  learners_applied: "Learner's applied",
-  learners_passed: "Learner's passed",
-  test_scheduled: 'Test scheduled',
-  test_failed: 'Test failed',
-  test_passed: 'Test passed',
-  licence_issued: 'Licence issued',
-};
+// D-116: the one copy of the stage names is in @pulikkal/shared; its key order is the stage order.
+export { STAGE_LABELS };
+export const STAGE_ORDER = Object.keys(STAGE_LABELS) as readonly StudentStage[];
 
 export const STUDENT_FORM_RULE_MESSAGES: Record<string, string> = {
   FEE_BELOW_PAID: 'The fee cannot be lower than the amount already paid. Record a refund first.',

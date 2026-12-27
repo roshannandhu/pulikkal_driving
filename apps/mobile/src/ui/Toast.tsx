@@ -7,10 +7,17 @@ import { fontFamily } from './fonts';
 
 type ToastTone = 'success' | 'error' | 'info';
 
+/** One button on a toast, such as "Undo" (D-116). A toast with a button stays 10 seconds. */
+export interface ToastAction {
+  label: string;
+  onPress: () => void;
+}
+
 interface ToastItem {
   id: number;
   tone: ToastTone;
   message: string;
+  action?: ToastAction;
 }
 
 type Listener = (items: ToastItem[]) => void;
@@ -25,14 +32,11 @@ function emit() {
   }
 }
 
-function push(tone: ToastTone, message: string) {
+function push(tone: ToastTone, message: string, action?: ToastAction) {
   const id = ++seq;
-  queue = [...queue, { id, tone, message }].slice(-3);
+  queue = [...queue, { id, tone, message, action }].slice(-3);
   emit();
-  setTimeout(() => {
-    queue = queue.filter((t) => t.id !== id);
-    emit();
-  }, 3500);
+  setTimeout(() => dismiss(id), action ? 10_000 : 3500);
 }
 
 function dismiss(id: number) {
@@ -41,7 +45,7 @@ function dismiss(id: number) {
 }
 
 export const toast = {
-  success: (message: string) => push('success', message),
+  success: (message: string, action?: ToastAction) => push('success', message, action),
   error: (message: string) => push('error', message),
   info: (message: string) => push('info', message),
 };
@@ -78,6 +82,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <Text style={styles.text} maxFontSizeMultiplier={1.3}>
                 {item.message}
               </Text>
+              {item.action ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    dismiss(item.id);
+                    item.action?.onPress();
+                  }}
+                  style={styles.action}
+                >
+                  <Text style={styles.actionText} maxFontSizeMultiplier={1.3}>
+                    {item.action.label}
+                  </Text>
+                </Pressable>
+              ) : null}
             </Pressable>
           );
 
@@ -116,9 +134,25 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: space[4],
     paddingVertical: space[3],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+  },
+  action: {
+    minHeight: 44,
+    minWidth: 44,
+    alignItems: 'center',
     justifyContent: 'center',
   },
+  actionText: {
+    fontFamily: fontFamily.sansBold,
+    fontSize: typeScale.body.sizePhone,
+    fontWeight: '700',
+    color: colors.white,
+    textDecorationLine: 'underline',
+  },
   text: {
+    flex: 1,
     fontFamily: fontFamily.sansSemiBold,
     fontSize: typeScale.body.sizePhone,
     fontWeight: '600',

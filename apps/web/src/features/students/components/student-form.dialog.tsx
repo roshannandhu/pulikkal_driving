@@ -49,8 +49,6 @@ import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api
 import {
   DOB_MESSAGE,
   duplicatePhoneMessages,
-  STAGE_LABELS,
-  STAGE_ORDER,
   STUDENT_FORM_RULE_MESSAGES,
 } from '../labels';
 import { TypeCards } from './type-cards';
@@ -90,6 +88,8 @@ export interface StudentFormDialogProps {
   mode: 'create' | 'edit';
   studentId?: number | null;
   onSaved?: (student: Student) => void;
+  /** When true (e.g. opened via /students?new=1), replace the form entry so Back skips it (D-114). */
+  replaceOnCreate?: boolean;
   /** The key map of the page that opens this dialog, so the create key survives closing (D-084). */
   keys: IdempotencyKeys;
 }
@@ -139,6 +139,7 @@ export function StudentFormDialog({
   mode,
   studentId = null,
   onSaved,
+  replaceOnCreate = true,
   keys,
 }: StudentFormDialogProps) {
   const navigate = useNavigate();
@@ -291,11 +292,14 @@ export function StudentFormDialog({
       toastEnrolOutcome(result, result.student.name, 'staff', payload.enrol_date);
       setConfirmItems(null);
       setPendingCreatePayload(null);
-      onOpenChange(false);
       if (onSaved) {
+        onOpenChange(false);
         onSaved(result.student);
       } else {
-        navigate(`/b/${slug}/students/${result.student.id}`);
+        if (!replaceOnCreate) {
+          onOpenChange(false);
+        }
+        navigate(`/b/${slug}/students/${result.student.id}`, { replace: replaceOnCreate });
       }
     } catch (err) {
       handleApiError(err, {
@@ -495,7 +499,6 @@ export function StudentFormDialog({
         : null;
     }
     if (categoryHasLicence(category)) {
-      if (values.stage !== existingStudent.stage) patch.stage = values.stage;
       if (licenceNo !== (existingStudent.licence_no ?? '')) patch.licence_no = licenceNo || null;
       if (values.licence_issued_on !== (existingStudent.licence_issued_on ?? '')) {
         patch.licence_issued_on = values.licence_issued_on || null;
@@ -882,21 +885,6 @@ export function StudentFormDialog({
                     )}
                   />
                 </div>
-              )}
-
-              {mode === 'edit' && hasLicence && (
-                <Controller
-                  name="stage"
-                  control={control}
-                  render={({ field }) => (
-                    <Select
-                      label="Stage"
-                      value={field.value}
-                      onChange={(v) => field.onChange(v as StudentStage)}
-                      options={STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
-                    />
-                  )}
-                />
               )}
 
               {mode === 'edit' && hasLicence && watchedStage === 'licence_issued' && (

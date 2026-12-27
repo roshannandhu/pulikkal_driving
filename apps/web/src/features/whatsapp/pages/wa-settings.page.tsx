@@ -8,7 +8,7 @@ import {
 } from '@pulikkal/shared';
 import { Plus, RotateCcw, Save, Settings2, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useBlocker, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -21,6 +21,7 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
+import { BackButton, usePageLeaveBlocker } from '../../../lib/back-navigation';
 import { previewGroupName } from '../../groups/labels';
 import { useSaveSetting, useSettings } from '../../settings/api';
 
@@ -86,7 +87,7 @@ export function WaSettingsPage() {
   }, [settingsQuery.data]);
 
   const hasUnsaved = feeDirty || testDirty || safetyDirty || welcomeDirty || groupsDirty;
-  const blocker = useBlocker(hasUnsaved);
+  const blocker = usePageLeaveBlocker(hasUnsaved);
 
   const branchShortName = settingsQuery.data?.profile.short_name ?? slug;
   const patternExample = previewGroupName(
@@ -234,6 +235,8 @@ export function WaSettingsPage() {
 
   return (
     <div className="space-y-5">
+      <BackButton fallback={`/b/${slug}/whatsapp`} fallbackLabel="Back to WhatsApp" />
+
       <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
         Automation settings
       </h1>

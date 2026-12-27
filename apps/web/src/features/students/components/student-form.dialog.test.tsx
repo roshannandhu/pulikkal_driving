@@ -154,15 +154,20 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
     ).toBeInTheDocument();
   }, 30_000);
 
-  it('asks the licence number and date when the stage is Licence issued (D-091)', async () => {
-    renderAt('/b/pulikkal/students?edit=2', 'staff.a@test');
+  it('has no Stage field, and shows the licence number and date only for a student whose licence is issued (D-091, D-116)', async () => {
+    const first = renderAt('/b/pulikkal/students?edit=2', 'staff.a@test');
     await screen.findByLabelText(/^Name/i);
     const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByLabelText('Stage')).not.toBeInTheDocument();
     expect(dialog.queryByLabelText('Licence number')).not.toBeInTheDocument();
+    first.unmount();
 
-    fireEvent.change(dialog.getByLabelText('Stage'), { target: { value: 'licence_issued' } });
-    expect(await dialog.findByLabelText('Licence number')).toBeInTheDocument();
-    expect(dialog.getByLabelText('Licence issued on')).toBeInTheDocument();
+    // A14 (Midhun Raj) is a past student: the licence can be corrected here.
+    renderAt('/b/pulikkal/students?edit=14', 'staff.a@test');
+    const past = within(await screen.findByRole('dialog'));
+    expect(await past.findByLabelText('Licence number')).toBeInTheDocument();
+    expect(past.getByLabelText('Licence issued on')).toBeInTheDocument();
+    expect(past.queryByLabelText('Stage')).not.toBeInTheDocument();
   }, 30_000);
 
   // D-105, T-STU-31, T-STU-32: the date of birth is asked for when a student is added, not when one is
@@ -213,7 +218,9 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
     renderAt('/b/pulikkal/students?edit=11', 'staff.a@test');
     expect(await screen.findByLabelText(/^Name/i)).toHaveValue('Nikhil Babu');
     const dialog = within(screen.getByRole('dialog'));
-    fireEvent.change(dialog.getByLabelText('Stage'), { target: { value: 'test_passed' } });
+    // The form has no Stage field (D-116); the server's refusal still lands under the number.
+    fireEvent.change(dialog.getByLabelText(/^Name/i), { target: { value: 'Nikhil B' } });
+    controls.set({ failNext: { on: 'save', code: 'APP_NO_REQUIRED' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     expect(
       await dialog.findByText(

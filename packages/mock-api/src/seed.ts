@@ -55,7 +55,18 @@ export interface StoredUser {
   picture_url: string | null;
   active: boolean;
   last_login_at: string | null;
+  // D-115. The mock keeps the sample password as plain text; the real API stores a hash.
+  username?: string | null;
+  password?: string | null;
+  failed_logins?: number;
+  locked_until?: number | null;
+  // The one open reset link of this user (single use, 30 minutes).
+  reset_token?: string | null;
+  reset_expires?: number | null;
 }
+
+// Every sample user signs in with this password and the part of the email before "@" as user ID.
+export const SAMPLE_PASSWORD = 'pulikkal123';
 
 export interface StoredSender extends Sender {
   link_started_at: number | null;

@@ -31,6 +31,7 @@ import {
 } from 'react-native';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
+import { useBackFallback, useGoBack } from '../../../../src/lib/back-navigation';
 import { useIsOffline } from '../../../../src/lib/online';
 import { METHOD_LABEL } from '../../../../src/lib/receipt';
 import { hapticError } from '../../../../src/motion/haptics';
@@ -60,6 +61,12 @@ export default function RecordPaymentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const studentId = Number(id);
   const router = useRouter();
+  const backFallback =
+    Number.isFinite(studentId) && studentId > 0
+      ? `/(staff)/students/${studentId}`
+      : '/(staff)/(tabs)/payments';
+  const goBack = useGoBack(backFallback);
+  useBackFallback(backFallback);
   const queryClient = useQueryClient();
   const branchSlug = getCurrentBranchSlug() ?? '';
   const offline = useIsOffline();
@@ -152,7 +159,7 @@ export default function RecordPaymentScreen() {
     );
   }
 
-  const stack = <Stack.Screen options={{ headerTitle: 'Record payment' }} />;
+  const stack = <Stack.Screen options={{ headerTitle: 'Take payment' }} />;
 
   if (studentQuery.isLoading) {
     return (
@@ -180,7 +187,7 @@ export default function RecordPaymentScreen() {
                 : 'No internet connection'
           }
           actionLabel={notFound ? 'Back' : 'Retry'}
-          onAction={notFound ? () => router.back() : () => void studentQuery.refetch()}
+          onAction={notFound ? goBack : () => void studentQuery.refetch()}
         />
       </View>
     );
@@ -300,7 +307,7 @@ export default function RecordPaymentScreen() {
         },
         onForbidden: () => {
           allowLeave();
-          router.back();
+          goBack();
         },
         onRuleError: (message, code) => {
           if (code === 'AMOUNT_EXCEEDS_BALANCE') {
@@ -334,7 +341,7 @@ export default function RecordPaymentScreen() {
         <EmptyState
           message="This student is archived. Restore the student first."
           actionLabel="Back"
-          onAction={() => router.back()}
+          onAction={goBack}
         />
       </View>
     );
@@ -347,7 +354,7 @@ export default function RecordPaymentScreen() {
         <EmptyState
           message="This student has no balance to pay."
           actionLabel="Back"
-          onAction={() => router.back()}
+          onAction={goBack}
         />
       </View>
     );
