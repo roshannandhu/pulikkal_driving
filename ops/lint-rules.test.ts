@@ -1,4 +1,6 @@
 import { ESLint } from 'eslint';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const eslint = new ESLint();
@@ -96,5 +98,45 @@ describe('T-ISO-06 and S5 custom lint rules', () => {
     });
     expect(result.errorCount).toBeGreaterThan(0);
     expect(result.messages.some((m) => m.ruleId === 'pulikkal/no-secret-literals')).toBe(true);
+  });
+
+  it('guards deleting column (D-120) and student cache columns (paid_paise, completed_classes) in apps/api/src', () => {
+    const apiSrcRoot = path.resolve(process.cwd(), 'apps/api/src');
+    const sourceFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
+          sourceFiles.push(full);
+        }
+      }
+    };
+    walk(apiSrcRoot);
+
+    const deletingFiles: string[] = [];
+    const illegalCacheWrites: string[] = [];
+
+    for (const file of sourceFiles) {
+      const rel = path.relative(process.cwd(), file).replaceAll('\\', '/');
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\bdeleting\b/.test(content)) {
+        deletingFiles.push(rel);
+      }
+      if (
+        /\bUPDATE\s+students\s+SET\b[^;]*\b(?:paid_paise|completed_classes)\s*=|\.update\s*\(\s*students\s*\)\s*\.set\s*\(\s*\{[^}]*\b(?:paid_paise|completed_classes)\s*:/i.test(
+          content,
+        )
+      ) {
+        illegalCacheWrites.push(rel);
+      }
+    }
+
+    expect(deletingFiles.sort()).toEqual([
+      'apps/api/src/db/branch.schema.ts',
+      'apps/api/src/modules/students/delete.service.ts',
+    ]);
+    expect(illegalCacheWrites).toEqual([]);
   });
 });

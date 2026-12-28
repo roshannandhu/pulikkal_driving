@@ -323,6 +323,7 @@ interface RawCashHandoverJoined {
   instructor_name: string;
   amount_paise: number;
   item_count: number;
+  remaining_paise: number;
   received_on: string;
   note: string | null;
   created_at: string;
@@ -330,11 +331,13 @@ interface RawCashHandoverJoined {
 }
 
 function mapCashHandover(row: RawCashHandoverJoined): CashHandover {
+  const remainingPaise = Number(row.remaining_paise ?? 0);
   return {
     id: row.id,
     instructor: { id: row.instructor_staff_id, name: row.instructor_name },
     amount_paise: row.amount_paise,
     count: Number(row.item_count),
+    deleted_paise: Math.max(0, Number(row.amount_paise) - remainingPaise),
     received_on: row.received_on,
     note: row.note,
     created_at: row.created_at,
@@ -351,6 +354,10 @@ export async function findCashHandoverByUid(
       `SELECT ch.id, ch.instructor_staff_id, st.name AS instructor_name,
               ch.amount_paise,
               (SELECT COUNT(*) FROM cash_handover_items chi WHERE chi.handover_id = ch.id) AS item_count,
+              (SELECT COALESCE(SUM(p.amount_paise), 0)
+                 FROM cash_handover_items chi
+                 INNER JOIN payments p ON p.id = chi.payment_id
+                WHERE chi.handover_id = ch.id) AS remaining_paise,
               ch.received_on, ch.note, ch.created_at, ch.created_by_name
          FROM cash_handovers ch
          INNER JOIN staff st ON st.id = ch.instructor_staff_id
@@ -377,6 +384,10 @@ export async function listCashHandovers(
       `SELECT ch.id, ch.instructor_staff_id, st.name AS instructor_name,
               ch.amount_paise,
               (SELECT COUNT(*) FROM cash_handover_items chi WHERE chi.handover_id = ch.id) AS item_count,
+              (SELECT COALESCE(SUM(p.amount_paise), 0)
+                 FROM cash_handover_items chi
+                 INNER JOIN payments p ON p.id = chi.payment_id
+                WHERE chi.handover_id = ch.id) AS remaining_paise,
               ch.received_on, ch.note, ch.created_at, ch.created_by_name
          FROM cash_handovers ch
          INNER JOIN staff st ON st.id = ch.instructor_staff_id

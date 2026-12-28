@@ -80,6 +80,7 @@ export const students = sqliteTable('students', {
   status: text('status').notNull().default('active'),
   archived_at: text('archived_at'),
   archived_reason: text('archived_reason'),
+  deleting: integer('deleting').notNull().default(0),
   import_uid: text('import_uid'),
   import_row: integer('import_row'),
   created_at: text('created_at').notNull(),

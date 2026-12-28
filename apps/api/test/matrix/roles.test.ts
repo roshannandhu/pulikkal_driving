@@ -7,10 +7,9 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * Endpoints whose routes belong to a later backend stage (B15: EP-STU-22).
- * Every other endpoint in PERMISSIONS is implemented; any unmapped route fails T-ROLE-02.
+ * All 134 endpoints in PERMISSIONS are implemented; any unmapped route or unimplemented EP fails T-ROLE-02.
  */
-const LATER_STAGE_ENDPOINTS = new Set<EndpointId>(['EP-STU-22']);
+const LATER_STAGE_ENDPOINTS = new Set<EndpointId>();
 
 function samplePath(path: string): string {
   return path

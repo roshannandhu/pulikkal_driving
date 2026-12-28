@@ -20,6 +20,7 @@ export type PushItemKey =
   | 'daily_summary'
   | 'refund_recorded'
   | 'payment_cancelled'
+  | 'student_deleted'
   | 'password_reset_asked'
   | 'account_locked'
   | 'vehicle_no_log';
@@ -137,6 +138,12 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     path: '/(staff)/(tabs)/payments',
     title: 'Payment cancelled',
     body: (n) => `${unit(n, 'payment', 'payments')}. Open the app.`,
+  },
+  student_deleted: {
+    channel: 'system',
+    path: '/(staff)/(tabs)/students',
+    title: 'Student deleted',
+    body: (n) => `${unit(n, 'student', 'students')}. Open the app.`,
   },
   password_reset_asked: {
     channel: 'system',

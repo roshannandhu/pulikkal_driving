@@ -9,6 +9,7 @@ import { listInstructorStudents } from '../students/queries';
 export const VISIBLE_ACTIVITY_ACTIONS: readonly string[] = [
   'student.create',
   'student.archive',
+  'student.delete',
   'student.learners_passed',
   'student.stage',
   'student.discount',

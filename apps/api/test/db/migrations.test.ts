@@ -363,4 +363,192 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
       db.prepare(`DELETE FROM paperwork_jobs WHERE id = 99`).run(),
     ).rejects.toThrow(/JOB_IMMUTABLE/);
   });
+
+  it('branch 0007 adds deleting column (0 default, 0/1 check) and scopes delete triggers strictly to deleting = 1 (D-120)', async () => {
+    const emptyCol = await env.DB_BRANCH_BRANCH2
+      .prepare("SELECT dflt_value FROM pragma_table_info('students') WHERE name = 'deleting'")
+      .first<{ dflt_value: string }>();
+    expect(emptyCol?.dflt_value).toBe('0');
+
+    const db = env.DB_BRANCH_PULIKKAL;
+
+    await db
+      .prepare(
+        `INSERT INTO staff (uid, name, phone, designation, is_instructor, created_at, created_by, created_by_name)
+         VALUES ('stf-mig-0007', 'Mig Instructor', '9847099007', 'Instructor', 1, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .run();
+    const staffRow = await db
+      .prepare(`SELECT id FROM staff WHERE uid = 'stf-mig-0007'`)
+      .first<{ id: number }>();
+
+    await db
+      .prepare(
+        `INSERT INTO students (uid, code, category, name, whatsapp, licence_class, enrol_date, total_fee_paise, total_classes, hours_per_class, created_at, created_by, created_by_name)
+         VALUES ('stu-0007-a', 'PLK-99071', 'learning_licence', 'Del Student A', '9847099071', 'LMV', '2026-12-20', 950000, 25, 4, '2026-12-20T04:30:00Z', 1, 'Owner'),
+                ('stu-0007-b', 'PLK-99072', 'learning_licence', 'Keep Student B', '9847099072', 'LMV', '2026-12-20', 950000, 25, 4, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .run();
+
+    const sA = await db
+      .prepare(`SELECT id, deleting FROM students WHERE uid = 'stu-0007-a'`)
+      .first<{ id: number; deleting: number }>();
+    const sB = await db
+      .prepare(`SELECT id, deleting FROM students WHERE uid = 'stu-0007-b'`)
+      .first<{ id: number; deleting: number }>();
+
+    expect(sA?.deleting).toBe(0);
+    expect(sB?.deleting).toBe(0);
+
+    await expect(
+      db.prepare(`UPDATE students SET deleting = 2 WHERE id = ?`).bind(sA!.id).run(),
+    ).rejects.toThrow();
+    await expect(
+      db.prepare(`UPDATE students SET deleting = NULL WHERE id = ?`).bind(sA!.id).run(),
+    ).rejects.toThrow();
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, paid_on, collected_by_staff_id, created_at, created_by, created_by_name)
+           VALUES ('pay-0007-a', ?, 'payment', 'PLK-R-990071', 50000, 'cash', '2026-12-20', ?, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .bind(sA!.id, staffRow!.id),
+      db
+        .prepare(
+          `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, paid_on, collected_by_staff_id, created_at, created_by, created_by_name)
+           VALUES ('pay-0007-b', ?, 'payment', 'PLK-R-990072', 60000, 'cash', '2026-12-20', ?, '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .bind(sB!.id, staffRow!.id),
+      db
+        .prepare(
+          `INSERT INTO class_log (uid, student_id, kind, delta, class_date, created_at, created_by, created_by_name)
+           VALUES ('cls-0007-a', ?, 'class', 1, '2026-12-20', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .bind(sA!.id),
+      db
+        .prepare(
+          `INSERT INTO class_log (uid, student_id, kind, delta, class_date, created_at, created_by, created_by_name)
+           VALUES ('cls-0007-b', ?, 'class', 1, '2026-12-20', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+        )
+        .bind(sB!.id),
+    ]);
+
+    const pA = await db.prepare(`SELECT id FROM payments WHERE uid = 'pay-0007-a'`).first<{ id: number }>();
+    const pB = await db.prepare(`SELECT id FROM payments WHERE uid = 'pay-0007-b'`).first<{ id: number }>();
+
+    await db
+      .prepare(
+        `INSERT INTO cash_handovers (uid, instructor_staff_id, amount_paise, received_on, created_at, created_by, created_by_name)
+         VALUES ('ho-0007', ?, 110000, '2026-12-20', '2026-12-20T04:30:00Z', 1, 'Owner')`,
+      )
+      .bind(staffRow!.id)
+      .run();
+    const ho = await db
+      .prepare(`SELECT id FROM cash_handovers WHERE uid = 'ho-0007'`)
+      .first<{ id: number }>();
+
+    await db.batch([
+      db
+        .prepare(`INSERT INTO cash_handover_items (handover_id, payment_id) VALUES (?, ?)`)
+        .bind(ho!.id, pA!.id),
+      db
+        .prepare(`INSERT INTO cash_handover_items (handover_id, payment_id) VALUES (?, ?)`)
+        .bind(ho!.id, pB!.id),
+    ]);
+
+    // While deleting = 0 everywhere, direct deletes on all three tables fail.
+    await expect(
+      db.prepare(`DELETE FROM cash_handover_items WHERE payment_id = ?`).bind(pA!.id).run(),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.prepare(`DELETE FROM payments WHERE id = ?`).bind(pA!.id).run(),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+    await expect(
+      db.prepare(`DELETE FROM class_log WHERE student_id = ?`).bind(sA!.id).run(),
+    ).rejects.toThrow(/CLASS_LOG_IMMUTABLE/);
+
+    await db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id, summary)
+         VALUES ('2026-12-20T04:30:00Z', 1, 'Owner', 'super_admin', 'student.create', 'students', ?, ?, 'Seeded audit row')`,
+      )
+      .bind(sB!.id, sB!.id)
+      .run();
+
+    // Even when student A has deleting = 1 in the same batch, student B's rows, cash_handovers, and audit_log remain protected.
+    await expect(
+      db.batch([
+        db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+        db.prepare(`DELETE FROM cash_handover_items WHERE payment_id = ?`).bind(pB!.id),
+      ]),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.batch([
+        db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+        db.prepare(`DELETE FROM payments WHERE id = ?`).bind(pB!.id),
+      ]),
+    ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
+    await expect(
+      db.batch([
+        db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+        db.prepare(`DELETE FROM class_log WHERE student_id = ?`).bind(sB!.id),
+      ]),
+    ).rejects.toThrow(/CLASS_LOG_IMMUTABLE/);
+    await expect(
+      db.batch([
+        db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+        db.prepare(`DELETE FROM cash_handovers WHERE id = ?`).bind(ho!.id),
+      ]),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.batch([
+        db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+        db.prepare(`DELETE FROM audit_log WHERE id = (SELECT MIN(id) FROM audit_log)`),
+      ]),
+    ).rejects.toThrow(/AUDIT_IMMUTABLE/);
+
+    // Confirm rollbacks left student A with deleting = 0 and all rows intact.
+    const sAAfterRollback = await db
+      .prepare(`SELECT deleting FROM students WHERE id = ?`)
+      .bind(sA!.id)
+      .first<{ deleting: number }>();
+    expect(sAAfterRollback?.deleting).toBe(0);
+
+    // Other immutability triggers remain intact.
+    await expect(
+      db.prepare(`DELETE FROM cash_handovers WHERE id = ?`).bind(ho!.id).run(),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.prepare(`UPDATE cash_handovers SET amount_paise = 0 WHERE id = ?`).bind(ho!.id).run(),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.prepare(`UPDATE cash_handover_items SET payment_id = ? WHERE payment_id = ?`).bind(pB!.id, pA!.id).run(),
+    ).rejects.toThrow(/HANDOVER_IMMUTABLE/);
+    await expect(
+      db.prepare(`UPDATE audit_log SET summary = 'edited' WHERE id = (SELECT MIN(id) FROM audit_log)`).run(),
+    ).rejects.toThrow(/AUDIT_IMMUTABLE/);
+    await expect(
+      db.prepare(`DELETE FROM audit_log WHERE id = (SELECT MIN(id) FROM audit_log)`).run(),
+    ).rejects.toThrow(/AUDIT_IMMUTABLE/);
+
+    // Deleting student A alone when deleting = 1 succeeds while student B stays untouched.
+    await db.batch([
+      db.prepare(`UPDATE students SET deleting = 1 WHERE id = ?`).bind(sA!.id),
+      db.prepare(`DELETE FROM cash_handover_items WHERE payment_id = ?`).bind(pA!.id),
+      db.prepare(`DELETE FROM payments WHERE student_id = ?`).bind(sA!.id),
+      db.prepare(`DELETE FROM class_log WHERE student_id = ?`).bind(sA!.id),
+      db.prepare(`DELETE FROM students WHERE id = ? AND deleting = 1`).bind(sA!.id),
+    ]);
+
+    const bStillThere = await db
+      .prepare(`SELECT COUNT(*) AS c FROM payments WHERE student_id = ?`)
+      .bind(sB!.id)
+      .first<{ c: number }>();
+    expect(bStillThere?.c).toBe(1);
+    const anyDeletingLeft = await db
+      .prepare(`SELECT COUNT(*) AS c FROM students WHERE deleting <> 0`)
+      .first<{ c: number }>();
+    expect(anyDeletingLeft?.c).toBe(0);
+  });
 });

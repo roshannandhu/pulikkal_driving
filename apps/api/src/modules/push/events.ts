@@ -115,6 +115,7 @@ const BRANCH_EVENT_ACTIONS = [
   'payment.create',
   'refund.create',
   'payment.void',
+  'student.delete',
 ];
 
 export async function collectBranchEventPushes(options: {
@@ -278,6 +279,13 @@ export async function collectBranchEventPushes(options: {
 
     if (row.action === 'payment.void') {
       addTargetEvent(acc, superAdminIds, 'super_admin', 'payment_cancelled', inQuiet, [
+        row.actor_id,
+      ]);
+      continue;
+    }
+
+    if (row.action === 'student.delete') {
+      addTargetEvent(acc, superAdminIds, 'super_admin', 'student_deleted', inQuiet, [
         row.actor_id,
       ]);
     }

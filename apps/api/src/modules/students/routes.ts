@@ -3,6 +3,7 @@ import {
   bulkCommitRequestSchema,
   bulkValidateRequestSchema,
   createStudentRequestSchema,
+  deleteStudentRequestSchema,
   discountRequestSchema,
   enrolRequestSchema,
   instructorStageRequestSchema,
@@ -23,6 +24,7 @@ import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
 import { listStudentMessages } from '../../wa/outbox';
 import { commitBulkStudents, validateBulkStudents } from './import.service';
+import { deleteBranchStudent } from './delete.service';
 import {
   archiveBranchStudent,
   createBranchStudent,
@@ -388,5 +390,20 @@ studentRoutes.post(
       req,
     );
     return c.json(result, 200);
+  },
+);
+
+// EP-STU-22: DELETE /api/students/:id
+registerRouteMetadata('EP-STU-22', 'DELETE', '/api/students/:id', true);
+studentRoutes.delete(
+  '/api/students/:id',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-22'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(deleteStudentRequestSchema, await readJsonBody(c));
+    await deleteBranchStudent(c.var.d1!, c.var.user!, c.var.client ?? null, id, req);
+    return c.body(null, 204);
   },
 );
