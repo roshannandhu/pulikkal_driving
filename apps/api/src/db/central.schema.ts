@@ -57,6 +57,7 @@ export const users = sqliteTable('users', {
   password_set_at: text('password_set_at'),
   failed_logins: integer('failed_logins').notNull().default(0),
   locked_until: text('locked_until'),
+  must_change_password: integer('must_change_password').notNull().default(0),
 });
 
 export const passwordResets = sqliteTable('password_resets', {

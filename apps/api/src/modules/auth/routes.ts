@@ -657,8 +657,10 @@ authRoutes.post('/api/auth/reset', requireRole('EP-AUTH-09'), async (c) => {
          AND EXISTS (SELECT 1 FROM users WHERE id = password_resets.user_id AND active = 1)`,
     ).bind(currentIso, resetRow.id, currentIso),
     c.env.DB_CENTRAL.prepare(
+      // must_change_password = 0 (D-121): a password set through the link is the person's own.
       `UPDATE users
-       SET password_hash = ?, password_set_at = ?, failed_logins = 0, locked_until = NULL
+       SET password_hash = ?, password_set_at = ?, failed_logins = 0, locked_until = NULL,
+           must_change_password = 0
        WHERE id = ? AND active = 1 AND changes() = 1`,
     ).bind(nextHash, currentIso, resetRow.user_id),
     c.env.DB_CENTRAL.prepare(
@@ -702,13 +704,20 @@ authRoutes.put('/api/me/password', sessionMiddleware, requireRole('EP-AUTH-10'),
   const centralDb = createCentralDb(c.env.DB_CENTRAL);
 
   const rows = await centralDb
-    .select({ password_hash: users.password_hash })
+    .select({
+      password_hash: users.password_hash,
+      must_change_password: users.must_change_password,
+    })
     .from(users)
     .where(eq(users.id, user.id))
     .limit(1);
   const existingHash = rows[0]?.password_hash ?? null;
+  // D-121: while the password is one the Super Admin set, the person is choosing their own, so the
+  // current password is neither required nor checked. A hash that changed since this read fails
+  // the `password_hash IS ?` guard of the update below.
+  const choosingOwn = rows[0]?.must_change_password === 1;
 
-  if (existingHash !== null) {
+  if (existingHash !== null && !choosingOwn) {
     if (!req.current_password) {
       throw new AppError('WRONG_PASSWORD');
     }
@@ -726,7 +735,7 @@ authRoutes.put('/api/me/password', sessionMiddleware, requireRole('EP-AUTH-10'),
   const results = await c.env.DB_CENTRAL.batch([
     c.env.DB_CENTRAL.prepare(
       `UPDATE users
-       SET password_hash = ?, password_set_at = ?
+       SET password_hash = ?, password_set_at = ?, must_change_password = 0
        WHERE id = ? AND active = 1 AND password_hash IS ?
          AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND revoked_at IS NULL)`,
     ).bind(nextHash, currentIso, user.id, existingHash, session.id),
@@ -892,6 +901,7 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
       .select({
         username: users.username,
         password_hash: users.password_hash,
+        must_change_password: users.must_change_password,
       })
       .from(users)
       .where(eq(users.id, user.id))
@@ -964,6 +974,8 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
       instructor,
       username: meAuth?.username ?? null,
       has_password: Boolean(meAuth?.password_hash),
+      // D-121: the apps ask for a new password while this is true. No endpoint is refused for it.
+      must_change_password: meAuth?.must_change_password === 1,
     }),
     200,
   );

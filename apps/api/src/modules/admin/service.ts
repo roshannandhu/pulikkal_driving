@@ -10,12 +10,14 @@ import type {
   User,
 } from '@pulikkal/shared/types';
 import { eq, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { staff } from '../../db/branch.schema';
 import { branches, users } from '../../db/central.schema';
 import { createCentralDb } from '../../db/client';
 import type { Env } from '../../env';
 import { insertAdminAuditQuery } from '../../lib/audit';
 import { AppError } from '../../lib/errors';
+import { hashPassword } from '../../lib/password';
 import { revokeAllUserSessionsQuery } from '../../lib/session';
 import { nowISO } from '../../lib/time';
 import { hasWorkerBindings, openBranchDbByBinding } from '../../middleware/branch';
@@ -30,6 +32,9 @@ import {
   listBranches,
   listUsers,
 } from './queries';
+
+// D-121: what EP-ADM-06 answers when a Super Admin sends `new_password` for their own account.
+const OWN_PASSWORD_TEXT = 'Use "Password" in your profile menu for your own account.';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -65,6 +70,9 @@ function toPublicUser(row: {
   picture_url: string | null;
   active: number;
   last_login_at: string | null;
+  password_hash: string | null;
+  must_change_password: number;
+  locked_until: string | null;
 }): User {
   return {
     id: row.id,
@@ -76,6 +84,10 @@ function toPublicUser(row: {
     picture_url: row.picture_url ?? null,
     active: row.active === 1,
     last_login_at: row.last_login_at ?? null,
+    // D-121: whether a password is set and whether sign-in is locked. Never the password or its hash.
+    password_state:
+      row.password_hash === null ? 'none' : row.must_change_password === 1 ? 'starting' : 'set',
+    locked: row.locked_until !== null && row.locked_until > nowISO(),
   };
 }
 
@@ -311,6 +323,8 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
 
   const branchId = req.role === 'super_admin' ? null : targetBranch!.id;
   const staffId = isStaffLinkedRole(req.role) ? req.staff_id! : null;
+  // D-121: an optional starting password. Only its hash is kept; the person chooses their own next.
+  const passwordHash = req.password === undefined ? null : await hashPassword(req.password);
   const at = nowISO();
 
   const [insertedRows] = await db.batch([
@@ -327,6 +341,9 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
         last_login_at: null,
         created_at: at,
         created_by: actor.id,
+        password_hash: passwordHash,
+        password_set_at: passwordHash === null ? null : at,
+        must_change_password: passwordHash === null ? 0 : 1,
       })
       .returning(),
     insertAdminAuditQuery(db, {
@@ -342,6 +359,7 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
         role: req.role,
         branch_slug: targetBranch?.slug ?? null,
         staff_id: staffId,
+        starting_password: passwordHash !== null,
       },
       at,
     }),
@@ -458,6 +476,16 @@ export async function updateAdminUser(
     nextStaffId = null;
   }
 
+  // D-121: a new starting password is for another person. One's own goes through EP-AUTH-10.
+  if (req.new_password !== undefined && actor.id === userId) {
+    throw new AppError('VALIDATION', { fields: { new_password: OWN_PASSWORD_TEXT } });
+  }
+  const passwordHash = req.new_password === undefined ? null : await hashPassword(req.new_password);
+  // A request that only sets a password writes `user.password_set` and no `user.update` row.
+  const onlyPassword =
+    passwordHash !== null &&
+    Object.entries(req).every(([key, value]) => key === 'new_password' || value === undefined);
+
   const nextName = req.name ?? existing.name;
   const before: Record<string, unknown> = {};
   const after: Record<string, unknown> = {};
@@ -484,7 +512,10 @@ export async function updateAdminUser(
   }
 
   const shouldRevokeSessions =
-    nextRole !== existing.role || nextBranchId !== existing.branch_id || nextActive !== existing.active;
+    nextRole !== existing.role ||
+    nextBranchId !== existing.branch_id ||
+    nextActive !== existing.active ||
+    passwordHash !== null;
 
   const at = nowISO();
   const auditAction =
@@ -502,25 +533,56 @@ export async function updateAdminUser(
       branch_id: nextBranchId,
       staff_id: nextStaffId,
       active: nextActive,
+      // D-121: the new hash, the forced change, and the unlock, in the same statement.
+      ...(passwordHash === null
+        ? {}
+        : {
+            password_hash: passwordHash,
+            password_set_at: at,
+            must_change_password: 1,
+            failed_logins: 0,
+            locked_until: null,
+          }),
     })
     .where(eq(users.id, userId))
     .returning();
 
-  const auditQuery = insertAdminAuditQuery(db, {
-    actorId: actor.id,
-    actorName: actor.name,
-    action: auditAction,
-    entity: 'users',
-    entityId: userId,
-    summary,
-    before: Object.keys(before).length > 0 ? before : null,
-    after: Object.keys(after).length > 0 ? after : null,
-    at,
-  });
+  // One batch (AGENTS.md rule 5): the user row, the sessions, and one audit row for each change.
+  const rest: BatchItem<'sqlite'>[] = [];
+  if (shouldRevokeSessions) {
+    rest.push(revokeAllUserSessionsQuery(db, userId, at));
+  }
+  if (passwordHash !== null) {
+    // The row says that a password was set, never the password or its hash.
+    rest.push(
+      insertAdminAuditQuery(db, {
+        actorId: actor.id,
+        actorName: actor.name,
+        action: 'user.password_set',
+        entity: 'users',
+        entityId: userId,
+        summary: `Set a starting password for ${existing.name} (${existing.email})`,
+        at,
+      }),
+    );
+  }
+  if (!onlyPassword) {
+    rest.push(
+      insertAdminAuditQuery(db, {
+        actorId: actor.id,
+        actorName: actor.name,
+        action: auditAction,
+        entity: 'users',
+        entityId: userId,
+        summary,
+        before: Object.keys(before).length > 0 ? before : null,
+        after: Object.keys(after).length > 0 ? after : null,
+        at,
+      }),
+    );
+  }
 
-  const [updatedRows] = shouldRevokeSessions
-    ? await db.batch([updateUserQuery, revokeAllUserSessionsQuery(db, userId, at), auditQuery])
-    : await db.batch([updateUserQuery, auditQuery]);
+  const [updatedRows] = await db.batch([updateUserQuery, ...rest]);
 
   const staffLinkChanged =
     existing.role !== nextRole || existing.branch_id !== nextBranchId || existing.staff_id !== nextStaffId;

@@ -159,10 +159,13 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
       branches: { slug: string }[];
       username: string | null;
       has_password: boolean;
+      must_change_password: boolean;
     };
     expect(ownerBody.branches.map((b) => b.slug)).toEqual(['pulikkal', 'branch2']);
     expect(ownerBody.username).toBe('owner');
     expect(ownerBody.has_password).toBe(true);
+    // Since stage B12a (D-121) the answer always carries the flag; a seed user has it false.
+    expect(ownerBody.must_change_password).toBe(false);
 
     const staffMe = await SELF.fetch('http://example.com/api/me', { headers: authHeaders(staff) });
     expect(staffMe.status).toBe(200);
@@ -170,10 +173,12 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
       branches: { slug: string }[];
       username: string | null;
       has_password: boolean;
+      must_change_password: boolean;
     };
     expect(staffBody.branches.map((b) => b.slug)).toEqual(['pulikkal']);
     expect(staffBody.username).toBe('staff.a');
     expect(staffBody.has_password).toBe(true);
+    expect(staffBody.must_change_password).toBe(false);
   });
 
   it('T-AUTH-15 signs in with Gmail, user ID, and mixed-case spaced user ID across web, android, and desktop', async () => {
@@ -1172,5 +1177,446 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
     const max = Math.max(...times);
     console.info(`[V-25] 10 password logins (100k PBKDF2-SHA-256): avg=${avg.toFixed(1)}ms max=${max.toFixed(1)}ms min=${Math.min(...times).toFixed(1)}ms`);
     expect(times).toHaveLength(10);
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Stage B12a (D-121): the Super Admin sets a starting password and can reset it; the person is
+  // then asked to choose their own. T-AUTH-27 to T-AUTH-31 (docs/13 section 4).
+  // ---------------------------------------------------------------------------------------------
+
+  const JSON_HEADERS = { 'Content-Type': 'application/json' };
+  const OWN_PASSWORD_TEXT = 'Use "Password" in your profile menu for your own account.';
+  const LOCK_MS = 15 * 60 * 1000;
+
+  type Session = { cookie?: string; token?: string };
+  type ErrorBody = { error: { code: string; fields?: Record<string, string> } };
+  interface UserPasswordRow {
+    id: number;
+    name: string;
+    password_hash: string | null;
+    password_set_at: string | null;
+    must_change_password: number;
+    failed_logins: number;
+    locked_until: string | null;
+  }
+  interface AuditRow {
+    action: string;
+    actor_id: number | null;
+    entity_id: number | null;
+    summary: string;
+    before_json: string | null;
+    after_json: string | null;
+  }
+
+  /** EP-AUTH-07 on the web login page of `pulikkal`, without the per-IP limit of the test worker. */
+  const passwordSignIn = (login: string, password: string) =>
+    callAppWithMailEnv('/api/auth/password', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ login, password, login_slug: 'pulikkal', client: 'web' }),
+    });
+
+  /** The cookie session a web sign-in answered with. */
+  const sessionOf = (res: Response): Session => ({
+    cookie: /(sid=[^;]+)/.exec(res.headers.get('Set-Cookie') ?? '')?.[1],
+  });
+
+  const call = (session: Session, method: string, path: string, body?: unknown) =>
+    SELF.fetch(`http://example.com${path}`, {
+      method,
+      headers: authHeaders(session, body === undefined ? {} : JSON_HEADERS),
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  const getMe = async (session: Session) => {
+    const res = await call(session, 'GET', '/api/me');
+    return {
+      status: res.status,
+      body: (await res.json()) as { has_password?: boolean; must_change_password?: boolean },
+    };
+  };
+
+  const errorOf = async (res: Response) => ((await res.json()) as ErrorBody).error;
+
+  const userRow = (email: string) =>
+    env.DB_CENTRAL.prepare(
+      `SELECT id, name, password_hash, password_set_at, must_change_password, failed_logins, locked_until
+       FROM users WHERE email = ?`,
+    )
+      .bind(email)
+      .first<UserPasswordRow>();
+
+  const maxAuditId = async () =>
+    (await env.DB_CENTRAL.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM admin_audit_log').first<{ m: number }>())!.m;
+
+  const auditSince = async (afterId: number, actionPrefix: string) =>
+    (
+      await env.DB_CENTRAL.prepare(
+        `SELECT action, actor_id, entity_id, summary, before_json, after_json
+         FROM admin_audit_log WHERE id > ? AND action LIKE ? ORDER BY id`,
+      )
+        .bind(afterId, `${actionPrefix}%`)
+        .all<AuditRow>()
+    ).results;
+
+  const addUser = (owner: Session, email: string, name: string, password?: string) =>
+    call(owner, 'POST', '/api/admin/users', {
+      email,
+      name,
+      role: 'staff',
+      branch_id: 1,
+      ...(password === undefined ? {} : { password }),
+    });
+
+  /** Five wrong passwords in a row lock password sign-in for the account (T-AUTH-18). */
+  const lockByWrongPasswords = async (email: string) => {
+    await env.DB_CENTRAL.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE email = ?')
+      .bind(email)
+      .run();
+    for (let i = 0; i < 5; i += 1) {
+      expect((await passwordSignIn(email, 'wrong-pass')).status).toBe(401);
+    }
+    expect((await userRow(email))!.locked_until).not.toBeNull();
+  };
+
+  it('T-AUTH-27 adds a user with a starting password, who signs in with it and is asked to choose their own; without one nothing changes', async () => {
+    const owner = await signInAs('owner@test', 'web');
+    const auditStart = await maxAuditId();
+
+    // With a starting password: the answer says `starting` and holds neither the password nor a hash.
+    const createRes = await addUser(owner, 'start.one@test', 'Start One', 'start-1234');
+    expect(createRes.status).toBe(200);
+    const createText = await createRes.text();
+    expect(JSON.parse(createText)).toMatchObject({
+      email: 'start.one@test',
+      password_state: 'starting',
+      locked: false,
+    });
+    expect(createText).not.toContain('start-1234');
+    expect(createText).not.toContain('pbkdf2$');
+
+    const row = await userRow('start.one@test');
+    const parts = row!.password_hash!.split('$');
+    expect(parts).toHaveLength(4);
+    expect(parts.slice(0, 2)).toEqual(['pbkdf2', '100000']);
+    expect(atob(parts[2]!).length).toBe(16);
+    expect(atob(parts[3]!).length).toBe(32);
+    expect(row!.password_set_at).toBe('2026-12-20T04:30:00.000Z');
+    expect(row!.must_change_password).toBe(1);
+
+    const signIn = await passwordSignIn('start.one@test', 'start-1234');
+    expect(signIn.status).toBe(200);
+    expect((await getMe(sessionOf(signIn))).body).toMatchObject({
+      has_password: true,
+      must_change_password: true,
+    });
+
+    // Without one: as before D-121. No password, so no password signs in.
+    const plainRes = await addUser(owner, 'start.two@test', 'Start Two');
+    expect(plainRes.status).toBe(200);
+    expect(await plainRes.json()).toMatchObject({ password_state: 'none', locked: false });
+    expect(await userRow('start.two@test')).toMatchObject({
+      password_hash: null,
+      password_set_at: null,
+      must_change_password: 0,
+    });
+    const refused = await passwordSignIn('start.two@test', 'anything-at-all');
+    expect(refused.status).toBe(401);
+    expect((await errorOf(refused)).code).toBe('BAD_CREDENTIALS');
+
+    // 7 and 73 characters: refused on the field, and no user is made.
+    for (const bad of ['1234567', 'p'.repeat(73)]) {
+      const badRes = await addUser(owner, 'start.three@test', 'Start Three', bad);
+      expect(badRes.status).toBe(400);
+      const error = await errorOf(badRes);
+      expect(error.code).toBe('VALIDATION');
+      expect(error.fields?.password).toBeTruthy();
+    }
+    expect(await userRow('start.three@test')).toBeNull();
+
+    // The two user.create rows say whether a starting password was given, never which.
+    const createRows = await auditSince(auditStart, 'user.create');
+    expect(
+      createRows.map((r) => (JSON.parse(r.after_json!) as { starting_password: boolean }).starting_password),
+    ).toEqual([true, false]);
+    expect(JSON.stringify(createRows)).not.toContain('start-1234');
+    expect(JSON.stringify(createRows)).not.toContain('pbkdf2$');
+  });
+
+  it('T-AUTH-28 resets a password as the Super Admin: it unlocks, signs the person out everywhere and marks the password as starting', async () => {
+    const webSess = await signInAs('staff.a@test', 'web');
+    const androidSess = await signInAs('staff.a@test', 'android');
+    await lockByWrongPasswords('staff.a@test');
+    const whileLocked = await passwordSignIn('staff.a@test', SAMPLE_PASSWORD);
+    expect(whileLocked.status).toBe(429);
+    expect((await errorOf(whileLocked)).code).toBe('ACCOUNT_LOCKED');
+
+    const owner = await signInAs('owner@test', 'web');
+    const staffBefore = await userRow('staff.a@test');
+    const firstStart = await maxAuditId();
+
+    // 1. Only `new_password`.
+    const first = await call(owner, 'PATCH', '/api/admin/users/2', { new_password: 'office-3456' });
+    expect(first.status).toBe(200);
+    const firstText = await first.text();
+    expect(JSON.parse(firstText)).toMatchObject({ id: 2, password_state: 'starting', locked: false });
+    expect(firstText).not.toContain('office-3456');
+    expect(firstText).not.toContain('pbkdf2$');
+
+    const afterFirst = await userRow('staff.a@test');
+    expect(afterFirst).toMatchObject({ failed_logins: 0, locked_until: null, must_change_password: 1 });
+    expect(afterFirst!.password_hash).not.toBe(staffBefore!.password_hash);
+
+    for (const oldSession of [webSess, androidSess]) {
+      const res = await call(oldSession, 'GET', '/api/me');
+      expect(res.status).toBe(401);
+      expect((await errorOf(res)).code).toBe('UNAUTHENTICATED');
+    }
+
+    // The new password signs in at once (the lock is gone); the old one does not.
+    expect((await passwordSignIn('staff.a@test', 'office-3456')).status).toBe(200);
+    const withOld = await passwordSignIn('staff.a@test', SAMPLE_PASSWORD);
+    expect(withOld.status).toBe(401);
+    expect((await errorOf(withOld)).code).toBe('BAD_CREDENTIALS');
+
+    // One user.password_set row with the owner as actor, and no user.update row beside it.
+    expect(await auditSince(firstStart, 'user.')).toEqual([
+      {
+        action: 'user.password_set',
+        actor_id: 1,
+        entity_id: 2,
+        summary: `Set a starting password for ${staffBefore!.name} (staff.a@test)`,
+        before_json: null,
+        after_json: null,
+      },
+    ]);
+
+    // 2. `new_password` with another field: both rows, one batch.
+    const secondStart = await maxAuditId();
+    const second = await call(owner, 'PATCH', '/api/admin/users/2', {
+      new_password: 'office-7890',
+      name: 'Priya K',
+    });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ name: 'Priya K', password_state: 'starting', locked: false });
+    const secondRows = await auditSince(secondStart, 'user.');
+    expect(secondRows.map((r) => r.action).sort()).toEqual(['user.password_set', 'user.update']);
+    expect(JSON.stringify(secondRows)).not.toContain('office-7890');
+    expect((await passwordSignIn('staff.a@test', 'office-7890')).status).toBe(200);
+
+    // 3. Seven characters: refused on the field, and nothing changes.
+    const beforeThird = await userRow('staff.a@test');
+    const thirdStart = await maxAuditId();
+    const third = await call(owner, 'PATCH', '/api/admin/users/2', { new_password: '1234567' });
+    expect(third.status).toBe(400);
+    const thirdError = await errorOf(third);
+    expect(thirdError.code).toBe('VALIDATION');
+    expect(thirdError.fields?.new_password).toBeTruthy();
+    expect(await userRow('staff.a@test')).toEqual(beforeThird);
+    expect(await maxAuditId()).toBe(thirdStart);
+  });
+
+  it('T-AUTH-29 lets only a Super Admin set a password, and never their own through EP-ADM-06', async () => {
+    const owner = await signInAs('owner@test', 'web');
+    const ownerSessions = async () =>
+      (
+        await env.DB_CENTRAL.prepare(
+          'SELECT COUNT(*) AS c FROM sessions WHERE user_id = 1 AND revoked_at IS NULL',
+        ).first<{ c: number }>()
+      )!.c;
+    const ownerBefore = await userRow('owner@test');
+    const sessionsBefore = await ownerSessions();
+    const auditStart = await maxAuditId();
+
+    // The owner's own account: refused with the text of the field, and nothing is written.
+    const own = await call(owner, 'PATCH', '/api/admin/users/1', { new_password: 'office-3456' });
+    expect(own.status).toBe(400);
+    expect(await errorOf(own)).toMatchObject({
+      code: 'VALIDATION',
+      fields: { new_password: OWN_PASSWORD_TEXT },
+    });
+    expect(await userRow('owner@test')).toEqual(ownerBefore);
+    expect(await ownerSessions()).toBe(sessionsBefore);
+    expect(await maxAuditId()).toBe(auditStart);
+    expect((await call(owner, 'GET', '/api/me')).status).toBe(200);
+
+    // Branch Staff, Instructor and Vehicle In-charge: FORBIDDEN on EP-ADM-06 and on EP-ADM-05.
+    const targetBefore = await userRow('instructor.a@test');
+    for (const email of ['staff.a@test', 'instructor.a@test', 'vehicle.a@test']) {
+      const session = await signInAs(email, 'web');
+      const patch = await call(session, 'PATCH', '/api/admin/users/3', { new_password: 'office-3456' });
+      expect(patch.status).toBe(403);
+      expect((await errorOf(patch)).code).toBe('FORBIDDEN');
+      const post = await addUser(session, 'sneaky@test', 'Sneaky', 'start-1234');
+      expect(post.status).toBe(403);
+      expect((await errorOf(post)).code).toBe('FORBIDDEN');
+    }
+    expect(await userRow('instructor.a@test')).toEqual(targetBefore);
+    expect(await userRow('sneaky@test')).toBeNull();
+    expect(await auditSince(auditStart, 'user.')).toEqual([]);
+  });
+
+  it('T-AUTH-30 lets the person choose their own password once with no current password; a reset by the emailed link clears the flag too', async () => {
+    const owner = await signInAs('owner@test', 'web');
+    expect((await addUser(owner, 'choose.a@test', 'Choose A', 'start-1234')).status).toBe(200);
+    expect((await addUser(owner, 'choose.b@test', 'Choose B', 'start-5678')).status).toBe(200);
+    expect((await addUser(owner, 'choose.c@test', 'Choose C', 'start-9012')).status).toBe(200);
+
+    // The first user: two sessions by password sign-in and one by Google.
+    const session1 = sessionOf(await passwordSignIn('choose.a@test', 'start-1234'));
+    const session2 = sessionOf(await passwordSignIn('choose.a@test', 'start-1234'));
+    const googleRes = await SELF.fetch('http://example.com/api/auth/google', {
+      method: 'POST',
+      headers: { ...JSON_HEADERS, 'CF-Connecting-IP': '198.51.100.230' },
+      body: JSON.stringify({
+        credential: await signGoogleJwt(activeKey, { email: 'choose.a@test', name: 'Choose A' }),
+        login_slug: 'pulikkal',
+        client: 'web',
+      }),
+    });
+    expect(googleRes.status).toBe(200);
+    const googleSession = sessionOf(googleRes);
+
+    // The flag is the person's, whichever way they signed in.
+    expect((await getMe(googleSession)).body.must_change_password).toBe(true);
+    expect((await getMe(session1)).body.must_change_password).toBe(true);
+
+    // The server refuses nothing while the flag is set (docs/12 section 4).
+    expect((await call(session1, 'PUT', '/api/me/username', { username: 'choose.a' })).status).toBe(200);
+
+    // Choosing their own: no current password, the flag goes, the other sessions are revoked.
+    const auditStart = await maxAuditId();
+    const choose = await call(session1, 'PUT', '/api/me/password', { new_password: 'my-own-5678' });
+    expect(choose.status).toBe(200);
+    expect(await choose.json()).toEqual({ ok: true });
+    expect((await userRow('choose.a@test'))!.must_change_password).toBe(0);
+    expect((await call(session2, 'GET', '/api/me')).status).toBe(401);
+    expect((await call(googleSession, 'GET', '/api/me')).status).toBe(401);
+    expect(await getMe(session1)).toMatchObject({ status: 200, body: { must_change_password: false } });
+    expect(await auditSince(auditStart, 'auth.password_set')).toHaveLength(1);
+    expect((await passwordSignIn('choose.a@test', 'my-own-5678')).status).toBe(200);
+    expect((await passwordSignIn('choose.a@test', 'start-1234')).status).toBe(401);
+
+    // Once more with `new_password` only: the current password is asked for again.
+    const again = await call(session1, 'PUT', '/api/me/password', { new_password: 'another-9012' });
+    expect(again.status).toBe(403);
+    expect((await errorOf(again)).code).toBe('WRONG_PASSWORD');
+
+    // While the flag is set, a `current_password` that is sent is not checked (docs/05 EP-AUTH-10).
+    const sessionC = sessionOf(await passwordSignIn('choose.c@test', 'start-9012'));
+    const ignored = await call(sessionC, 'PUT', '/api/me/password', {
+      current_password: 'not-the-starting-one',
+      new_password: 'my-own-3456',
+    });
+    expect(ignored.status).toBe(200);
+    expect((await userRow('choose.c@test'))!.must_change_password).toBe(0);
+
+    // The second user: a reset by the emailed link makes the password their own.
+    expect((await userRow('choose.b@test'))!.must_change_password).toBe(1);
+    await callAppWithMailEnv('/api/auth/forgot', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ login: 'choose.b@test' }),
+    });
+    const resetEmail = sentEmails[sentEmails.length - 1]!;
+    expect(resetEmail.to).toEqual(['choose.b@test']);
+    const reset = await callAppWithMailEnv('/api/auth/reset', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ token: extractTokenFromEmail(resetEmail.text), new_password: 'link-own-9012' }),
+    });
+    expect(reset.status).toBe(200);
+    expect((await userRow('choose.b@test'))!.must_change_password).toBe(0);
+    const linkSignIn = await passwordSignIn('choose.b@test', 'link-own-9012');
+    expect(linkSignIn.status).toBe(200);
+    expect((await getMe(sessionOf(linkSignIn))).body.must_change_password).toBe(false);
+  });
+
+  it('T-AUTH-31 never shows a starting password or a hash in an answer, an audit row or a log line, and the list tells password_state and locked', async () => {
+    const logSpies = (['log', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    );
+    const passwords = ['start-1234', 'start-5678', 'my-own-5678', 'office-3456', 'office-7890'];
+    const owner = await signInAs('owner@test', 'web');
+    const staffBefore = await userRow('staff.a@test');
+    const auditStart = await maxAuditId();
+
+    // Every answer of EP-ADM-04, 05, 06, EP-AUTH-04 and EP-AUTH-07 made below is kept and read.
+    const answers: string[] = [];
+    const record = async (res: Response) => {
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      answers.push(text);
+      return { res, text };
+    };
+
+    // The calls of T-AUTH-27.
+    await record(await addUser(owner, 'seen.start@test', 'Seen Start', 'start-1234'));
+    await record(await addUser(owner, 'seen.none@test', 'Seen None'));
+    const startSignIn = await record(await passwordSignIn('seen.start@test', 'start-1234'));
+    await record(await call(sessionOf(startSignIn.res), 'GET', '/api/me'));
+
+    // A user with a password of their own.
+    await record(await addUser(owner, 'seen.own@test', 'Seen Own', 'start-5678'));
+    const ownSignIn = await record(await passwordSignIn('seen.own@test', 'start-5678'));
+    await record(await call(sessionOf(ownSignIn.res), 'PUT', '/api/me/password', { new_password: 'my-own-5678' }));
+
+    // One user who is locked.
+    await lockByWrongPasswords('instructor.a@test');
+
+    // The calls of T-AUTH-28.
+    await record(await call(owner, 'PATCH', '/api/admin/users/2', { new_password: 'office-3456' }));
+    await record(
+      await call(owner, 'PATCH', '/api/admin/users/2', { new_password: 'office-7890', name: 'Priya K' }),
+    );
+
+    // The list: none, starting, set, and the locked one.
+    const list = await record(await call(owner, 'GET', '/api/admin/users'));
+    const byEmail = new Map(
+      (JSON.parse(list.text) as { items: { email: string; password_state: string; locked: boolean }[] }).items.map(
+        (u) => [u.email, u] as const,
+      ),
+    );
+    expect(byEmail.get('seen.none@test')).toMatchObject({ password_state: 'none', locked: false });
+    expect(byEmail.get('seen.start@test')).toMatchObject({ password_state: 'starting', locked: false });
+    expect(byEmail.get('seen.own@test')).toMatchObject({ password_state: 'set', locked: false });
+    expect(byEmail.get('staff.a@test')).toMatchObject({ password_state: 'starting', locked: false });
+    expect(byEmail.get('instructor.a@test')).toMatchObject({ password_state: 'set', locked: true });
+
+    // Nothing that left the server, was audited or was logged holds a password or a hash.
+    await record(await call(owner, 'GET', '/api/admin/audit'));
+    const auditRows = JSON.stringify((await env.DB_CENTRAL.prepare('SELECT * FROM admin_audit_log').all()).results);
+    const logLines = logSpies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+    const storedKeys = (
+      await env.DB_CENTRAL.prepare('SELECT password_hash FROM users WHERE password_hash IS NOT NULL').all<{
+        password_hash: string;
+      }>()
+    ).results.map((r) => r.password_hash.split('$')[3]!);
+    expect(storedKeys.length).toBeGreaterThanOrEqual(3);
+    for (const blob of [...answers, auditRows, logLines]) {
+      for (const secret of [...passwords, ...storedKeys, 'pbkdf2$', 'password_hash']) {
+        expect(blob).not.toContain(secret);
+      }
+    }
+
+    // The user.password_set row: who and for whom, and no before or after.
+    const passwordSetRows = await auditSince(auditStart, 'user.password_set');
+    expect(passwordSetRows).toHaveLength(2);
+    expect(passwordSetRows[0]).toEqual({
+      action: 'user.password_set',
+      actor_id: 1,
+      entity_id: 2,
+      summary: `Set a starting password for ${staffBefore!.name} (staff.a@test)`,
+      before_json: null,
+      after_json: null,
+    });
+    expect(passwordSetRows[1]).toMatchObject({ before_json: null, after_json: null });
+
+    // `locked` is true only while locked_until is in the future.
+    setTestClock(new Date(Date.parse(DEFAULT_TEST_CLOCK) + LOCK_MS + 1000).toISOString());
+    const later = (await (await call(owner, 'GET', '/api/admin/users')).json()) as {
+      items: { email: string; locked: boolean }[];
+    };
+    expect(later.items.find((u) => u.email === 'instructor.a@test')?.locked).toBe(false);
   });
 });

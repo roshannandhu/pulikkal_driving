@@ -74,6 +74,28 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
     }
   });
 
+  it('central 0003 adds users.must_change_password: 0 by default, and only 0 or 1 (D-121)', async () => {
+    const db = env.DB_CENTRAL;
+    await db
+      .prepare(
+        `INSERT INTO users (email, name, role, branch_id, active, created_at)
+         VALUES ('must.change@test', 'Must Change', 'staff', 1, 1, '2026-12-20T04:30:00Z')`,
+      )
+      .run();
+    const row = await db
+      .prepare("SELECT must_change_password FROM users WHERE email = 'must.change@test'")
+      .first<{ must_change_password: number }>();
+    expect(row?.must_change_password).toBe(0);
+
+    await db.prepare("UPDATE users SET must_change_password = 1 WHERE email = 'must.change@test'").run();
+    await expect(
+      db.prepare("UPDATE users SET must_change_password = 2 WHERE email = 'must.change@test'").run(),
+    ).rejects.toThrow();
+    await expect(
+      db.prepare("UPDATE users SET must_change_password = NULL WHERE email = 'must.change@test'").run(),
+    ).rejects.toThrow();
+  });
+
   it('T-VAL-05 rejects unknown enum, negative amount, end_date < start_date, discount without reason, and classes on licence_only', async () => {
     const db = env.DB_BRANCH_PULIKKAL;
 

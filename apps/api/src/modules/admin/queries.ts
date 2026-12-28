@@ -39,6 +39,23 @@ export async function findSenderById(db: CentralDb, id: number) {
   return rows[0] ?? null;
 }
 
+// The password columns feed `password_state` and `locked` only (D-121); the hash never leaves the server.
+const ADMIN_USER_SELECT = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  branch_id: users.branch_id,
+  staff_id: users.staff_id,
+  picture_url: users.picture_url,
+  active: users.active,
+  last_login_at: users.last_login_at,
+  password_hash: users.password_hash,
+  must_change_password: users.must_change_password,
+  locked_until: users.locked_until,
+  branch_slug: branches.slug,
+};
+
 export async function listUsers(
   db: CentralDb,
   filters: { branchId?: number; role?: Role; active?: number },
@@ -55,18 +72,7 @@ export async function listUsers(
   }
 
   return db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      branch_id: users.branch_id,
-      staff_id: users.staff_id,
-      picture_url: users.picture_url,
-      active: users.active,
-      last_login_at: users.last_login_at,
-      branch_slug: branches.slug,
-    })
+    .select(ADMIN_USER_SELECT)
     .from(users)
     .leftJoin(branches, eq(users.branch_id, branches.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -75,18 +81,7 @@ export async function listUsers(
 
 export async function findUserById(db: CentralDb, id: number) {
   const rows = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      branch_id: users.branch_id,
-      staff_id: users.staff_id,
-      picture_url: users.picture_url,
-      active: users.active,
-      last_login_at: users.last_login_at,
-      branch_slug: branches.slug,
-    })
+    .select(ADMIN_USER_SELECT)
     .from(users)
     .leftJoin(branches, eq(users.branch_id, branches.id))
     .where(eq(users.id, id))
