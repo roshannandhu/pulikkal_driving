@@ -24,6 +24,11 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 14 | The vehicles of each branch: number, name and fuel (petrol or diesel) | `settings.vehicles`, typed on the Settings screen; the list is empty until then (D-110) | Before Phase 6 ends |
 | 15 | The kinds of paperwork the school does, with the fee of each | `settings.paperwork_kinds`; the seeded fees are placeholders (D-108) | Before Phase 6 ends |
 | 16 | A Resend account (free plan), made with the owner's Gmail, and its API key | The "Forgot password" email (D-115). No domain is needed to start (section 4.4) | Before password sign-in is used in production |
+| 17 | An Expo account (free), made by the owner | Screen updates and push of the Android app (D-118, D-119; section 8.2) | Before the first Play build |
+| 18 | A Firebase project (free) for the Android package `in.pulikkalmotor.erp` | Push on Android (D-119; section 8.3) | Before the first Play build |
+| 19 | The updater key of the `.exe`, made once with `tauri signer generate`, and a GitHub repository for the released files | The `.exe` updating itself (D-118; section 8.5) | Before the first `.exe` release |
+| 20 | Optional: a Windows code-signing certificate | Removes the "Windows protected your PC" warning (D-117; section 8.5). Not needed to start | Later, if wanted |
+| 21 | Optional: the logo as a square 1024 px PNG, and a white-on-transparent 96 px notification icon, both from the owner's artwork | Sharper `.exe` icons (the file used now is 512 px) and the Android notification icon (only the red colour is set now) | Later, if wanted |
 
 ## 2. Monthly cost
 
@@ -49,12 +54,20 @@ Done once in the Google Cloud console by the owner or `devops-release`. Menu nam
 1. Create a project, for example "Pulikkal Motor ERP".
 2. Configure the **OAuth consent screen**: user type External; app name "Pulikkal Motor"; support email; no extra scopes (only `openid`, `email`, `profile`). Publish it (status "In production") so any listed staff Gmail can sign in. Only users in the `users` table get past the API, whatever Google allows.
 3. Create an OAuth client of type **Web application**. Authorised JavaScript origins:
-   - `https://<APP_DOMAIN>`
+   - `https://<APP_DOMAIN>`, the live site. **It must be in this list**, exactly as people open it (with `https://`, no path, no slash at the end): without it the Google button fails on the live site and in the `.exe`, whose Google sign-in happens on the live site in the browser (D-117)
    - the staging address
    - `http://localhost:5173` and `http://localhost`
    No redirect URI is needed. Its client ID is `<GOOGLE_WEB_CLIENT_ID>`: set it as the Worker variable `GOOGLE_WEB_CLIENT_ID`, the web build variable, and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` for Android.
-4. Create an OAuth client of type **Android**: package name `in.pulikkalmotor.erp` and the SHA-1 of the signing key (from `eas credentials`). Add one Android client per signing key (development build, APK build, and later the Play Store signing key). This client only tells Google the app is allowed; the tokens the app sends still carry the **web** client ID (`02`, section 6.5).
-5. **No "Desktop app" client.** The `.exe` signs in on the web page in the system browser (`11`, section 5).
+4. Create OAuth clients of type **Android**, **one for each signing key** (D-117). Each has the package name `in.pulikkalmotor.erp` and one SHA-1. An app signed with a key that has no client shows "Google sign-in is not set up for this build. Sign in with your Gmail and password." There are three keys:
+
+   | Key | Signs | Where to find its SHA-1 |
+   |---|---|---|
+   | EAS upload key | Every build EAS makes: the APK shared by link, and the bundle uploaded to Google Play | In `apps/mobile`: `eas credentials` → Android → the build profile → "Keystore". Copy "SHA1 Fingerprint" |
+   | Google Play App Signing key | The app people install from Google Play. Google signs it again with its own key, so its SHA-1 differs from the upload key's | Play Console → the app → "Test and release" → "App integrity" → "App signing" → "App signing key certificate" → "SHA-1 certificate fingerprint". It exists after the first upload (section 8.4) |
+   | Debug key | A build made on a developer's PC | `keytool -list -v -keystore %USERPROFILE%\.android\debug.keystore -alias androiddebugkey -storepass android -keypass android`, line "SHA1" |
+
+   For each: Google Cloud console → "APIs & Services" → "Credentials" → "Create credentials" → "OAuth client ID" → type "Android" → the package name and the SHA-1 → "Create". Nothing is copied back into the app, and no new build is needed: Google only has to know the key. A change may take a few minutes to work. These clients only tell Google the app is allowed; the tokens the app sends still carry the **web** client ID (`02`, section 6.5). Whether the Play build signs in is checked on a real phone (V-27).
+5. **No "Desktop app" client.** The `.exe` signs in on the web page in the system browser (`11`, section 5). The password form of the `.exe` needs nothing from Google (D-117).
 
 ## 4. Cloudflare setup
 
@@ -294,7 +307,8 @@ Rules:
 
 - A migration must work with the Worker that is already live, because that Worker keeps serving between steps 2 and 4. Add columns and tables first; remove things only in a later release (`03`, section 7).
 - **Rollback:** `npx wrangler rollback` returns the Worker and its web app to the previous version (check with `npx wrangler rollback --help`). Migrations are forward-only and are not rolled back; this is why they must stay compatible with the previous version.
-- The `.exe` needs no release (`11`, section 10). Android screen changes go out with EAS Update (section 8).
+- The `.exe` needs no release for a change of the site (`11`, section 10). A change of the shell is released with a tag (section 8.5) and installs itself (D-118). Android screen changes go out with EAS Update, and native changes with a Google Play build (section 8.4).
+- Stage B14 adds the central migration `0004_push_tokens.sql` (D-119): run it before the Worker that sends pushes is deployed (section 4.5). No secret is added for push: Expo's push service is called without a key.
 - The gateway is updated separately (section 7.7), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
 
 ## 7. VPS for the WhatsApp gateway
@@ -439,9 +453,11 @@ echo '20 21 * * * wagw /usr/local/bin/wa-gateway-backup.sh' | sudo tee /etc/cron
 
 Seven days are kept, on the VPS only. These files are the keys to the WhatsApp account and never leave the server. If the VPS is lost, the numbers are linked again by QR (one minute each).
 
-## 8. Android builds
+## 8. Android builds, updates and push; the Windows release
 
-Work in `apps/mobile`. Screens and behaviour: `10`.
+Work in `apps/mobile`. Screens and behaviour: `10`. The Windows release is section 8.5.
+
+### 8.1 Builds
 
 ```
 npm install -g eas-cli
@@ -475,6 +491,93 @@ Each profile's `env` also sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`10`, section
 | Screen update without a new build | `eas update --channel production --message "what changed"` | Phones receive it at next launch (check flags with `eas update --help`) |
 
 A new build is needed only when a native library is added or the Expo SDK is upgraded.
+
+### 8.2 The Expo project (once; D-118, D-119)
+
+1. Make a free account at `expo.dev` with the owner's Gmail.
+2. In `apps/mobile`: `eas login`, then `eas init`. It makes the project and prints its **project ID** (a long code with dashes).
+3. Put that ID in `apps/mobile/app.config.ts` as the default of `projectId` (`eas init` cannot write to this file by itself). Every build and every update then get the same ID with nothing to set. The variable `EAS_PROJECT_ID` only overrides it; if an override is ever wanted, set it for all three environments (check the flags with `eas env:create --help`):
+   `eas env:create --name EAS_PROJECT_ID --value <the ID> --environment production --environment preview --environment development --visibility plaintext`
+4. The ID is not a secret. With `EAS_PROJECT_ID` set to an empty value the app is built with updates and push switched off.
+
+**Rule that must not be broken.** The file variable `GOOGLE_SERVICES_JSON` (section 8.3), and an `EAS_PROJECT_ID` override if one is used, must be set for **every** EAS build profile **and** in the shell that runs `eas update`. They are part of the app's fingerprint. When a build was made with them and an update without them, or the other way round, the fingerprints differ and **the update never reaches the phones**, with no error shown. Before `eas update` on a PC, pull them: `eas env:pull --environment production` (check with `--help`).
+
+### 8.3 Push: the Firebase project (once; D-119)
+
+Android delivers every push through Firebase, also the ones sent through Expo. Two files come out of Firebase. Neither is ever committed, pasted into a message or written in a document.
+
+1. Open `console.firebase.google.com` → "Add project" → name "Pulikkal Motor" → Analytics is not needed.
+2. In the project: "Add app" → Android → package name `in.pulikkalmotor.erp` → "Register app" → **download `google-services.json`**. Skip the remaining steps of that page.
+3. Keep `google-services.json` out of the repository (it is in `.gitignore`). Give it to EAS as a **file variable** named `GOOGLE_SERVICES_JSON`, for all three environments:
+   `eas env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --environment production --environment preview --environment development --visibility secret`
+4. Firebase console → the gear → "Project settings" → "Service accounts" → "Generate new private key". A `.json` file is downloaded: this is the **FCM V1 service-account key**. It is a secret.
+5. In `apps/mobile`: `eas credentials` → Android → production → "Google Service Account" → "Manage your Google Service Account Key for Push Notifications (FCM V1)" → "Set up a Google Service Account Key for Push Notifications (FCM V1)" → "Upload a new service account key" → choose the file of step 4. Menu names may differ a little; the item to find is "FCM V1".
+6. Delete the downloaded key file from the PC, or keep it only in the owner's password manager.
+7. The API needs nothing: it calls Expo's push service without a key.
+
+A real push is proved only on a real phone with a Play or preview build (V-29): mock mode and the emulator send nothing.
+
+### 8.4 Google Play and screen updates (D-118)
+
+**The first upload.** It is needed once, also to get the Play App Signing SHA-1 of section 3.
+
+1. `eas build --profile production --platform android`. Download the `.aab` file from the link it prints.
+2. Play Console → "Create app" → name "Pulikkal Motor", app, free.
+3. "Test and release" → "Testing" → "Internal testing" → "Create new release" → accept **Play App Signing** → upload the `.aab` → "Save" → "Review release" → "Start rollout to Internal testing".
+4. "Testers" tab: make a list with the Gmail addresses of the people who test, and send them the opt-in link shown there. They install the app from Google Play through that link.
+5. Now read the App signing SHA-1 (section 3, step 4, second row) and make its Android OAuth client. Then check on a tester's phone that the Google button signs in (V-27).
+
+Later native changes: a new `eas build --profile production`, a new release in the same place. `autoIncrement` raises the version code.
+
+**A screen update** (no new build):
+
+```
+eas update --channel production --message "what changed"
+```
+
+- Run it from a clean checkout of the main branch, in `apps/mobile`, with the variables of section 8.2 set.
+- The phones download it in the background the next time the app is opened or comes back to the front (at most one check an hour) and use it at the next cold start. The app never restarts by itself. `MOB-MORE` shows "Update ready" with "Restart" (`10`, section 13).
+- It reaches only builds with the same native code (the `fingerprint` runtime version). When native code changed, make a Play build instead: an update alone will not arrive.
+- Staging phones: `--channel preview`.
+
+**Rollback** of a bad screen update: `eas update:rollback --channel production` and choose the earlier update, or publish the earlier code again with `eas update` (check with `eas update:rollback --help`). Phones take the rollback the same way they take an update.
+
+### 8.5 The Windows release (D-117, D-118)
+
+The `.exe` is built by GitHub, not on a PC: no Rust is needed anywhere in the school (`11`, section 11).
+
+**Once.**
+
+1. Make the updater key. In the repository folder: `pnpm --filter @pulikkal/desktop tauri signer generate`. Choose a password when asked. It prints a **public key** and a **private key** (and can write them to two files). This key is free.
+2. GitHub → the code repository → "Settings" → "Secrets and variables" → "Actions" → "New repository secret", twice:
+   - `TAURI_SIGNING_PRIVATE_KEY`: the private key
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password
+3. Keep a second copy of the private key and its password in the owner's password manager, and nowhere else. **If the private key is lost, installed apps can never update themselves again**: every PC would need a new installer run by hand.
+4. Give the build the public key, in one of two ways: put it in `apps/desktop/src-tauri/tauri.conf.json` in place of `REPLACE_WITH_UPDATER_PUBLIC_KEY` (it is not a secret and may be committed), or set it as the repository **variable** `TAURI_UPDATER_PUBKEY` (same page, tab "Variables").
+5. Decide where the released files live. They must download without a sign-in.
+   - The code repository is **public**: nothing to do; its own releases are used.
+   - The code repository is **private**: make a second, **public** repository that holds nothing but releases (for example `pulikkal-motor-releases`). Set the repository variable `DESKTOP_RELEASES_REPO` to its `owner/name`, and the secret `DESKTOP_RELEASES_TOKEN` to a fine-grained GitHub token that may write the contents of that one repository only. The newest release in that repository must always be a desktop release: publish nothing else there.
+6. Put the same `owner/name` into the updater address in `tauri.conf.json`, in place of `REPLACE_WITH_GITHUB_OWNER/REPLACE_WITH_RELEASES_REPO`.
+7. Optional: the variable `PULIKKAL_APP_ORIGIN` when the site's address is not the one written in the code. The same address must also be listed in `apps/desktop/src-tauri/capabilities/remote-app.json`.
+
+**Each release.**
+
+1. Raise the version to the same number in three files: `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml` and `apps/desktop/package.json`. Commit and push.
+2. Tag and push the tag, for example for 1.0.1:
+   ```
+   git tag desktop-v1.0.1
+   git push origin desktop-v1.0.1
+   ```
+   The workflow `desktop-release` starts (it can also be started by hand on the "Actions" page). It stops at once when the three files and the tag do not carry the same version.
+3. After some minutes the release holds `Pulikkal-Motor_1.0.1_x64-setup.exe`, its `.sig` and `latest.json`.
+4. Installed apps find it at their next start, install it and restart by themselves. A new PC gets the `-setup.exe` from the release page.
+5. After the **first** run only: commit the `Cargo.lock` file the run produced, so later builds use the same versions.
+
+The staging build has the updater switched off and never updates itself.
+
+**SmartScreen and buying a certificate later (D-117).** The installer is not signed. On each PC, the first time, Windows shows "Windows protected your PC": press "More info", then "Run anyway". To remove this, buy a code-signing certificate for Windows from a certificate seller (an "OV" or "EV" code-signing certificate in the school's name; a yearly cost), export it as the seller describes, and put it into the two repository secrets `WINDOWS_CERTIFICATE` (the `.pfx` file as base64 text, made with `certutil -encode`) and `WINDOWS_CERTIFICATE_PASSWORD`. From the next tag on the workflow signs the installer; nothing else changes. Without the secrets the signing step is skipped. This certificate is a different thing from the updater key of step 1.
+
+Not yet proved (V-30, V-31): nothing of the Windows work was compiled or run, because no PC of the project has Rust. The first green run of the workflow, an install on a clean PC, and a second release that updates the first are the proof (`docs/reports/owner-checklist.md`).
 
 ## 9. Backups and restore
 
@@ -656,7 +759,7 @@ The first full check against the free limits is task `P8-T06`.
 6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
 7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.
 8. Weekly backup has run once; the restore drill is done (9.4).
-9. The `.exe` is installed on office PCs and the APK on staff phones; each person signs in.
+9. The `.exe` is installed on office PCs and the Android app on staff phones; each person signs in. On the phone each person answers the alerts question once ("Turn on" or "Not now", D-119).
 10. First day: new students and payments go into the system. At closing, the owner compares the dashboard with cash in hand.
 11. After one week: raise WhatsApp limits step by step; check usage against the free limits (`P8-T06`).
 
@@ -675,3 +778,6 @@ The first full check against the free limits is task `P8-T06`.
 | 9 | The order of rows and triggers in a `wrangler d1 export` file (9.4) |
 | 10 | R2 lifecycle rule for 84-day deletion is available on the free plan |
 | 11 | All prices in section 2 |
+| 12 | `eas env:create`, `eas env:pull`, `eas update:rollback` and `eas credentials` menu names for FCM V1, in the installed EAS CLI (section 8.2 to 8.4) |
+| 13 | Names of the Play Console and Firebase console menus (sections 3, 8.3, 8.4) |
+| 14 | `tauri signer generate` output, and the form in which the release workflow wants `WINDOWS_CERTIFICATE` (section 8.5; the workflow file is the exact text) |

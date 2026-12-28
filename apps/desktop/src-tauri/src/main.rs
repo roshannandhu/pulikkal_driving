@@ -2,9 +2,13 @@
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::RngCore;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use std::time::Duration;
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::UpdaterExt;
 use url::Url;
 
 const DEFAULT_APP_ORIGIN: &str = match option_env!("PULIKKAL_APP_ORIGIN") {
@@ -13,6 +17,14 @@ const DEFAULT_APP_ORIGIN: &str = match option_env!("PULIKKAL_APP_ORIGIN") {
 };
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+// Start-up update step (D-118). The loader page waits for UPDATE_DONE before it opens the site.
+const UPDATE_CHECKING: u8 = 0;
+const UPDATE_INSTALLING: u8 = 1;
+const UPDATE_DONE: u8 = 2;
+static UPDATE_PHASE: AtomicU8 = AtomicU8::new(UPDATE_CHECKING);
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 struct HandoffState {
     active_port: Mutex<Option<u16>>,
@@ -77,6 +89,39 @@ fn focus_main_window(app: &AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
     }
+}
+
+/// Tells the page the current update step. Only the bundled loader defines the function;
+/// on the hosted site this does nothing.
+fn push_update_phase(win: &WebviewWindow) {
+    let phase = UPDATE_PHASE.load(Ordering::SeqCst);
+    let _ = win.eval(
+        format!("window.__pulikkalUpdatePhase && window.__pulikkalUpdatePhase({phase});").as_str(),
+    );
+}
+
+fn set_update_phase(app: &AppHandle, phase: u8) {
+    UPDATE_PHASE.store(phase, Ordering::SeqCst);
+    if let Some(win) = app.get_webview_window("main") {
+        push_update_phase(&win);
+    }
+}
+
+/// Checks once for a newer shell. If there is one: download, run the installer (passive mode,
+/// set in tauri.conf.json) and restart. On Windows the plugin exits the app when the installer
+/// starts, and the installer opens the app again.
+async fn install_update_if_any(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
+    let updater = app
+        .updater_builder()
+        .timeout(UPDATE_CHECK_TIMEOUT)
+        .build()?;
+    if let Some(mut update) = updater.check().await? {
+        set_update_phase(app, UPDATE_INSTALLING);
+        update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
+        update.download_and_install(|_, _| {}, || {}).await?;
+        app.restart();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -183,12 +228,14 @@ fn main() {
         .manage(HandoffState {
             active_port: Mutex::new(None),
         })
-        .plugin(tauri_plugin_oauth::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Single instance must be the first plugin registered (Tauri documentation).
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
+        .plugin(tauri_plugin_oauth::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             start_handoff,
             cancel_handoff,
@@ -214,10 +261,96 @@ fn main() {
                     }
                     false
                 })
+                .on_page_load(|win, payload| {
+                    if matches!(payload.event(), PageLoadEvent::Finished) {
+                        push_update_phase(&win);
+                    }
+                })
                 .build()?;
+
+            // D-118: one update check at start, never while people work. No update, a failed
+            // check or a failed download all end the same way: the loader opens the site.
+            let update_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = install_update_if_any(&update_app).await;
+                set_update_phase(&update_app, UPDATE_DONE);
+            });
 
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running Pulikkal Motor desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn read_code_and_state_needs_both_values() {
+        assert_eq!(
+            read_code_and_state("http://127.0.0.1:5000/?code=abc&state=xyz"),
+            Some(("abc".into(), "xyz".into()))
+        );
+        assert_eq!(
+            read_code_and_state("http://127.0.0.1:5000/?state=x%2Dy&other=1&code=a%20b"),
+            Some(("a b".into(), "x-y".into()))
+        );
+        assert_eq!(read_code_and_state("http://127.0.0.1:5000/?code=abc"), None);
+        assert_eq!(read_code_and_state("http://127.0.0.1:5000/?state=xyz"), None);
+        assert_eq!(read_code_and_state("http://127.0.0.1:5000/?code=&state=xyz"), None);
+        assert_eq!(read_code_and_state("http://127.0.0.1:5000/?code=abc&state="), None);
+        assert_eq!(read_code_and_state("http://127.0.0.1:5000/"), None);
+        assert_eq!(read_code_and_state("not a url"), None);
+    }
+
+    #[test]
+    fn slug_is_lowercase_digits_hyphen_1_to_30() {
+        assert!(is_valid_slug("admin"));
+        assert!(is_valid_slug("branch-2"));
+        assert!(is_valid_slug(&"a".repeat(30)));
+        assert!(!is_valid_slug(""));
+        assert!(!is_valid_slug(&"a".repeat(31)));
+        assert!(!is_valid_slug("Admin"));
+        assert!(!is_valid_slug("a b"));
+        assert!(!is_valid_slug("a/b"));
+        assert!(!is_valid_slug("a&state=x"));
+        assert!(!is_valid_slug("കട"));
+    }
+
+    #[test]
+    fn window_shows_only_the_loader_and_the_app_origin() {
+        let origin = url("https://app.example.com");
+        assert!(is_allowed_in_window(&url("https://app.example.com/b/main/login?x=1"), &origin));
+        assert!(is_allowed_in_window(&url("https://app.example.com:443/"), &origin));
+        assert!(is_allowed_in_window(&url("http://tauri.localhost/index.html"), &origin));
+        assert!(is_allowed_in_window(&url("https://tauri.localhost/index.html"), &origin));
+        assert!(is_allowed_in_window(&url("tauri://localhost/index.html"), &origin));
+        assert!(is_allowed_in_window(&url("about:blank"), &origin));
+
+        assert!(!is_allowed_in_window(&url("http://app.example.com/"), &origin));
+        assert!(!is_allowed_in_window(&url("https://app.example.com:8443/"), &origin));
+        assert!(!is_allowed_in_window(&url("https://evil.example.com/"), &origin));
+        assert!(!is_allowed_in_window(&url("https://app.example.com.evil.com/"), &origin));
+        assert!(!is_allowed_in_window(&url("https://app.example.com@evil.com/"), &origin));
+        assert!(!is_allowed_in_window(&url("https://accounts.google.com/"), &origin));
+        assert!(!is_allowed_in_window(&url("http://127.0.0.1:5000/"), &origin));
+        assert!(!is_allowed_in_window(&url("file:///C:/Windows/win.ini"), &origin));
+        assert!(!is_allowed_in_window(&url("javascript:alert(1)"), &origin));
+    }
+
+    #[test]
+    fn external_links_are_https_tel_or_mailto() {
+        assert!(is_allowed_external_url(&url("https://wa.me/919999999999")));
+        assert!(is_allowed_external_url(&url("tel:+919999999999")));
+        assert!(is_allowed_external_url(&url("mailto:office@example.com")));
+        assert!(!is_allowed_external_url(&url("http://example.com/")));
+        assert!(!is_allowed_external_url(&url("file:///C:/Windows/win.ini")));
+        assert!(!is_allowed_external_url(&url("javascript:alert(1)")));
+        assert!(!is_allowed_external_url(&url("ms-settings:privacy")));
+    }
 }

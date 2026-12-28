@@ -2,7 +2,7 @@
 
 Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
 
-There are 14 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built.
+There are 15 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built. Stage B14 (D-119) adds push notifications for the Android app to what B01, B05 and B08 built, and closes three branch separation faults found by an audit.
 
 The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
 
@@ -50,6 +50,7 @@ Node 22 or later, pnpm, and git (all already in use for the frontend track). Sta
 | B11 | 5 (D-113) | Students are added to their group when enrolled; a group is made from its pasted link; "Check who joined" shows who is in the group | the spare number, two test phones and two test group links, for the real-phone checks only |
 | B12 | 1 (D-115) | A person signs in with a Gmail address or a user ID and a password, sets both from the profile menu, and gets a reset link by email | nothing for the build; for one real email, a Resend account made with your Gmail and its API key, typed by you into `.dev.vars` and `wrangler secret put` |
 | B13 | 6 (D-116) | The alerts bell tells staff and the owner who failed the driving test, who passed and whose licence was issued in the last 7 days; "Recent activity" names each stage in words. The one-tap licence steps and Undo of the student screens work against the real API | nothing |
+| B14 | 6 (D-119) | A phone that chose "Turn on" is told within 5 minutes that something needs its owner, with a count and never a name or an amount; nothing at night; nothing about the other branch. Three branch separation faults are closed | nothing for the build; for a real push, your Expo project, the Firebase files given to EAS by you, and a Play or preview build of the Android app |
 
 The same tasks, with owners, dependencies and marks, are in `docs/14-build-plan.md`. That copy is the authority.
 
@@ -61,11 +62,11 @@ Backend work uses agents the frontend track left idle, plus the usual checkers.
 |---|---|---|
 | `orchestrator` | Runs each stage: hands out the tasks, checks the evidence, marks the plan, writes the stage report | All |
 | `architect` | Settles any disagreement between documents; records decisions the owner makes | When needed |
-| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12 |
-| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115) | B01, B02, B04, B05, B08, B12 |
-| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13 |
-| `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07 |
-| `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07 |
+| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12, B14 |
+| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115), the two push-token endpoints (D-119) | B01, B02, B04, B05, B08, B12, B14 |
+| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13, B14 |
+| `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07, B14 |
+| `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07, B14 |
 | `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10, B12 |
 | `desktop-packager` | The Windows `.exe` | B02 (proof only), B10 |
 | `content-writer` | Malayalam wording review | B05, B07, B10 |
@@ -1407,7 +1408,7 @@ nothing else:
 4. RESEND_API_KEY and MAIL_FROM in src/env.ts, apps/api/.dev.vars.example and wrangler.jsonc (MAIL_FROM
    only: a variable, not a secret).
 5. The local test seed gives the sample users the sample password and user IDs.
-6. The T-AUTH cases, the role matrix with 131 endpoints, both reviewers.
+6. The T-AUTH cases, the role matrix with 131 endpoints (133 in `permissions.ts` since D-119: EP-PUSH-01 and 02 get their routes in stage B14 and are left out of the matrix until then), both reviewers.
 The Google flows (EP-AUTH-01, EP-AUTH-02) must behave exactly as before.
 
 NEEDED FROM THE OWNER BEFORE THIS STAGE
@@ -1518,10 +1519,14 @@ CHECKS
 - pnpm --filter api test: T-AUTH-01 to T-AUTH-14 unchanged; T-AUTH-12 with username and has_password;
   T-AUTH-15 to T-AUTH-26; T-ROLE-01 and T-ISO-01 generated with 131 endpoints; T-ROLE-18 (the Vehicle
   In-charge reaches exactly seven endpoints: EP-AUTH-03, 04, 10, 11 and EP-VEH-01 to 03).
+  Since D-119 permissions.ts also lists EP-PUSH-01 and EP-PUSH-02 for every role: their routes are
+  built in stage B14, where the numbers become 133 and nine. Until then leave those two IDs out of the
+  matrix and say so in the report.
 - A unit test beside lib/password.ts (hash then verify; a wrong password; two hashes of one password
   differ; a broken stored string is false) and beside lib/mail.ts (500, a thrown fetch and no key each
   return false and do not throw).
-- pnpm --filter shared test (errors.ts against docs/05 §2: 58 codes; permissions against docs/05: 131).
+- pnpm --filter shared test (errors.ts against docs/05 §2: 58 codes; permissions against docs/05: 133
+  since D-119, which is not this stage's work; 131 before).
 - pnpm lint, pnpm typecheck, pnpm test, pnpm e2e.
 - isolation-and-money-reviewer answers docs/12 §12 items 9, 12 and 14 with evidence; code-reviewer checks
   the code against docs/02 §6.7 and docs/05 §4.
@@ -1543,7 +1548,8 @@ DO NOT
 - Let a failed email fail a request.
 - Let anyone set a password or a user ID for another person: no admin endpoint for it, no field on
   EP-ADM-05 or EP-ADM-06.
-- Give the Vehicle In-charge any endpoint beyond the seven, or lock Google sign-in.
+- Give the Vehicle In-charge any endpoint beyond the seven of this stage (the two push-token
+  endpoints of D-119 belong to stage B14), or lock Google sign-in.
 - Change packages/shared, packages/mock-api or a screen to make a check pass. A real difference found in
   the recheck goes through doc-change first.
 
@@ -1578,8 +1584,8 @@ of the licence, "Undo" on the toast, "Go back one step". The screens are built o
 P7-T22). The step logic and the one copy of the stage names are in packages/shared/src/licence-steps.ts
 (nextLicenceSteps, STAGE_LABELS, LICENCE_BAR, licenceBarIndex, previousStage), and the mock already
 answers the three alerts (packages/mock-api/src/routes/dashboard.ts). D-116 changed NO contract: no
-endpoint (131 still), no table, column or migration, no error code (58 still), no schema, no permission
-row. So apps/api needs only the two small things below.
+endpoint (131 when it was decided; D-119 later made it 133, in stage B14), no table, column or
+migration, no error code (58 still), no schema, no permission row. So apps/api needs only the two small things below.
 
 UNDO NEEDS NOTHING FROM THE SERVER
 "Undo" and "Go back one step" are ordinary requests to endpoints that exist: EP-STU-21 and EP-STU-08
@@ -1670,8 +1676,9 @@ CHECKS
   call audited); T-STU-39 (instructor: the stage goes back, the date stays, and after `licence_issued`
   the next call is 403). T-STU-14, T-STU-27, T-STU-29, T-ROLE-17 and T-DSH-03 unchanged, except where
   one of them asserts the old summary text: change that assertion to the new sentence and say so.
-- T-ROLE-01 and T-ISO-01 still generated with 131 endpoints; pnpm --filter shared test (58 error codes,
-  131 endpoints): the numbers must NOT move in this stage.
+- T-ROLE-01 and T-ISO-01 generated with the same endpoints before and after this stage; pnpm --filter
+  shared test (58 error codes; 133 endpoint IDs since D-119, 131 before): the numbers must NOT move in
+  this stage.
 - T-DSH-17 with the test clock at 2026-12-20T19:00:00Z as well (00:30 IST on the 21st): a licence
   issued on 2026-12-15 counts and one issued on 2026-12-14 does not, which proves the IST date.
 - pnpm lint, pnpm typecheck, pnpm test, pnpm e2e. (If stage B12 is not done, `pnpm --filter api
@@ -1688,7 +1695,7 @@ CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
 
 DO NOT
 - Add or change an endpoint, a request or response shape, a table, a column, a migration, an error
-  code or a permission row. 131 endpoints and 58 error codes before and after.
+  code or a permission row. The same endpoints and 58 error codes before and after.
 - Store an alert, or add a setting for the 7 days.
 - Change who may set a stage, the application-number rule (BR-STU-20), or what EP-STU-18 does with a
   date: it sets dates and never clears one. An instructor's undo therefore leaves the pass date or the
@@ -1712,6 +1719,281 @@ REPORT in the format of backend-prompt.md section 5.
 - On the dashboard, "Recent activity" names each stage in words.
 
 **Needed before this stage:** nothing.
+
+### B14 · Push notifications in the API, and three branch separation fixes (D-119)
+
+**You will see:** a phone that pressed "Turn on" gets a notification within 5 minutes when something needs its owner: "Test failed · 1 student. Open the app." It never shows a name or an amount, nothing comes between 21:00 and 07:00, and staff of one branch hear nothing about the other. Three faults the audit found are closed as well: a user moved to another branch must be given a staff record there; an error in one branch no longer stops the other branch's reminders; and the second WhatsApp number is no longer shown as unlinked after the gateway restarts.
+
+```text
+STAGE B14 · Push notifications in the API, and three branch separation fixes (D-119)
+Repository: this folder. Follow backend-prompt.md section 5 and AGENTS.md. Work in apps/api, and in
+apps/wa-gateway for fix 3 only.
+
+WHERE THINGS STAND
+D-119 added push on Android. The contracts are written: packages/shared has the two request schemas,
+the client methods epPush01 and epPush02, and EP-PUSH-01 and EP-PUSH-02 in permissions.ts for all four
+roles (133 endpoint IDs, was 131); the mock answers both with { ok: true } and sends nothing (P1-T25).
+The Android app asks the person once, gets an Expo push token and calls EP-PUSH-01; it calls EP-PUSH-02
+before EP-AUTH-03 at sign-out (P7-T25). apps/api has neither endpoint, no table and sends nothing.
+D-117 and D-118 (Google sign-in set-up, the installer, the apps updating themselves) changed nothing
+in the API: there is nothing to build for them here.
+
+GOAL
+1. Central migration 0004: the table push_tokens.
+2. EP-PUSH-01 and EP-PUSH-02.
+3. The push scan in the scheduled handler, and the sender that calls Expo's push service.
+4. The three branch separation fixes.
+5. The tests, both reviewers.
+
+AGENTS AND TASKS, IN THIS ORDER (rows P6-T28 and P6-T29 in docs/14-build-plan.md section 9)
+1. orchestrator            Read docs/14 P6-T28, P6-T29, P1-T25, P7-T25 and docs/16 D-119.
+2. database-builder        Migration central/0004_push_tokens.sql and the Drizzle schema
+3. auth-security-builder   EP-PUSH-01, EP-PUSH-02; `{ "locked": true }` on the audit row of the lock
+4. api-builder             The push module: events, state changes, daily items, text, receivers, sender
+5. whatsapp-automation     The scan called from the scheduler; fix 2
+6. api-builder             Fix 1
+7. gateway-builder         Fix 3
+8. qa-tester               T-PSH-01 to T-PSH-14, T-ROLE-18 (nine), T-ROLE-22, T-WA-36, T-GW-13
+9. mobile-builder          Re-check P7-T25 (marked [m]) against the real API, if a phone is at hand
+10. isolation-and-money-reviewer, code-reviewer   Review the stage
+11. orchestrator           Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-119 · docs/04 §13 (BR-PSH-01 to BR-PSH-12 and both tables: who is told what; text and path)
+· docs/03 §2 (push_tokens, the push keys of system_kv), §7 · docs/05 §1, §4 (EP-PUSH-01, EP-PUSH-02,
+EP-AUTH-03, EP-AUTH-07 notes), §18 · docs/02 §2 (Push), §4.3, §8 · docs/12 §4 (Push token), §5 S26,
+§6.1, §6.2, §9, §11 · docs/13 §5.11 (T-PSH-01 to 14), T-ROLE-18, T-ROLE-22, T-WA-36, T-GW-13 ·
+docs/10 §15 (what the phone does with a push) · packages/shared/src/schemas/auth.ts and
+permissions.ts · apps/api/src/wa/scheduler.ts, src/modules/admin/service.ts and
+apps/wa-gateway/src/index.ts as they are now.
+
+BUILD, IN DETAIL
+P6-T28, migration (database-builder) — apps/api/migrations/central/0004_push_tokens.sql
+  - The table of docs/03 §2, word for word:
+      push_tokens(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+                  token TEXT NOT NULL UNIQUE, device_label TEXT, created_at TEXT NOT NULL,
+                  last_seen_at TEXT NOT NULL, disabled_at TEXT)
+      CREATE INDEX push_tokens_user ON push_tokens(user_id)
+  - Central only. No branch migration: no branch table or column changes in this stage.
+  - It is file 0004 because password sign-in is 0003 (stage B12). If B12 is not done, do it first:
+    do not number this file 0003.
+  - src/db/central.schema.ts mirrors it by hand; the schema test (docs/03 §7 rule 4) covers it.
+P6-T28, endpoints (auth-security-builder) — src/modules/auth/
+  - EP-PUSH-01  PUT /api/me/push-token   roles: every signed-in role (as EP-AUTH-10 and EP-AUTH-11)
+      body { token, device_label? } from the shared schema (strict; token 10 to 200, label up to 60)
+      An upsert by `token`, in one statement or one batch:
+        token unknown        → insert a row for the caller (created_at = last_seen_at = now)
+        token of the caller  → last_seen_at = now, device_label as sent, disabled_at = NULL
+        token of another user→ the same row MOVES to the caller: user_id = caller, last_seen_at = now,
+                               device_label as sent, disabled_at = NULL. Never two rows for one token.
+      Answer { ok: true }. No audit row. No branch database is opened: these are /api/me routes
+      outside the branch router, like EP-AUTH-10.
+  - EP-PUSH-02  DELETE /api/me/push-token   roles: every signed-in role
+      body { token }. Delete the row WHERE token = ? AND user_id = caller. Answer { ok: true } also
+      when nothing was deleted. A token of another user is left alone.
+  - EP-AUTH-03 (sign-out) does NOT change. It has no body, so it cannot know the phone's token; the
+    Android app removes its token with EP-PUSH-02 just before it calls EP-AUTH-03. Do not add a body
+    to EP-AUTH-03 and do not delete a user's tokens there: the person may be signed in on a second
+    phone, which must keep its pushes (T-PSH-02).
+  - Do NOT rely on EP-PUSH-02 for clean-up. A session that ends by expiry (401) never calls it. Such a
+    token is covered by three things you build here: the move at the next sign-in on that phone
+    (EP-PUSH-01), DeviceNotRegistered (below), and receivers being read fresh from `users` at send
+    time, so a switched-off user gets nothing.
+  - EP-AUTH-07: the audit row `auth.login_refused` written by the wrong password that sets
+    users.locked_until carries `{ "locked": true }` in after_json. Nothing else of EP-AUTH-07 changes.
+  - Permission rows: EP-PUSH-01 and EP-PUSH-02 are already in packages/shared/src/permissions.ts as
+    ANY_SIGNED_IN. Register both routes with those IDs so the role matrix finds them. Change no other
+    row.
+P6-T28, the push module (api-builder) — src/modules/push/ (text.ts, receivers.ts, events.ts,
+state.ts, daily.ts, send.ts, scan.ts; fewer files if they stay small)
+  - scan.ts exports one function for one branch, called by the scheduler with that branch's database,
+    the central database, the branch row and the clock. It never opens a branch database itself
+    (rule 2 of AGENTS.md: only middleware/branch.ts and the scheduler's existing loop do).
+  - Time: IST business dates and IST hours from the injected clock, as the scheduler already does.
+    Never the UTC date or SQLite's date('now').
+  - QUIET HOURS, 21:00 to 07:00 IST (BR-PSH-07). In that time the scan sends nothing and does not
+    move a cursor. The first run at or after 07:00 finds every audit row above the cursor: the rows
+    whose `at` falls in the quiet hours are counted for each receiver and sent as ONE push
+    ("While you were away", "{n} updates. Open the app.", channel `summary`, path = the role's home);
+    rows from 07:00 on go out as usual. Then the cursor moves.
+  - EVENTS (BR-PSH-02, BR-PSH-08). Read audit_log WHERE id > cursor ORDER BY id, cursor =
+    system_kv `push.cursor.{slug}`. When the key does not exist yet, set it to MAX(id) and send
+    nothing (no flood on the first run). After the rows are handled, set the cursor to the highest id
+    read, whether or not the send succeeded: a lost push is not sent again. Rows to turn into pushes:
+      student.stage with the new stage test_failed / test_passed / licence_issued → branch staff
+      payment.collect                                    → branch staff (cash and UPI have two titles)
+      student.create, student.update that set instructor_staff_id to an instructor's staff row
+                                                         → that instructor
+      student.extra_classes                              → the student's instructor
+      payment.create                                     → the student's instructor
+      refund.create, payment.void                        → every Super Admin, with `branch`
+    Every other action is skipped. The student's instructor is students.instructor_staff_id as it is
+    now, looked up in this branch's database; the instructor's user is the active central user with
+    role `instructor`, this branch and that staff_id.
+    Central events: once per run, not per branch, read admin_audit_log WHERE id > cursor
+    (`push.cursor.central`) for `auth.password_reset_requested` and for `auth.login_refused` rows with
+    after_json `{ "locked": true }` → every Super Admin, no `branch`.
+  - OWN ACTION (BR-PSH-06). Leave the row's actor_id out of its receivers. For a central row also
+    leave out the user the row is about.
+  - GROUPING. In one run, the rows of one item for one receiver are one push with their count.
+  - STATE CHANGES (BR-PSH-08), for branch staff:
+      the branch's sender: `disconnected` when wa_senders.status is not 'connected', `paused` when
+      paused = 1, else `ok`. Compare with system_kv `push.wa.{slug}`; when it differs, write the new
+      value, and send a push only when the new value is `disconnected` or `paused`. A branch with no
+      sender sends nothing.
+      failed messages: the count the alert WA_FAILED uses (status 'failed' in the last 24 hours).
+      When it is above 0 and system_kv `push.wa_failed.{slug}` is not today's date: send one push
+      with the count and write today's date.
+  - DAILY ITEMS (BR-PSH-08). Each has a time and a key holding a business date. An item is due when
+    the IST time is at or after its time and before 21:00, and its key is not today. Handle it, then
+    write today's date, also when the count was 0 and nothing was sent:
+      09:00  fees overdue          `push.daily.fees_overdue.{slug}`     branch staff; the students of
+                                   the dues list flagged `overdue` (BR-FEE-14); reuse that query
+      18:00  driving tests tomorrow `push.daily.tests_tomorrow.{slug}`  branch staff: active students
+                                   with test_date = tomorrow; and each instructor: own students of
+                                   that list, their own count
+      18:00  no vehicle log today  `push.daily.vehicle_log.{slug}`      each Vehicle In-charge of the
+                                   branch with no entry of their own staff row dated today that is
+                                   not cancelled
+      20:00  daily summary         `push.daily.summary` (one key, not per branch)  every Super Admin;
+                                   reads nothing from any branch and holds no figure
+  - RECEIVERS (BR-PSH-05), read from the central database at send time:
+      branch staff      users WHERE role = 'staff' AND branch_id = this branch AND active = 1
+      instructor        users WHERE role = 'instructor' AND branch_id = this branch AND staff_id = ?
+                        AND active = 1
+      Vehicle In-charge users WHERE role = 'vehicle_incharge' AND branch_id = this branch AND active = 1
+      Super Admin       users WHERE role = 'super_admin' AND active = 1
+    then their push_tokens rows WHERE disabled_at IS NULL. A Super Admin gets ONLY the Super Admin
+    rows of the table, not the staff rows. Name each role you allow; never "not an instructor".
+  - TEXT (BR-PSH-03): the table "Text and path" of docs/04 §13, word for word, in text.ts as one map
+    from item to { title, body(n), path, channel }. Singular for a count of 1 ("1 student."). Here it
+    is, so nothing is guessed; {n} is the count and every body ends with "Open the app.":
+      Test failed                 "Test failed"              "{n} students. Open the app."              /(staff)/(tabs)/students     students
+      Test passed                 "Test passed"              "{n} students. Open the app."              /(staff)/(tabs)/students     students
+      Licence issued              "Licence issued"           "{n} students. Open the app."              /(staff)/past-students       students
+      WhatsApp disconnected       "WhatsApp is disconnected" "Messages are waiting. Open the app."      /(staff)/whatsapp            system
+      WhatsApp paused             "WhatsApp is paused"       "Messages are waiting. Open the app."      /(staff)/whatsapp            system
+      WhatsApp messages failed    "WhatsApp messages failed" "{n} messages. Open the app."              /(staff)/whatsapp            system
+      Cash taken by an instructor "Cash to receive"          "{n} payments taken by an instructor. Open the app."  /(staff)/(tabs)/payments  money
+      UPI taken by an instructor  "Payment taken by an instructor"  "{n} payments. Open the app."       /(staff)/(tabs)/payments     money
+      Driving tests tomorrow      "Driving tests tomorrow"   "{n} students. Open the app."              /(staff)/(tabs)              students
+      Fees overdue                "Fees overdue"             "{n} students. Open the app."              /(staff)/(tabs)/payments     money
+      Student given (instructor)  "New student"              "{n} students given to you. Open the app." /(instructor)/(tabs)         students
+      Extra classes (instructor)  "Extra classes added"      "{n} of your students. Open the app."      /(instructor)/(tabs)         students
+      Payment (instructor)        "Payment recorded"         "{n} of your students. Open the app."      /(instructor)/(tabs)         money
+      Test tomorrow (instructor)  "Test tomorrow"            "{n} of your students. Open the app."      /(instructor)/(tabs)         students
+      Daily summary               "Daily summary"            "Today's figures of both branches are ready. Open the app."  /(admin)/overview  summary
+      Refund                      "Refund recorded"          "{n} refunds. Open the app."               /(staff)/(tabs)/payments     money
+      Cancelled payment           "Payment cancelled"        "{n} payments. Open the app."              /(staff)/(tabs)/payments     money
+      Password reset asked for    "Password reset asked"     "{n} accounts. Open the app."              /(admin)/overview            system
+      Account locked              "Account locked"           "{n} accounts. Open the app."              /(admin)/overview            system
+      No vehicle log today        "Vehicle log"              "No entry for today yet. Open the app."    /(vehicle)/(tabs)            system
+      After the quiet hours       "While you were away"      "{n} updates. Open the app."               the role's home              summary
+    COUNTS ONLY. No name, phone number, student code, receipt number or amount in any title or body,
+    for any role. If this table and docs/04 §13 ever differ, docs/04 is right.
+  - DATA (BR-PSH-04): data = { path, branch?, channel }. `branch` is the branch's slug on every push
+    built from a branch; absent on the central items and the daily summary. `path` is written in the
+    Android app's own route form exactly as above; the app drops any other form. Send the message's
+    `channelId` equal to data.channel. Put no ID of a student, a payment or a user in the data.
+  - SENDING (send.ts): plain fetch, POST https://exp.host/--/api/v2/push/send, JSON body = an array of
+    messages { to, title, body, data, channelId, sound: 'default' }, in batches of at most 100
+    messages. No SDK, no new dependency, no key and no new secret or variable. The fetch is injected
+    so tests give a stub. Read the answer's `data` array in the order sent: a ticket with
+    status 'error' and details.error = 'DeviceNotRegistered' sets push_tokens.disabled_at = now for
+    that token (BR-PSH-10). Any other error, a non-2xx answer, a time-out or a thrown fetch is logged
+    with the branch slug and the request ID, without the tokens, and swallowed. Never retry.
+  - NO REQUEST SENDS A PUSH (BR-PSH-09). Do not call send.ts, and do not write to system_kv or
+    push_tokens for a push, from any endpoint or service. Pushes are built only from what the scan
+    reads. No outbox table, no queue.
+P6-T28, the scheduler (whatsapp-automation) — src/wa/scheduler.ts
+  - Call the push scan as the LAST step of each branch's pass, inside its own try/catch, so that a
+    failed push never holds back a WhatsApp step. Call the central events and the daily summary once
+    per run, after the branches, inside a try/catch too.
+
+BRANCH SEPARATION FIXES (P6-T29) — three faults found by the audit; each is small, each gets its test
+  1. api-builder — apps/api/src/modules/admin/service.ts, EP-ADM-06, around lines 423 to 426 (the
+     `carriesOver` rule). Today the old staff_id is carried over when the role is not
+     vehicle_incharge, also when branch_id changes. A staff id belongs to one branch's database, so in
+     the new branch it points at somebody else. Make it: for ANY staff-linked role, when branch_id
+     changes, a new staff_id is required (`VALIDATION`, fields.staff_id) and the old one is never
+     carried over, as is already done for the Vehicle In-charge. When the branch stays the same the
+     existing rule stays. Test: T-ROLE-22.
+  2. whatsapp-automation — apps/api/src/wa/scheduler.ts. Put a try/catch around each branch's pass,
+     so that an error in one branch (a missing binding, a failed query) is logged with the branch's
+     slug and stops neither the other branch nor the 03:00 reconcile. Do not swallow silently: log
+     it. Test: T-WA-36.
+  3. gateway-builder — apps/wa-gateway/src/index.ts, lines 33 to 55. At start, restore the saved
+     session of every `sender-N.sqlite` file found in the data folder, not only of the IDs in
+     SENDER_IDS (default '1'). Today the second branch's number is shown as unlinked after a restart
+     although its session file is there. A file with another name is ignored. Test: T-GW-13.
+     Deploying the gateway is not part of this stage: write under "Needs from the owner" that the
+     VPS takes this fix with the usual update (docs/15 §7.7).
+
+RECHECK (docs/17 §6)
+  - P1-T25 against the real API: T-MOCK-06's calls give the same answers from apps/api.
+  - P7-T25 on a real phone, if one is at hand: device script step 39 (docs/13 §9).
+
+CHECKS
+- pnpm --filter api test: T-PSH-01 to T-PSH-14 as docs/13 §5.11 writes them. In short: the upsert and
+  the move of a token to the current user; EP-PUSH-02 and sign-out, with the second phone kept;
+  branch separation of pushes (staff.b gets nothing of pulikkal; the owner gets only the Super Admin
+  rows); own action not pushed; two phones, one user; quiet hours with the 07:00 summary;
+  DeviceNotRegistered switches a token off and EP-PUSH-01 switches it on again; each item sent once
+  over three runs; the text and data of every item with no name and no amount; a failed push never
+  fails a request or the run; the instructor's reach; the daily items at 09:00, 18:00 and 20:00 IST
+  and nothing after 21:00; the central items; the shared schema and the count.
+- T-ROLE-22, T-WA-36 (apps/api), T-GW-13 (pnpm --filter wa-gateway test).
+- T-ROLE-01 and T-ISO-01 generated with 133 endpoints; T-ROLE-18: the Vehicle In-charge reaches
+  exactly nine (EP-AUTH-03, 04, 10, 11, EP-PUSH-01, 02, EP-VEH-01 to 03). pnpm --filter shared test:
+  58 error codes (unchanged), 133 endpoints.
+- T-PSH-06 and T-PSH-12 with clocks on both sides of midnight UTC, which proves the IST hours.
+- No test reaches the network: Expo's service is always the stub.
+- pnpm lint (the branch-binding rule still passes: the push module names no binding), pnpm typecheck,
+  pnpm test, pnpm e2e.
+- isolation-and-money-reviewer: give the two branches different events and read what each phone would
+  get; no count of one branch in a push of the other; `push_tokens` and the push keys hold no student
+  or money data; no payments, class_log, cash_handovers, vehicle_logs or audit_log row is written or
+  changed by the scan (it only reads them); no request path sends a push; fix 1 with a real move
+  between branches. code-reviewer: the code against docs/04 §13; one copy of the text table; nothing
+  added that the documents do not ask for.
+
+CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
+- A real push on a real phone through Expo and Firebase (V-29): it needs the owner's Expo project,
+  the Firebase files given to EAS, a Play or preview build, and this stage deployed to staging.
+- What Expo's service answers for a dead token in practice: the stub follows Expo's documentation.
+  Read that documentation before writing send.ts; do not rely on memory for the field names.
+- Fix 3 on the VPS with two real numbers.
+
+DO NOT
+- Put a student's name, a phone number, a code, a receipt number or an amount into a push, a log line
+  or system_kv. Do not log a push token.
+- Send a push from a request, add a queue or an outbox for pushes, or retry a failed send.
+- Add a setting, a screen, an endpoint or a table beyond those named here (133 endpoints after this
+  stage, 58 error codes), a dependency, a secret or a Worker variable.
+- Send a push to a role the table does not name, to the web or the `.exe`, or to a student.
+- Add push to WhatsApp: no wa_outbox row is written by this stage, and enqueue() is not touched.
+- Change EP-AUTH-03, or delete a user's tokens when a session ends.
+- Write any key, token, google-services.json or service-account file into the repository, a test or
+  the report. The API needs none of them.
+- Change packages/shared, packages/mock-api, apps/mobile or a screen to make a check pass. A real
+  difference goes through doc-change first.
+
+DONE WHEN
+Every check passes and no must fix is open. P6-T28 and P6-T29 are marked [x]; P1-T25 is marked [x]
+after the recheck, and P7-T25 when step 39 was done on a phone, else it stays [m] with the reason.
+docs/reports/backend-B14.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- On an Android phone with the Play or preview build, sign in as staff and press "Turn on". From the web, as another staff member of the same branch, mark a student as failed in the driving test. Within 5 minutes the phone shows "Test failed · 1 student. Open the app." Tap it: the Students tab opens.
+- Do the same from the other branch: this phone shows nothing.
+- Sign out on the phone and repeat: nothing arrives.
+- After 21:00 repeat: nothing arrives until 07:00, then one line "While you were away".
+
+**Needed before this stage:** nothing for the build and its tests. For a real push on a phone: your Expo project (`eas init`), the Firebase project with its two files given to EAS by you and never pasted into the conversation, and a Play or preview build of the Android app (`docs/15-setup-deploy-operations.md` sections 8.2 to 8.4).
 
 ## 7. After the backend
 

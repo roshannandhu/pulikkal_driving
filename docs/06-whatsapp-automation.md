@@ -107,7 +107,7 @@ One call per job, straight after the send attempt. The API finds the row by `bra
 
 | Topic | Behaviour |
 |---|---|
-| Sessions | One Baileys socket per sender. Keys are stored with Baileys' SQLite auth state in `DATA_DIR/sender-{id}.sqlite` (needs Node 22.13 or later). `useMultiFileAuthState` is not used |
+| Sessions | One Baileys socket per sender. Keys are stored with Baileys' SQLite auth state in `DATA_DIR/sender-{id}.sqlite` (needs Node 22.13 or later). `useMultiFileAuthState` is not used. When the gateway starts it restores the saved session of every `sender-{id}.sqlite` file it finds in `DATA_DIR`, not only of the IDs named in `SENDER_IDS`, so that a second branch's number is not reported as unlinked after a restart (T-GW-13) |
 | Send loop | Per sender, one job at a time. After each send attempt wait a random whole number of seconds from `gap_min_s` to `gap_max_s` |
 | Before sending | If `expires_at` has passed, ack `failed` with `EXPIRED` and do not send |
 | Number check | Before the first message to a number, ask WhatsApp whether it exists (`onWhatsApp`). A "no" is acked as `NOT_ON_WHATSAPP`. Positive answers are remembered for 30 days in the journal |

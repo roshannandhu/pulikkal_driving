@@ -16,7 +16,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | Lists | `?limit=` (default 50, max 200; a larger value is `VALIDATION`) and `?cursor=`. Response `{ "items": [...], "next_cursor": string \| null }` |
 | Unknown fields | Rejected (`VALIDATION`). Schemas are strict |
 | Roles | `SA` = super_admin, `ST` = staff, `IN` = instructor, `VI` = vehicle_incharge (D-109). The roles on each endpoint here are the source for `packages/shared/src/permissions.ts` |
-| Vehicle In-charge | A `VI` user may call `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, and `EP-AUTH-10` and `EP-AUTH-11` for their own password and user ID (D-115), and nothing else: every other endpoint that needs a user session answers `403 FORBIDDEN` (D-109). "SA ST IN" on an endpoint never includes `VI`. Code never takes "not an instructor" to mean staff: a check names the roles it allows (`12` section 2) |
+| Vehicle In-charge | A `VI` user may call `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, `EP-AUTH-10` and `EP-AUTH-11` for their own password and user ID (D-115), and `EP-PUSH-01` and `EP-PUSH-02` for their own phone's push token (D-119), nine endpoints in all, and nothing else: every other endpoint that needs a user session answers `403 FORBIDDEN` (D-109). "SA ST IN" on an endpoint never includes `VI`. Code never takes "not an instructor" to mean staff: a check names the roles it allows (`12` section 2) |
 | Client header | `X-Client: web \| desktop \| android`, stored in `audit_log.client` |
 
 ### Error shape
@@ -38,7 +38,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 401 | `GOOGLE_TOKEN_INVALID` | Google ID token failed verification |
 | 401 | `BAD_CREDENTIALS` | Password sign-in: the login is unknown, the account has no password, or the password is wrong. The answer does not say which (D-115) |
 | 403 | `WRONG_PASSWORD` | `EP-AUTH-10`: the current password is wrong |
-| 403 | `FORBIDDEN` | The role may not use this endpoint (a Vehicle In-charge on anything but the seven endpoints of section 1, D-109, D-115), the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
+| 403 | `FORBIDDEN` | The role may not use this endpoint (a Vehicle In-charge on anything but the nine endpoints of section 1, D-109, D-115, D-119), the record is outside the user's reach (an instructor and another instructor's student), or the instructor's switch for the action is off (BR-STU-18) |
 | 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
 | 403 | `NOT_REGISTERED` | Google email is not in `users` |
 | 403 | `USER_INACTIVE` | The user is switched off |
@@ -262,7 +262,7 @@ Complete the `.exe` hand-off. **Roles** public.
 **Notes** Registered only when the Worker variable `ENV` is `local`. In `staging` and `production` the route does not exist and answers `404 NOT_FOUND`. It is used by the end-to-end tests, the responsive check and the local sign-in panel (`17`). It has no endpoint ID and no row in `permissions.ts`. The mock API answers it in the same way (`17` section 2.6).
 
 ### EP-AUTH-03 · `POST /api/auth/logout`
-**Roles** any signed-in (SA ST IN VI). **204**. Revokes the current session and clears the cookie.
+**Roles** any signed-in (SA ST IN VI). **204**. Revokes the current session and clears the cookie. It has no body and does not touch `push_tokens`: the Android app removes its phone's push token with `EP-PUSH-02` just before this call (BR-PSH-11, D-119).
 
 ### EP-AUTH-04 · `GET /api/me`
 **Roles** any signed-in (SA ST IN VI). **200** `{ user: User, branches: BranchRef[], instructor: InstructorPermissions | null, username: string | null, has_password: boolean }`. `username` is the person's user ID or `null`; `has_password` tells whether a password is set (D-115). Neither the password nor its hash is ever returned. `branches` is every active branch for a Super Admin and the user's own branch otherwise. `instructor` is the permission set of the signed-in instructor's staff record (BR-STU-18) and `null` for the other roles. For a Vehicle In-charge `user.role` is `vehicle_incharge`, `user.staff_id` is the linked staff row and `instructor` is `null` (D-109).
@@ -278,7 +278,7 @@ Sign in with a password (D-115). **Roles** public.
 **Body** `{ login: string, password: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }`. `login` is the Gmail address or the user ID, trimmed and lower-cased. `login_slug`, `client` and `state` follow the rules of `EP-AUTH-01`.
 **200** the shapes of `EP-AUTH-01`: web `{ user, home }` + `Set-Cookie sid`; android `{ user, token, home }`; desktop `{ handoff_code }` and no cookie.
 **Errors** `BAD_CREDENTIALS` `ACCOUNT_LOCKED` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `RATE_LIMITED`.
-**Notes** An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. Each wrong password adds 1 to `users.failed_logins`; the fifth in a row locks password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`, answered without checking the password). A right password sets the count to 0, and only then are the login-page rules checked, as in `EP-AUTH-01`. Updates `last_login_at`. Audit `auth.password_login`; a refusal writes `auth.login_refused`. See `02`, section 6.7.
+**Notes** An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. Each wrong password adds 1 to `users.failed_logins`; the fifth in a row locks password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`, answered without checking the password). A right password sets the count to 0, and only then are the login-page rules checked, as in `EP-AUTH-01`. Updates `last_login_at`. Audit `auth.password_login`; a refusal writes `auth.login_refused`, and the row of the wrong password that sets the lock carries `{ "locked": true }` in `after_json` (read by the push scan, BR-PSH-02). See `02`, section 6.7. **The `.exe` (D-117):** the password form on the login page inside the `.exe` sends `client: "web"`, so the answer is the web one and the `sid` cookie is set in the app's own window; no hand-off code is involved. `client: "desktop"` with `state` is unchanged and is sent only by the password form of `/desktop-login` in the system browser (`09`, `SCR-LOGIN`).
 
 ### EP-AUTH-08 · `POST /api/auth/forgot`
 Ask for a reset link (D-115). **Roles** public.
@@ -308,6 +308,20 @@ Set, change or remove one's own user ID (D-115). **Roles** any signed-in (SA ST 
 **Errors** `USERNAME_TAKEN` `VALIDATION`.
 **Notes** Audit `auth.username_set`.
 
+### EP-PUSH-01 · `PUT /api/me/push-token`
+Register this phone for push (D-119). **Roles** any signed-in (SA ST IN VI).
+**Body** `{ token: string, device_label?: string }`. `token` is the Expo push token of the phone (`ExponentPushToken[...]`), 10 to 200 characters; `device_label` is the phone's name, up to 60 characters.
+**200** `{ ok: true }`.
+**Errors** `VALIDATION`.
+**Notes** An upsert by `token` in the central table `push_tokens` (BR-PSH-11): a new token makes a row for the caller; a known one gets `last_seen_at` and the new `device_label`, and `disabled_at` is cleared; a token held by another user moves to the caller. The Android app calls it after "Turn on" and again at each start while signed in. No branch is involved and no audit row is written: a token is an address, not a record.
+
+### EP-PUSH-02 · `DELETE /api/me/push-token`
+Remove this phone's push token (D-119). **Roles** any signed-in (SA ST IN VI).
+**Body** `{ token: string }` (10 to 200 characters).
+**200** `{ ok: true }`, also when the caller has no such token.
+**Errors** `VALIDATION`.
+**Notes** Deletes the row of `push_tokens` with that `token` when it belongs to the caller; a token of another user is left alone. The Android app calls it before `EP-AUTH-03` when the person signs out; a failure does not stop the sign-out.
+
 ## 5. Super Admin: central data (no branch)
 
 All **Roles** SA.
@@ -319,7 +333,7 @@ All **Roles** SA.
 | EP-ADM-03 | `PATCH /api/admin/branches/:id` | `{ name?, wa_sender_id?: number \| null, active? }` | the branch | Slug, prefix and bindings never change |
 | EP-ADM-04 | `GET /api/admin/users` | `?branch_id=&role=&active=` | `{ items: User[] }` | |
 | EP-ADM-05 | `POST /api/admin/users` | `{ email, name, role, branch_id?, staff_id? }` | `User` | Email lower-cased. `branch_id` required unless `super_admin`; `staff_id` required for `instructor` and must exist in that branch with `is_instructor` = 1; `staff_id` is also required for `vehicle_incharge` (D-109), where it must be an active staff row of that branch that has no login (`staff.user_id` is empty) and need not be an instructor; a missing or wrong `staff_id` is `VALIDATION`; sets `staff.user_id`. `EXISTS` |
-| EP-ADM-06 | `PATCH /api/admin/users/:id` | `{ name?, role?, branch_id?, staff_id?, active? }` | `User` | Any change of role, branch or `active` revokes all the user's sessions. A Super Admin cannot switch off or demote the last active Super Admin (`LAST_SUPER_ADMIN`). A change to `instructor` or `vehicle_incharge`, or a new `staff_id`, follows the `staff_id` rules of EP-ADM-05 (`VALIDATION`) |
+| EP-ADM-06 | `PATCH /api/admin/users/:id` | `{ name?, role?, branch_id?, staff_id?, active? }` | `User` | Any change of role, branch or `active` revokes all the user's sessions. A Super Admin cannot switch off or demote the last active Super Admin (`LAST_SUPER_ADMIN`). A change to `instructor` or `vehicle_incharge`, or a new `staff_id`, follows the `staff_id` rules of EP-ADM-05 (`VALIDATION`). When `branch_id` changes for a role that is linked to a staff record (`instructor`, `vehicle_incharge`), a `staff_id` of the new branch must be sent: the old one is never carried over, because a staff ID belongs to one branch's database and would point at somebody else in the other (`VALIDATION` with `fields.staff_id`; T-ROLE-22) |
 | EP-ADM-07 | `GET /api/admin/overview?month=YYYY-MM` | — | `{ month, branches: [{ branch: BranchRef, month: MonthFigures, now: NowFigures, alerts: Alert[] }], combined: { month: MonthFigures, now: NowFigures }, senders: Sender[], voids: { count, amount_paise } }` | BR-DSH-05. Reads each branch; writes nothing |
 | EP-ADM-08 | `GET /api/admin/audit` | `?from=&to=&action=&cursor=` | list of central audit rows | |
 | EP-ADM-10 | `GET /api/admin/wa/senders` | — | `{ items: Sender[], gateway: { last_pull_at, version, online: boolean } }` | |
@@ -625,6 +639,6 @@ The four kinds added by D-111 have the roles of the table above (SA ST); a Vehic
 
 ## 18. Endpoint count and checks
 
-- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 16 central admin, 2 gateway, 7 settings and dashboard, 18 students, 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **131 endpoints** (D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
-- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly seven endpoints (D-109, D-115).
+- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 2 gateway, 7 settings and dashboard, 17 students (EP-STU-01 to 10, 14 to 19 and 21), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **133 endpoints** (131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly nine endpoints (D-109, D-115, D-119).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

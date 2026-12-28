@@ -66,6 +66,27 @@ describe('SCR-LOGIN password form (EP-AUTH-07)', () => {
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/b/pulikkal/login');
   }, 30_000);
+
+  it('shows the form inside the .exe and signs in there as client "web" (D-117)', async () => {
+    const shell = window as unknown as { __TAURI__?: unknown };
+    shell.__TAURI__ = { core: { invoke: vi.fn() } };
+    try {
+      const signInSpy = vi.spyOn(api, 'epAuth07');
+      const { router } = renderAt('/b/pulikkal/login', null);
+      const form = await screen.findByTestId('password-sign-in-form', {}, LONG);
+      // The .exe keeps its own Google button (system-browser hand-off) above the form.
+      expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+
+      type('Gmail or user ID', 'staff.a');
+      type('Password', SAMPLE_PASSWORD);
+      fireEvent.click(within(form).getByRole('button', { name: 'Sign in' }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/b/pulikkal'), LONG);
+      expect(signInSpy.mock.calls[0]?.[0]).toMatchObject({ client: 'web', login_slug: 'pulikkal' });
+    } finally {
+      delete shell.__TAURI__;
+    }
+  }, 30_000);
 });
 
 describe('Forgot password page (EP-AUTH-08)', () => {

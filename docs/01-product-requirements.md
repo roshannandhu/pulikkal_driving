@@ -38,6 +38,7 @@ Exact permissions: `12-security-and-permissions.md`.
 | M10 | WhatsApp automation | Linked numbers (each branch's staff link their own, D-097), templates in Malayalam, automatic and manual messages, a reminder the day before the learner's test and the driving test (D-107), safety limits, message log |
 | M11 | Administration | Users, branches, settings, the permissions of each instructor (D-093), audit history |
 | M12 | Paperwork jobs | A register of the vehicle paperwork done for customers, who need not be students: kind of work with a standard fee, agreed fee, payments, balance and status. The money counts in the branch's other income (D-108) |
+| M13 | Push notifications and app updates | The Android app tells each person that something needs them: tests, the WhatsApp number, cash taken by instructors, overdue fees, a daily summary for the owner. The text holds a count, never a name or an amount, and nothing is sent between 21:00 and 07:00 (D-119). The Android app and the `.exe` update themselves (D-118) |
 
 ## 4. User stories
 
@@ -111,6 +112,19 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-P1 | Besides the Google button, I sign in by typing my Gmail address or my user ID, and my password | `EP-AUTH-07`, `SCR-LOGIN`, `MOB-LOGIN` |
 | US-P2 | I set my own password and my own user ID, and change them when I like. Nobody else sets them for me | `EP-AUTH-10`, `EP-AUTH-11`, the profile menu of `SCR-SHELL`, `MOB-MORE` |
 | US-P3 | When I forget my password I ask for a link by email, or I sign in with Google and set a new one | `EP-AUTH-08`, `EP-AUTH-09`, `SCR-FORGOT-PASSWORD`, `SCR-RESET-PASSWORD`, `MOB-FORGOT-PASSWORD` |
+| US-P4 | In the `.exe` I type my password in the app's own window and no browser opens; the Google button works in the `.exe` and in the Android app from Google Play (D-117) | `EP-AUTH-07`, `EP-AUTH-01`, `11` section 5, `MOB-LOGIN` |
+| US-P5 | My Android app and my `.exe` get fixes by themselves. The phone never restarts the app while I work: it tells me "Update ready" and I restart when I like (D-118) | `10` section 13, `MOB-MORE`, `11` section 10 |
+
+### 4.6 Push notifications on Android (D-119)
+
+| ID | Story | Delivered by |
+|---|---|---|
+| US-N1 | As branch staff, my phone tells me when a student failed or passed the test or got the licence, when our WhatsApp number stopped, when an instructor took cash, which tests are tomorrow and that fees are overdue, for my branch only | `BR-PSH-02`, `BR-PSH-05`, `EP-PUSH-01` |
+| US-N2 | As an instructor, my phone tells me when a student is given to me, when extra classes are added or a payment is recorded for my student, and when my student has the test tomorrow | `BR-PSH-02`, `BR-PSH-05` |
+| US-N3 | As the owner, I get one summary of both branches each evening, and I am told at once about a refund, a cancelled payment, a password reset and a locked account | `BR-PSH-02` |
+| US-N4 | As the Vehicle In-charge, I am reminded in the evening when I have not entered today's vehicle log | `BR-PSH-02` |
+| US-N5 | A notification never shows a student's name, a phone number or an amount, and none comes at night: what happened after 21:00 arrives at 07:00 as one line | `BR-PSH-03`, `BR-PSH-07` |
+| US-N6 | I am asked once whether I want alerts, I can say "Not now", and I can switch each kind off in the Android settings | `MOB-MORE`, `10` section 15 |
 
 ## 5. Requirements that apply everywhere
 
@@ -137,7 +151,6 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | Staff leave and attendance | — |
 | Official WhatsApp Cloud API | The sending code sits behind a provider interface so it can be added |
 | iOS app | Same Android code base later |
-| Push notifications | — |
 | Offline mode | — |
 | Dark theme | Light only (D-033) |
 | Reading or answering replies from students | Replies arrive on the phone as normal |

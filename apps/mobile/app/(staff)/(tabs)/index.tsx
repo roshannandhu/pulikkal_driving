@@ -97,8 +97,8 @@ export default function StaffHomeScreen() {
     inFlight.current = true;
     setReminding(student.id);
     try {
-      const answer = await sendWithActionKey(keys.current, `remind:${student.id}`, {}, (key) =>
-        api.epPay07(student.id, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, `remind:${student.id}`, {}, (opts) =>
+        api.epPay07(student.id, opts),
       );
       const text = reminderText(answer.message, student.name);
       if (answer.message === 'queued') toast.success(text);

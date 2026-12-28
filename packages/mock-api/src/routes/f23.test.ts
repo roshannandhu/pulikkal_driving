@@ -331,7 +331,7 @@ describe('T-MOCK-01 for the vehicle log and paperwork routes', () => {
 });
 
 describe('the Vehicle In-charge reaches seven endpoints and nothing else (D-109, D-115)', () => {
-  const FIVE = ['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03'];
+  const FIVE = ['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-PUSH-01', 'EP-PUSH-02', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03'];
 
   it('T-ROLE-18 walks every mock route as vehicle.a@test', async () => {
     const before = rows();

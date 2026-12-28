@@ -1,20 +1,25 @@
 import { colors, space, typeScale } from '@pulikkal/shared/tokens';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { api, bootstrapSession } from '../src/api';
+import { UPDATES_ON, updateChecker } from '../src/lib/app-update-native';
+import { resetToRoute } from '../src/lib/back-navigation';
 import {
   onlineState,
   useIsOffline,
   useIsServiceLimit,
   useOnlineMonitor,
 } from '../src/lib/online';
+import { decidePushTap } from '../src/lib/push';
+import { listenForPushTaps } from '../src/lib/push-native';
 import { ReduceMotionProvider } from '../src/motion/reduce';
-import { useSession } from '../src/session';
+import { PushPrompt } from '../src/screens/PushPrompt';
+import { setSelectedBranch, useSession } from '../src/session';
 import { Banner } from '../src/ui/Banner';
 import { Button } from '../src/ui/Button';
 import { ToastProvider } from '../src/ui/Toast';
@@ -22,8 +27,11 @@ import { fontFamily } from '../src/ui/fonts';
 
 function AppShell({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const session = useSession();
   const isOffline = useIsOffline();
+  // D-119: the data of a tapped notification, kept until the session is known.
+  const [pushTap, setPushTap] = useState<{ data: unknown } | null>(null);
   const isServiceLimit = useIsServiceLimit();
 
   useEffect(() => {
@@ -35,6 +43,56 @@ function AppShell({ children }: { children: ReactNode }) {
       queryClient.clear();
     }
   }, [queryClient, session.status]);
+
+  // D-118: check for an update on launch and on every return to the foreground (once an hour at most).
+  // The update is downloaded in the background and used from the next cold start; nothing reloads here.
+  useEffect(() => {
+    if (!UPDATES_ON) return;
+    void updateChecker.check(false);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void updateChecker.check(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // D-119: a tap on a notification. Without a project ID nothing is listened to.
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let live = true;
+    void listenForPushTaps((data) => setPushTap({ data }))
+      .then((remove) => {
+        if (live) stop = remove;
+        else remove();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pushTap) return;
+    const decision = decidePushTap(pushTap.data, {
+      status: session.status,
+      role: session.user?.role,
+      branchSlug: session.user?.branch_slug ?? null,
+      branchSlugs: session.branches.map((b) => b.slug),
+      selectedBranchSlug: session.selectedBranchSlug,
+    });
+    if (decision.action === 'wait') return;
+    setPushTap(null);
+    if (decision.action !== 'open') return;
+    void (async () => {
+      if (decision.selectBranch) {
+        // The same steps as the Super Admin's own branch switch (MOB-ADMIN-OVERVIEW).
+        queryClient.removeQueries({ queryKey: ['b'] });
+        await setSelectedBranch(decision.selectBranch);
+        resetToRoute(router, '/(staff)/(tabs)');
+      }
+      router.push(decision.path as never);
+    })();
+  }, [pushTap, queryClient, router, session]);
 
   const checkHealth = useCallback(() => api.epAuth06(), []);
   const handleRecovered = useCallback(() => {
@@ -69,6 +127,7 @@ function AppShell({ children }: { children: ReactNode }) {
         </SafeAreaView>
       ) : null}
       <View style={styles.content}>{children}</View>
+      <PushPrompt />
     </View>
   );
 }

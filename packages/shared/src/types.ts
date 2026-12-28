@@ -28,6 +28,8 @@ import type {
   mePasswordRequestSchema,
   meUsernameRequestSchema,
   meUsernameResponseSchema,
+  pushTokenDeleteRequestSchema,
+  pushTokenRequestSchema,
   healthResponseSchema,
   meResponseSchema,
   publicBranchResponseSchema,
@@ -77,6 +79,8 @@ export type AuthOkResponse = z.infer<typeof authOkResponseSchema>;
 export type MePasswordRequest = z.infer<typeof mePasswordRequestSchema>;
 export type MeUsernameRequest = z.input<typeof meUsernameRequestSchema>;
 export type MeUsernameResponse = z.infer<typeof meUsernameResponseSchema>;
+export type PushTokenRequest = z.input<typeof pushTokenRequestSchema>;
+export type PushTokenDeleteRequest = z.input<typeof pushTokenDeleteRequestSchema>;
 export type PublicBranchResponse = z.infer<typeof publicBranchResponseSchema>;
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 

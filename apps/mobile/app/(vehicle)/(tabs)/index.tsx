@@ -152,8 +152,8 @@ export default function VehicleLogScreen() {
     inFlight.current = true;
     setSaving(true);
     try {
-      await sendWithActionKey(keys.current, 'vehicle-log', body, (key) =>
-        api.epVeh03(body, { idempotencyKey: key }),
+      await sendWithActionKey(keys.current, 'vehicle-log', body, (opts) =>
+        api.epVeh03(body, opts),
       );
       hapticLight();
       toast.success('Entry saved');

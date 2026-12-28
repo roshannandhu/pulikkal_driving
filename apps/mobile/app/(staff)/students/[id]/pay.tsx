@@ -284,8 +284,8 @@ export default function RecordPaymentScreen() {
     inFlight.current = true;
     setBusy(true);
     try {
-      const answer = await sendWithActionKey(keys.current, 'pay', body, (key) =>
-        api.epPay02(studentId, body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, 'pay', body, (opts) =>
+        api.epPay02(studentId, body, opts),
       );
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'student', studentId] });
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'students'] });

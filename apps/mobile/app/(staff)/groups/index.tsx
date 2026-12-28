@@ -179,8 +179,8 @@ export default function GroupsListScreen() {
     inFlight.current = true;
     setCreating(true);
     try {
-      const answer = await sendWithActionKey(keys.current, 'batch-period', body, (key) =>
-        api.epGrp02(body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, 'batch-period', body, (opts) =>
+        api.epGrp02(body, opts),
       );
       hapticSuccess();
       setNewOpen(false);

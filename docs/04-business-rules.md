@@ -292,3 +292,73 @@ D-108. Tables `paperwork_jobs` and `transactions` (`03`, sections 3.12 and 3.8).
 | BR-JOB-08 | **The list** is filtered by status, kind, a range of `received_on`, and a search on the customer's name, phone digits and vehicle number; newest first. Its totals for the filter: agreed fee and balance of the jobs that are not cancelled, and paid of all of them |
 
 Example: a job for RC work, agreed ₹1,000. ₹500 is paid when it is received: balance ₹500. It moves to Submitted at RTO, then to Finished. ₹500 more is paid: balance ₹0. It moves to Delivered. The branch's other income rose by ₹500 on each of the two payment dates.
+
+## 13. Push notifications (`BR-PSH`)
+
+D-119. Android only. Table `push_tokens` and the push keys of `system_kv` (`03`, section 2). Endpoints `EP-PUSH-01` and `EP-PUSH-02`. The phone's side is in `10`, section 15.
+
+| ID | Rule |
+|---|---|
+| BR-PSH-01 | **A push is an extra.** It tells a person that something needs them; it is never the only place a fact is shown. Everything a push speaks of is also in the app: the alerts (BR-DSH-07), the dashboards, the lists. A person who said "Not now", a phone without internet and a lost push lose nothing but the reminder. Pushes go to the Android app only: not to the web, not to the `.exe`, and never to a student |
+| BR-PSH-02 | **Who is told what** is the first table below. A row names its receivers by role; nobody else gets it. A Super Admin gets the rows that name the Super Admin, not the rows of staff |
+| BR-PSH-03 | **The text** is a short English title and a body with a count, from the second table below. It never holds a name, a phone number, a student code, a receipt number or an amount, for any role, because a notification is read on a locked screen. Several items of one kind found in one run for one person are one push with their count |
+| BR-PSH-04 | **The data** of a push is `{ path, branch?, channel }`. `path` is an in-app route of the receiver's role, from the second table. `branch` is the branch's slug, present on every push that comes from one branch. `channel` is `students`, `money`, `system` or `summary`, and the message's Android `channelId` is the same value. `path` is written in the app's own route form (`/(staff)/…`, `/(instructor)/…`, `/(vehicle)/…`, `/(admin)/overview`); the app drops any other form. Nothing else is sent: no ID of a student, a payment or a user |
+| BR-PSH-05 | **Reach.** Receivers are found when the push is sent, among the users that are active. Branch staff: role `staff` with that branch. An instructor: the user whose `staff_id` is the `instructor_staff_id` of the student, in that branch; an instructor is told about own students only (BR-STU-13) and never an amount (rule 3 of `AGENTS.md`). A Vehicle In-charge: role `vehicle_incharge` with that branch. A Super Admin: every active Super Admin. A user that was switched off, or moved to another role or branch, gets nothing more from the old place, with no clean-up needed |
+| BR-PSH-06 | **Nobody is told about their own action.** The user in `actor_id` of the audit row is left out of its receivers. For a central row, the person the row is about is left out as well |
+| BR-PSH-07 | **Quiet hours: 21:00 to 07:00 IST.** Nothing is sent in that time. The cursor stays where it is, and the first run at or after 07:00 sends each person one push for everything that happened to them in the quiet hours ("While you were away", with the count), then goes on as usual. The daily items have their own times, all outside the quiet hours |
+| BR-PSH-08 | **Each item is sent once.** Events: the scan handles the audit rows above the cursor (`push.cursor.{slug}`, `push.cursor.central`) and then moves the cursor, in every case, also when the send failed: a lost push is not sent again. State of the WhatsApp number: a push goes out only when the state changes to `disconnected` or `paused` (`push.wa.{slug}`), and "messages failed" at most once a day (`push.wa_failed.{slug}`). Daily items: the first run at or after the item's time on a business date handles it and writes the date (`push.daily.…`); a later run of that day does nothing. A daily item whose count is 0 sends nothing. When the scan did not run at the item's time, the item still goes out at the next run of that day before 21:00, and not at all after that |
+| BR-PSH-09 | **A failed push never fails or delays work.** No request sends a push: `EP-PAY-02`, `EP-STU-04` and every other endpoint answer exactly as before D-119. Pushes are sent only by the 5-minute cron (`02`, section 8, step 6), after the WhatsApp steps, one branch at a time, each inside its own `try/catch`. An error of Expo's service, a time-out or a bad answer is logged and the run goes on |
+| BR-PSH-10 | **A dead token is switched off.** When Expo answers `DeviceNotRegistered` for a token, `push_tokens.disabled_at` is set and the token is not sent to again. When the same phone registers the token again (`EP-PUSH-01`), `disabled_at` is cleared |
+| BR-PSH-11 | **Tokens.** Any signed-in user of the Android app may register the phone's token (`EP-PUSH-01`); the call is an upsert by `token`: a new token makes a row, a known one gets `last_seen_at`, and a token held by another user moves to the caller. One user may have several phones, and each gets every push of that user. **Signing out removes the phone's token**: the app calls `EP-PUSH-02` with its token before `EP-AUTH-03`; a failure of that call does not stop the sign-out. A user deletes only a token of their own row. The server does not rely on that call: a session that ends by expiry cannot make it, and `EP-AUTH-03` has no body and removes no token. Such a token is cleaned up by the next sign-in on that phone, which moves it to the new user, by BR-PSH-10, and by BR-PSH-05, which sends nothing to a user that is switched off |
+| BR-PSH-12 | **Branch separation.** The scan reads one branch database in each iteration, as every scheduled step does (`02`, section 4.3). A push built from a branch goes only to that branch's staff, instructors and Vehicle In-charge and to Super Admins, and carries that branch's slug. Counts of two branches are never added together: the Super Admin's daily summary holds no figure at all. `push_tokens` is central and holds no branch data |
+
+**Who is told what (BR-PSH-02).** "Event" rows are read from the audit log; they go out at the next run, at most 5 minutes later. Times are IST.
+
+| Receiver | Item | Kind | Read from | Channel |
+|---|---|---|---|---|
+| Branch staff | Test failed · Test passed · Licence issued | event | `student.stage` rows whose new stage is `test_failed`, `test_passed` or `licence_issued` | `students` |
+| Branch staff | The WhatsApp number is disconnected or paused | state change | The branch's sender: `status` is not `connected`, or `paused` = 1 | `system` |
+| Branch staff | WhatsApp messages failed | state change, once a day | `wa_outbox` rows with status `failed` in the last 24 hours, as the alert `WA_FAILED` counts them | `system` |
+| Branch staff | An instructor took a payment; when it was cash, the cash is to be received by the office | event | `payment.collect` rows (BR-FEE-15, BR-FEE-17) | `money` |
+| Branch staff | Driving tests tomorrow | daily, 18:00 | Active students whose `test_date` is tomorrow | `students` |
+| Branch staff | Fees overdue | daily, 09:00 | The students of the dues list flagged `overdue` (BR-FEE-14) | `money` |
+| Instructor | A student was given to me | event | `student.create` and `student.update` rows that set `instructor_staff_id` to the instructor's staff row | `students` |
+| Instructor | Extra classes were added for my student | event | `student.extra_classes` rows | `students` |
+| Instructor | A payment was recorded for my student | event | `payment.create` rows | `money` |
+| Instructor | My student has the driving test tomorrow | daily, 18:00 | Own active students whose `test_date` is tomorrow | `students` |
+| Super Admin | Daily summary of both branches | daily, 20:00 | Nothing is read: the push only says that the day's figures are ready | `summary` |
+| Super Admin | A refund · A cancelled payment | event | `refund.create` and `payment.void` rows of either branch | `money` |
+| Super Admin | A password reset was asked for · An account was locked (D-115) | event | Central rows `auth.password_reset_requested`, and the `auth.login_refused` row of the wrong password that set the lock | `system` |
+| Vehicle In-charge | No vehicle log entry today | daily, 18:00 | No entry of the in-charge's own staff row dated today that is not cancelled (BR-VEH-08) | `system` |
+
+"Cash handover waiting for confirmation" is not a separate item. A hand-over is recorded by staff themselves (BR-FEE-17) and nothing waits for a confirmation; what waits is the cash an instructor took, and the `payment.collect` push says so.
+
+**Text and path (BR-PSH-03, BR-PSH-04).** `{n}` is the count. With a count of 1 the noun is singular ("1 student."). Every body ends with "Open the app."
+
+| Item | Title | Body | Path |
+|---|---|---|---|
+| Test failed | "Test failed" | "{n} students. Open the app." | `/(staff)/(tabs)/students` |
+| Test passed | "Test passed" | "{n} students. Open the app." | `/(staff)/(tabs)/students` |
+| Licence issued | "Licence issued" | "{n} students. Open the app." | `/(staff)/past-students` |
+| WhatsApp disconnected | "WhatsApp is disconnected" | "Messages are waiting. Open the app." | `/(staff)/whatsapp` |
+| WhatsApp paused | "WhatsApp is paused" | "Messages are waiting. Open the app." | `/(staff)/whatsapp` |
+| WhatsApp messages failed | "WhatsApp messages failed" | "{n} messages. Open the app." | `/(staff)/whatsapp` |
+| Cash taken by an instructor | "Cash to receive" | "{n} payments taken by an instructor. Open the app." | `/(staff)/(tabs)/payments` |
+| Another payment taken by an instructor (UPI) | "Payment taken by an instructor" | "{n} payments. Open the app." | `/(staff)/(tabs)/payments` |
+| Driving tests tomorrow | "Driving tests tomorrow" | "{n} students. Open the app." | `/(staff)/(tabs)` |
+| Fees overdue | "Fees overdue" | "{n} students. Open the app." | `/(staff)/(tabs)/payments` |
+| A student given to the instructor | "New student" | "{n} students given to you. Open the app." | `/(instructor)/(tabs)` |
+| Extra classes for the instructor's student | "Extra classes added" | "{n} of your students. Open the app." | `/(instructor)/(tabs)` |
+| Payment for the instructor's student | "Payment recorded" | "{n} of your students. Open the app." | `/(instructor)/(tabs)` |
+| The instructor's test tomorrow | "Test tomorrow" | "{n} of your students. Open the app." | `/(instructor)/(tabs)` |
+| Daily summary | "Daily summary" | "Today's figures of both branches are ready. Open the app." | `/(admin)/overview` |
+| Refund | "Refund recorded" | "{n} refunds. Open the app." | `/(staff)/(tabs)/payments` |
+| Cancelled payment | "Payment cancelled" | "{n} payments. Open the app." | `/(staff)/(tabs)/payments` |
+| Password reset asked for | "Password reset asked" | "{n} accounts. Open the app." | `/(admin)/overview` |
+| Account locked | "Account locked" | "{n} accounts. Open the app." | `/(admin)/overview` |
+| No vehicle log today | "Vehicle log" | "No entry for today yet. Open the app." | `/(vehicle)/(tabs)` |
+| After the quiet hours | "While you were away" | "{n} updates. Open the app." | The home of the role: `/(staff)/(tabs)`, `/(instructor)/(tabs)`, `/(admin)/overview` or `/(vehicle)/(tabs)` |
+
+A Super Admin's push about a branch (a refund, a cancelled payment) carries `branch`; the app chooses that branch before it opens the path (`10`, section 15). The two central items and the daily summary carry no `branch`.
+
+Example: at 11:02 staff of `pulikkal` mark two students as failed, and Arun (an instructor) takes ₹2,000 in cash. At the run of 11:05 every other staff phone of `pulikkal` shows "Test failed · 2 students. Open the app." and "Cash to receive · 1 payment taken by an instructor. Open the app." The staff member who marked the two students gets only the second. No phone of `branch2` shows anything, and no push names a student or the ₹2,000. The same at 22:30 sends nothing until 07:00, when each of those other staff phones gets one "While you were away · 3 updates. Open the app."

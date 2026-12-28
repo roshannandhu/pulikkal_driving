@@ -9,6 +9,7 @@ import logoPng from '../assets/logo.png';
 import { api, API_BASE_URL, completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
 import { resetToRoute } from '../src/lib/back-navigation';
 import { signInWithGoogleNative } from '../src/lib/google-signin';
+import { googleSignInErrorText } from '../src/lib/google-signin-error';
 import { signInErrors, type SignInErrors } from '../src/lib/password-forms';
 import { homeRouteOf, NO_APP_ROLE_TEXT } from '../src/lib/roles';
 import { LoginIntro } from '../src/motion/LoginIntro';
@@ -91,7 +92,10 @@ export default function LoginScreen() {
       }
       resetToRoute(router, home);
     } catch (err) {
-      if (err instanceof ApiError) {
+      const notSetUp = googleSignInErrorText(err);
+      if (notSetUp) {
+        setErrorText(notSetUp);
+      } else if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
       } else {
         setErrorText('No internet connection');

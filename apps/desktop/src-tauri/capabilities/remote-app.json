@@ -10,6 +10,8 @@
     ]
   },
   "permissions": [
-    "core:default"
+    "allow-start-handoff",
+    "allow-cancel-handoff",
+    "allow-open-external"
   ]
 }

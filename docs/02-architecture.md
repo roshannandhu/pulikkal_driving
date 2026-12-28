@@ -41,8 +41,9 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Validation | Zod schemas in `packages/shared`, used by API, web and Android | One definition of every request and response |
 | Files | Cloudflare R2, one bucket per branch | Private, cheap, isolated |
 | Web | React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui primitives (`clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@radix-ui/react-switch`, `@radix-ui/react-toggle-group`, `@radix-ui/react-popover`, `@radix-ui/react-avatar`, `@radix-ui/react-dialog`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-tabs`, `@radix-ui/react-dropdown-menu`, `cmdk`, `sonner`), React Router 7, TanStack Query 5, react-hook-form with `@hookform/resolvers` (its Zod resolver, D-072), Recharts, lucide icons, `motion`, `@fontsource/inter`, `@fontsource/barlow-condensed`, `@fontsource/noto-sans-malayalam`, `qrcode` (drawing the linking QR, `@types/qrcode`), `read-excel-file` (import, V-4), `write-excel-file` (writing `.xlsx` files in the browser, loaded only when a download is pressed, D-111, V-24) | See `07` and `08` (D-066, D-067, D-068, D-072) |
-| Desktop | Tauri 2 shell that loads the live web app | Always the latest version; tiny installer |
-| Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query | Native app from TypeScript; iOS later from the same code |
+| Desktop | Tauri 2 shell that loads the live web app; `tauri-plugin-updater` (v2) for the shell's own updates (D-118); `serde_json`, which `main.rs` already used and `Cargo.toml` did not name; the full list is in `11` section 2 | Always the latest version; tiny installer; the shell itself is updated on start, with no reinstall by hand |
+| Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query; `expo-updates` for screen updates (EAS Update, D-118); `expo-notifications` for push (D-119) | Native app from TypeScript; iOS later from the same code |
+| Push | Expo's push service, called with plain `fetch` (`POST https://exp.host/--/api/v2/push/send`); no SDK | Free, and no server of ours (D-119). No new dependency in the API |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
 | Email | Resend, called with plain `fetch` (`POST https://api.resend.com/emails`); no SDK. Secret `RESEND_API_KEY`, variable `MAIL_FROM` | One kind of email, the password reset link (D-115). No new dependency |
 | Password hashing | PBKDF2-SHA-256 through Web Crypto, which the Workers runtime has built in | No new dependency (D-115) |
@@ -156,7 +157,7 @@ The web app takes the slug from the URL (`/b/:slug/...`) and sends it as `X-Bran
 | Place | What it does | Constraint |
 |---|---|---|
 | `EP-ADM-07` overview | Reads summary numbers from each branch and adds them in memory | Read only. Super Admin only |
-| `scheduled()` | Loops over branches; each iteration uses one branch database | No data moves between iterations |
+| `scheduled()` | Loops over branches; each iteration uses one branch database | No data moves between iterations. The push scan (section 8, step 6) is part of the iteration: a push built from one branch goes to that branch's people and to Super Admins, carries that branch's slug, and its count is never added to another branch's (BR-PSH-12) |
 | Gateway pull and ack (`EP-GW-01`, `EP-GW-02`) | Reads and updates the outbox of each branch served by a sender | Each job carries its branch slug; an ack updates only that branch |
 
 No code path copies a row from one branch database to another. Copying WhatsApp templates between branches is done by the browser: read from one branch, save to the other, as two ordinary requests.
@@ -203,7 +204,7 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 | `/b/pulikkal/login` | Staff, instructors and the Vehicle In-charge of `pulikkal`, and Super Admins |
 | `/b/branch2/login` | Staff, instructors and the Vehicle In-charge of `branch2`, and Super Admins |
 | `/admin/login` | Super Admins only |
-| `/desktop-login` | Opened in the system browser by the `.exe`; shows the same button, then hands off |
+| `/desktop-login` | Opened in the system browser by the `.exe` for the Google button only; shows the same button, then hands off. The password form of the `.exe` is on the login page inside the app's own window (section 6.7, D-117) |
 | Android app (no page; `login_slug` = `app`) | Any listed, active user. The server places them in their own branch, so the phone shows one sign-in button and no branch choice |
 
 A branch user who signs in on another branch's page gets "This account belongs to another branch" and no session.
@@ -254,6 +255,8 @@ The browser tab then shows "You can close this tab". The redirect target is alwa
 
 `@react-native-google-signin/google-signin` is configured with the **web** client ID, so the ID token's audience is the web client ID. The app posts it to `EP-AUTH-01` with `client:"android"` and `login_slug:"app"` and receives a session token, stored with `expo-secure-store` and sent as `Authorization: Bearer`.
 
+Google gives the phone a token only when Google Cloud holds an Android OAuth client with the package `in.pulikkalmotor.erp` and the SHA-1 of the key that signed the installed app. There are three such keys: the EAS upload key, the Google Play App Signing key (a build installed from Google Play is signed again by Google) and the debug key. Each needs its own client (`15`, section 3; D-117, V-27). When one is missing the library fails with `DEVELOPER_ERROR`, and the app says so and points to the password form (`10`, `MOB-LOGIN`). The API is not involved and does not change.
+
 ### 6.6 Sessions
 
 | Property | Value |
@@ -269,6 +272,8 @@ The browser tab then shows "You can close this tab". The redirect target is alwa
 The Google flows of sections 6.3 to 6.5 are unchanged. This section adds the two password ways.
 
 **Signing in** (`EP-AUTH-07`). The login form sends `login` (the Gmail address or the user ID), `password`, and the same `login_slug`, `client` and `state` as `EP-AUTH-01`. The answer has the shapes of `EP-AUTH-01`, so each client keeps its session as before: cookie on the web, token on Android, hand-off code for `client: "desktop"`.
+
+**In the `.exe` (D-117).** The password form of the `.exe` is the login page of the live site, shown in the app's own window, and it sends `client: "web"`. The answer sets the `sid` cookie in that window, and the person is in: no system browser, no listener and no hand-off code. Only the Google button of the `.exe` uses the hand-off of section 6.4. `EP-AUTH-07` does not change: it still accepts `client: "desktop"` with a `state`, and the page `/desktop-login` in the system browser keeps its own password form that sends it (`09`, `SCR-LOGIN`). A session made in the app's window has `sessions.client` = `web`; the lifetime is the same (section 6.6).
 
 - A `login` with an `@` is looked up by `users.email`; any other by `users.username`.
 - The login-page rules of section 6.2 apply as they do for Google (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`), after the password has been found right.
@@ -352,8 +357,11 @@ One cron trigger, `*/5 * * * *` (the free plan allows five). Each run, for each 
 | 3 | Enqueue due fee reminders | BR-WA-44 |
 | 4 | Enqueue due Road Safety Class reminders | BR-WA-47 |
 | 5 | Once a day at 03:00 IST: compare cached totals with the ledgers; delete expired sessions and hand-offs; delete send counts older than 60 days | BR-DSH-06 |
+| 6 | Push scan (D-119): the new `audit_log` rows after the branch's cursor, the state of the WhatsApp number, and the daily items at 09:00, 18:00 and 20:00 IST are turned into pushes and sent through Expo's push service | BR-PSH-01 to BR-PSH-12 |
 
-Every step is safe to run twice (unique keys and `INSERT OR IGNORE`).
+Every step is safe to run twice (unique keys and `INSERT OR IGNORE`; for step 6 the cursor and the daily keys in `system_kv`, BR-PSH-08).
+
+**One branch never stops the other.** The work of each branch runs inside its own `try/catch`: an error in one branch is logged with the branch's slug, and the run goes on with the next branch and with step 5. The push scan is the last step of a branch and has a `try/catch` of its own, so a failed push never holds back a WhatsApp step (BR-PSH-09).
 
 ## 9. Environments
 
@@ -397,8 +405,9 @@ A restore overwrites the database in place, so the runbook (`15`, section 9) res
 - `pnpm --filter web build` produces `apps/web/dist`; the Worker serves it as static assets with `not_found_handling: "single-page-application"` and `run_worker_first: ["/api/*"]`.
 - `wrangler deploy` publishes the Worker and assets together, so the web app and API can never be out of step.
 - Migrations run before deploy: central first, then each branch database, with the same branch migration files.
-- The `.exe` needs no release for normal changes because it loads the live site.
-- The Android app receives screen changes through EAS Update; a new store or APK build is needed only when native code changes.
+- The `.exe` needs no release for normal changes because it loads the live site. A change of the shell itself (the Rust code, the loader, the icons, the installer) is released by pushing a tag `desktop-v<version>`: the GitHub Actions workflow `desktop-release` builds the installer on a Windows runner and uploads it, its signature and `latest.json` to a GitHub Release. Installed copies find it on their next start and update themselves (`tauri-plugin-updater`, D-118; `11`, section 10).
+- The Android app receives screen changes through EAS Update (`expo-updates`, D-118): `eas update --channel production`. The app downloads the update in the background and uses it at the next cold start; it never reloads by itself. The runtime version follows the `fingerprint` policy, so an update reaches only the builds whose native code matches (V-28).
+- A change of native code in the Android app (a new native library, a new Expo SDK, a changed permission or plugin) needs a new build, which goes out through Google Play. `expo-updates` and `expo-notifications` are such changes: the first build that holds them is a Play build.
 - The gateway is deployed to the VPS as a systemd service (`15`, section 7).
 
 ## 13. Risks and their controls

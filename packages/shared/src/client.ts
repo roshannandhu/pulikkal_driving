@@ -150,6 +150,8 @@ import type {
   MePasswordRequest,
   MeUsernameRequest,
   MeUsernameResponse,
+  PushTokenDeleteRequest,
+  PushTokenRequest,
   BulkCommitRequest,
   BulkCommitResponse,
   BulkValidateRequest,
@@ -588,6 +590,24 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/me/username',
         body,
         schema: meUsernameResponseSchema,
+        requestOptions,
+      });
+    },
+    epPush01(body: PushTokenRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return request({
+        method: 'PUT',
+        path: '/api/me/push-token',
+        body,
+        schema: authOkResponseSchema,
+        requestOptions,
+      });
+    },
+    epPush02(body: PushTokenDeleteRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return request({
+        method: 'DELETE',
+        path: '/api/me/push-token',
+        body,
+        schema: authOkResponseSchema,
         requestOptions,
       });
     },

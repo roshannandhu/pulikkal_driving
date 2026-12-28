@@ -72,7 +72,8 @@ function listStagedFiles() {
 }
 
 function readStagedFile(filePath) {
-  return execFileSync('git', ['show', `:${filePath}`]);
+  // Node's default limit is 1 MB; the icon files are larger.
+  return execFileSync('git', ['show', `:${filePath}`], { maxBuffer: 64 * 1024 * 1024 });
 }
 
 function main() {

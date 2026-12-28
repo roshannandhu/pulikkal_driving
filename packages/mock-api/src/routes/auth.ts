@@ -8,6 +8,8 @@ import {
   mePasswordRequestSchema,
   meUsernameRequestSchema,
   meUsernameResponseSchema,
+  pushTokenDeleteRequestSchema,
+  pushTokenRequestSchema,
   errorMessage,
   errorStatus,
   healthResponseSchema,
@@ -209,6 +211,23 @@ export const authRoutes: RouteEntry[] = [
       });
       return { username };
     },
+  },
+  // D-119: the mock sends no push; it only accepts the phone's token.
+  {
+    ep: 'EP-PUSH-01',
+    method: 'PUT',
+    path: '/api/me/push-token',
+    request: pushTokenRequestSchema,
+    response: authOkResponseSchema,
+    run: () => ({ ok: true }),
+  },
+  {
+    ep: 'EP-PUSH-02',
+    method: 'DELETE',
+    path: '/api/me/push-token',
+    request: pushTokenDeleteRequestSchema,
+    response: authOkResponseSchema,
+    run: () => ({ ok: true }),
   },
   {
     ep: 'EP-AUTH-01',

@@ -153,10 +153,21 @@ CREATE TABLE admin_audit_log (
 CREATE INDEX admin_audit_at ON admin_audit_log(at);
 
 CREATE TABLE system_kv (
-  key        TEXT PRIMARY KEY,      -- 'gateway.last_pull_at', 'gateway.version', 'reconcile.last_run'
+  key        TEXT PRIMARY KEY,      -- 'gateway.last_pull_at', 'gateway.version', 'reconcile.last_run'; the push keys are listed below (D-119)
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE push_tokens (                               -- D-119: one row for each phone that asked for push
+  id           INTEGER PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  token        TEXT    NOT NULL UNIQUE,                  -- the Expo push token, 'ExponentPushToken[...]'
+  device_label TEXT,                                     -- the phone's name as the app sent it, up to 60 characters
+  created_at   TEXT    NOT NULL,
+  last_seen_at TEXT    NOT NULL,                         -- last time the phone sent the token (EP-PUSH-01)
+  disabled_at  TEXT                                      -- set when Expo answers DeviceNotRegistered; a disabled token is not sent to
+);
+CREATE INDEX push_tokens_user ON push_tokens(user_id);
 ```
 
 Seed rows (central):
@@ -167,6 +178,21 @@ Seed rows (central):
 | `users` | The first Super Admin, inserted by the seed command with the owner's Google email |
 
 **Password sign-in (D-115).** The five password columns of `users` and the table `password_resets` are added by `central/0003_password_signin.sql`. SQLite cannot add a `UNIQUE` column with `ALTER TABLE`, so that file adds `username` as a plain column and makes it unique with `CREATE UNIQUE INDEX users_username ON users(username)`. `users.email` stays compulsory. A password is never stored, only `password_hash`; a reset token is never stored, only `token_hash` (`02`, section 6.7). The index of `password_resets` serves the count of "at most 3 emails in an hour for one account". The first Super Admin of the seed command has no user ID and no password: the owner signs in with Google once and sets them. The local test seed gives its sample users the sample password and a user ID (`13`, section 2).
+
+**Push (D-119).** The table `push_tokens` is added by `central/0004_push_tokens.sql`. It holds no student and no money data, and no branch database gains a table or a column. A token is unique: when a phone sends a token that another user's row holds, the row moves to the user who sent it (`EP-PUSH-01`), so a phone that changed hands never gets the first person's pushes. One user may have several rows, one for each phone. `EP-PUSH-02` deletes the row; rows are deleted, not kept, because a token is an address and not a record. The branch of a push is never stored here: receivers are found when a push is sent, from `users.role`, `users.branch_id` and `users.active` (BR-PSH-05).
+
+The push scan keeps its state in `system_kv`. Every key is written by the scan only:
+
+| Key | Value | Meaning |
+|---|---|---|
+| `push.cursor.{slug}` | An `audit_log.id` of that branch | The last audit row of the branch the scan has handled. Rows with a higher `id` are new. On the first run it is set to the highest `id` and nothing is sent |
+| `push.cursor.central` | An `admin_audit_log.id` | The same for the central rows (a password reset asked for, an account locked) |
+| `push.wa.{slug}` | `ok`, `disconnected` or `paused` | The state of the branch's WhatsApp number that was last pushed. A push is sent only when the state changes to `disconnected` or `paused` |
+| `push.wa_failed.{slug}` | A business date | The last day a "messages failed" push went out for the branch: at most one a day |
+| `push.daily.fees_overdue.{slug}`, `push.daily.tests_tomorrow.{slug}`, `push.daily.vehicle_log.{slug}` | A business date | The last day that daily item was handled for the branch, whether or not anyone had to be told |
+| `push.daily.summary` | A business date | The last day the Super Admin's daily summary went out |
+
+`{slug}` is the branch's slug. The keys hold no personal data.
 
 ## 3. Branch database
 
@@ -962,7 +988,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`.
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115), `central/0004_push_tokens.sql` (D-119).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 

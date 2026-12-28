@@ -93,6 +93,14 @@ export const mePasswordRequestSchema = z
 export const meUsernameRequestSchema = z.object({ username: usernameSchema.nullable() }).strict();
 export const meUsernameResponseSchema = z.object({ username: z.string().nullable() }).strict();
 
+// EP-PUSH-01: PUT /api/me/push-token (D-119). `token` is this phone's Expo push token; sending it
+// again is harmless. EP-PUSH-02: DELETE /api/me/push-token removes it at sign-out.
+const pushTokenSchema = z.string().trim().min(10).max(200);
+export const pushTokenRequestSchema = z
+  .object({ token: pushTokenSchema, device_label: z.string().trim().min(1).max(60).optional() })
+  .strict();
+export const pushTokenDeleteRequestSchema = z.object({ token: pushTokenSchema }).strict();
+
 export const authGoogleWebResponseSchema = z
   .object({
     user: userSchema,

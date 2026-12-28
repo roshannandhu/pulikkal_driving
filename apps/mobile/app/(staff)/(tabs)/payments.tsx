@@ -307,7 +307,7 @@ export default function PaymentsTabScreen() {
         keys.current,
         `remind:${item.id}`,
         { student_id: item.id },
-        (key) => api.epPay07(item.id, { idempotencyKey: key }),
+        (opts) => api.epPay07(item.id, opts),
       );
       toast.info(reminderToast(answer.message, item.name));
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'dues'] });
@@ -327,8 +327,8 @@ export default function PaymentsTabScreen() {
     setDryRunLoading(true);
     const body = { scope: 'all' as const, dry_run: true };
     try {
-      const preview = await sendWithActionKey(keys.current, 'remind-all-check', body, (key) =>
-        api.epPay08(body, { idempotencyKey: key }),
+      const preview = await sendWithActionKey(keys.current, 'remind-all-check', body, (opts) =>
+        api.epPay08(body, opts),
       );
       setBulkPreview(preview);
     } catch (err) {
@@ -345,8 +345,8 @@ export default function PaymentsTabScreen() {
     setSendingBulk(true);
     const body = { scope: 'all' as const, dry_run: false };
     try {
-      const answer = await sendWithActionKey(keys.current, 'remind-all', body, (key) =>
-        api.epPay08(body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, 'remind-all', body, (opts) =>
+        api.epPay08(body, opts),
       );
       setBulkPreview(null);
       toast.success(`${answer.queued} reminders queued`);

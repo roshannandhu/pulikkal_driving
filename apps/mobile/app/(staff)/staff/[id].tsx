@@ -232,8 +232,8 @@ export default function StaffSalaryDetailScreen() {
     setPendingConfirm(null);
 
     try {
-      await sendWithActionKey(keys.current, 'salary-pay', body, (key) =>
-        api.epStf07(staff.id, body, { idempotencyKey: key }),
+      await sendWithActionKey(keys.current, 'salary-pay', body, (opts) =>
+        api.epStf07(staff.id, body, opts),
       );
       hapticSuccess();
       setPayOpen(false);

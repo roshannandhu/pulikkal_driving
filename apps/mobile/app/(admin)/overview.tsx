@@ -23,6 +23,7 @@ import {
 import { api } from '../../src/api';
 import { resetToRoute } from '../../src/lib/back-navigation';
 import { formatMonthLabel, shiftMonth } from '../../src/lib/month';
+import { removePushToken } from '../../src/lib/push-native';
 import { CountUpText } from '../../src/motion/CountUpText';
 import { ListStagger } from '../../src/motion/ListStagger';
 import { PressScale } from '../../src/motion/PressScale';
@@ -106,6 +107,8 @@ export default function AdminOverviewScreen() {
     if (signingOut) return;
     setSigningOut(true);
     try {
+      // D-119: this phone's push token goes first; a failure does not block sign-out.
+      await removePushToken();
       await api.epAuth03({ branch: null });
     } catch {
       // Clear local session even if sign-out call fails offline.

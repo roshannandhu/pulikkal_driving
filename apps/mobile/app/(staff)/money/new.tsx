@@ -363,8 +363,8 @@ export default function NewTransactionScreen() {
       const body = finalCheck.body;
 
       setSavePhase('saving');
-      await sendWithActionKey(keys.current, 'txn', body, (key) =>
-        api.epTxn02(body, { idempotencyKey: key }),
+      await sendWithActionKey(keys.current, 'txn', body, (opts) =>
+        api.epTxn02(body, opts),
       );
 
       setSavePhase('saved');

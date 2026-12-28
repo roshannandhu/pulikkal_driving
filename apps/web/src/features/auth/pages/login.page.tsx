@@ -508,6 +508,23 @@ export function LoginPage({ variant }: LoginPageProps) {
                           </Button>
                         </div>
                       )}
+
+                      {/* D-117: the password form also shows inside the .exe. It signs in as
+                          `client: 'web'`, so the session cookie is set in the app's own window. */}
+                      <div className="flex items-center gap-3 text-[12px] text-text-muted">
+                        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                        or
+                        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                      </div>
+                      <PasswordSignInForm
+                        variant={variant}
+                        loginSlug={loginSlug}
+                        onWebSuccess={handleWebSuccess}
+                        onDesktopHandoff={(code) =>
+                          handleDesktopHandoff(code, { autoRedirect: true })
+                        }
+                        onError={(err) => setErrorText(mapLoginError(err))}
+                      />
                     </div>
                   ) : (
                     <div className="space-y-4">

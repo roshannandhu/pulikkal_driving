@@ -128,3 +128,42 @@ Remaining items in this section:
      npx wrangler d1 execute pulikkal-central --remote --command="INSERT INTO users ..." # or seed-super-admin
      ```
    - On production, test 11 rapid sign-ins (`429 RATE_LIMITED`, `T-OPS-05`), verify real Google sign-in (`T-OPS-06`), configure branch settings/users/links, run real Opening-mode student import (`P8-T11`), switch VPS `/etc/wa-gateway.env` to production with warm-up limits (`per_day = 30`; `adds_per_day = 20` ONLY if `P5-T21` passed else `0`), install `.exe` & production APK (`eas build --profile production_apk --platform android`), and tick all 20 items of `docs/13 §12` (`P8-GATE` -> `P8-T14`).
+
+## 6. Google Sign-In, Installer, Updates & Push on Real Devices (D-117 to D-119: `P7-T23..T25`, `P8-T15`, `P8-T16`, `P6-T28`)
+
+Nothing in this section has been run on a phone, an emulator or a Windows PC. The unit tests ran; the Windows code was never compiled, because no PC of the project has Rust. Each line below is the proof. Set-up steps: `docs/15-setup-deploy-operations.md` sections 3 and 8.2 to 8.5.
+
+**Set up once**
+1. Google Cloud: the live site is in the web client's **Authorised JavaScript origins**; one **Android** OAuth client for each SHA-1 (EAS upload key, Play App Signing key, debug key), package `in.pulikkalmotor.erp` (`docs/15` section 3).
+2. Expo account, `eas init`, the project ID fixed in `apps/mobile/app.config.ts` (`docs/15` section 8.2). Done 2026-12-28.
+3. Firebase project for `in.pulikkalmotor.erp`; `google-services.json` as the EAS file variable `GOOGLE_SERVICES_JSON` (never committed); the FCM V1 service-account key uploaded with `eas credentials` (`docs/15` section 8.3).
+4. First upload to Google Play internal testing; read the App signing SHA-1 and add its OAuth client (`docs/15` section 8.4).
+5. `tauri signer generate`; the two GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; a copy of the private key in your password manager; the public key and the releases repository (`docs/15` section 8.5).
+6. Apply the central migration `0004_push_tokens.sql` and deploy the Worker of stage B14 (staging first).
+
+**Android (device script steps 37 to 39 of `docs/13` section 9)**
+- [ ] Google sign-in works on the app installed from **Google Play** (V-27).
+- [ ] On a build whose SHA-1 has no OAuth client, the Google button shows "Google sign-in is not set up for this build. Sign in with your Gmail and password.", and the password form signs in.
+- [ ] One **screen update** arrives: after `eas update --channel production --message "test"`, More shows "Update ready" with "Restart"; the app never restarted by itself; after "Restart" the change is there (V-28, `T-OPS-15`).
+- [ ] On Android 13 or later the alerts question appears once after sign-in; "Turn on" brings Android's own permission question.
+- [ ] A **real push** arrives with the app closed, in the background and open (as a banner), and shows no name and no amount (V-29).
+- [ ] A tap on it opens the right screen in each of those three states.
+- [ ] A Super Admin's tap on a push of the other branch changes the branch first, then opens the screen.
+- [ ] Staff of one branch get nothing about the other branch; after sign-out the phone gets nothing.
+- [ ] More → "Notifications" reads On / Off correctly, and opens the Android settings when notifications are blocked.
+
+**Windows**
+- [ ] The workflow `desktop-release` ran green once for a tag `desktop-v1.0.0` (this is the first time the Rust code is compiled and its unit tests run, V-30); the `Cargo.lock` it produced is committed.
+- [ ] The **installer on a clean PC**: the school's pictures and icon, no administrator password, no language question, Start-menu folder "Pulikkal Motor", desktop shortcut, "Launch Pulikkal Motor" ticked. Write down what SmartScreen showed (V-31, `T-OPS-17`).
+- [ ] **Google sign-in on a fresh PC** through the browser hand-off, and the paste-code fallback (V-6, V-27).
+- [ ] The **password form inside the app** signs in and no browser opens.
+- [ ] A **second release updates the first**: with 1.0.0 installed, tag `desktop-v1.0.1`; at the next start the app shows "Installing update…", restarts as 1.0.1, and you are still signed in (`T-OPS-16`).
+- [ ] The staging app never updates itself.
+- [ ] All 18 lines of `docs/11-desktop-app.md` section 12.
+
+**Open questions for you**
+- The `.exe` user agent: the document says the normal WebView2 text plus ` PulikkalDesktop/<version>`, the code sends only `PulikkalDesktop/<version>` (V-32). Not decided.
+- Wanted from your artwork, when convenient: the logo as a square 1024 px PNG (the `.exe` icons are made from a 512 px file now) and a white-on-transparent 96 px notification icon for Android.
+- A Windows code-signing certificate is not bought; without it SmartScreen warns once on each PC.
+
+---

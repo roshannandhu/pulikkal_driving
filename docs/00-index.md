@@ -54,8 +54,8 @@ A fact is written in exactly one place. Other files refer to it by ID.
 
 | Prefix | Meaning | Example |
 |---|---|---|
-| `BR-<AREA>-NN` | Business rule. Areas: `STU`, `CLS`, `FEE`, `GRP`, `SAF`, `TXN`, `SAL`, `IMP`, `DSH`, `WA`, `VEH`, `JOB` | `BR-FEE-02` |
-| `EP-<AREA>-NN` | Endpoint. Areas: `AUTH`, `ADM`, `SET`, `DASH`, `STU`, `CLS`, `PAY`, `GRP`, `SAF`, `TXN`, `VEH`, `JOB`, `STF`, `REP`, `WA`, `FILE`, `AUD`, `GW` | `EP-PAY-02` |
+| `BR-<AREA>-NN` | Business rule. Areas: `STU`, `CLS`, `FEE`, `GRP`, `SAF`, `TXN`, `SAL`, `IMP`, `DSH`, `WA`, `VEH`, `JOB`, `PSH` (push, D-119) | `BR-FEE-02` |
+| `EP-<AREA>-NN` | Endpoint. Areas: `AUTH`, `PUSH`, `ADM`, `SET`, `DASH`, `STU`, `CLS`, `PAY`, `GRP`, `SAF`, `TXN`, `VEH`, `JOB`, `STF`, `REP`, `WA`, `FILE`, `AUD`, `GW` | `EP-PAY-02` |
 | `SCR-<NAME>` | Web screen | `SCR-STUDENT-PROFILE` |
 | `MOB-<NAME>` | Android screen | `MOB-CLASS-TAP` |
 | `CMP-<Name>` | UI component | `CMP-Button` |
@@ -74,7 +74,7 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Term | Meaning |
 |---|---|
 | Branch | One physical school location with its own database and file bucket. Two exist: `pulikkal` and `branch2` (placeholder name until the owner gives the real one) |
-| Central database | Small database holding branches, users, sessions and WhatsApp senders. No student or money data |
+| Central database | Small database holding branches, users, sessions, WhatsApp senders and the push tokens of the phones (D-119). No student or money data |
 | Branch database | Holds everything about one branch: students, payments, classes, groups, staff, money, messages |
 | Super Admin | The owner. Sees both branches, manages users, WhatsApp numbers, templates and limits |
 | Branch Staff (`staff`) | Office staff of one branch. Everything inside that branch, including money |
@@ -105,6 +105,9 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Mock API | A stand-in for the API that runs inside the app and answers with sample data (`17`). Used while the interface is built first, and afterwards in web component tests |
 | Mock mode | The web or Android app running on the mock API, with no server |
 | `[m]` | Mark in the build plan: the task works on the mock API and has not yet been checked on the real API |
+| Push | A notification on an Android phone, sent by the API through Expo's push service. Its text holds a count, never a name, a phone number or an amount (D-119, BR-PSH) |
+| Push token | The address of one installed app on one phone (`ExponentPushToken[…]`). The phone registers it with `EP-PUSH-01`; it is kept in the central table `push_tokens` |
+| Screen update | A change of the Android app's screens that reaches installed apps through EAS Update, without a new build (D-118). A change of native code needs a Google Play build |
 
 ## 5. Writing conventions used in these files
 
@@ -155,6 +158,12 @@ These points could not be confirmed from documentation. Each has a planned fallb
 | V-24 | Whether the Vite build keeps `write-excel-file` as its own lazy chunk, requested only when a download is pressed, and whether the initial JavaScript stays at most 250 KB gzipped (D-076, D-111) | Give the library its own `manualChunks` entry; if it still lands in the entry chunk, drop the Excel button from the page that breaks the budget, keep CSV, and report it to the `architect` | `P6-T26` |
 | V-25 | Whether one PBKDF2-SHA-256 of 100,000 iterations through Web Crypto fits the CPU time a Worker request gets on the free plan, on sign-in with a password and on setting one (D-115) | Do not lower the count silently: report to the `architect`. The stored value names its own count (`pbkdf2$100000$…`), so the count can change later without a migration | `P1-T22` |
 | V-26 | Whether Resend's test sender still delivers to the Resend account's own Gmail with no verified domain, and to nobody else, and what the free plan allows in a day (D-115) | The Google button, then "Password" in the profile menu, which the screens already name; a domain is verified in Resend when email to everyone is wanted (`15`, section 4.4) | `P1-T22` |
+| V-27 | Whether the Google button signs in on the build installed from Google Play, which Google signs again with the Play App Signing key, once that key's SHA-1 has its own Android OAuth client; and on a fresh PC through the `.exe` (D-117). Not provable without a real Play build | The password form, which the error text names ("Google sign-in is not set up for this build. Sign in with your Gmail and password."); the missing SHA-1 is added in Google Cloud and no new build is needed | `P7-T23` (Android), `P8-T15` (`.exe`) |
+| V-28 | Whether the installed Expo SDK accepts `runtimeVersion: { policy: "fingerprint" }`, and whether a screen update published with `eas update` reaches an installed build and is used at the next cold start (D-118) | The policy `appVersion`, with the app version raised by hand at every change of native code; `10` section 13 is corrected by the `architect` | `P7-T24` |
+| V-29 | Whether a real push reaches a real phone through Expo's push service and Firebase (FCM V1), also when the app is closed, and whether a tap opens the screen named in it (D-119). Mock mode and the emulator send nothing | The alert list and the dashboard, which do not depend on push (BR-PSH-01) | `P6-T28` (sending), `P7-T25` (the phone) |
+| V-30 | Whether the `.exe` with `tauri-plugin-updater` compiles and updates itself: the Rust code was written on a PC without Rust and has not been compiled; whether `latest.json` and the installer download from GitHub Releases without a sign-in; whether a second release replaces the first in passive mode and the app restarts (D-118) | The owner downloads the new installer and runs it over the old one, as before D-118 (`11` section 10) | `P8-T15`, `P8-T16` |
+| V-31 | Whether every NSIS key of `11` section 8 exists in the Tauri 2 configuration schema of the installed version, and how the branded installer looks on a clean PC (pictures, icon, Start-menu folder, finish page); what SmartScreen shows for the unsigned installer (D-117) | A key that does not exist is left out and the installer keeps Tauri's default look for that part; the SmartScreen steps of `11` section 9 | `P8-T15` |
+| V-32 | **Open difference, not settled.** `11` section 3 says the user agent of the `.exe` is the normal WebView2 string plus ` PulikkalDesktop/<version>`; the code replaces the whole string with `PulikkalDesktop/<version>`. Which one is right is for the owner and the `architect` to decide: the whole string may make Google's script or a library treat the window as an unknown browser, the added string keeps it a normal one | Nothing depends on it today: the web page finds the shell by `window.__TAURI__` (`11` section 5.1). Until it is decided neither the document nor the code is changed | `P8-T15` |
 
 ## 8. Placeholders
 
@@ -164,3 +173,6 @@ These points could not be confirmed from documentation. Each has a planned fallb
 | `<APP_DOMAIN>` | Web address of the system, for example `app.example.in` | Owner (or the free `workers.dev` address) |
 | `<GOOGLE_WEB_CLIENT_ID>` | Google OAuth client ID of type "Web application" | Created in `P1-T01` |
 | `<VPS_HOST>` | Address of the WhatsApp server | Owner rents it before Phase 4 |
+| `EAS_PROJECT_ID` | The Expo project of the Android app. Its value is fixed in `apps/mobile/app.config.ts`; the variable only overrides it, and an empty value switches screen updates and push off (D-118, D-119) | Owner runs `eas init` (`15`, section 8) |
+| `REPLACE_WITH_UPDATER_PUBLIC_KEY` | The public key of the `.exe` updater in `tauri.conf.json` | Owner runs `tauri signer generate` (`15`, section 8.5) |
+| `<RELEASES_REPO>` | The GitHub repository, `owner/name`, whose releases hold the `.exe` files; public and for releases only when the code repository is private. In `tauri.conf.json` it is written `REPLACE_WITH_GITHUB_OWNER/REPLACE_WITH_RELEASES_REPO` until the owner gives it | Owner creates it (`15`, section 8.5) |

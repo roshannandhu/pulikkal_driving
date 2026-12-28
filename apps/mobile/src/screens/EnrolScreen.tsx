@@ -203,8 +203,8 @@ function EnrolForm({
     inFlight.current = true;
     setBusy(true);
     try {
-      const answer = await sendWithActionKey(keys.current, 'enrol', body, (key) =>
-        api.epStu19(body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, 'enrol', body, (opts) =>
+        api.epStu19(body, opts),
       );
       hapticSuccess();
       toast.success(

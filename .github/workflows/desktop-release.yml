@@ -1,0 +1,206 @@
+# Builds the Windows app (apps/desktop), and publishes the installer and the auto-update
+# files (D-117, D-118) as a GitHub Release.
+#
+# HOW TO RELEASE A NEW VERSION
+#   1. Put the same new version (for example 1.0.1) in all three files:
+#        apps/desktop/src-tauri/tauri.conf.json   "version"
+#        apps/desktop/src-tauri/Cargo.toml        version
+#        apps/desktop/package.json                "version"
+#   2. Commit, then tag that commit `desktop-v<version>` (for example desktop-v1.0.1) and push
+#      the tag. Or run this workflow by hand (Actions > Desktop release > Run workflow); the
+#      release is then tagged desktop-v<version> from tauri.conf.json.
+#   The job stops with a clear message if the three versions or the tag do not agree.
+#   Installed apps find the new version the next time they are started.
+#
+# SET UP ONCE (repository Settings > Secrets and variables > Actions)
+#   Secrets, required:
+#     TAURI_SIGNING_PRIVATE_KEY            updater private key, made with
+#                                          `pnpm --filter @pulikkal/desktop tauri signer generate`
+#     TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password (leave unset if the key has none)
+#   Variables:
+#     TAURI_UPDATER_PUBKEY     the updater PUBLIC key. Required unless the key is written in
+#                              tauri.conf.json (plugins.updater.pubkey) instead.
+#     DESKTOP_RELEASES_REPO    optional, `owner/repo`. Where the release is published and where
+#                              installed apps look for updates. Default: this repository.
+#                              Release files must download without a login, so when this
+#                              repository is private, use a public repository that holds only
+#                              these releases, and also set the secret DESKTOP_RELEASES_TOKEN
+#                              (a token that may create releases there).
+#     PULIKKAL_APP_ORIGIN      optional. The address the app opens. Default: the production
+#                              address. It must be listed in
+#                              apps/desktop/src-tauri/capabilities/remote-app.json.
+#   Secrets, optional (Windows code signing; without them the installer is NOT code-signed and
+#   Windows SmartScreen shows "Windows protected your PC" once per PC):
+#     WINDOWS_CERTIFICATE            the .pfx file, base64 (`certutil -encode cert.pfx out.txt`)
+#     WINDOWS_CERTIFICATE_PASSWORD   the .pfx export password
+#
+# The updater reads <releases repo>/releases/latest/download/latest.json, so the newest
+# release of that repository must always be a desktop release.
+
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASES_REPO: ${{ vars.DESKTOP_RELEASES_REPO || github.repository }}
+      PULIKKAL_APP_ORIGIN: ${{ vars.PULIKKAL_APP_ORIGIN || 'https://pulikkal-erp.pulikkalmotors-458.workers.dev' }}
+      UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check versions, tag and settings
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $conf = Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $version = $conf.version
+          $cargo = [regex]::Match((Get-Content apps/desktop/src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          $pkg = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($cargo -ne $version -or $pkg -ne $version) {
+            throw "Versions differ: tauri.conf.json $version, Cargo.toml $cargo, package.json $pkg. Make all three the same."
+          }
+          $tag = "desktop-v$version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in tauri.conf.json (expected tag $tag)."
+          }
+          if ($env:HAS_UPDATER_KEY -ne 'true') {
+            throw 'Secret TAURI_SIGNING_PRIVATE_KEY is not set. Without it update files cannot be signed.'
+          }
+          $pubkey = if ($env:UPDATER_PUBKEY) { $env:UPDATER_PUBKEY } else { $conf.plugins.updater.pubkey }
+          if (-not $pubkey -or $pubkey -like 'REPLACE_*') {
+            throw 'The updater public key is not set. Set the repository variable TAURI_UPDATER_PUBKEY (or plugins.updater.pubkey in tauri.conf.json).'
+          }
+          $allowed = (Get-Content apps/desktop/src-tauri/capabilities/remote-app.json -Raw | ConvertFrom-Json).remote.urls
+          if ($allowed -notcontains "$($env:PULIKKAL_APP_ORIGIN.TrimEnd('/'))/*") {
+            throw "PULIKKAL_APP_ORIGIN $env:PULIKKAL_APP_ORIGIN is not listed in capabilities/remote-app.json, so sign-in would not work."
+          }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.21.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter "@pulikkal/desktop"
+
+      - name: Setup Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Rust unit tests
+        run: cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      # Code signing is prepared but off: this step runs only when the certificate secrets exist.
+      - name: Import code-signing certificate
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'certificate')
+          Set-Content -Path "$dir/cert.txt" -Value $env:WINDOWS_CERTIFICATE
+          certutil -decode "$dir/cert.txt" "$dir/cert.pfx"
+          if ($LASTEXITCODE -ne 0) { throw 'WINDOWS_CERTIFICATE is not a base64 .pfx file.' }
+          $cert = Import-PfxCertificate -FilePath "$dir/cert.pfx" -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText)
+          Remove-Item -Recurse -Force $dir
+          "CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+
+      - name: Write release settings
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $updater = @{ endpoints = @("https://github.com/$env:RELEASES_REPO/releases/latest/download/latest.json") }
+          if ($env:UPDATER_PUBKEY) { $updater.pubkey = $env:UPDATER_PUBKEY }
+          $conf = @{ plugins = @{ updater = $updater } }
+          if ($env:CERTIFICATE_THUMBPRINT) {
+            $conf.bundle = @{ windows = @{
+              certificateThumbprint = $env:CERTIFICATE_THUMBPRINT
+              digestAlgorithm = 'sha256'
+              timestampUrl = 'http://timestamp.comodoca.com'
+            } }
+            Write-Output 'Code signing: ON'
+          } else {
+            Write-Output '::notice::Code signing: OFF (no certificate secrets). The installer is not code-signed.'
+          }
+          $path = Join-Path $env:RUNNER_TEMP 'tauri.release.conf.json'
+          $conf | ConvertTo-Json -Depth 10 | Set-Content -Path $path -Encoding utf8NoBOM
+          "RELEASE_CONFIG=$path" >> $env:GITHUB_ENV
+
+      - name: Build installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm --filter "@pulikkal/desktop" tauri build --config "$env:RELEASE_CONFIG"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN || github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = 'apps/desktop/src-tauri/target/release/bundle/nsis'
+          $exe = Get-ChildItem $bundle -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $exe) { throw "No -setup.exe found in $bundle." }
+          $sig = "$($exe.FullName).sig"
+          if (-not (Test-Path $sig)) { throw "No signature file $sig. Is bundle.createUpdaterArtifacts on?" }
+
+          # A file name without spaces, so the download address is the same as the file name.
+          $name = "Pulikkal-Motor_$($env:APP_VERSION)_x64-setup.exe"
+          $out = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'release')
+          Copy-Item $exe.FullName "$out/$name"
+          Copy-Item $sig "$out/$name.sig"
+
+          # Static update file, in the format of https://v2.tauri.app/plugin/updater/
+          # `signature` is the content of the .sig file, `url` the installer itself.
+          $latest = [ordered]@{
+            version   = $env:APP_VERSION
+            notes     = "Pulikkal Motor $env:APP_VERSION"
+            pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = [ordered]@{
+              'windows-x86_64' = [ordered]@{
+                signature = (Get-Content $sig -Raw).Trim()
+                url       = "https://github.com/$env:RELEASES_REPO/releases/download/$env:RELEASE_TAG/$name"
+              }
+            }
+          }
+          $latest | ConvertTo-Json -Depth 5 | Set-Content -Path "$out/latest.json" -Encoding utf8NoBOM
+          Get-Content "$out/latest.json"
+
+          $ghArgs = @('release', 'create', $env:RELEASE_TAG, "$out/$name", "$out/$name.sig", "$out/latest.json",
+            '--repo', $env:RELEASES_REPO, '--title', "Pulikkal Motor $env:APP_VERSION",
+            '--notes', "Pulikkal Motor for Windows, version $env:APP_VERSION. Download the file ending in -setup.exe. Installed apps update themselves.")
+          if ($env:RELEASES_REPO -eq $env:GITHUB_REPOSITORY) { $ghArgs += @('--target', $env:GITHUB_SHA) }
+          gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }

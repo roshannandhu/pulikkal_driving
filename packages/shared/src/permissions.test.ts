@@ -30,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 131 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 133 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(131);
-    expect(keys.length).toBe(131);
-    expect(new Set(keys).size).toBe(131);
+    expect(docIds.size).toBe(133);
+    expect(keys.length).toBe(133);
+    expect(new Set(keys).size).toBe(133);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -144,7 +144,7 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
       const perm = PERMISSIONS[ep];
       return Array.isArray(perm) && perm.includes('vehicle_incharge');
     });
-    expect(ids.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
+    expect(ids.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-PUSH-01', 'EP-PUSH-02', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
     for (const ep of ids) expect(isRoleAllowed(ep, 'vehicle_incharge')).toBe(true);
 
     // "SA ST IN" never includes the new role; "any signed-in" is used on the sign-in endpoints and the person's own password and user ID only.
@@ -153,7 +153,7 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     const anySignedIn = (Object.keys(PERMISSIONS) as EndpointId[]).filter(
       (ep) => PERMISSIONS[ep] === ANY_SIGNED_IN,
     );
-    expect(anySignedIn).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11']);
+    expect(anySignedIn).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-AUTH-10', 'EP-AUTH-11', 'EP-PUSH-01', 'EP-PUSH-02']);
   });
 
   it('gives the vehicle log and paperwork endpoints the roles of docs/05 section 13 (D-108, D-110)', () => {

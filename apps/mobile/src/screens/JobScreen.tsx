@@ -163,8 +163,8 @@ function JobAdd() {
     inFlight.current = true;
     setPhase('saving');
     try {
-      const saved = await sendWithActionKey(keys.current, 'job', body, (key) =>
-        api.epJob02(body, { idempotencyKey: key }),
+      const saved = await sendWithActionKey(keys.current, 'job', body, (opts) =>
+        api.epJob02(body, opts),
       );
       setPhase('saved');
       hapticSuccess();
@@ -517,8 +517,8 @@ function JobDetail({ jobId }: { jobId: number }) {
     setPayErrors({});
     void run(
       async () => {
-        const res = await sendWithActionKey(keys.current, `job-pay:${job.id}`, body, (key) =>
-          api.epJob05(job.id, body, { idempotencyKey: key }),
+        const res = await sendWithActionKey(keys.current, `job-pay:${job.id}`, body, (opts) =>
+          api.epJob05(job.id, body, opts),
         );
         setSheet(null);
         hapticSuccess();

@@ -338,8 +338,8 @@ function StudentForm({ student, licenceClasses, instructors, today }: StudentFor
     inFlight.current = true;
     setBusy(true);
     try {
-      const answer = await sendWithActionKey(keys.current, 'add', body, (key) =>
-        api.epStu02(body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, 'add', body, (opts) =>
+        api.epStu02(body, opts),
       );
       allowLeave();
       void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, 'students'] });

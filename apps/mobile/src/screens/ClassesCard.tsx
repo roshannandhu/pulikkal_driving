@@ -220,8 +220,8 @@ export function ClassesCard({
     void save(
       'complete',
       () =>
-        sendWithActionKey(keys.current, 'complete', body, (key) =>
-          api.epCls02(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'complete', body, (opts) =>
+          api.epCls02(studentId, body, opts),
         ),
       (answer) => {
         setCourseDone(answer.completed_course);
@@ -253,8 +253,8 @@ export function ClassesCard({
     void save(
       'reduce',
       () =>
-        sendWithActionKey(keys.current, 'reduce', body, (key) =>
-          api.epCls02(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'reduce', body, (opts) =>
+          api.epCls02(studentId, body, opts),
         ),
       (answer) => {
         setReduceOpen(false);
@@ -278,8 +278,8 @@ export function ClassesCard({
     void save(
       'extra',
       () =>
-        sendWithActionKey(keys.current, 'extra', body, (key) =>
-          api.epCls03(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'extra', body, (opts) =>
+          api.epCls03(studentId, body, opts),
         ),
       (answer) => {
         setExtraOpen(false);

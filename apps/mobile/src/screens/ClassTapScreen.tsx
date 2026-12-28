@@ -277,8 +277,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     void save(
       'collect',
       () =>
-        sendWithActionKey(keys.current, 'collect', body, (key) =>
-          api.epPay09(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'collect', body, (opts) =>
+          api.epPay09(studentId, body, opts),
         ),
       (answer) => {
         setCollectOpen(false);
@@ -342,8 +342,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     void save(
       'progress',
       () =>
-        sendWithActionKey(keys.current, 'progress', body, (key) =>
-          api.epStu18(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'progress', body, (opts) =>
+          api.epStu18(studentId, body, opts),
         ),
       (answer) => {
         setProgressConfirm(null);
@@ -403,8 +403,8 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
     void save(
       'back',
       () =>
-        sendWithActionKey(keys.current, 'back', body, (key) =>
-          api.epStu18(studentId, body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'back', body, (opts) =>
+          api.epStu18(studentId, body, opts),
         ),
       () => {
         setBackOpen(false);

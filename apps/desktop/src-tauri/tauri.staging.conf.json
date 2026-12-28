@@ -1,4 +1,12 @@
 {
   "productName": "Pulikkal Motor (Staging)",
-  "identifier": "in.pulikkalmotor.erp.staging"
+  "identifier": "in.pulikkalmotor.erp.staging",
+  "bundle": {
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
 }

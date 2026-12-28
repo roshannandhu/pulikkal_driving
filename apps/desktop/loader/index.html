@@ -33,17 +33,8 @@
         text-align: center;
       }
       .roundel {
-        width: 96px;
-        height: 96px;
-        border-radius: 9999px;
-        background: var(--red);
-        display: grid;
-        place-items: center;
-        font-weight: 800;
-        font-size: 28px;
-        letter-spacing: 0.04em;
-        color: var(--fg);
-        box-shadow: 0 12px 32px rgba(217, 30, 42, 0.25);
+        width: 128px;
+        height: 128px;
       }
       h1 {
         margin: 0;
@@ -78,9 +69,9 @@
   </head>
   <body>
     <main>
-      <div class="roundel" aria-hidden="true">PM</div>
+      <img class="roundel" src="logo.png" width="128" height="128" alt="" />
       <h1>Pulikkal Motor</h1>
-      <p id="status">Opening Pulikkal Motor…</p>
+      <p id="status">Checking for updates…</p>
       <button id="retry" type="button">Retry</button>
     </main>
     <script>
@@ -124,7 +115,28 @@
         }
 
         retryBtn.addEventListener('click', checkHealth);
-        checkHealth();
+
+        // The shell checks for an update first (D-118) and reports the step here:
+        // 0 checking, 1 installing, 2 finished. The site is opened only after 2.
+        var started = false;
+        var installing = false;
+        function start() {
+          if (started) return;
+          started = true;
+          checkHealth();
+        }
+        window.__pulikkalUpdatePhase = function (phase) {
+          if (phase === 1) {
+            installing = true;
+            statusEl.textContent = 'Installing update…';
+          } else if (phase === 2) {
+            start();
+          }
+        };
+        // Safety net: if the shell never reports, open the app anyway, but never during an install.
+        window.setTimeout(function () {
+          if (!installing) start();
+        }, 15000);
       })();
     </script>
   </body>

@@ -1,13 +1,13 @@
 # 11 · Windows app (`.exe`)
 
-Owner agent: `desktop-packager`. Folder: `apps/desktop`. Sign-in design: `02`, section 6.4. Endpoints: `EP-AUTH-01`, `EP-AUTH-02`, `EP-AUTH-06` in `05`.
+Owner agent: `desktop-packager`. Folder: `apps/desktop`. Sign-in design: `02`, sections 6.4 and 6.7. Endpoints: `EP-AUTH-01`, `EP-AUTH-02`, `EP-AUTH-06`, `EP-AUTH-07` in `05`.
 
 ## 1. What it is
 
 A small Tauri 2 window that opens the live web app at `https://<APP_DOMAIN>`.
 
 - It has **no screens of its own**. Every screen is the web app (`09`). A change to a screen is a `web-builder` task, never a desktop task.
-- It is **always the latest version**: a deploy of the web app is visible the next time the window loads. Nothing is reinstalled.
+- It is **always the latest version**: a deploy of the web app is visible the next time the window loads. Nothing is reinstalled. The shell itself updates on start (section 10, D-118).
 - It needs internet, like the rest of the system (NFR-6).
 - It adds four things a browser tab does not give: a desktop icon and its own window, a bundled "no internet" page, Google sign-in through the system browser, and one installer for office PCs.
 
@@ -17,17 +17,22 @@ A small Tauri 2 window that opens the live web app at `https://<APP_DOMAIN>`.
 apps/desktop/
 ├── package.json                    scripts: tauri dev, tauri build
 ├── loader/
-│   └── index.html                  bundled page: logo, connection check, "No internet connection"
+│   └── index.html                  bundled page: logo, update check, connection check, "No internet connection"
+├── scripts/
+│   └── make-installer-images.ps1   draws the two installer pictures again (section 8)
 └── src-tauri/
     ├── Cargo.toml                  tauri 2, tauri-plugin-oauth, tauri-plugin-opener,
-    │                               tauri-plugin-single-instance, tauri-plugin-window-state
-    ├── tauri.conf.json             window, bundle and installer settings
-    ├── tauri.staging.conf.json     overrides for a staging build (name, address)
+    │                               tauri-plugin-single-instance, tauri-plugin-window-state,
+    │                               tauri-plugin-updater (D-118), serde_json
+    ├── build.rs                    declares the three commands the hosted page may call (section 6)
+    ├── tauri.conf.json             window, bundle, installer and updater settings
+    ├── tauri.staging.conf.json     overrides for a staging build (name, address, updater off)
     ├── capabilities/
     │   ├── local.json              what the bundled loader page may call (nothing)
     │   └── remote-app.json         what https://<APP_DOMAIN> may call (section 6)
-    ├── icons/                      generated from the logo
-    └── src/main.rs                 window creation, three commands, navigation guard
+    ├── icons/                      the full icon set, generated from the logo (section 8)
+    ├── installer/                  header and sidebar pictures of the installer (section 8)
+    └── src/main.rs                 window creation, update check, three commands, navigation guard
 ```
 
 ## 3. Window
@@ -48,7 +53,7 @@ apps/desktop/
 
 `loader/index.html` is the only page shipped inside the installer. It is plain HTML, CSS and a few lines of script; it uses the brand tokens (black background, the roundel, white text) and no framework.
 
-1. Shows the roundel and "Opening Pulikkal Motor…".
+1. Shows the school's real logo (D-117; not a drawn "PM" circle) and "Checking for updates…" while the shell looks for an update of itself (section 10). During an install the text is "Installing update…". When the shell reports that there is nothing to install, or 15 seconds pass with no word from the shell (never during an install), the page goes on with "Opening Pulikkal Motor…".
 2. Calls `EP-AUTH-06` (`GET https://<APP_DOMAIN>/api/health`) with `fetch(url, { mode: "no-cors" })` and a 6-second timeout. Any answer means the network works.
 3. On an answer: `window.location.replace("https://<APP_DOMAIN>/")`. The web app then shows the login page or the user's home.
 4. On failure: shows "No internet connection" with a **Retry** button, and retries by itself every 10 seconds.
@@ -120,6 +125,12 @@ async fn start_handoff(app: tauri::AppHandle, slug: String) -> Result<String, St
 
 `APP_URL` is a build-time constant. No Google client of type "Desktop app" is needed: the sign-in itself happens on our web page with the web client ID.
 
+Four small functions of `main.rs` decide what is let through, and each has Rust unit tests (`T-APP-07`): `read_code_and_state`, `is_valid_slug`, `is_allowed_in_window` and `is_allowed_external_url`.
+
+### 5.5 Password (D-115, D-117)
+
+The login page inside the app also shows the password form of `09` (`SCR-LOGIN`), under the "Sign in with Google" button and the "Enter a code instead" link, after a divider "or". It sends `EP-AUTH-07` with `client: "web"`, not `"desktop"`. The answer sets the `sid` cookie in the app's own window and the person is in. No system browser opens, no listener starts and no hand-off code is made. The shell does nothing for this: it is the web page's own request. "Forgot password?" opens `/forgot-password` in the app window.
+
 ## 6. What the web page may call
 
 `capabilities/remote-app.json` allows the origin `https://<APP_DOMAIN>` and nothing else, and grants only three commands:
@@ -130,7 +141,9 @@ async fn start_handoff(app: tauri::AppHandle, slug: String) -> Result<String, St
 | `cancel_handoff` | — | Stops the listener |
 | `open_external` | `url` | Opens an `https:`, `tel:` or `mailto:` address in the system's default app. Anything else is refused |
 
-Not granted: file system, shell, dialogs, clipboard, window control, HTTP from Rust, or any other plugin command. `capabilities/local.json` grants the loader page nothing.
+Not granted: file system, shell, dialogs, clipboard, window control, HTTP from Rust, the updater, or any other plugin command. `capabilities/local.json` grants the loader page nothing.
+
+The three commands are declared in `build.rs`, and `remote-app.json` grants exactly their three permissions: `allow-start-handoff`, `allow-cancel-handoff` and `allow-open-external`. `core:default` is not granted. The update check of section 10 runs in Rust and needs no permission of the page. In `main.rs` the single-instance plugin is registered first, before every other plugin.
 
 A capability file names its windows, the remote addresses it applies to, and its permissions. The exact keys and the permission identifiers for app-defined commands are checked against the Tauri 2 documentation at build time.
 
@@ -148,15 +161,19 @@ A capability file names its windows, the remote addresses it applies to, and its
 
 | Item | Value |
 |---|---|
-| Format | NSIS, one file ending `-setup.exe` |
+| Format | NSIS, one file named `Pulikkal-Motor_<version>_x64-setup.exe` |
 | Install type | Per user (`currentUser`): no administrator rights needed |
 | WebView2 | `downloadBootstrapper`. Windows 10 (April 2018 or later) and Windows 11 already include WebView2, so normally nothing is downloaded |
-| Shortcuts | Start menu and desktop |
-| Icon | Generated from a square 1024 px PNG of the logo, rendered from the owner's artwork `pulikkalmotor.pdf` (`07` section 1) when `P8-T01` builds the icons |
+| Look (D-117) | A branded wizard: a header picture (150 × 57) and a sidebar picture (164 × 314), both 24-bit BMP, black `#111318` with the logo and red `#D91E2A`, kept in `src-tauri/installer/` and drawn again by `apps/desktop/scripts/make-installer-images.ps1`; the installer's own icon is the app icon |
+| Named | Publisher "Pulikkal Motor Driving School"; a copyright line; a short and a long description |
+| Language | English only; the installer asks for no language |
+| Shortcuts | Start-menu folder "Pulikkal Motor", and a desktop shortcut |
+| Last page | "Launch Pulikkal Motor", ticked (Tauri's NSIS default) |
+| Icons | The full set the configuration names: `icons/32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.icns`, `icon.ico`, made with `tauri icon` from the square logo. A build fails when one is missing. The logo file used is 512 px; a 1024 px PNG rendered from the owner's artwork `pulikkalmotor.pdf` (`07` section 1) would be sharper, and the owner supplies it when wanted |
 | Size | A few MB; no web app code is inside |
 | Uninstall | Windows Settings → Apps |
 
-Key parts of `tauri.conf.json` (keys verified against the Tauri 2 schema at build time):
+Key parts of `tauri.conf.json`. Every key is checked against the Tauri 2 configuration schema (`https://schema.tauri.app/config/2`) before it is used; a key the schema does not have is left out, never invented (V-31):
 
 ```json
 {
@@ -168,27 +185,61 @@ Key parts of `tauri.conf.json` (keys verified against the Tauri 2 schema at buil
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Pulikkal Motor Driving School",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "Pulikkal Motor"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "endpoints": ["https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   }
 }
 ```
 
+The file names of the two pictures are those in `src-tauri/installer/`; the configuration file in the repository is the exact text.
+
 The window is created in `main.rs` (not in the config file) so the navigation guard and the user agent can be attached to it.
 
 ## 9. Code signing
 
-The first installer is **not signed**. On first run Windows SmartScreen shows "Windows protected your PC". The user presses **More info → Run anyway**. This happens once per PC.
+Signing is **prepared and switched off** (D-117). No certificate has been bought, so the installer is **not signed**. On first run Windows SmartScreen shows "Windows protected your PC". The user presses **More info → Run anyway**. This happens once per PC. An update installed by the app itself (section 10) does not show it again.
 
-To remove the warning the owner buys a code-signing certificate and the installer is signed at build time. This is optional and can be done later; it does not change how the app works.
+The release workflow (section 11) signs the installer only when the two GitHub secrets `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD` exist. Without them the step is skipped and the build still succeeds. Nothing is faked: no self-made certificate is used.
+
+To remove the warning the owner buys a code-signing certificate and puts it into those two secrets (`15`, section 8.5). This is optional and can be done later; it does not change how the app works. This certificate is not the updater's key of section 10: the updater's key is free and is always needed.
 
 ## 10. Updates
 
 - Screen and feature changes need **no** desktop update: the window loads the live site.
-- A new installer is needed only when the shell changes: a new address for the system, a new icon or name, a Tauri security update, or a change to the three commands. Staff install it over the old one; the session is kept.
-- The Tauri updater plugin is not used in the first build.
+- The shell itself changes rarely: a new address for the system, a new icon or name, a Tauri security update, or a change to the three commands. Since D-118 such a change reaches every PC by itself, through `tauri-plugin-updater` (v2). Nobody runs an installer a second time.
+
+| Topic | Rule |
+|---|---|
+| When | Once, when the app starts, before the site loads. Never while people work: there is no check on a timer and none after the start |
+| What the person sees | The loader says "Checking for updates…". With an update: "Installing update…", the installer runs in passive mode (a progress bar, no questions), and the app starts again by itself in the new version (`AppHandle::restart`) |
+| No update, or trouble | No update, a check that fails, or 8 seconds without an answer: the app opens as usual. A download may take up to 300 seconds; when it fails the app opens in the old version and tries again at the next start |
+| If the shell says nothing | The loader opens the app after 15 seconds by itself, but never during an install |
+| Where the files are | A GitHub Release: the installer, its signature (`.sig`) and `latest.json`, at `https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json`. They must download without a sign-in, so when the code repository is private a public repository that holds only the releases is used, and its newest release must always be a desktop release |
+| Signature | Every update file is signed with the updater's own key (`tauri signer generate`, free). The public key is in `tauri.conf.json` (`plugins.updater.pubkey`; `REPLACE_WITH_UPDATER_PUBLIC_KEY` until the owner makes it). The private key and its password are only in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A file with a wrong signature is not installed. **If the private key is lost, installed apps can never update themselves again** and a new installer must be run by hand on every PC |
+| Configuration | `bundle.createUpdaterArtifacts: true`; `plugins.updater` with `pubkey`, `endpoints` and `windows.installMode: "passive"` |
+| Staging | The staging build has the updater off: no update files are made and the endpoint list is empty, so a staging install can never update itself to production |
+| The session | Kept: the `sid` cookie lives in the WebView2 profile, which an update does not touch |
+| By hand | The owner can still download the newest installer from the release page and run it over the old one |
+
+Not compiled yet (V-30): the PC this was written on has no Rust. The first run of the release workflow is the proof that it builds, and a second release is the proof that the first updates itself.
 
 ## 11. Building
 
@@ -199,7 +250,16 @@ To remove the warning the owner buys a code-signing certificate and the installe
 | Release build | `pnpm --filter desktop tauri build` |
 | Staging build | `pnpm --filter desktop tauri build --config src-tauri/tauri.staging.conf.json` (name "Pulikkal Motor (Staging)", staging address, different `identifier`) |
 | Output | `apps/desktop/src-tauri/target/release/bundle/nsis/` |
-| Icons | `pnpm --filter desktop tauri icon <logo.png>` |
+| Icons | `pnpm --filter @pulikkal/desktop tauri icon <logo.png>`. The Tauri CLI is a dev dependency and this command needs no Rust |
+| Installer pictures | `apps/desktop/scripts/make-installer-images.ps1` (PowerShell; needs no Rust) |
+
+**Releases are built by GitHub, not on a PC (D-118).** The workflow `.github/workflows/desktop-release.yml` (owner agent: `devops-release`) runs when a tag `desktop-v<version>` is pushed, or when it is started by hand. On a Windows runner it installs Rust and pnpm, runs `tauri build`, and uploads `Pulikkal-Motor_<version>_x64-setup.exe`, its `.sig` and `latest.json` to a GitHub Release. So **Rust is not needed on the owner's or a developer's PC** to make a release; the table above is only for someone who wants to run the shell locally.
+
+- The workflow stops early when the version in `tauri.conf.json`, in `Cargo.toml`, in `package.json` and in the tag are not the same.
+- It reads only these settings (`15`, section 8.5): the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the public key from `tauri.conf.json` or from the repository variable `TAURI_UPDATER_PUBKEY`; the variable `DESKTOP_RELEASES_REPO` with the secret `DESKTOP_RELEASES_TOKEN` when the code repository is private; the optional variable `PULIKKAL_APP_ORIGIN` (an address given there must also be listed in `capabilities/remote-app.json`); the optional secrets `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD` (section 9).
+- Action versions are pinned.
+- The first run writes `Cargo.lock`; it is committed afterwards so that later builds use the same versions.
+- The Rust unit tests (`T-APP-07`) run in this workflow, because no PC of the project has Rust.
 
 The sign-in hand-off is proven first, in a minimal build, before any other desktop work (`P1-T12`).
 
@@ -218,6 +278,15 @@ Each line is checked on a Windows PC that never had the development tools, and r
 9. Starting the app a second time focuses the first window.
 10. Closing and reopening the app keeps the user signed in, and the window returns at the same size and place.
 11. A link to any other website does not load inside the app window.
+12. The password form inside the app signs in with a Gmail address or user ID and a password, and no browser opens (D-117).
+13. Google sign-in completes on a fresh PC that was never signed in to the system (D-117, V-27).
+14. The installer shows the school's header and sidebar pictures and icon, asks for no language and no administrator password, makes the Start-menu folder "Pulikkal Motor" and a desktop shortcut, and ends with "Launch Pulikkal Motor" ticked. What SmartScreen showed is written down (D-117, V-31).
+15. The loader shows the real logo and "Checking for updates…", and the app opens within a few seconds when there is no update, and also with the network off for GitHub only (D-118).
+16. With version 1.0.0 installed, a release `desktop-v1.0.1` is published; at the next start the app shows "Installing update…", restarts by itself as 1.0.1, and the person is still signed in (D-118, V-30).
+17. A staging install never offers or installs an update.
+18. The release workflow has run green once, its Rust unit tests included, and `Cargo.lock` is committed.
+
+Lines 12 to 18 are not verified at the time of D-117 and D-118: nothing of the desktop work was compiled or run, because the PC has no Rust. The first run of the release workflow and a clean Windows PC are the proof (`docs/reports/owner-checklist.md`).
 
 ## 13. Risks and points to verify at build time
 
@@ -233,4 +302,7 @@ Each line is checked on a Windows PC that never had the development tools, and r
 | 8 | File downloads from a page-made file in WebView2 | Add the dialog and file-system plugins for a "Save as" command (a fourth command, needing a decision) |
 | 9 | The `no-cors` connection check from the loader page | Do the check in Rust |
 | 10 | SmartScreen warning on unsigned installers | Section 9 |
-| 11 | If `<APP_DOMAIN>` changes, every installed app points to the old address | Keep the old address redirecting; issue a new installer |
+| 11 | If `<APP_DOMAIN>` changes, every installed app points to the old address | Keep the old address redirecting; publish a new release, which the apps install by themselves (section 10) |
+| 12 | V-30: the updater code was never compiled; whether `latest.json` downloads without a sign-in; whether passive install and restart work | Run the new installer by hand over the old one |
+| 13 | V-31: the NSIS keys of section 8 against the Tauri 2 schema of the installed version; the look on a clean PC | Leave out a key that does not exist; that part keeps Tauri's default look |
+| 14 | V-32: section 3 says the user agent is the normal WebView2 string plus ` PulikkalDesktop/<version>`, but the code sets the whole string to `PulikkalDesktop/<version>`. Open: not settled | Until the `architect` and the owner decide, nothing depends on it: the web page finds the shell by `window.__TAURI__` (section 5.1) |

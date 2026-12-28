@@ -1,9 +1,16 @@
 import { ApiError } from '@pulikkal/shared';
 import * as Crypto from 'expo-crypto';
+import { getCurrentBranchSlug } from '../session';
 
 // One entry per unanswered request body (D-082, D-084): the slot and body text map to the
 // Idempotency-Key that body got first. ponytail: not pruned; entries end with the screen.
 export type ActionKeyMap = Map<string, string>;
+
+/** What every attempt of one action sends: pass it to the client call as its request options. */
+export interface ActionRequestOptions {
+  idempotencyKey: string;
+  branch: string | null;
+}
 
 export function createActionKey(): string {
   return Crypto.randomUUID();
@@ -33,20 +40,23 @@ function stableBody(body: unknown): string {
  *   error, a 408 and a 409 IDEMPOTENCY_CONFLICT keep it, also when the automatic repeats end with
  *   that conflict.
  * - Waits 1 second and retries with the same key up to 3 times on 409 IDEMPOTENCY_CONFLICT.
+ * - The branch is read once, when the action starts. Every attempt carries that branch, so a Super
+ *   Admin who switches branch during the repeats never sends this action to the other branch.
  */
 export async function sendWithActionKey<T>(
   map: ActionKeyMap,
   slot: string,
   body: unknown,
-  fn: (key: string) => Promise<T>,
+  fn: (options: ActionRequestOptions) => Promise<T>,
 ): Promise<T> {
   const id = JSON.stringify([slot, stableBody(body)]);
   const key = map.get(id) ?? createActionKey();
   map.set(id, key);
+  const options: ActionRequestOptions = { idempotencyKey: key, branch: getCurrentBranchSlug() };
 
   for (let attempt = 0; attempt <= 3; attempt += 1) {
     try {
-      const result = await fn(key);
+      const result = await fn(options);
       map.delete(id);
       return result;
     } catch (err) {

@@ -13,6 +13,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Pulikkal Motor Driving School",
+    "copyright": "Copyright © 2026 Pulikkal Motor Driving School",
+    "shortDescription": "Pulikkal Motor Driving School office app",
+    "longDescription": "Pulikkal Motor opens the Pulikkal Motor Driving School system in its own window: students, fees, classes, tests and vehicles for both branches. It needs an internet connection and keeps itself up to date.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -25,7 +30,24 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "startMenuFolder": "Pulikkal Motor"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU4ODk0RUJGMDU0MDQ4REEKUldUYVNFQUZ2MDZKNkRQby9yN0lMekZVaG9oa1M2Y1ZxOC9DcnhkeGZyaXJyMCtyc0djM29ONloK",
+      "endpoints": [
+        "https://github.com/roshannandhu/pulikkal_driving/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

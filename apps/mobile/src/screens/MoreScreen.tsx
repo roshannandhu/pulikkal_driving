@@ -3,12 +3,16 @@ import { colors, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { api, IS_MOCK_MODE } from '../api';
+import { useEffect, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { api, handleMobileApiError, IS_MOCK_MODE } from '../api';
+import { UPDATE_STATE_TEXT } from '../lib/app-update';
+import { restartForUpdate, updateChecker, UPDATES_ON, useUpdateState } from '../lib/app-update-native';
 import { resetToRoute } from '../lib/back-navigation';
 import { signOutFromGoogleNative } from '../lib/google-signin';
 import { onlineState } from '../lib/online';
+import { PUSH_BLOCKED_TEXT } from '../lib/push';
+import { PUSH_PROJECT_ID, readPushOn, removePushToken, turnOnPush } from '../lib/push-native';
 import { isOfficeRole, ROLE_LABELS } from '../lib/roles';
 import { useReduceMotionSetting } from '../motion/reduce';
 import {
@@ -261,10 +265,36 @@ export function MoreScreen() {
   const isOffice = isOfficeRole(role);
   const isOwner = role === 'super_admin';
   const version = Constants.expoConfig?.version ?? '0.1.0';
+  const updateState = useUpdateState();
+  // D-119: "Notifications" On / Off. Null until read; the row is hidden when the build has no project ID.
+  const [pushOn, setPushOn] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushBlocked, setPushBlocked] = useState(false);
+
+  useEffect(() => {
+    if (PUSH_PROJECT_ID) void readPushOn().then(setPushOn);
+  }, []);
+
+  async function handleNotificationsPress() {
+    if (pushBusy || pushOn !== false) return;
+    setPushBusy(true);
+    try {
+      const permission = await turnOnPush();
+      setPushOn(permission === 'granted');
+      setPushBlocked(permission === 'blocked');
+      if (permission === 'blocked') await Linking.openSettings();
+    } catch (err) {
+      handleMobileApiError(err);
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   async function confirmSignOut() {
     setSigningOut(true);
     try {
+      // D-119: this phone's push token goes first; a failure does not block sign-out.
+      await removePushToken();
       await api.epAuth03();
     } catch {
       // Clear local session even if offline
@@ -356,6 +386,70 @@ export function MoreScreen() {
         </View>
       </Card>
 
+      <Card padded={false}>
+        {PUSH_PROJECT_ID ? (
+          <Pressable
+            onPress={() => void handleNotificationsPress()}
+            disabled={pushBusy || pushOn !== false}
+            accessibilityRole="button"
+            accessibilityLabel={`Notifications, ${pushOn ? 'On' : 'Off'}`}
+            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+          >
+            <View style={styles.rowTextWrap}>
+              <Text style={styles.rowText} maxFontSizeMultiplier={1.3}>
+                Notifications
+              </Text>
+              {pushBlocked ? (
+                <Text style={styles.rowNote} maxFontSizeMultiplier={1.3}>
+                  {PUSH_BLOCKED_TEXT}
+                </Text>
+              ) : null}
+            </View>
+            <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+              {pushOn === null ? '' : pushOn ? 'On' : 'Off'}
+            </Text>
+          </Pressable>
+        ) : null}
+        <View style={[styles.menuRow, PUSH_PROJECT_ID ? styles.menuRowBorder : null]}>
+          <Text style={styles.rowText} maxFontSizeMultiplier={1.3}>
+            Version {version}
+          </Text>
+        </View>
+        {UPDATES_ON && updateState !== 'ready' ? (
+          <Pressable
+            onPress={() => void updateChecker.check(true)}
+            disabled={updateState === 'checking'}
+            accessibilityRole="button"
+            accessibilityLabel="Check for update"
+            style={({ pressed }) => [styles.menuRow, styles.menuRowBorder, pressed && styles.menuRowPressed]}
+          >
+            <View style={styles.rowTextWrap}>
+              <Text style={styles.rowText} maxFontSizeMultiplier={1.3}>
+                Check for update
+              </Text>
+              {UPDATE_STATE_TEXT[updateState] ? (
+                <Text style={styles.rowNote} maxFontSizeMultiplier={1.3}>
+                  {UPDATE_STATE_TEXT[updateState]}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+        ) : null}
+        {UPDATES_ON && updateState === 'ready' ? (
+          <View style={[styles.menuRow, styles.menuRowBorder]}>
+            <View style={styles.rowTextWrap}>
+              <Text style={styles.rowText} maxFontSizeMultiplier={1.3}>
+                Update ready
+              </Text>
+              <Text style={styles.rowNote} maxFontSizeMultiplier={1.3}>
+                {UPDATE_STATE_TEXT.ready}
+              </Text>
+            </View>
+            <Button label="Restart" variant="primary" size="sm" onPress={() => void restartForUpdate()} />
+          </View>
+        ) : null}
+      </Card>
+
       {IS_MOCK_MODE ? <MockControlsCard /> : null}
 
       <Button
@@ -366,7 +460,7 @@ export function MoreScreen() {
       />
 
       <Text style={styles.version} maxFontSizeMultiplier={1.3}>
-        Pulikkal Motor · Version {version}
+        Pulikkal Motor
       </Text>
 
       <Sheet
@@ -449,6 +543,21 @@ const styles = StyleSheet.create({
     fontSize: typeScale.body.sizePhone,
     fontWeight: '600',
     color: colors.text,
+  },
+  rowTextWrap: {
+    flex: 1,
+    paddingVertical: space[2],
+    gap: 2,
+  },
+  rowNote: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.caption.sizePhone,
+    color: colors.textMuted,
+  },
+  rowValue: {
+    fontFamily: fontFamily.sans,
+    fontSize: typeScale.body.sizePhone,
+    color: colors.textMuted,
   },
   chevron: {
     fontSize: 22,

@@ -266,8 +266,8 @@ export default function GroupDetailScreen() {
     inFlight.current = true;
     setAdding(true);
     try {
-      const answer = await sendWithActionKey(keys.current, `wa-add-${group.id}`, body, (key) =>
-        api.epGrp10(group.id, body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, `wa-add-${group.id}`, body, (opts) =>
+        api.epGrp10(group.id, body, opts),
       );
       queryClient.setQueryData(['b', branchSlug, 'groups', groupId], {
         group: answer.group,
@@ -302,8 +302,8 @@ export default function GroupDetailScreen() {
     inFlight.current = true;
     setPreviewing(true);
     try {
-      const answer = await sendWithActionKey(keys.current, `link-check-${group.id}`, body, (key) =>
-        api.epGrp08(group.id, body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, `link-check-${group.id}`, body, (opts) =>
+        api.epGrp08(group.id, body, opts),
       );
       setSendIds(studentIds);
       setDryRun(answer);
@@ -328,8 +328,8 @@ export default function GroupDetailScreen() {
     inFlight.current = true;
     setSending(true);
     try {
-      const answer = await sendWithActionKey(keys.current, `link-${group.id}`, body, (key) =>
-        api.epGrp08(group.id, body, { idempotencyKey: key }),
+      const answer = await sendWithActionKey(keys.current, `link-${group.id}`, body, (opts) =>
+        api.epGrp08(group.id, body, opts),
       );
       hapticSuccess();
       setDryRun(null);
@@ -363,8 +363,8 @@ export default function GroupDetailScreen() {
     if (!group || inFlight.current || checkFrom !== null || offline) return;
     inFlight.current = true;
     try {
-      await sendWithActionKey(keys.current, `check-${group.id}`, {}, (key) =>
-        api.epGrp11(group.id, { idempotencyKey: key }),
+      await sendWithActionKey(keys.current, `check-${group.id}`, {}, (opts) =>
+        api.epGrp11(group.id, opts),
       );
       setCheckFrom({ checkedAt: group.members_checked_at, added: inGroup.length });
       refreshGroup();

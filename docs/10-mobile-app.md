@@ -10,7 +10,7 @@ The app is for daily work on a phone: instructors mark classes, staff add studen
 
 | On Android | Web only (the app shows "Open the web app for this") |
 |---|---|
-| Sign in, dashboard, both-branch overview | WhatsApp templates, linking a number, safety limits, pause |
+| Sign in, dashboard, both-branch overview; push notifications and screen updates (D-118, D-119) | WhatsApp templates, linking a number, safety limits, pause |
 | Students: list, search, profile, add, edit basic details | Bulk import, archive and restore, fee change, category change, "Do not message", clearing a test date or a learner's test date, the Messages and History tabs |
 | Classes: +1 and −1 | Class correction, changing total classes |
 | Payments: record, receipt, share, cancel; dues; reminders | Refunds |
@@ -47,6 +47,10 @@ iOS is out of scope for the first build (`01`, section 6). Avoid Android-only AP
 | Date fields | `@react-native-community/datetimepicker` | Native Android date dialog |
 | Fonts | `expo-font` with Barlow Condensed and Inter files in `assets/fonts` | Malayalam uses the phone's system font (verify at build time on a test phone) |
 | Styling | Plain `StyleSheet` with the shared tokens | |
+| Screen updates | `expo-updates` (`~58.0.25`), EAS Update | Approved by D-118; installed with `expo install`. Native code: the first build that holds it is a new build. Section 13 |
+| Push | `expo-notifications` (`~58.1.12`), with its config plugin in `app.config.ts` | Approved by D-119; installed with `expo install`. Native code. `expo-device` is not used. Section 15 |
+
+Both libraries are loaded only when they are used, behind a lazy import as the Google sign-in library is (`app-update-native.ts`, `push-native.ts`), so mock mode, Expo Go and the tests never load a native module. The rules are pure functions in `src/lib/app-update.ts` and `src/lib/push.ts`, with tests.
 
 Not used: NativeWind, Moti, Skia, a state library, a form library (forms are small; values are checked with the shared Zod schemas), a network-status library (section 8).
 
@@ -57,6 +61,10 @@ Build-time settings (in `eas.json` per profile, read through `process.env`):
 | `EXPO_PUBLIC_API_BASE_URL` | `https://<APP_DOMAIN>/api` | API address |
 | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | `<GOOGLE_WEB_CLIENT_ID>` | Same value as the Worker's `GOOGLE_WEB_CLIENT_ID` |
 | `EXPO_PUBLIC_API_MODE` | `mock`, or not set | `mock` runs the app on the mock API with no server (`17`, section 4). Never set in a build profile |
+| `EAS_PROJECT_ID` | not set (the ID `eas init` printed is fixed in `app.config.ts`) | The Expo project (D-118, D-119). `app.config.ts` holds the ID as its default, so every build and every `eas update` get the same value, and puts it in `extra.eas.projectId` and in `updates.url` (`https://u.expo.dev/<projectId>`). The variable only overrides it. **When it is set to an empty value, updates and push are fully off**: `updates.enabled` is false, no row about them shows on `MOB-MORE`, and nothing is asked. So development, mock mode and the tests are untouched |
+| `GOOGLE_SERVICES_JSON` | an EAS file variable | The Firebase client file `google-services.json`, needed for push (D-119). Never committed |
+
+`GOOGLE_SERVICES_JSON` must be set for **every** EAS build profile **and** in the shell that runs `eas update`; an `EAS_PROJECT_ID` override, if one is ever used, the same. They change the app's fingerprint: when a build and an update are made with different values, the update never reaches the phones (`15`, section 8).
 
 ## 3. Folder structure
 
@@ -106,7 +114,9 @@ apps/mobile/
     ├── session.ts           token in secure store, current user, current branch
     ├── ui/                  Button, Card, Field, DateField, Ring, Gauge, Badge, Sheet, Toast (may carry one action, D-116), StepBar (the licence step bar, D-116), Skeleton, EmptyState, Banner
     ├── motion/              the M- patterns of 08 written with Reanimated
-    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts, student-form.ts, contacts-file.ts
+    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts, student-form.ts, contacts-file.ts,
+                             google-signin.ts and google-signin-error.ts (D-117), app-update.ts and
+                             app-update-native.ts (D-118), push.ts and push-native.ts (D-119)
 ```
 
 `MOB-CLASS-TAP`, `MOB-MORE`, `MOB-STUDENT-FORM` and `MOB-JOB` are single components used from more than one route.
@@ -121,8 +131,10 @@ apps/mobile/
 6. Route by role: `super_admin` → `MOB-ADMIN-OVERVIEW`; `staff` → `MOB-HOME`; `instructor` → `MOB-MY-STUDENTS`; `vehicle_incharge` → `MOB-VEHICLE-LOG` (D-109). The four roles are named one by one: a role that is not named goes to `MOB-LOGIN` with "This account cannot use the app", never to the staff tabs.
 7. In mock mode and in development builds `MOB-LOGIN` also shows the local sign-in list of `17`, section 4. The Google sign-in library is loaded only when a real sign-in starts.
 8. **Password (D-115).** Under the Google button `MOB-LOGIN` has a form: Gmail or user ID, and password. It calls `EP-AUTH-07` with `{ login, password, login_slug: "app", client: "android" }`; the answer is that of step 4, and steps 5 and 6 follow. "Forgot password?" opens `MOB-FORGOT-PASSWORD`. The emailed link opens the web page `/reset-password` in the phone's browser; the app has no reset screen. A person sets or changes their password and user ID from `MOB-MORE`.
+9. **When Google is not set up for the build (D-117).** Google gives a token only when Google Cloud holds an Android OAuth client for the SHA-1 of the key that signed the installed app (`15`, section 3). When it does not, `signIn()` throws `DEVELOPER_ERROR` (code `10`); a phone without Google Play Services throws `PLAY_SERVICES_NOT_AVAILABLE`. Both show, under the Google button: "Google sign-in is not set up for this build. Sign in with your Gmail and password." The mapping is one pure function, `src/lib/google-signin-error.ts`, with a test (`T-APP-01`).
+10. **After sign-in (D-119).** Once on each phone the app asks whether the person wants alerts (section 15). On every start while signed in and allowed, it sends the phone's push token again (`EP-PUSH-01`).
 
-Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A Super Admin's branch requests also carry `X-Branch: <slug>` for the branch chosen in the app. Sign-out calls `EP-AUTH-03`, calls `GoogleSignin.signOut()`, and deletes the token. Any `401 UNAUTHENTICATED` deletes the token and returns to `MOB-LOGIN` with "Please sign in again". The session lasts 30 days after last use.
+Every request carries `Authorization: Bearer <token>` and `X-Client: android`. A Super Admin's branch requests also carry `X-Branch: <slug>` for the branch chosen in the app. Sign-out first calls `EP-PUSH-02` with this phone's push token when it has one (a failure does not stop the sign-out; D-119), then calls `EP-AUTH-03`, calls `GoogleSignin.signOut()`, and deletes the token. Any `401 UNAUTHENTICATED` deletes the token and returns to `MOB-LOGIN` with "Please sign in again". The session lasts 30 days after last use.
 
 ## 5. Navigation
 
@@ -147,7 +159,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 - **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115). **Roles** public.
 - **Data** `EP-AUTH-01`, `EP-AUTH-07`, `EP-AUTH-04`.
 - **Layout** `colors.black` background; roundel logo 120; "Pulikkal Motor" in Barlow Condensed 28; Google button 48 high, full width; then a divider "or"; field "Gmail or user ID" (no auto-capitals, no auto-correct); field "Password" (hidden text); primary button "Sign in", 48 high, full width; link "Forgot password?" → `MOB-FORGOT-PASSWORD`; help line "First time? Sign in with Google, then set a password from your profile menu."; app version at the bottom. The screen scrolls and stays above the keyboard.
-- **States** Button shows a spinner while signing in. Errors shown under the button by code: `NOT_REGISTERED`, `USER_INACTIVE`, `GOOGLE_TOKEN_INVALID`, `RATE_LIMITED`, and "No internet connection". A cancelled Google dialog shows nothing. Password form: an empty field shows "Enter your Gmail address or user ID." or "Enter your password." under it; `BAD_CREDENTIALS` and `ACCOUNT_LOCKED` show the server's message under the "Sign in" button and empty the password field; `USER_INACTIVE` and `RATE_LIMITED` as for Google.
+- **States** Button shows a spinner while signing in. Errors shown under the button by code: `NOT_REGISTERED`, `USER_INACTIVE`, `GOOGLE_TOKEN_INVALID`, `RATE_LIMITED`, and "No internet connection". A cancelled Google dialog shows nothing. `DEVELOPER_ERROR` (code `10`) and `PLAY_SERVICES_NOT_AVAILABLE` from the Google library show "Google sign-in is not set up for this build. Sign in with your Gmail and password." (D-117). Password form: an empty field shows "Enter your Gmail address or user ID." or "Enter your password." under it; `BAD_CREDENTIALS` and `ACCOUNT_LOCKED` show the server's message under the "Sign in" button and empty the password field; `USER_INACTIVE` and `RATE_LIMITED` as for Google.
 - **Motion** `M-login-intro` in its Android form: the logo fades in once (`duration.slow`). No background animation.
 
 ### MOB-FORGOT-PASSWORD
@@ -459,11 +471,13 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 
 ### MOB-MORE
 - **Purpose** Account and the less-used areas. **Roles** all.
-- **Layout** Profile (name, email, role, branch; the role reads "Owner", "Branch staff", "Instructor" or "Vehicle In-charge") → for staff and Super Admin only: Staff and salary, Groups, Road Safety Class, Past students, Paperwork, WhatsApp → Super Admin only: Switch branch → for every role (D-115): "Password" and "User ID" → "Reduce animations" switch → app version → Sign out. An instructor and a Vehicle In-charge see the profile, "Password", "User ID", the switch, the version and Sign out, and none of the links (D-109).
+- **Layout** Profile (name, email, role, branch; the role reads "Owner", "Branch staff", "Instructor" or "Vehicle In-charge") → for staff and Super Admin only: Staff and salary, Groups, Road Safety Class, Past students, Paperwork, WhatsApp → Super Admin only: Switch branch → for every role (D-115): "Password" and "User ID" → "Reduce animations" switch → "Notifications" row (D-119) → the version card (D-118) → Sign out → the footer, which reads only "Pulikkal Motor". An instructor and a Vehicle In-charge see the profile, "Password", "User ID", the switch, "Notifications", the version card and Sign out, and none of the links (D-109).
+- **Version card (D-118)** A card with "Version {version}"; the row "Check for update" with the state text under it; and, once an update is downloaded, "Update ready" with the button "Restart". State texts: "Checking…" · "You have the latest version." · "Update ready. Restart to use it." · "Could not check. Try again." "Restart" starts the app again in the new version; nothing else ever restarts it. When the build has no `EAS_PROJECT_ID` (and in mock mode) the card shows the version only. Behaviour: section 13.
+- **Notifications row (D-119)** "Notifications" with "On" or "Off". It reads "On" only when the person chose "Turn on" and Android allows notifications. Tapped while off: when Android can still ask, the permission is asked again and, when given, the token is sent (`EP-PUSH-01`); when Android has blocked it, the text "Notifications are blocked. Turn them on in Android settings." is shown and the app's page of the Android settings opens (`Linking.openSettings()`). Tapped while on: the Android settings of the app open, where each kind can be switched off. The row is hidden when the build has no `EAS_PROJECT_ID`, and in mock mode. Section 15.
 - **Data** `EP-AUTH-04` (`username`, `has_password`).
 - **Password sheet (D-115)** Title "Set password" when `has_password` is false, "Change password" when it is true. Fields "Current password" (only when `has_password`), "New password", "Repeat new password"; button "Save" → `EP-AUTH-10`. Success: the sheet closes, toast "Password saved.", `EP-AUTH-04` is read again. Errors: "Use at least 8 characters."; "The two passwords are not the same."; `WRONG_PASSWORD`: the server's message under "Current password".
 - **User ID sheet (D-115)** Title "User ID". Field "User ID", prefilled (no auto-capitals, no auto-correct); help "4 to 20 characters: small letters, numbers, dot or underscore. You can sign in with it instead of your Gmail."; button "Save" → `EP-AUTH-11` with `{ username }`; "Remove user ID" (secondary, only when one is set) → `EP-AUTH-11` with `{ username: null }`. Success: the sheet closes, toast "User ID saved." or "User ID removed.", `EP-AUTH-04` is read again. Errors: "Use 4 to 20 characters: small letters, numbers, dot or underscore."; `USERNAME_TAKEN`: the server's message under the field.
-- **Actions** Sign out: confirm sheet → `EP-AUTH-03` → `MOB-LOGIN`.
+- **Actions** Sign out: confirm sheet → `EP-PUSH-02` with this phone's token, when it has one (a failure is ignored; D-119) → `EP-AUTH-03` → `MOB-LOGIN`.
 - **Mock mode** A "Mock controls" group is added (`17`, section 4).
 
 ## 7. Camera and photos
@@ -538,8 +552,22 @@ Test cases are listed in `13`.
 | Trial | EAS `preview` profile: an APK pointed at staging, shared by link or file |
 | First release | A profile copied from `production` with `buildType` `apk` (`15`, section 8) |
 | Later | EAS `production` profile: an app bundle for the Play Store |
-| Screen changes | EAS Update: staff get them the next time they open the app. A new build is needed only when a native library is added or the SDK changes |
-| Google setup | An Android OAuth client with this package name and each signing key's SHA-1 must exist (`15`, section 3) |
+| Screen changes | EAS Update (`expo-updates`, D-118): `eas update --channel production --message "..."`. Rules below. A new build is needed only when a native library is added or the SDK changes |
+| Native changes | A new build through Google Play (the owner has a developer account). The first build with `expo-updates` and `expo-notifications` is one |
+| Permissions | `INTERNET` for updates. Push adds the Android 13+ permission to show notifications (`POST_NOTIFICATIONS`), asked in section 15 |
+| Google setup | An Android OAuth client with this package name and **each** signing key's SHA-1 must exist: the EAS upload key, the Google Play App Signing key and the debug key (`15`, section 3; D-117) |
+
+**How the app updates itself (D-118).**
+
+| Topic | Rule |
+|---|---|
+| Runtime version | `runtimeVersion: { policy: "fingerprint" }`: an update reaches only the builds whose native code is the same (V-28) |
+| When it checks | When the app starts and when it returns to the foreground, at most once an hour (the time of the last check is kept in memory). Also when "Check for update" is pressed, at any time |
+| What it does | Downloads the update in the background. The update is used at the next cold start |
+| Never | The app never reloads by itself, so no form and no half-typed payment is lost. Only the "Restart" button of `MOB-MORE` restarts it |
+| Expo's own check | `updates.checkAutomatically` is `ON_ERROR_RECOVERY`: Expo's built-in check runs only to recover from a broken update; the app's own check above is the normal one |
+| Off | Without `EAS_PROJECT_ID`, in Expo Go, in a development build and in mock mode: no check, and the card shows the version only |
+| Code | Throttle and state in `src/lib/app-update.ts` (pure, tested: `T-APP-02`, `T-APP-03`); the `expo-updates` calls in `app-update-native.ts`, loaded lazily |
 
 Commands and profiles: `15`, section 8.
 
@@ -555,3 +583,29 @@ Commands and profiles: `15`, section 8.
 | 6 | `expo-print` renders the receipt HTML with the right fonts |
 | 7 | React Native `Image` sends the bearer header for `EP-FILE-02` |
 | 8 | Minimum Android version of the chosen SDK |
+| 9 | Google sign-in on the build from Google Play, signed with the Play App Signing key (V-27), and the error text on a build whose SHA-1 has no OAuth client |
+| 10 | A screen update published with `eas update` arrives and is used after "Restart" or the next cold start (V-28) |
+| 11 | The permission question on Android 13 or later; a real push with the app closed, in the background and open; a tap opening the right screen; a Super Admin's tap changing the branch first (V-29) |
+
+Nothing of D-117 to D-119 has run on a phone or an emulator: the unit tests ran, the device checks above are open (`docs/reports/owner-checklist.md`).
+
+## 15. Push notifications (D-119)
+
+Rules of what is sent, to whom and when: `04` section 13 (BR-PSH). This section is the phone's side.
+
+| Topic | Rule |
+|---|---|
+| Needs | `extra.eas.projectId` (from `EAS_PROJECT_ID`) for the token, and `google-services.json` in the build. Without the project ID push is off and nothing is asked; the same in mock mode, where no native call is made and the two endpoints answer `{ ok: true }` |
+| The question | Once on each phone, after sign-in, a sheet: title "Get alerts about tests, payments and problems?" · body "You can turn each kind off in Android settings." · buttons "Turn on" and "Not now" |
+| "Turn on" | Asks the Android 13+ permission, gets the Expo push token, calls `EP-PUSH-01` with `{ token, device_label }`. When no token comes or there is no connection, the question stays so that "Turn on" can be pressed again |
+| "Not now" | Remembered, and the question does not come back. `MOB-MORE` → "Notifications" asks again |
+| What is remembered | SecureStore `pm.pushAsked`: `on` or `off`. It belongs to the phone, not to the person: a second person who signs in on the same phone is not asked again. SecureStore `pm.pushToken`: the last token sent, so that sign-out can call `EP-PUSH-02` without asking the network for the token |
+| Channels | Four Android channels, made at start, at default importance: `students` "Students", `money` "Money", `system` "System", `summary` "Daily summary". The server names one in each push; the person can switch each off in the Android settings |
+| While the app is open | A push that arrives is shown as a banner |
+| Token refresh | On each start while signed in and allowed, the token is sent again (`EP-PUSH-01` is an upsert). A person who signs in on a phone another person used gets the token moved to them by that call |
+| Sign-out | `EP-PUSH-02` with this phone's token, then `EP-AUTH-03`. A failure of the first does not stop the second. A session that ends by expiry (`401`) cannot call `EP-PUSH-02`: the token then stays until the next sign-in moves it or Expo reports it dead (BR-PSH-10, BR-PSH-11) |
+| A tap | Opens `data.path` only when `isSafePushPath` says yes: the path is an in-app route allowed for the signed-in person's role, by the rule of back navigation (`isMobileRouteAllowedForRole`, D-114). Dropped, and the app opens where it was: when signed out (sign-in comes first and the path is not kept), when the path is not safe, when it is a route of another role, and for a branch user when `data.branch` is another branch |
+| A Super Admin's tap | When `data.branch` is not the branch chosen now, the app chooses it first (`setSelectedBranch`) and empties the branch's query cache, as "Switch branch" does, then opens the path |
+| Path form | The app's own route form: `/(staff)/…`, `/(instructor)/…`, `/(vehicle)/…`, `/(admin)/overview`. Any other form is dropped |
+| Icon | The notification colour is the brand red. A white-on-transparent 96 px notification icon is still to come from the owner's artwork; until then Android shows its default shape |
+| Code | Permission state, safe path and the tap decision in `src/lib/push.ts` (pure, tested: `T-APP-04` to `T-APP-06`); the `expo-notifications` calls in `push-native.ts`, loaded lazily; the question in `src/screens/PushPrompt.tsx` |

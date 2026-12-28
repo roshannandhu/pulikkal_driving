@@ -11,7 +11,7 @@ let nowMs = Date.parse('2026-12-28T04:30:00Z');
 const as = (email: string) => ({ Authorization: `Bearer mock.${email}` });
 
 async function call(
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
@@ -135,6 +135,20 @@ describe('EP-AUTH-10 and EP-AUTH-11 the person\'s own password and user ID (D-11
     // Signed out (the web sign-in above left a mock session).
     setRememberedUserEmail(null);
     expect((await call('PUT', '/api/me/password', { new_password: 'new-password-1' })).status).toBe(401);
+  });
+
+  it('accepts and removes a push token for every signed-in role, and nobody else (D-119)', async () => {
+    const token = 'ExponentPushToken[mock-phone-1]';
+    for (const email of ['owner@test', 'staff.a@test', 'instructor.a@test', 'vehicle.a@test']) {
+      const put = await call('PUT', '/api/me/push-token', { token, device_label: 'Pixel' }, as(email));
+      expect(put.body).toEqual({ ok: true });
+    }
+    const removed = await call('DELETE', '/api/me/push-token', { token }, as('staff.a@test'));
+    expect(removed.body).toEqual({ ok: true });
+    expect(code(await call('PUT', '/api/me/push-token', { token: 'short' }, as('staff.a@test')))).toBe(
+      'VALIDATION',
+    );
+    expect((await call('PUT', '/api/me/push-token', { token })).status).toBe(401);
   });
 
   it('sets, refuses and removes a user ID', async () => {

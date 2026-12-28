@@ -2,6 +2,9 @@ import { ApiError } from '@pulikkal/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { sendWithActionKey, type ActionKeyMap } from './action-key';
 
+let currentBranch: string | null = 'pulikkal';
+vi.mock('../session', () => ({ getCurrentBranchSlug: () => currentBranch }));
+
 vi.mock('expo-crypto', () => {
   let made = 0;
   return { randomUUID: () => `key-${++made}` };
@@ -13,8 +16,8 @@ type Answer = 'ok' | 'offline' | 'server' | 'refused' | 'timeout';
 // One submission. Returns the key the request carried.
 async function submit(map: ActionKeyMap, body: unknown, answer: Answer): Promise<string> {
   let used = '';
-  await sendWithActionKey(map, 'save', body, async (key) => {
-    used = key;
+  await sendWithActionKey(map, 'save', body, async ({ idempotencyKey }) => {
+    used = idempotencyKey;
     if (answer === 'offline') throw new TypeError('Network request failed');
     if (answer === 'server') {
       throw new ApiError({ status: 500, code: 'INTERNAL', message: 'Server error' });
@@ -53,8 +56,8 @@ describe('action key (D-082, D-084)', () => {
     try {
       const map: ActionKeyMap = new Map();
       const sent: string[] = [];
-      const pending = sendWithActionKey(map, 'save', { count: 2 }, async (key) => {
-        sent.push(key);
+      const pending = sendWithActionKey(map, 'save', { count: 2 }, async ({ idempotencyKey }) => {
+        sent.push(idempotencyKey);
         throw new ApiError({
           status: 409,
           code: 'IDEMPOTENCY_CONFLICT',
@@ -68,6 +71,29 @@ describe('action key (D-082, D-084)', () => {
       expect(new Set(sent).size).toBe(1);
       expect(await submit(map, { count: 2 }, 'ok')).toBe(sent[0]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('every repeat carries the branch the action started in', async () => {
+    vi.useFakeTimers();
+    currentBranch = 'pulikkal';
+    try {
+      const branches: (string | null)[] = [];
+      const pending = sendWithActionKey(new Map(), 'save', { count: 2 }, async ({ branch }) => {
+        branches.push(branch);
+        // The Super Admin switches branch while the first answer is still a conflict.
+        currentBranch = 'branch-2';
+        if (branches.length < 3) {
+          throw new ApiError({ status: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'Still processing' });
+        }
+        return 'ok';
+      });
+      await vi.runAllTimersAsync();
+      expect(await pending).toBe('ok');
+      expect(branches).toEqual(['pulikkal', 'pulikkal', 'pulikkal']);
+    } finally {
+      currentBranch = 'pulikkal';
       vi.useRealTimers();
     }
   });

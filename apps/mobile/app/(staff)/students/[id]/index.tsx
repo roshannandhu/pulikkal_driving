@@ -339,11 +339,11 @@ export default function StaffStudentProfileScreen() {
     }
     const answer =
       call.ep === 'stu08'
-        ? await sendWithActionKey(keys.current, 'back08', call.body, (key) =>
-            api.epStu08(call.body, { idempotencyKey: key }),
+        ? await sendWithActionKey(keys.current, 'back08', call.body, (opts) =>
+            api.epStu08(call.body, opts),
           )
-        : await sendWithActionKey(keys.current, 'back21', call.body, (key) =>
-            api.epStu21(call.body, { idempotencyKey: key }),
+        : await sendWithActionKey(keys.current, 'back21', call.body, (opts) =>
+            api.epStu21(call.body, opts),
           );
     return answer.updated === 0;
   }
@@ -455,7 +455,7 @@ export default function StaffStudentProfileScreen() {
     const name = student?.name ?? '';
     void run(
       'remind',
-      () => sendWithActionKey(keys.current, 'remind', {}, (key) => api.epPay07(studentId, { idempotencyKey: key })),
+      () => sendWithActionKey(keys.current, 'remind', {}, (opts) => api.epPay07(studentId, opts)),
       (answer) => {
         const text = reminderText(answer.message, name);
         if (answer.message === 'queued') toast.success(text);
@@ -479,7 +479,7 @@ export default function StaffStudentProfileScreen() {
     const from = student?.stage ?? 'enrolled';
     void run(
       'passed',
-      () => sendWithActionKey(keys.current, 'passed', body, (key) => api.epStu07(body, { idempotencyKey: key })),
+      () => sendWithActionKey(keys.current, 'passed', body, (opts) => api.epStu07(body, opts)),
       (answer) => {
         if (skippedForAppNo(answer)) {
           setPassedNoAppNo(true);
@@ -508,8 +508,8 @@ export default function StaffStudentProfileScreen() {
     void run(
       'learnersDate',
       () =>
-        sendWithActionKey(keys.current, 'learnersDate', body, (key) =>
-          api.epStu21(body, { idempotencyKey: key }),
+        sendWithActionKey(keys.current, 'learnersDate', body, (opts) =>
+          api.epStu21(body, opts),
         ),
       (answer) => {
         setLearnersOpen(false);
@@ -534,7 +534,7 @@ export default function StaffStudentProfileScreen() {
     const from = student?.stage ?? 'enrolled';
     void run(
       'testDate',
-      () => sendWithActionKey(keys.current, 'testDate', body, (key) => api.epStu08(body, { idempotencyKey: key })),
+      () => sendWithActionKey(keys.current, 'testDate', body, (opts) => api.epStu08(body, opts)),
       (answer) => {
         setTestOpen(false);
         setPendingConfirm(null);
@@ -589,7 +589,7 @@ export default function StaffStudentProfileScreen() {
     const body = built.body;
     void run(
       'discount',
-      () => sendWithActionKey(keys.current, 'discount', body, (key) => api.epStu17(studentId, body, { idempotencyKey: key })),
+      () => sendWithActionKey(keys.current, 'discount', body, (opts) => api.epStu17(studentId, body, opts)),
       () => {
         setDiscountOpen(false);
         toast.success(body.discount_paise > 0 ? 'Discount saved' : 'Discount removed');
