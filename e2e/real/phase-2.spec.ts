@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { addDays, todayIST } from '@pulikkal/shared/dates';
-import { expect, type Page, test } from '@playwright/test';
-import { goInApp, tickRow, watchErrors } from '../support';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expectNoSidewaysScroll, goInApp, tickRow, watchErrors } from '../support';
 
 const webRequire = createRequire(path.resolve(process.cwd(), 'apps/web/package.json'));
 const writeXlsxFile = webRequire('write-excel-file/node') as (
@@ -31,7 +31,24 @@ async function signInLocal(page: Page, loginPath: string, email: string): Promis
   await expect(page).toHaveURL(/\/b\/pulikkal\/?$/);
 }
 
-test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
+async function switchRealUser(page: Page, email: string): Promise<void> {
+  await page.request.post('/api/auth/logout', { headers: { 'X-Requested-With': 'pulikkal' } });
+  await page.context().clearCookies();
+  await signInLocal(page, '/b/pulikkal/login', email);
+}
+
+async function openStudentMore(page: Page): Promise<Locator> {
+  await page.locator('#main-content').getByRole('button', { name: 'More', exact: true }).click();
+  return page.getByRole('menu');
+}
+
+async function openDeleteStudentDialog(page: Page): Promise<Locator> {
+  const menu = await openStudentMore(page);
+  await menu.getByRole('menuitem', { name: 'Delete student' }).click();
+  return page.getByRole('dialog');
+}
+
+test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () => {
   test('T-E2E-02 (without Messages tab), T-E2E-16 (discount + past students) & D-105/106 dates/DOB against real API', async ({
     page,
   }, testInfo) => {
@@ -401,12 +418,14 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
     await expect(page.locator('button:visible', { hasText: 'Alerts' })).toHaveCount(0);
 
     // Open D116 Flow student drawer -> Test passed -> Licence issued asks confirmation -> Go back cancels
-    await goInApp(page, '/b/pulikkal/my-students');
+    await page.goto('/b/pulikkal/my-students');
+    await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: new RegExp(`${studentName} — open class history`) }).click();
     const drawer = page.getByRole('dialog', { name: new RegExp(studentName) });
     await expect(drawer.getByTestId('card-licence')).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'More', exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
-    await drawer.getByTestId('card-licence').getByRole('button', { name: 'Licence issued' }).dispatchEvent('click');
+    await drawer.getByTestId('card-licence').getByRole('button', { name: 'Licence issued' }).click();
     const instLicDlg = page.getByRole('dialog', { name: 'Licence issued' });
     await dismissToasts(page);
     await instLicDlg.getByRole('button', { name: 'Save step', exact: true }).click();
@@ -417,6 +436,226 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
 
     const unexpectedErrors = errors.filter(
       (e) => !e.includes('status of 401') && !e.includes('status of 404'),
+    );
+    expect(unexpectedErrors).toEqual([]);
+  });
+
+  test('T-E2E-30: delete a student (active, archived, past, cash block, and Cash handed in Deleted students) against real API (P2-T24)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const errors = watchErrors(page);
+    const width = testInfo.project.name.includes('360')
+      ? 360
+      : testInfo.project.name.includes('768')
+        ? 768
+        : 1280;
+    const widthSuffix = width === 360 ? '36' : width === 768 ? '76' : '12';
+    const reason = 'Entered twice by mistake';
+
+    await signInLocal(page, '/b/pulikkal/login', 'staff.a@test');
+
+    // 1. Create a Licence Only student with ₹3,500 initial payment and delete them
+    const licOnlyName = `Del LicenceOnly ${widthSuffix}`;
+    await goInApp(page, '/b/pulikkal/students?new=1');
+    const createDlg = page.getByRole('dialog');
+    await createDlg.getByText('Licence Only', { exact: true }).click();
+    await createDlg.getByLabel(/^Name/i).fill(licOnlyName);
+    await createDlg.getByLabel(/WhatsApp number/i).fill(`98476${widthSuffix}030`);
+    await createDlg.getByRole('radio', { name: 'Male', exact: true }).click();
+    await createDlg.getByLabel(/Date of birth/).fill('2004-05-14');
+    await createDlg.getByLabel(/^Amount/i).fill('3500');
+    await dismissToasts(page);
+    await createDlg.getByRole('button', { name: 'Save student' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
+    await expect(page.getByRole('heading', { name: licOnlyName })).toBeVisible();
+    const delCode = (await page.locator('#main-content').getByText(/PLK-\d+/).first().innerText()).trim();
+
+    await dismissToasts(page);
+    const menu = await openStudentMore(page);
+    await expect(menu.getByRole('menuitem').last()).toHaveText('Delete student');
+    await menu.getByRole('menuitem').last().click();
+
+    let dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: `Delete ${licOnlyName}?` })).toBeVisible();
+    await expect(dialog).toContainText(
+      `This deletes ${licOnlyName} (${delCode}) for good: ₹3,500 paid, messages and group place.`,
+    );
+
+    const confirm = dialog.getByRole('button', { name: 'Delete student' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(/Reason/).fill('abc');
+    await dialog.getByLabel(new RegExp(`Type ${delCode} to confirm`)).fill(delCode);
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(/Reason/).fill(reason);
+    await dialog.getByLabel(new RegExp(`Type ${delCode} to confirm`)).fill(`${delCode}9`);
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(new RegExp(`Type ${delCode} to confirm`)).fill(delCode.toLowerCase());
+    await expect(confirm).toBeEnabled();
+
+    if (width < 768) {
+      await expectNoSidewaysScroll(page);
+      for (const name of ['Delete student', 'Go back']) {
+        const box = await dialog.getByRole('button', { name }).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+    }
+
+    await dialog.getByRole('button', { name: 'Go back' }).click();
+    await expect(dialog).toBeHidden();
+    dialog = await openDeleteStudentDialog(page);
+    await expect(dialog.getByLabel(/Reason/)).toHaveValue('');
+    await expect(dialog.getByLabel(new RegExp(`Type ${delCode} to confirm`))).toHaveValue('');
+
+    await dialog.getByLabel(/Reason/).fill(reason);
+    await dialog.getByLabel(new RegExp(`Type ${delCode} to confirm`)).fill(delCode.toLowerCase());
+    await dialog.getByRole('button', { name: 'Delete student' }).click();
+
+    await expect(page.getByText(`Deleted ${licOnlyName}.`).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students$/);
+    await expect(page.locator('#main-content').getByText(licOnlyName)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/b\/pulikkal\/students\/\d+$/);
+
+    // 2. Archived student: only Refund (if paid), Restore, and Delete student enabled
+    const archName = `Del Arch ${widthSuffix}`;
+    await goInApp(page, '/b/pulikkal/students?new=1');
+    const archCreate = page.getByRole('dialog');
+    await archCreate.getByText('Licence Only', { exact: true }).click();
+    await archCreate.getByLabel(/^Name/i).fill(archName);
+    await archCreate.getByLabel(/WhatsApp number/i).fill(`98476${widthSuffix}031`);
+    await archCreate.getByRole('radio', { name: 'Male', exact: true }).click();
+    await archCreate.getByLabel(/Date of birth/).fill('2004-05-14');
+    await archCreate.getByLabel(/^Amount/i).fill('1000');
+    await dismissToasts(page);
+    await archCreate.getByRole('button', { name: 'Save student' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
+    await expect(page.getByRole('heading', { name: archName })).toBeVisible();
+
+    await dismissToasts(page);
+    const archMenu0 = await openStudentMore(page);
+    await archMenu0.getByRole('menuitem', { name: 'Archive' }).click();
+    const archDlg = page.getByRole('alertdialog');
+    await archDlg.getByLabel(/Reason/i).fill('Archiving before delete check');
+    await archDlg.getByRole('button', { name: 'Archive' }).click();
+    await expect(archDlg).toBeHidden();
+
+    const archMenu = await openStudentMore(page);
+    await expect(archMenu.locator('[role="menuitem"]:not([data-disabled])')).toHaveText([
+      'Refund',
+      'Restore',
+      'Delete student',
+    ]);
+    await page.keyboard.press('Escape');
+
+    // 3. Past student delete returns to Past students list
+    const pastName = `Del Past ${widthSuffix}`;
+    await goInApp(page, '/b/pulikkal/students?new=1');
+    const pCreate = page.getByRole('dialog');
+    await pCreate.getByText('Licence Only', { exact: true }).click();
+    await pCreate.getByLabel(/^Name/i).fill(pastName);
+    await pCreate.getByLabel(/WhatsApp number/i).fill(`98476${widthSuffix}032`);
+    await pCreate.getByRole('radio', { name: 'Male', exact: true }).click();
+    await pCreate.getByLabel(/Date of birth/).fill('2004-05-14');
+    await pCreate.getByLabel(/Licence application number/).fill(`KL10DEL${widthSuffix}`);
+    await dismissToasts(page);
+    await pCreate.getByRole('button', { name: 'Save student' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
+    await expect(page.getByRole('heading', { name: pastName })).toBeVisible();
+    const pastCode = (await page.locator('#main-content').getByText(/PLK-\d+/).first().innerText()).trim();
+
+    await dismissToasts(page);
+    const pStepMenu = await openStudentMore(page);
+    await pStepMenu.getByRole('menuitem', { name: 'Change step by hand' }).click();
+    const pStepDlg = page.getByRole('dialog', { name: 'Change step by hand' });
+    await pStepDlg.getByLabel('Stage').selectOption('licence_issued');
+    await pStepDlg.getByRole('button', { name: 'Save step', exact: true }).click();
+    const pLicDlg = page.getByRole('dialog', { name: 'Licence issued' });
+    await pLicDlg.getByLabel('Licence number').fill(`KL10 2026 DEL${widthSuffix}`);
+    await pLicDlg.getByRole('button', { name: 'Save step', exact: true }).click();
+    await expect(pLicDlg).toBeHidden();
+
+    const pastDelDlg = await openDeleteStudentDialog(page);
+    await pastDelDlg.getByLabel(/Reason/).fill(reason);
+    await pastDelDlg.getByLabel(new RegExp(`Type ${pastCode} to confirm`)).fill(pastCode);
+    await pastDelDlg.getByRole('button', { name: 'Delete student' }).click();
+    await expect(page.getByText(`Deleted ${pastName}.`).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/past-students$/);
+
+    // 4. Instructor cash collection blocks delete -> handover unlocks delete -> staff detail shows "Deleted students: ₹..."
+    const cashStuName = `Del Cash ${widthSuffix}`;
+    await page.goto('/b/pulikkal/students?new=1');
+    const cCreate = page.getByRole('dialog');
+    await expect(cCreate).toBeVisible();
+    await cCreate.getByLabel(/^Name/i).fill(cashStuName);
+    await cCreate.getByLabel(/WhatsApp number/i).fill(`98476${widthSuffix}033`);
+    await cCreate.getByRole('radio', { name: 'Male', exact: true }).click();
+    await cCreate.getByLabel(/Date of birth/).fill('2004-05-14');
+    await cCreate.getByLabel('Instructor').selectOption({ label: 'Arun' });
+    await dismissToasts(page);
+    await cCreate.getByRole('button', { name: 'Save student' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
+    await expect(page.getByRole('heading', { name: cashStuName })).toBeVisible();
+    const cashProfileUrl = new URL(page.url()).pathname;
+    const cashCode = (await page.locator('#main-content').getByText(/PLK-\d+/).first().innerText()).trim();
+
+    await switchRealUser(page, 'instructor.a@test');
+    await page.goto('/b/pulikkal/my-students');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Delete student')).toHaveCount(0);
+    await page.getByRole('button', { name: new RegExp(`${cashStuName} — open class history`) }).click();
+    const drawer = page.getByRole('dialog', { name: new RegExp(cashStuName) });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId('card-classes')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await drawer.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Delete student' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await drawer.getByRole('button', { name: 'Take payment', exact: true }).click();
+    const collectDlg = page.getByRole('dialog', { name: `Collect from ${cashStuName}` });
+    await collectDlg.getByLabel(/Amount/i).fill('500');
+    await dismissToasts(page);
+    await collectDlg.getByRole('button', { name: 'Save payment', exact: true }).click();
+    await expect(collectDlg).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+
+    await switchRealUser(page, 'staff.a@test');
+    await page.goto(cashProfileUrl);
+    const blockedDlg = await openDeleteStudentDialog(page);
+    await blockedDlg.getByLabel(/Reason/).fill(reason);
+    await blockedDlg.getByLabel(new RegExp(`Type ${cashCode} to confirm`)).fill(cashCode);
+    await blockedDlg.getByRole('button', { name: 'Delete student' }).click();
+    await expect(blockedDlg.getByRole('alert')).toHaveText(
+      'An instructor still holds cash from this student. Record the hand-over first.',
+    );
+    await blockedDlg.getByRole('button', { name: 'Go back' }).click();
+
+    // Hand in cash on /payments then delete student
+    await page.goto('/b/pulikkal/payments');
+    await expect(page.getByRole('heading', { name: 'Cash with instructors' })).toBeVisible();
+    await page.getByRole('button', { name: 'Mark received', exact: true }).click();
+    const hoDlg = page.getByRole('dialog', { name: 'Cash from Arun' });
+    await expect(hoDlg).toBeVisible();
+    await hoDlg.getByRole('button', { name: /Mark ₹.* received/ }).click();
+    await expect(hoDlg).toBeHidden();
+
+    await page.goto(cashProfileUrl);
+    const finalDelDlg = await openDeleteStudentDialog(page);
+    await finalDelDlg.getByLabel(/Reason/).fill(reason);
+    await finalDelDlg.getByLabel(new RegExp(`Type ${cashCode} to confirm`)).fill(cashCode);
+    await finalDelDlg.getByRole('button', { name: 'Delete student' }).click();
+    await expect(page.getByText(`Deleted ${cashStuName}.`).first()).toBeVisible();
+
+    await page.goto('/b/pulikkal/staff/1');
+    await expect(page.getByRole('heading', { name: 'Cash handed in' })).toBeVisible();
+    await expect(page.getByText(/Deleted students: ₹500/).first()).toBeVisible();
+
+    const unexpectedErrors = errors.filter(
+      (e) =>
+        !e.includes('status of 401') &&
+        !e.includes('status of 404') &&
+        !e.includes('status of 409'),
     );
     expect(unexpectedErrors).toEqual([]);
   });

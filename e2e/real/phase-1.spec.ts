@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { signOutInApp } from '../flows/start';
-import { watchErrors } from '../support';
+import { expectNoSidewaysScroll, watchErrors } from '../support';
 
 async function localSignIn(page: Page, loginPath: string, email: string): Promise<void> {
   await page.goto(loginPath);
@@ -11,6 +11,14 @@ async function localSignIn(page: Page, loginPath: string, email: string): Promis
 }
 
 async function signOutFromShell(page: Page, width: number): Promise<void> {
+  if (width < 768) {
+    const drawer = page.getByTestId('drawer-sidebar');
+    if (await drawer.isVisible()) {
+      await drawer.getByTestId('sidebar-user-button').click();
+      await page.getByRole('menuitem', { name: /Sign out/i }).click();
+      return;
+    }
+  }
   await expect(page.getByTestId(width < 768 ? 'bottom-nav' : 'topbar-avatar-button')).toBeVisible();
   await signOutInApp(page);
 }
@@ -342,6 +350,184 @@ test.describe('Phase 1 real API checks (P1-T05, P1-T16, P1-T17, P1-T19)', () => 
     const unexpectedErrors = errors.filter(
       (e) => !e.includes('status of 401') && !e.includes('status of 429'),
     );
+    expect(unexpectedErrors).toEqual([]);
+  });
+
+  test('T-E2E-31 D-121 starting password, admin reset, and forced password dialog against real API (P1-T27)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const errors = watchErrors(page);
+    const width = testInfo.project.name.includes('360')
+      ? 360
+      : testInfo.project.name.includes('768')
+        ? 768
+        : 1280;
+    const widthSuffix = width === 360 ? '36' : width === 768 ? '76' : '12';
+    const syntheticIp = `198.51.100.${width === 360 ? 136 : width === 768 ? 146 : 156}`;
+    await page.route('**/api/**', async (route) => {
+      const headers = { ...route.request().headers(), 'cf-connecting-ip': syntheticIp };
+      await route.continue({ headers });
+    });
+
+    const newEmail = `d121.user.${widthSuffix}@test`;
+    const newName = `Start User ${widthSuffix}`;
+
+    // 1. Owner opens /admin/users, checks own row has no Reset password, adds user with starting password
+    await localSignIn(page, '/admin/login', 'owner@test');
+    await expect(page).toHaveURL(/\/admin\/?$/);
+    await page.goto('/admin/users');
+    await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+
+    const ownerRow = page.locator('tr, [role="listitem"]', { hasText: 'owner@test' }).first();
+    await expect(ownerRow).toBeVisible();
+    await expect(ownerRow.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Add user' }).click();
+    const addDialog = page.getByRole('dialog');
+    await expect(addDialog).toBeVisible();
+    await addDialog.getByLabel(/Gmail address/i).fill(newEmail);
+    await addDialog.getByLabel(/^Name/i).fill(newName);
+    await addDialog.getByLabel('Starting password').fill('short');
+    await addDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(addDialog.getByText('Use at least 8 characters.')).toBeVisible();
+
+    await addDialog.getByLabel('Starting password').fill('start-1234');
+    await addDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(addDialog).toBeHidden();
+    await expect(
+      page.getByText(`${newName} can now sign in with ${newEmail} and the starting password.`).first(),
+    ).toBeVisible();
+
+    const newUserRow = page
+      .locator('tr, [role="listitem"]')
+      .filter({ hasText: newEmail })
+      .first();
+    if (width < 768 || width >= 1280) {
+      await expect(newUserRow.getByText('Starting password')).toBeVisible();
+    }
+
+    // 2. Owner resets staff.a@test password from Users list
+    const staffRow = page
+      .locator('tr, [role="listitem"]')
+      .filter({ hasText: 'staff.a@test' })
+      .first();
+    await staffRow.getByRole('button', { name: 'Reset password' }).click();
+    const resetDialog = page.getByRole('dialog', { name: 'Reset password for Priya?' });
+    await expect(resetDialog).toBeVisible();
+    if (width < 768) {
+      await expectNoSidewaysScroll(page);
+      for (const name of ['Reset password', 'Go back']) {
+        const box = await resetDialog.getByRole('button', { name }).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await resetDialog.getByRole('button', { name: 'Reset password' }).click();
+    await expect(resetDialog.getByText('Use at least 8 characters.')).toBeVisible();
+    await resetDialog.getByLabel('New starting password').fill('office-3456');
+    await resetDialog.getByRole('button', { name: 'Reset password' }).click();
+    await expect(resetDialog).toBeHidden();
+    await expect(page.getByText('Password reset for Priya.').first()).toBeVisible();
+    if (width < 768 || width >= 1280) {
+      await expect(staffRow.getByText('Starting password')).toBeVisible();
+    }
+
+    // Sign out of admin
+    await signOutFromShell(page, width);
+    await expect(page).toHaveURL(/\/(?:admin|b\/pulikkal)\/login/);
+
+    // 3. Branch login help line & forced password change dialog for newUser
+    await page.goto('/b/pulikkal/login');
+    await expect(
+      page.getByText('First time? Use the password the office gave you, or sign in with Google.'),
+    ).toBeVisible();
+
+    const pwForm = page.getByTestId('password-sign-in-form');
+    await pwForm.getByLabel('Gmail or user ID').fill(newEmail);
+    await pwForm.getByLabel('Password').fill('start-1234');
+    await pwForm.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/?$/);
+
+    const forced = page.getByRole('dialog', { name: 'Choose your own password' });
+    await expect(forced).toBeVisible();
+    await expect(forced.getByRole('button', { name: /Close/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(forced).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(forced).toBeVisible();
+    if (width < 768) {
+      await expectNoSidewaysScroll(page);
+      for (const name of ['Save password', 'Sign out']) {
+        const box = await forced.getByRole('button', { name }).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+    }
+
+    await page.goto('/b/pulikkal/students');
+    await expect(forced).toBeVisible();
+
+    await forced.getByLabel('New password', { exact: true }).fill('my-own-5678');
+    await forced.getByLabel('Repeat new password').fill('different-5678');
+    await forced.getByRole('button', { name: 'Save password' }).click();
+    await expect(forced.getByText('The two passwords are not the same.')).toBeVisible();
+
+    await forced.getByLabel('Repeat new password').fill('my-own-5678');
+    await forced.getByRole('button', { name: 'Save password' }).click();
+    await expect(forced).toBeHidden();
+    await expect(page.getByText('Password saved.').first()).toBeVisible();
+
+    // Open Profile -> Password -> Change password asks for Current password
+    await openProfileMenuItem(page, width, /^Password$/i);
+    const changePw = page.getByRole('dialog', { name: 'Change password' });
+    await expect(changePw).toBeVisible();
+    await expect(changePw.getByLabel('Current password')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(changePw).toBeHidden();
+
+    await signOutFromShell(page, width);
+    await expect(page).toHaveURL(/\/b\/pulikkal\/login/);
+    await pwForm.getByLabel('Gmail or user ID').fill(newEmail);
+    await pwForm.getByLabel('Password').fill('my-own-5678');
+    await pwForm.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/?$/);
+    await expect(page.getByRole('dialog', { name: 'Choose your own password' })).toHaveCount(0);
+    await signOutFromShell(page, width);
+
+    // 4. Owner confirms newUser row now shows Set
+    await localSignIn(page, '/admin/login', 'owner@test');
+    await expect(page).toHaveURL(/\/admin\/?$/);
+    await page.goto('/admin/users');
+    const updatedUserRow = page
+      .locator('tr, [role="listitem"]')
+      .filter({ hasText: newEmail })
+      .first();
+    await expect(updatedUserRow).toBeVisible();
+    if (width < 768 || width >= 1280) {
+      await expect(updatedUserRow.getByText('Set', { exact: true })).toBeVisible();
+    }
+    await signOutFromShell(page, width);
+
+    // 5. Sign in as staff.a with starting password -> Sign out from forced dialog -> sign back in and restore pulikkal123
+    await page.goto('/b/pulikkal/login');
+    await pwForm.getByLabel('Gmail or user ID').fill('staff.a');
+    await pwForm.getByLabel('Password').fill('office-3456');
+    await pwForm.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/?$/);
+    const staffForced = page.getByRole('dialog', { name: 'Choose your own password' });
+    await expect(staffForced).toBeVisible();
+    await staffForced.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/login/);
+
+    await pwForm.getByLabel('Gmail or user ID').fill('staff.a');
+    await pwForm.getByLabel('Password').fill('office-3456');
+    await pwForm.getByRole('button', { name: 'Sign in' }).click();
+    await expect(staffForced).toBeVisible();
+    await staffForced.getByLabel('New password', { exact: true }).fill('pulikkal123');
+    await staffForced.getByLabel('Repeat new password').fill('pulikkal123');
+    await staffForced.getByRole('button', { name: 'Save password' }).click();
+    await expect(staffForced).toBeHidden();
+
+    const unexpectedErrors = errors.filter((e) => !e.includes('status of 401'));
     expect(unexpectedErrors).toEqual([]);
   });
 });

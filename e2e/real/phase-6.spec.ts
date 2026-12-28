@@ -447,7 +447,7 @@ test.describe('Phase 6 real API checks (P6-T09..T13, T22..T26)', () => {
     errors.length = 0;
 
     // Settings cards (P6-T19)
-    await goInApp(page, '/b/pulikkal/settings');
+    await page.goto('/b/pulikkal/settings');
     await expect(page.getByRole('heading', { name: 'Vehicles' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Paperwork kinds' })).toBeVisible();
 

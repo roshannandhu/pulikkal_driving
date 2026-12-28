@@ -70,7 +70,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     await goInApp(page, `/b/pulikkal/students/${payStuId}`);
     await expect(page.getByRole('heading', { name: `PayCheck ${widthSuffix}` })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Record payment' }).click();
+    await page.getByRole('button', { name: 'Take payment' }).click();
     const payDialog = page.getByRole('dialog');
     await expect(payDialog).toBeVisible();
     await payDialog.getByLabel(/Amount/i).fill('1000');
@@ -212,21 +212,21 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     }).toPass();
 
     // T-E2E-15: Add extra class & collect ₹500 cash on ExtraCls
-    await page.getByRole('button', { name: `Add extra class for ${extraStuName}` }).click();
+    await page.getByRole('button', { name: `Add extra classes for ${extraStuName}` }).click();
     const extraDialog = page.getByRole('dialog', { name: `Extra classes for ${extraStuName}` });
     await expect(extraDialog).toBeVisible();
-    await extraDialog.getByRole('button', { name: 'Add', exact: true }).click();
+    await extraDialog.getByRole('button', { name: 'Add classes', exact: true }).click();
     await expect(extraDialog).toBeHidden();
     await expect(page.getByText(new RegExp(`1 extra class added for ${extraStuName}\\. Fee \\+₹500\\.`)).first()).toBeVisible();
 
     await page.getByText(extraStuCode).click();
     const drawer = page.getByRole('dialog', { name: new RegExp(extraStuName) });
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('button', { name: 'Collect', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Take payment', exact: true }).click();
     const collectDialog = page.getByRole('dialog', { name: `Collect from ${extraStuName}` });
     await expect(collectDialog).toBeVisible();
     await collectDialog.getByLabel(/Amount/i).fill('500');
-    await collectDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await collectDialog.getByRole('button', { name: 'Save payment', exact: true }).click();
     await expect(collectDialog).toBeHidden();
     await expect(
       page.getByText(new RegExp(`₹500 received from ${extraStuName}\\. Receipt PLK-R-\\d+`)).first(),
@@ -275,7 +275,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     await page.getByText('PLK-00002').click();
     const noCollectDrawer = page.getByRole('dialog', { name: /Ananya Krishnan/i });
     await expect(noCollectDrawer).toBeVisible();
-    await expect(noCollectDrawer.getByRole('button', { name: 'Collect', exact: true })).toHaveCount(0);
+    await expect(noCollectDrawer.getByRole('button', { name: 'Take payment', exact: true })).toHaveCount(0);
     await noCollectDrawer.getByRole('button', { name: 'Close' }).click();
 
     await switchUserReal(page, 'staff.a@test');

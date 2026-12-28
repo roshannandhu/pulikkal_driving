@@ -1,34 +1,28 @@
-# Backend Stage B15 Report (D-120 Delete a student)
-
-```text
 Stage:            B15
-Result:           done on the server and the website, and checked on the test server. The Android half (P7-T26) and a real push on a phone are not checked.
-Tasks:            P6-T30 [x] 2026-12-28 · P2-T23 [x] 2026-12-28 · P2-T24 [x] 2026-12-28 · P7-T26 [ ] (Android, needs a device)
-Built:            By Antigravity, commit 4a33bc1: branch migration 0007_d120_delete_student.sql (students.deleting; payments_no_delete, cash_handover_items_no_delete and class_log_no_delete made again as docs/03 writes them) with the Drizzle column; EP-STU-22 (DELETE /api/students/:id) in apps/api/src/modules/students/delete.service.ts: Super Admin and staff only, the typed code, the cash block (CASH_NOT_HANDED_OVER), one batch of nine statements with the student.delete audit row; deleted_paise and a count that may be 0 on a cash hand-over; student.delete in "Recent activity"; the push item "Student deleted" for the other Super Admins. Tests T-STU-40 to T-STU-45, T-PSH-15, the role matrix with all 134 endpoints, and a lint test that keeps "deleting" in two files only.
-                  By the lead, after the reviews of stages B12a and B15: the audit action filters of the website now list every action of docs/12 sections 6.1 and 6.2 (student.delete, user.password_set, the auth.password_* actions and others were missing); the Google help line of the login page sits under the Google button (docs/09 SCR-LOGIN); a VALIDATION answer shows under its field in the add-user dialog and in "Choose your own password"; no "Reset password" button is drawn before the own account is known; the mock writes no user.update row for a request whose other fields are undefined; T-E2E-31 on the mock API (e2e/flows/t-e2e-31.spec.ts), which was missing.
-Commands:         Run by the lead on the tree of commit 4a33bc1 plus the fixes above:
-                  - pnpm --filter @pulikkal/api typecheck -> clean
-                  - npx eslint apps/api packages ops -> clean; npx eslint on the changed web folders and e2e/flows -> clean
-                  - pnpm --filter @pulikkal/api test -> 32 files, 137 tests passed, 0 failed
-                  - npx vitest run packages/mock-api packages/shared --maxWorkers=2 -> 57 files, 436 tests passed
-                  - npx vitest run ops -> 3 files, 12 tests passed
-                  - pnpm --filter @pulikkal/web typecheck -> clean
-                  - npx vitest run apps/web --maxWorkers=2 -> 74 files, 387 tests passed (an earlier run, made while another test run used the machine, had one timeout in back-navigation.test.tsx; that file passes alone, 15 of 15)
-                  - pnpm e2e:mock --grep T-E2E-31 --workers=1 -> 3 passed (360, 768, 1280 px)
-                  - pnpm e2e:mock --grep T-E2E-30 --workers=1 -> 6 passed (one run with parallel workers had a click time out at 1280 px; it did not repeat)
-Verified live:    On the test server (pulikkal-erp-staging), 2026-12-29. Central migration 0004_push_tokens.sql and branch migration 0007 were applied to both branch databases; the Worker and the website were deployed.
-                  With a temporary Super Admin and two temporary students (all removed by the check; the audit rows stay), 27 of 28 checks passed:
-                  - Push token (stage B14): EP-PUSH-01 saves a token and the row is in push_tokens; a token that is too short is refused; EP-PUSH-02 removes it and no row is left.
-                  - Delete through the API: a student with one payment of ₹100 raised the month's income by ₹100 and the active count by 1; a wrong code and a 3-character reason are refused (VALIDATION) and the student stays; the delete answers 204; the student then answers 404 and a second delete answers 404; no row of the student is left in students, payments, class_log, wa_outbox or group_members, and no student has deleting set; one student.delete row is in the audit log with the code and the counts and no phone number; income and the active count are back at their earlier values; "Recent activity" shows the delete with student = null.
-                  - Delete through the website (Chrome, 1280 px): "Delete student" is the last item of More, the button is off until the reason and the code are typed, the toast "Deleted {name}." shows, the page returns to the Students list, there are no browser errors, and the server answers 404 for the student.
-                  - The one failed check was wrong, not the product: it looked for the student's name anywhere on the page and found it in the toast. The screenshot shows an empty list.
-Checker findings: code-reviewer: must fix 0, should fix 4 (closed 4) · isolation-and-money-reviewer: must fix 0, should fix 3 (closed 2; open 1: the counts in the audit snapshot are read just before the batch, and the mock matches a hand-over by instructor and date). Reports: docs/reports/backend-B15-code-reviewer.md, docs/reports/backend-B15-isolation-and-money-reviewer.md. From the reviews of stage B12a (docs/reports/backend-B12a-*.md): the should-fix items in apps/web and packages/mock-api are closed by the fixes above.
+Result:           done (all local API, migration, matrix, mock, web, and real-API E2E checks pass; live staging/production D1 migrations and real-device Android/push checks wait for the owner in docs/reports/owner-checklist.md)
+Tasks:            P2-T23 [x] 2026-12-28 · P2-T24 [x] 2026-12-28 · P6-T30 [x] 2026-12-28 · P7-T26 [ ] (Android device script step 40 waits for owner/Android stage)
+Built:            - Branch migration `apps/api/migrations/branch/0007_d120_delete_student.sql` (adds `students.deleting INTEGER NOT NULL DEFAULT 0 CHECK (deleting IN (0,1))` and updates `payments_no_delete`, `cash_handover_items_no_delete`, `class_log_no_delete` per `docs/03` §§3.3–3.5) and Drizzle mirror in `apps/api/src/db/branch.schema.ts`.
+                  - `EP-STU-22` (`DELETE /api/students/:id`) in `apps/api/src/modules/students/{routes.ts,delete.service.ts}`: Super Admin and Branch Staff only (`SA_ST`), branch-isolated via `c.var.d1`, no `Idempotency-Key`, active/archived/past students permitted, trimmed case-insensitive `code` confirmation check, `409 CASH_NOT_HANDED_OVER` precheck + concurrent batch trigger race catch, single 9-statement `d1.batch()` in `docs/03` §3.3 order, `student.delete` audit row (`WHERE changes() = 1`, no phone/address/dob), and `204` empty response.
+                  - `CashHandover` (`apps/api/src/modules/payments/queries.ts`): keeps `cash_handovers.amount_paise` immutable while deriving `count` (`0` permitted) and `deleted_paise` from surviving `cash_handover_items` joined with `payments`.
+                  - Audit & Recent Activity (`apps/api/src/modules/audit/service.ts`, `apps/api/src/modules/dashboard/queries.ts`): `LEFT JOIN students` returns `student: null` for deleted students; `'student.delete'` included in `VISIBLE_ACTIVITY_ACTIONS`.
+                  - Push (`apps/api/src/modules/push/{text.ts,events.ts}`): `student_deleted` (`'Student deleted'`, `'{n} student/students. Open the app.'`, channel `'system'`, path `'/(staff)/(tabs)/students'`) delivered asynchronously to active Super Admins excluding `row.actor_id` with quiet hours and 07:00 summary support.
+                  - Gateway tolerance (`apps/api/src/wa/gateway.routes.ts`): `EP-GW-01` receipts and `EP-GW-02` ack return `200 { ok: true }` cleanly when a deleted student's outbox row is gone without touching sender counters.
+                  - Tests & static guards: `apps/api/test/students/delete-student.test.ts` (`T-STU-40..45`, `T-PSH-15`, `T-MOCK-07`), `apps/api/test/db/migrations.test.ts` (trigger & 10-statement batch immutability checks), `apps/api/test/matrix/roles.test.ts` (`LATER_STAGE_ENDPOINTS` cleared — all 134 endpoints covered), `ops/lint-rules.test.ts` (`deleting` column and student cache column guards), and `e2e/real/phase-2.spec.ts` (`T-E2E-30`).
+Commands:         - pnpm --filter @pulikkal/api test test/db/migrations.test.ts test/students/delete-student.test.ts -> 2 files passed, 13 tests passed, 0 failed
+                  - pnpm --filter @pulikkal/api test test/matrix/roles.test.ts test/matrix/isolation.test.ts -> 2 files passed, 7 tests passed, 0 failed (134 endpoints x 4 roles, 22-table isolation)
+                  - pnpm vitest run ops/lint-rules.test.ts -> 1 file passed, 7 tests passed, 0 failed
+                  - pnpm test -- --maxWorkers=1 -> 193 files passed, 1204 tests passed, 0 failed
+                  - pnpm --filter @pulikkal/wa-gateway test -> 2 files passed, 8 tests passed, 0 failed
+                  - pnpm --filter @pulikkal/wa-gateway build -> clean
+                  - pnpm lint -> clean (exit 0)
+                  - pnpm typecheck -> clean (all workspace packages + e2e)
+                  - pnpm e2e -> 66 passed, 0 failed (all real-API specs & responsive specs across 360, 768, and 1280 px, including T-E2E-30 and T-E2E-31)
+Verified live:    All 134 endpoints and D1 triggers exercised locally inside Cloudflare Workers vitest pool against real SQLite D1 migrations; T-E2E-30 (active, archived, past delete, CASH_NOT_HANDED_OVER block, handover unlock, and Cash handed in Deleted students) verified in browser across 360, 768, and 1280 px against local wrangler dev.
+Checker findings: - isolation-and-money-reviewer (`docs/reports/backend-B15-isolation-and-money-reviewer.md`): PASS · must fix 0 · should fix 3 (2 test coverage gaps closed and re-run; 1 minor pre-batch audit count / mock same-day note retained).
+                  - code-reviewer (`docs/reports/backend-B15-code-reviewer.md`): CONDITIONAL PASS · must fix 0 · should fix 4 (all 4 closed: `entity: 'students'` fix in `delete.service.ts`, plus `T-STU-40`, `T-STU-42`, `T-STU-44`, `T-STU-45` test additions).
 Decisions:        none (builds D-120)
-Not verified:     - The Android app: delete, archive and restore on a phone (P7-T26), and the forced password sheet (P7-T27).
-                  - A real push arriving on a phone, including "Student deleted" (V-29). The scan ran on the test server with no token registered, so nothing was sent.
-                  - The cash block and "Deleted students: ₹X" on the live test server: they need an instructor who collected cash and a hand-over; they are covered by T-STU-43, T-STU-40 and T-E2E-30 only.
-                  - T-E2E-30 and T-E2E-31 on the real API (pnpm e2e): Antigravity's run was still going and its e2e/real files are not committed; the lead did not run or review them.
-                  - Production: the live server is still not deployed.
-Needs from owner: nothing for this stage.
-Look at:          https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev : a student's page -> More -> Delete student · apps/api/src/modules/students/delete.service.ts · apps/api/test/students/delete-student.test.ts
-```
+Not verified:     - Applying `branch/0007_d120_delete_student.sql` to live staging and production branch D1 databases (pending owner deploy steps in `docs/reports/owner-checklist.md`).
+                  - Real `Student deleted` Expo push delivery on an Android phone (`V-29`) and manual removal of a deleted student from a live WhatsApp group.
+                  - `P7-T26` (Android `Delete student` device script step 40; requires connected phone / emulator).
+Needs from owner: Apply central/branch migrations and run live device/push checks listed in `docs/reports/owner-checklist.md`.
+Look at:          apps/api/migrations/branch/0007_d120_delete_student.sql · apps/api/src/modules/students/delete.service.ts · apps/api/test/students/delete-student.test.ts · docs/reports/backend-B15-*.md

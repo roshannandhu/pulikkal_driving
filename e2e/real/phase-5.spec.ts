@@ -58,7 +58,7 @@ test.describe('Phase 5 real API + fake gateway E2E (D-113 · P5-T10..T14, T18, T
         ? { start: '2026-12-01', end: '2026-12-06', monthName: 'Dec 2026' }
         : widthSuffix === '76'
           ? { start: '2026-12-07', end: '2026-12-12', monthName: 'Dec 2026' }
-          : { start: '2026-12-13', end: '2027-04-30', monthName: 'Dec 2026' };
+          : { start: '2026-11-01', end: '2026-11-30', monthName: 'Nov 2026' };
 
     const secret = readGatewaySecret();
     expect(secret.length).toBeGreaterThan(0);
@@ -199,23 +199,50 @@ test.describe('Phase 5 real API + fake gateway E2E (D-113 · P5-T10..T14, T18, T
 
       // 5. D-113 (`EP-GRP-11`): Check who joined reads the group via gateway & updates `Last checked`.
       provider.setGroupMembers(boysLink, [studentPhone]);
-      await page.getByRole('button', { name: 'Check who joined' }).click();
-      for (let i = 0; i < 4; i += 1) {
+      const [checkMembersRes] = await Promise.all([
+        page.waitForResponse(
+          (res) => res.url().includes('/check-members') && res.request().method() === 'POST',
+        ),
+        page.getByRole('button', { name: 'Check who joined' }).click(),
+      ]);
+      expect(checkMembersRes.status()).toBe(200);
+      await expect(async () => {
         await puller.tick();
-      }
-      await expect(page.getByText(/Last checked /i).first()).toBeVisible({ timeout: 15_000 });
+        await page.reload();
+        await expect(page.getByText(/Last checked /i).first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
 
       // 6. D-113 (`EP-STU-07`): Mark learner's test passed has no group picker and updates cleanly.
       await goInApp(page, `/b/pulikkal/students/${createdStudentId}`);
-      await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click();
-      await page.getByRole('menuitem', { name: /Mark learner's test passed/i }).click();
+      // D-116: the pass is the next-step button on the Licence card (the old More item is gone).
+      // Put the student at "Learner's applied" through EP-STU-04, then press the card's button.
+      const appliedStatus = await page.evaluate(async (id) => {
+        const res = await fetch(`/api/students/${id}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'pulikkal',
+            'X-Branch': 'pulikkal',
+          },
+          body: JSON.stringify({ stage: 'learners_applied' }),
+        });
+        return res.status;
+      }, createdStudentId);
+      expect(appliedStatus).toBe(200);
+      await page.reload();
+      await page
+        .getByTestId('card-licence')
+        .getByRole('button', { name: "Learner's test passed" })
+        .click();
       const passDialog = page.getByRole('dialog');
       await expect(passDialog).toBeVisible();
       await expect(passDialog.getByLabel(/WhatsApp group/i)).toHaveCount(0);
       await passDialog.locator('input[type="date"]').fill(todayIst());
-      await passDialog.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(passDialog.getByRole('heading', { name: /1 marked as passed/i })).toBeVisible();
-      await passDialog.getByRole('button', { name: /Done|Close/i }).first().click();
+      await passDialog.getByRole('button', { name: 'Save step', exact: true }).click();
+      await expect(passDialog).toBeHidden();
+      await expect(
+        page.getByTestId('card-licence').getByRole('button', { name: 'Set driving test date' }),
+      ).toBeVisible();
 
       // 7. P5-T12 (T-E2E-08): Create Road Safety Class for the Boys group, mark Present, Create next class.
       await goInApp(page, '/b/pulikkal/safety-classes');
