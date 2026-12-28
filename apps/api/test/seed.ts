@@ -1,9 +1,19 @@
 import { applyD1Migrations, SELF } from 'cloudflare:test';
 import { addDays, todayIST } from '@pulikkal/shared/dates';
 import type { ProvidedEnv } from 'cloudflare:test';
+import { hashPassword } from '../src/lib/password';
 import { DEFAULT_TEST_CLOCK } from '../src/lib/time';
 
 const SEED_AT = '2026-12-20T04:30:00Z';
+export const SAMPLE_PASSWORD = 'pulikkal123';
+
+let cachedSampleHashes: string[] | null = null;
+async function getSamplePasswordHashes(): Promise<string[]> {
+  if (!cachedSampleHashes) {
+    cachedSampleHashes = await Promise.all(Array.from({ length: 7 }, () => hashPassword(SAMPLE_PASSWORD)));
+  }
+  return cachedSampleHashes;
+}
 
 async function seedBranchData(
   db: D1Database,
@@ -413,6 +423,7 @@ export async function seedTestDatabases(env: ProvidedEnv): Promise<void> {
 
   const existingUsers = await env.DB_CENTRAL.prepare('SELECT COUNT(*) AS c FROM users').first<{ c: number }>();
   if ((existingUsers?.c ?? 0) === 0) {
+    const hashes = await getSamplePasswordHashes();
     await env.DB_CENTRAL.batch([
       env.DB_CENTRAL.prepare(
         `INSERT INTO wa_senders (id, label, phone, status, desired, connected_at, created_at)
@@ -420,16 +431,24 @@ export async function seedTestDatabases(env: ProvidedEnv): Promise<void> {
       ).bind(SEED_AT, SEED_AT),
       env.DB_CENTRAL.prepare('UPDATE branches SET wa_sender_id = 1 WHERE id = 1'),
       env.DB_CENTRAL.prepare(
-        `INSERT INTO users (id, email, name, role, branch_id, staff_id, active, created_at)
+        `INSERT INTO users (id, email, name, role, branch_id, staff_id, active, created_at, username, password_hash, password_set_at)
          VALUES
-           (1, 'owner@test', 'Owner', 'super_admin', NULL, NULL, 1, ?),
-           (2, 'staff.a@test', 'Priya', 'staff', 1, 3, 1, ?),
-           (3, 'instructor.a@test', 'Arun', 'instructor', 1, 1, 1, ?),
-           (4, 'staff.b@test', 'Staff B', 'staff', 2, 3, 1, ?),
-           (5, 'instructor.b@test', 'Instructor B', 'instructor', 2, 1, 1, ?),
-           (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, ?),
-           (7, 'vehicle.a@test', 'Ravi', 'vehicle_incharge', 1, 4, 1, ?)`,
-      ).bind(SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT, SEED_AT),
+           (1, 'owner@test', 'Owner', 'super_admin', NULL, NULL, 1, ?, 'owner', ?, ?),
+           (2, 'staff.a@test', 'Priya', 'staff', 1, 3, 1, ?, 'staff.a', ?, ?),
+           (3, 'instructor.a@test', 'Arun', 'instructor', 1, 1, 1, ?, 'instructor.a', ?, ?),
+           (4, 'staff.b@test', 'Staff B', 'staff', 2, 3, 1, ?, 'staff.b', ?, ?),
+           (5, 'instructor.b@test', 'Instructor B', 'instructor', 2, 1, 1, ?, 'instructor.b', ?, ?),
+           (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, ?, 'inactive', ?, ?),
+           (7, 'vehicle.a@test', 'Ravi', 'vehicle_incharge', 1, 4, 1, ?, 'vehicle.a', ?, ?)`,
+      ).bind(
+        SEED_AT, hashes[0], SEED_AT,
+        SEED_AT, hashes[1], SEED_AT,
+        SEED_AT, hashes[2], SEED_AT,
+        SEED_AT, hashes[3], SEED_AT,
+        SEED_AT, hashes[4], SEED_AT,
+        SEED_AT, hashes[5], SEED_AT,
+        SEED_AT, hashes[6], SEED_AT,
+      ),
     ]);
   }
 

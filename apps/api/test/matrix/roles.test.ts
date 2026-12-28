@@ -7,9 +7,10 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * Every endpoint in PERMISSIONS is now implemented; any newly added unmapped endpoint fails T-ROLE-02.
+ * Endpoints whose routes belong to a later backend stage (B14: EP-PUSH-01/02; B15: EP-STU-22).
+ * Every other endpoint in PERMISSIONS is implemented; any unmapped route fails T-ROLE-02.
  */
-const LATER_STAGE_ENDPOINTS = new Set<EndpointId>([]);
+const LATER_STAGE_ENDPOINTS = new Set<EndpointId>(['EP-PUSH-01', 'EP-PUSH-02', 'EP-STU-22']);
 
 function samplePath(path: string): string {
   return path
@@ -105,13 +106,22 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
     }
   }, 90_000);
 
-  it('T-ROLE-18 lets a Vehicle In-charge reach /api/me and logout, and refuses every other registered route', async () => {
+  it('T-ROLE-18 lets a Vehicle In-charge reach /api/me, logout, password/username, and vehicle log only, refusing every other registered route', async () => {
     const session = await signInAs('vehicle.a@test', 'web');
     const allowed = (Object.keys(PERMISSIONS) as EndpointId[]).filter((ep) => {
+      if (LATER_STAGE_ENDPOINTS.has(ep)) return false;
       const perm = PERMISSIONS[ep];
       return Array.isArray(perm) && perm.includes('vehicle_incharge');
     });
-    expect(allowed.sort()).toEqual(['EP-AUTH-03', 'EP-AUTH-04', 'EP-VEH-01', 'EP-VEH-02', 'EP-VEH-03']);
+    expect(allowed.sort()).toEqual([
+      'EP-AUTH-03',
+      'EP-AUTH-04',
+      'EP-AUTH-10',
+      'EP-AUTH-11',
+      'EP-VEH-01',
+      'EP-VEH-02',
+      'EP-VEH-03',
+    ]);
 
     const meRes = await SELF.fetch('http://example.com/api/me', { headers: authHeaders(session) });
     expect(meRes.status).toBe(200);

@@ -1,9 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+function hashSamplePassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derived = crypto.pbkdf2Sync(password, salt, 100_000, 32, 'sha256');
+  return `pbkdf2$100000$${salt.toString('base64')}$${derived.toString('base64')}`;
+}
 
 const apiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(apiDir, 'package.json'));
@@ -41,21 +48,23 @@ for (const db of ['pulikkal-central', 'pulikkal-branch-pulikkal', 'pulikkal-bran
   runWrangler(['d1', 'migrations', 'apply', db, '--local']);
 }
 
+const sampleHashes = Array.from({ length: 7 }, () => hashSamplePassword('pulikkal123'));
+
 executeSql(
   'pulikkal-central',
   `
 INSERT INTO wa_senders (id, label, phone, status, desired, connected_at, created_at)
 VALUES (1, 'Test number', '919847000000', 'connected', 'idle', '${SEED_AT}', '${SEED_AT}');
 UPDATE branches SET wa_sender_id = 1 WHERE id = 1;
-INSERT INTO users (id, email, name, role, branch_id, staff_id, active, created_at)
+INSERT INTO users (id, email, name, role, branch_id, staff_id, active, created_at, username, password_hash, password_set_at)
 VALUES
-  (1, 'owner@test', 'Owner', 'super_admin', NULL, NULL, 1, '${SEED_AT}'),
-  (2, 'staff.a@test', 'Priya', 'staff', 1, 3, 1, '${SEED_AT}'),
-  (3, 'instructor.a@test', 'Arun', 'instructor', 1, 1, 1, '${SEED_AT}'),
-  (4, 'staff.b@test', 'Staff B', 'staff', 2, 3, 1, '${SEED_AT}'),
-  (5, 'instructor.b@test', 'Instructor B', 'instructor', 2, 1, 1, '${SEED_AT}'),
-  (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, '${SEED_AT}'),
-  (7, 'vehicle.a@test', 'Ravi', 'vehicle_incharge', 1, 4, 1, '${SEED_AT}');
+  (1, 'owner@test', 'Owner', 'super_admin', NULL, NULL, 1, '${SEED_AT}', 'owner', '${sampleHashes[0]}', '${SEED_AT}'),
+  (2, 'staff.a@test', 'Priya', 'staff', 1, 3, 1, '${SEED_AT}', 'staff.a', '${sampleHashes[1]}', '${SEED_AT}'),
+  (3, 'instructor.a@test', 'Arun', 'instructor', 1, 1, 1, '${SEED_AT}', 'instructor.a', '${sampleHashes[2]}', '${SEED_AT}'),
+  (4, 'staff.b@test', 'Staff B', 'staff', 2, 3, 1, '${SEED_AT}', 'staff.b', '${sampleHashes[3]}', '${SEED_AT}'),
+  (5, 'instructor.b@test', 'Instructor B', 'instructor', 2, 1, 1, '${SEED_AT}', 'instructor.b', '${sampleHashes[4]}', '${SEED_AT}'),
+  (6, 'inactive@test', 'Inactive Staff', 'staff', 1, NULL, 0, '${SEED_AT}', 'inactive', '${sampleHashes[5]}', '${SEED_AT}'),
+  (7, 'vehicle.a@test', 'Ravi', 'vehicle_incharge', 1, 4, 1, '${SEED_AT}', 'vehicle.a', '${sampleHashes[6]}', '${SEED_AT}');
 `,
 );
 

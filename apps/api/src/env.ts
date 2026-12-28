@@ -12,6 +12,8 @@ export interface Env {
   GOOGLE_WEB_CLIENT_ID?: string;
   SESSION_COOKIE_NAME: string;
   GATEWAY_SECRET?: string;
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
   AUTH_RATE_LIMIT?: RateLimit;
 }
 

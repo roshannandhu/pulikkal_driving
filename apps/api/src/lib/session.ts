@@ -1,5 +1,5 @@
 import type { ClientKind } from '@pulikkal/shared/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { CentralDb } from '../db/client';
 import { sessions } from '../db/central.schema';
 
@@ -108,4 +108,22 @@ export function revokeAllUserSessionsQuery(db: CentralDb, userId: number, nowIso
     .update(sessions)
     .set({ revoked_at: nowIso })
     .where(and(eq(sessions.user_id, userId), isNull(sessions.revoked_at)));
+}
+
+export function revokeOtherUserSessionsQuery(
+  db: CentralDb,
+  userId: number,
+  keepSessionId: number,
+  nowIso: string,
+) {
+  return db
+    .update(sessions)
+    .set({ revoked_at: nowIso })
+    .where(
+      and(
+        eq(sessions.user_id, userId),
+        ne(sessions.id, keepSessionId),
+        isNull(sessions.revoked_at),
+      ),
+    );
 }

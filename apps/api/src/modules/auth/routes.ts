@@ -1,16 +1,23 @@
 import {
+  authForgotRequestSchema,
   authGoogleAndroidResponseSchema,
   authGoogleDesktopResponseSchema,
   authGoogleRequestSchema,
   authGoogleWebResponseSchema,
+  authOkResponseSchema,
+  authPasswordRequestSchema,
+  authResetRequestSchema,
+  mePasswordRequestSchema,
   meResponseSchema,
+  meUsernameRequestSchema,
+  meUsernameResponseSchema,
   publicBranchResponseSchema,
   testSessionAndroidResponseSchema,
   testSessionRequestSchema,
   testSessionWebResponseSchema,
 } from '@pulikkal/shared/schemas/auth';
-import type { InstructorPermissions, Role, StudentCategory, User } from '@pulikkal/shared/types';
-import { and, eq } from 'drizzle-orm';
+import type { ClientKind, InstructorPermissions, Role, StudentCategory, User } from '@pulikkal/shared/types';
+import { and, eq, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { staff } from '../../db/branch.schema';
 import { branches, desktopHandoffs, sessions, users } from '../../db/central.schema';
@@ -19,6 +26,9 @@ import type { AppEnv } from '../../env';
 import { insertAdminAuditQuery } from '../../lib/audit';
 import { AppError, parseWithSchema } from '../../lib/errors';
 import { verifyGoogleIdToken } from '../../lib/google';
+import { uid } from '../../lib/ids';
+import { sendMail } from '../../lib/mail';
+import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from '../../lib/password';
 import {
   buildClearSessionCookie,
   buildSessionCookie,
@@ -35,6 +45,29 @@ import { sessionMiddleware } from '../../middleware/session';
 export const authRoutes = new Hono<AppEnv>();
 
 const DESKTOP_HANDOFF_TTL_MS = 120 * 1000;
+const PASSWORD_LOCK_MS = 15 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
+const MAX_WRONG_PASSWORDS = 5;
+const MAX_RESET_EMAILS_PER_HOUR = 3;
+const PASSWORD_RESET_SUBJECT = 'Reset your password - Pulikkal Motor Driving School';
+
+interface UserWithBranchRow {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  branch_id: number | null;
+  staff_id: number | null;
+  picture_url: string | null;
+  active: number;
+  last_login_at: string | null;
+  username: string | null;
+  password_hash: string | null;
+  failed_logins: number;
+  locked_until: string | null;
+  branch_slug: string | null;
+}
 
 function buildHomePath(role: Role, branchSlug: string | null): string {
   if (role === 'super_admin') {
@@ -60,20 +93,37 @@ function emptyInstructorPermissions(): InstructorPermissions {
   };
 }
 
-async function findUserWithBranchByEmail(centralDb: ReturnType<typeof createCentralDb>, email: string) {
+async function parseJsonBody(c: Context<AppEnv>): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new AppError('VALIDATION', { fields: { _root: 'Invalid JSON body' } });
+  }
+}
+
+const USER_WITH_BRANCH_SELECT = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  branch_id: users.branch_id,
+  staff_id: users.staff_id,
+  picture_url: users.picture_url,
+  active: users.active,
+  last_login_at: users.last_login_at,
+  username: users.username,
+  password_hash: users.password_hash,
+  failed_logins: users.failed_logins,
+  locked_until: users.locked_until,
+  branch_slug: branches.slug,
+};
+
+async function findUserWithBranchByEmail(
+  centralDb: ReturnType<typeof createCentralDb>,
+  email: string,
+): Promise<UserWithBranchRow | null> {
   const found = await centralDb
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      branch_id: users.branch_id,
-      staff_id: users.staff_id,
-      picture_url: users.picture_url,
-      active: users.active,
-      last_login_at: users.last_login_at,
-      branch_slug: branches.slug,
-    })
+    .select(USER_WITH_BRANCH_SELECT)
     .from(users)
     .leftJoin(branches, eq(users.branch_id, branches.id))
     .where(eq(users.email, email))
@@ -81,55 +131,69 @@ async function findUserWithBranchByEmail(centralDb: ReturnType<typeof createCent
   return found[0] ?? null;
 }
 
-// EP-AUTH-01: POST /api/auth/google
-registerRouteMetadata('EP-AUTH-01', 'POST', '/api/auth/google', false);
-authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
-  await enforceAuthRateLimit(c);
-
-  let rawBody: unknown;
-  try {
-    rawBody = await c.req.json();
-  } catch {
-    throw new AppError('VALIDATION', { fields: { _root: 'Invalid JSON body' } });
+async function findUserWithBranchByLogin(
+  centralDb: ReturnType<typeof createCentralDb>,
+  login: string,
+): Promise<UserWithBranchRow | null> {
+  if (login.includes('@')) {
+    return findUserWithBranchByEmail(centralDb, login);
   }
+  const found = await centralDb
+    .select(USER_WITH_BRANCH_SELECT)
+    .from(users)
+    .leftJoin(branches, eq(users.branch_id, branches.id))
+    .where(eq(users.username, login))
+    .limit(1);
+  return found[0] ?? null;
+}
 
-  const req = parseWithSchema(authGoogleRequestSchema, rawBody);
-  const currentNow = now();
+async function writeRefusalAndMaybeResetLock(
+  centralDb: ReturnType<typeof createCentralDb>,
+  method: 'google' | 'password',
+  row: UserWithBranchRow,
+  auditStmt: ReturnType<typeof insertAdminAuditQuery>,
+): Promise<void> {
+  if (method === 'password' && (row.failed_logins > 0 || row.locked_until !== null)) {
+    await centralDb.batch([
+      centralDb
+        .update(users)
+        .set({ failed_logins: 0, locked_until: null })
+        .where(eq(users.id, row.id)),
+      auditStmt,
+    ]);
+    return;
+  }
+  await auditStmt;
+}
+
+async function completeSignIn(args: {
+  c: Context<AppEnv>;
+  centralDb: ReturnType<typeof createCentralDb>;
+  row: UserWithBranchRow;
+  req: { login_slug: string; client: ClientKind; state?: string };
+  currentNow: Date;
+  method: 'google' | 'password';
+  verifiedPicture?: string | null;
+}): Promise<Response> {
+  const { c, centralDb, row, req, currentNow, method, verifiedPicture } = args;
   const loginAt = currentNow.toISOString();
-  const verified = await verifyGoogleIdToken(
-    req.credential,
-    c.env.GOOGLE_WEB_CLIENT_ID ?? '',
-    currentNow,
-  );
-
-  const centralDb = createCentralDb(c.env.DB_CENTRAL);
-  const row = await findUserWithBranchByEmail(centralDb, verified.email);
-
-  if (!row) {
-    await insertAdminAuditQuery(centralDb, {
-      actorId: null,
-      actorName: verified.email,
-      action: 'auth.login_refused',
-      entity: 'user',
-      entityId: null,
-      summary: `Refused sign-in for unlisted email ${verified.email}`,
-      after: { reason: 'NOT_REGISTERED', email: verified.email, login_slug: req.login_slug, client: req.client },
-      at: loginAt,
-    });
-    throw new AppError('NOT_REGISTERED');
-  }
 
   if (row.active !== 1) {
-    await insertAdminAuditQuery(centralDb, {
-      actorId: row.id,
-      actorName: row.name,
-      action: 'auth.login_refused',
-      entity: 'user',
-      entityId: row.id,
-      summary: `Refused sign-in for inactive user ${row.email}`,
-      after: { reason: 'USER_INACTIVE', login_slug: req.login_slug, client: req.client },
-      at: loginAt,
-    });
+    await writeRefusalAndMaybeResetLock(
+      centralDb,
+      method,
+      row,
+      insertAdminAuditQuery(centralDb, {
+        actorId: row.id,
+        actorName: row.name,
+        action: 'auth.login_refused',
+        entity: 'user',
+        entityId: row.id,
+        summary: `Refused sign-in for inactive user ${row.email}`,
+        after: { reason: 'USER_INACTIVE', login_slug: req.login_slug, client: req.client },
+        at: loginAt,
+      }),
+    );
     throw new AppError('USER_INACTIVE');
   }
 
@@ -138,16 +202,21 @@ authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
 
   if (req.login_slug === 'admin') {
     if (role !== 'super_admin') {
-      await insertAdminAuditQuery(centralDb, {
-        actorId: row.id,
-        actorName: row.name,
-        action: 'auth.login_refused',
-        entity: 'user',
-        entityId: row.id,
-        summary: `Refused admin login attempt by non-owner ${row.email}`,
-        after: { reason: 'WRONG_LOGIN_PAGE', login_slug: req.login_slug, client: req.client },
-        at: loginAt,
-      });
+      await writeRefusalAndMaybeResetLock(
+        centralDb,
+        method,
+        row,
+        insertAdminAuditQuery(centralDb, {
+          actorId: row.id,
+          actorName: row.name,
+          action: 'auth.login_refused',
+          entity: 'user',
+          entityId: row.id,
+          summary: `Refused admin login attempt by non-owner ${row.email}`,
+          after: { reason: 'WRONG_LOGIN_PAGE', login_slug: req.login_slug, client: req.client },
+          at: loginAt,
+        }),
+      );
       throw new AppError('WRONG_LOGIN_PAGE');
     }
     home = '/admin';
@@ -163,54 +232,85 @@ authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
 
     if (!targetBranch) {
       if (role !== 'super_admin') {
-        await insertAdminAuditQuery(centralDb, {
-          actorId: row.id,
-          actorName: row.name,
-          action: 'auth.login_refused',
-          entity: 'user',
-          entityId: row.id,
-          summary: `Refused branch login attempt on ${req.login_slug} by ${row.email}`,
-          after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
-          at: loginAt,
-        });
+        await writeRefusalAndMaybeResetLock(
+          centralDb,
+          method,
+          row,
+          insertAdminAuditQuery(centralDb, {
+            actorId: row.id,
+            actorName: row.name,
+            action: 'auth.login_refused',
+            entity: 'user',
+            entityId: row.id,
+            summary: `Refused branch login attempt on ${req.login_slug} by ${row.email}`,
+            after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
+            at: loginAt,
+          }),
+        );
         throw new AppError('WRONG_BRANCH');
+      }
+      if (method === 'password' && (row.failed_logins > 0 || row.locked_until !== null)) {
+        await centralDb
+          .update(users)
+          .set({ failed_logins: 0, locked_until: null })
+          .where(eq(users.id, row.id));
       }
       throw new AppError('NOT_FOUND', { entity: 'branch' });
     }
 
     if (role !== 'super_admin' && row.branch_id !== targetBranch.id) {
-      await insertAdminAuditQuery(centralDb, {
-        actorId: row.id,
-        actorName: row.name,
-        action: 'auth.login_refused',
-        entity: 'user',
-        entityId: row.id,
-        summary: `Refused cross-branch login attempt on ${req.login_slug} by ${row.email}`,
-        after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
-        at: loginAt,
-      });
+      await writeRefusalAndMaybeResetLock(
+        centralDb,
+        method,
+        row,
+        insertAdminAuditQuery(centralDb, {
+          actorId: row.id,
+          actorName: row.name,
+          action: 'auth.login_refused',
+          entity: 'user',
+          entityId: row.id,
+          summary: `Refused cross-branch login attempt on ${req.login_slug} by ${row.email}`,
+          after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
+          at: loginAt,
+        }),
+      );
       throw new AppError('WRONG_BRANCH');
     }
 
     home = `/b/${targetBranch.slug}`;
   }
 
-  const nextPictureUrl = verified.picture ?? row.picture_url ?? null;
-  const updateUserStmt = centralDb
-    .update(users)
-    .set({
-      last_login_at: loginAt,
-      picture_url: nextPictureUrl,
-    })
-    .where(eq(users.id, row.id));
+  const nextPictureUrl =
+    method === 'google' ? (verifiedPicture ?? row.picture_url ?? null) : (row.picture_url ?? null);
+
+  const updateUserStmt =
+    method === 'password'
+      ? centralDb
+          .update(users)
+          .set({
+            last_login_at: loginAt,
+            failed_logins: 0,
+            locked_until: null,
+          })
+          .where(eq(users.id, row.id))
+      : centralDb
+          .update(users)
+          .set({
+            last_login_at: loginAt,
+            picture_url: nextPictureUrl,
+          })
+          .where(eq(users.id, row.id));
 
   const loginAuditStmt = insertAdminAuditQuery(centralDb, {
     actorId: row.id,
     actorName: row.name,
-    action: 'auth.login',
+    action: method === 'password' ? 'auth.password_login' : 'auth.login',
     entity: 'user',
     entityId: row.id,
-    summary: `${row.name} signed in via Google (${req.client})`,
+    summary:
+      method === 'password'
+        ? `${row.name} signed in with password (${req.client})`
+        : `${row.name} signed in via Google (${req.client})`,
     after: { login_slug: req.login_slug, client: req.client },
     at: loginAt,
   });
@@ -282,6 +382,427 @@ authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
     }),
     200,
   );
+}
+
+// EP-AUTH-01: POST /api/auth/google
+registerRouteMetadata('EP-AUTH-01', 'POST', '/api/auth/google', false);
+authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(authGoogleRequestSchema, rawBody);
+  const currentNow = now();
+  const loginAt = currentNow.toISOString();
+  const verified = await verifyGoogleIdToken(
+    req.credential,
+    c.env.GOOGLE_WEB_CLIENT_ID ?? '',
+    currentNow,
+  );
+
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+  const row = await findUserWithBranchByEmail(centralDb, verified.email);
+
+  if (!row) {
+    await insertAdminAuditQuery(centralDb, {
+      actorId: null,
+      actorName: verified.email,
+      action: 'auth.login_refused',
+      entity: 'user',
+      entityId: null,
+      summary: `Refused sign-in for unlisted email ${verified.email}`,
+      after: {
+        reason: 'NOT_REGISTERED',
+        email: verified.email,
+        login_slug: req.login_slug,
+        client: req.client,
+      },
+      at: loginAt,
+    });
+    throw new AppError('NOT_REGISTERED');
+  }
+
+  return completeSignIn({
+    c,
+    centralDb,
+    row,
+    req,
+    currentNow,
+    method: 'google',
+    verifiedPicture: verified.picture,
+  });
+});
+
+// EP-AUTH-07: POST /api/auth/password
+registerRouteMetadata('EP-AUTH-07', 'POST', '/api/auth/password', false);
+authRoutes.post('/api/auth/password', requireRole('EP-AUTH-07'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(authPasswordRequestSchema, rawBody);
+  const currentNow = now();
+  const loginAt = currentNow.toISOString();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const row = await findUserWithBranchByLogin(centralDb, req.login);
+
+  if (!row || !row.password_hash) {
+    await verifyPassword(req.password, DUMMY_PASSWORD_HASH);
+    await insertAdminAuditQuery(centralDb, {
+      actorId: row?.id ?? null,
+      actorName: row?.name ?? 'Unknown',
+      action: 'auth.login_refused',
+      entity: 'user',
+      entityId: row?.id ?? null,
+      summary: row ? `Refused password sign-in for ${row.email}` : 'Refused password sign-in for unknown login',
+      after: { reason: 'BAD_CREDENTIALS', login_slug: req.login_slug, client: req.client },
+      at: loginAt,
+    });
+    throw new AppError('BAD_CREDENTIALS');
+  }
+
+  if (row.locked_until !== null && row.locked_until > loginAt) {
+    await insertAdminAuditQuery(centralDb, {
+      actorId: row.id,
+      actorName: row.name,
+      action: 'auth.login_refused',
+      entity: 'user',
+      entityId: row.id,
+      summary: `Refused password sign-in while locked for ${row.email}`,
+      after: { reason: 'ACCOUNT_LOCKED', login_slug: req.login_slug, client: req.client },
+      at: loginAt,
+    });
+    throw new AppError('ACCOUNT_LOCKED');
+  }
+
+  const passwordValid = await verifyPassword(req.password, row.password_hash);
+  if (!passwordValid) {
+    const lockUntilIso = new Date(currentNow.getTime() + PASSWORD_LOCK_MS).toISOString();
+    const lockedAfterJson = JSON.stringify({
+      reason: 'BAD_CREDENTIALS',
+      locked: true,
+      login_slug: req.login_slug,
+      client: req.client,
+    });
+    const alreadyLockedAfterJson = JSON.stringify({
+      reason: 'ACCOUNT_LOCKED',
+      login_slug: req.login_slug,
+      client: req.client,
+    });
+    const normalAfterJson = JSON.stringify({
+      reason: 'BAD_CREDENTIALS',
+      login_slug: req.login_slug,
+      client: req.client,
+    });
+
+    const batchResults = await c.env.DB_CENTRAL.batch([
+      c.env.DB_CENTRAL.prepare(
+        `UPDATE users
+         SET
+           locked_until = CASE WHEN failed_logins + 1 >= ? THEN ? ELSE NULL END,
+           failed_logins = CASE WHEN failed_logins + 1 >= ? THEN 0 ELSE failed_logins + 1 END
+         WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)`,
+      ).bind(MAX_WRONG_PASSWORDS, lockUntilIso, MAX_WRONG_PASSWORDS, row.id, loginAt),
+      c.env.DB_CENTRAL.prepare(
+        `INSERT INTO admin_audit_log (at, actor_id, actor_name, action, entity, entity_id, summary, before_json, after_json)
+         SELECT ?, ?, ?, 'auth.login_refused', 'user', ?, ?, NULL,
+           CASE
+             WHEN changes() = 0 THEN ?
+             WHEN locked_until = ? THEN ?
+             ELSE ?
+           END
+         FROM users
+         WHERE id = ?`,
+      ).bind(
+        loginAt,
+        row.id,
+        row.name,
+        row.id,
+        `Refused password sign-in for ${row.email}`,
+        alreadyLockedAfterJson,
+        lockUntilIso,
+        lockedAfterJson,
+        normalAfterJson,
+        row.id,
+      ),
+    ]);
+
+    if ((batchResults[0]?.meta?.changes ?? 0) === 0) {
+      throw new AppError('ACCOUNT_LOCKED');
+    }
+
+    throw new AppError('BAD_CREDENTIALS');
+  }
+
+  return completeSignIn({
+    c,
+    centralDb,
+    row,
+    req,
+    currentNow,
+    method: 'password',
+  });
+});
+
+// EP-AUTH-08: POST /api/auth/forgot
+registerRouteMetadata('EP-AUTH-08', 'POST', '/api/auth/forgot', false);
+authRoutes.post('/api/auth/forgot', requireRole('EP-AUTH-08'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(authForgotRequestSchema, rawBody);
+  const currentNow = now();
+  const currentIso = currentNow.toISOString();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const row = await findUserWithBranchByLogin(centralDb, req.login);
+  if (row && row.active === 1) {
+    const windowStartIso = new Date(currentNow.getTime() - PASSWORD_RESET_WINDOW_MS).toISOString();
+    const rawToken = generateRandomToken(32);
+    const tokenHash = await sha256Hex(rawToken);
+    const expiresAt = new Date(currentNow.getTime() + PASSWORD_RESET_TTL_MS).toISOString();
+
+    const batchResults = await c.env.DB_CENTRAL.batch([
+      c.env.DB_CENTRAL.prepare(
+        `INSERT INTO password_resets (user_id, token_hash, created_at, expires_at, used_at)
+         SELECT ?, ?, ?, ?, NULL
+         WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND active = 1)
+           AND (SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > ?) < ?`,
+      ).bind(
+        row.id,
+        tokenHash,
+        currentIso,
+        expiresAt,
+        row.id,
+        row.id,
+        windowStartIso,
+        MAX_RESET_EMAILS_PER_HOUR,
+      ),
+      c.env.DB_CENTRAL.prepare(
+        `INSERT INTO admin_audit_log (at, actor_id, actor_name, action, entity, entity_id, summary, before_json, after_json)
+         SELECT ?, ?, ?, 'auth.password_reset_requested', 'user', ?, ?, NULL, NULL
+         WHERE changes() = 1`,
+      ).bind(currentIso, row.id, row.name, row.id, `${row.name} requested a password reset`),
+    ]);
+
+    if ((batchResults[0]?.meta?.changes ?? 0) === 1) {
+      const origin = (c.env.APP_ORIGIN ?? '').replace(/\/+$/, '');
+      const resetLink = `${origin}/reset-password?token=${rawToken}`;
+      const text = [
+        `Hello ${row.name},`,
+        '',
+        'We received a request to reset your password for Pulikkal Motor Driving School.',
+        'Open the link below within 30 minutes to set a new password (it can be used once):',
+        '',
+        resetLink,
+        '',
+        'If you did not request this, you can ignore this email.',
+      ].join('\n');
+
+      await sendMail(c.env, {
+        to: row.email,
+        subject: PASSWORD_RESET_SUBJECT,
+        text,
+        requestId: uid(),
+      });
+    }
+  }
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-AUTH-09: POST /api/auth/reset
+registerRouteMetadata('EP-AUTH-09', 'POST', '/api/auth/reset', false);
+authRoutes.post('/api/auth/reset', requireRole('EP-AUTH-09'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(authResetRequestSchema, rawBody);
+  const currentNow = now();
+  const currentIso = currentNow.toISOString();
+  const tokenHash = await sha256Hex(req.token);
+
+  const resetRow = await c.env.DB_CENTRAL.prepare(
+    `SELECT pr.id, pr.user_id, pr.expires_at, pr.used_at, u.name AS user_name, u.active AS user_active
+     FROM password_resets pr
+     INNER JOIN users u ON u.id = pr.user_id
+     WHERE pr.token_hash = ?
+     LIMIT 1`,
+  )
+    .bind(tokenHash)
+    .first<{
+      id: number;
+      user_id: number;
+      expires_at: string;
+      used_at: string | null;
+      user_name: string;
+      user_active: number;
+    }>();
+
+  if (
+    !resetRow ||
+    resetRow.used_at !== null ||
+    resetRow.expires_at <= currentIso ||
+    resetRow.user_active !== 1
+  ) {
+    throw new AppError('RESET_LINK_INVALID');
+  }
+
+  const nextHash = await hashPassword(req.new_password);
+
+  const results = await c.env.DB_CENTRAL.batch([
+    c.env.DB_CENTRAL.prepare(
+      `UPDATE password_resets
+       SET used_at = ?
+       WHERE id = ? AND used_at IS NULL AND expires_at > ?
+         AND EXISTS (SELECT 1 FROM users WHERE id = password_resets.user_id AND active = 1)`,
+    ).bind(currentIso, resetRow.id, currentIso),
+    c.env.DB_CENTRAL.prepare(
+      `UPDATE users
+       SET password_hash = ?, password_set_at = ?, failed_logins = 0, locked_until = NULL
+       WHERE id = ? AND active = 1 AND changes() = 1`,
+    ).bind(nextHash, currentIso, resetRow.user_id),
+    c.env.DB_CENTRAL.prepare(
+      `UPDATE sessions
+       SET revoked_at = ?
+       WHERE user_id = ? AND revoked_at IS NULL
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ?)`,
+    ).bind(currentIso, resetRow.user_id, resetRow.user_id, nextHash),
+    c.env.DB_CENTRAL.prepare(
+      `INSERT INTO admin_audit_log (at, actor_id, actor_name, action, entity, entity_id, summary, before_json, after_json)
+       SELECT ?, ?, ?, 'auth.password_set', 'user', ?, ?, NULL, NULL
+       WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ?)`,
+    ).bind(
+      currentIso,
+      resetRow.user_id,
+      resetRow.user_name,
+      resetRow.user_id,
+      `${resetRow.user_name} set a new password with a reset link`,
+      resetRow.user_id,
+      nextHash,
+    ),
+  ]);
+
+  const tokenClaimed = (results[0]?.meta?.changes ?? 0) === 1;
+  const userUpdated = (results[1]?.meta?.changes ?? 0) === 1;
+  if (!tokenClaimed || !userUpdated) {
+    throw new AppError('RESET_LINK_INVALID');
+  }
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-AUTH-10: PUT /api/me/password
+registerRouteMetadata('EP-AUTH-10', 'PUT', '/api/me/password', false);
+authRoutes.put('/api/me/password', sessionMiddleware, requireRole('EP-AUTH-10'), async (c) => {
+  const user = c.var.user!;
+  const session = c.var.session!;
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(mePasswordRequestSchema, rawBody);
+  const currentIso = nowISO();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const rows = await centralDb
+    .select({ password_hash: users.password_hash })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+  const existingHash = rows[0]?.password_hash ?? null;
+
+  if (existingHash !== null) {
+    if (!req.current_password) {
+      throw new AppError('WRONG_PASSWORD');
+    }
+    const ok = await verifyPassword(req.current_password, existingHash);
+    if (!ok) {
+      throw new AppError('WRONG_PASSWORD');
+    }
+  }
+
+  const nextHash = await hashPassword(req.new_password);
+  const summary = existingHash
+    ? `${user.name} changed their password`
+    : `${user.name} set their password`;
+
+  const results = await c.env.DB_CENTRAL.batch([
+    c.env.DB_CENTRAL.prepare(
+      `UPDATE users
+       SET password_hash = ?, password_set_at = ?
+       WHERE id = ? AND active = 1 AND password_hash IS ?
+         AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND revoked_at IS NULL)`,
+    ).bind(nextHash, currentIso, user.id, existingHash, session.id),
+    c.env.DB_CENTRAL.prepare(
+      `UPDATE sessions
+       SET revoked_at = ?
+       WHERE user_id = ? AND id <> ? AND revoked_at IS NULL
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ?)`,
+    ).bind(currentIso, user.id, session.id, user.id, nextHash),
+    c.env.DB_CENTRAL.prepare(
+      `INSERT INTO admin_audit_log (at, actor_id, actor_name, action, entity, entity_id, summary, before_json, after_json)
+       SELECT ?, ?, ?, 'auth.password_set', 'user', ?, ?, NULL, NULL
+       WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ?)`,
+    ).bind(currentIso, user.id, user.name, user.id, summary, user.id, nextHash),
+  ]);
+
+  if ((results[0]?.meta?.changes ?? 0) !== 1) {
+    throw new AppError('UNAUTHENTICATED');
+  }
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-AUTH-11: PUT /api/me/username
+registerRouteMetadata('EP-AUTH-11', 'PUT', '/api/me/username', false);
+authRoutes.put('/api/me/username', sessionMiddleware, requireRole('EP-AUTH-11'), async (c) => {
+  const user = c.var.user!;
+  const rawBody = await parseJsonBody(c);
+  const req = parseWithSchema(meUsernameRequestSchema, rawBody);
+  const currentIso = nowISO();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const currentRows = await centralDb
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+  const previousUsername = currentRows[0]?.username ?? null;
+
+  if (req.username !== null) {
+    const taken = await centralDb
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.username, req.username), ne(users.id, user.id)))
+      .limit(1);
+    if (taken.length > 0) {
+      throw new AppError('USERNAME_TAKEN');
+    }
+  }
+
+  try {
+    await centralDb.batch([
+      centralDb.update(users).set({ username: req.username }).where(eq(users.id, user.id)),
+      insertAdminAuditQuery(centralDb, {
+        actorId: user.id,
+        actorName: user.name,
+        action: 'auth.username_set',
+        entity: 'user',
+        entityId: user.id,
+        summary: req.username
+          ? `${user.name} set their user ID to ${req.username}`
+          : `${user.name} removed their user ID`,
+        before: { username: previousUsername },
+        after: { username: req.username },
+        at: currentIso,
+      }),
+    ]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE constraint failed:\s*users\.username/i.test(msg)) {
+      throw new AppError('USERNAME_TAKEN');
+    }
+    throw err;
+  }
+
+  return c.json(meUsernameResponseSchema.parse({ username: req.username }), 200);
 });
 
 // EP-AUTH-02: GET /api/auth/desktop/finish?code=&state=
@@ -366,18 +887,29 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
   const session = c.var.session!;
   const centralDb = createCentralDb(c.env.DB_CENTRAL);
 
-  const activeBranches = await centralDb
-    .select({
-      id: branches.id,
-      slug: branches.slug,
-      name: branches.name,
-      code_prefix: branches.code_prefix,
-      db_binding: branches.db_binding,
-    })
-    .from(branches)
-    .where(eq(branches.active, 1))
-    .orderBy(branches.id);
+  const [meAuthRows, activeBranches] = await Promise.all([
+    centralDb
+      .select({
+        username: users.username,
+        password_hash: users.password_hash,
+      })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1),
+    centralDb
+      .select({
+        id: branches.id,
+        slug: branches.slug,
+        name: branches.name,
+        code_prefix: branches.code_prefix,
+        db_binding: branches.db_binding,
+      })
+      .from(branches)
+      .where(eq(branches.active, 1))
+      .orderBy(branches.id),
+  ]);
 
+  const meAuth = meAuthRows[0];
   const visibleBranches =
     user.role === 'super_admin'
       ? activeBranches.map(({ id, slug, name, code_prefix }) => ({ id, slug, name, code_prefix }))
@@ -430,6 +962,8 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
       user,
       branches: visibleBranches,
       instructor,
+      username: meAuth?.username ?? null,
+      has_password: Boolean(meAuth?.password_hash),
     }),
     200,
   );
@@ -465,36 +999,12 @@ authRoutes.post('/api/test/session', async (c) => {
     throw new AppError('NOT_FOUND');
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await c.req.json();
-  } catch {
-    throw new AppError('VALIDATION', { fields: { _root: 'Invalid JSON body' } });
-  }
-
+  const rawBody = await parseJsonBody(c);
   const req = parseWithSchema(testSessionRequestSchema, rawBody);
   const email = req.email.toLowerCase();
   const centralDb = createCentralDb(c.env.DB_CENTRAL);
 
-  const found = await centralDb
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      branch_id: users.branch_id,
-      staff_id: users.staff_id,
-      picture_url: users.picture_url,
-      active: users.active,
-      last_login_at: users.last_login_at,
-      branch_slug: branches.slug,
-    })
-    .from(users)
-    .leftJoin(branches, eq(users.branch_id, branches.id))
-    .where(eq(users.email, email))
-    .limit(1);
-
-  const row = found[0];
+  const row = await findUserWithBranchByEmail(centralDb, email);
   if (!row) {
     throw new AppError('NOT_REGISTERED');
   }
@@ -504,12 +1014,7 @@ authRoutes.post('/api/test/session', async (c) => {
 
   const currentNow = now();
   const loginAt = currentNow.toISOString();
-  await centralDb
-    .update(users)
-    .set({ last_login_at: loginAt })
-    .where(eq(users.id, row.id));
-
-  const created = await createSession({
+  const preparedSession = await prepareSessionInsert({
     db: centralDb,
     userId: row.id,
     client: req.client,
@@ -517,24 +1022,30 @@ authRoutes.post('/api/test/session', async (c) => {
     nowDate: currentNow,
   });
 
+  await centralDb.batch([
+    centralDb.update(users).set({ last_login_at: loginAt }).where(eq(users.id, row.id)),
+    preparedSession.statement,
+  ]);
+
+  const role = row.role as Role;
+  const home = buildHomePath(role, row.branch_slug ?? null);
   const user: User = {
     id: row.id,
     email: row.email,
     name: row.name,
-    role: row.role as Role,
+    role,
     branch_slug: row.branch_slug ?? null,
     staff_id: row.staff_id ?? null,
     picture_url: row.picture_url ?? null,
     active: true,
     last_login_at: loginAt,
   };
-  const home = buildHomePath(user.role, user.branch_slug);
 
   if (req.client === 'android') {
     return c.json(
       testSessionAndroidResponseSchema.parse({
         user,
-        token: created.token,
+        token: preparedSession.token,
         home,
       }),
       200,
@@ -542,7 +1053,10 @@ authRoutes.post('/api/test/session', async (c) => {
   }
 
   const cookieName = c.env.SESSION_COOKIE_NAME || 'sid';
-  c.header('Set-Cookie', buildSessionCookie(cookieName, created.token, created.maxAgeSeconds));
+  c.header(
+    'Set-Cookie',
+    buildSessionCookie(cookieName, preparedSession.token, preparedSession.maxAgeSeconds),
+  );
   return c.json(
     testSessionWebResponseSchema.parse({
       user,
