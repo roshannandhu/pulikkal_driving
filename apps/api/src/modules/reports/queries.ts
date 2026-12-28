@@ -1,3 +1,4 @@
+import { STAGE_LABELS } from '@pulikkal/shared/licence-steps';
 import { monthOf } from '@pulikkal/shared/dates';
 import { studentCategoryLabel } from '@pulikkal/shared/student-rules';
 import type {
@@ -5,8 +6,8 @@ import type {
   ReportColumn,
   ReportRow,
   StudentCategory,
+  StudentStage,
 } from '@pulikkal/shared/types';
-import { getStageLabel } from '../reports/stage-label';
 
 export interface BuiltReport {
   columns: ReportColumn[];
@@ -222,7 +223,7 @@ export async function buildStudentsReport(d1: D1Database, q: EpRep01Query): Prom
       student: r.name,
       category: studentCategoryLabel(r.category as StudentCategory),
       licence_class: r.licence_class,
-      stage: getStageLabel(r.stage),
+      stage: STAGE_LABELS[r.stage as StudentStage] ?? r.stage,
       total_fee_paise: fee,
       paid_paise: paid,
     };

@@ -31,6 +31,7 @@ export async function computeBranchAlerts(
   const currentNow = now();
   const today = todayBusinessDate();
   const weekEnd = addDays(today, 7);
+  const weekBack = addDays(today, -6);
   const cutoff24h = new Date(currentNow.getTime() - DAY_MS).toISOString();
 
   const [senderRow, lastPullKv, outboxStats, studentStats, groupStats, reconcileRow] =
@@ -73,15 +74,33 @@ export async function computeBranchAlerts(
                                 AND NOT (category = 'learning_licence' AND stage = 'licence_issued')
                                 AND NOT (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
                                 AND instructor_staff_id IS NULL
-                               THEN 1 ELSE 0 END), 0) AS no_instructor
+                               THEN 1 ELSE 0 END), 0) AS no_instructor,
+             COALESCE(SUM(CASE WHEN status = 'active'
+                                AND category IN ('learning_licence','licence_only')
+                                AND stage = 'test_failed'
+                               THEN 1 ELSE 0 END), 0) AS test_failed,
+             COALESCE(SUM(CASE WHEN status = 'active'
+                                AND category IN ('learning_licence','licence_only')
+                                AND stage = 'test_passed'
+                               THEN 1 ELSE 0 END), 0) AS test_passed,
+             COALESCE(SUM(CASE WHEN status = 'active'
+                                AND category IN ('learning_licence','licence_only')
+                                AND stage = 'licence_issued'
+                                AND licence_issued_on IS NOT NULL
+                                AND licence_issued_on >= ?3
+                                AND licence_issued_on <= ?1
+                               THEN 1 ELSE 0 END), 0) AS licence_issued_recent
            FROM students`,
         )
-        .bind(today, weekEnd)
+        .bind(today, weekEnd, weekBack)
         .first<{
           invalid_numbers: number;
           test_soon_due: number;
           student_no_group: number;
           no_instructor: number;
+          test_failed: number;
+          test_passed: number;
+          licence_issued_recent: number;
         }>(),
       branchD1
         .prepare(
@@ -235,6 +254,39 @@ export async function computeBranchAlerts(
       count: noInstructor,
       message: `${noInstructor} current ${noInstructor === 1 ? 'student has' : 'students have'} no instructor assigned.`,
       link: `/b/${slug}/students`,
+    });
+  }
+
+  const testFailed = Number(studentStats?.test_failed ?? 0);
+  if (testFailed > 0) {
+    alerts.push({
+      code: 'TEST_FAILED',
+      level: 'warning',
+      count: testFailed,
+      message: `${testFailed} ${testFailed === 1 ? 'student' : 'students'} failed the driving test. Set a new test date.`,
+      link: `/b/${slug}/students?stage=test_failed`,
+    });
+  }
+
+  const testPassed = Number(studentStats?.test_passed ?? 0);
+  if (testPassed > 0) {
+    alerts.push({
+      code: 'TEST_PASSED',
+      level: 'info',
+      count: testPassed,
+      message: `${testPassed} ${testPassed === 1 ? 'student' : 'students'} passed the driving test. Record the licence when it is issued.`,
+      link: `/b/${slug}/students?stage=test_passed`,
+    });
+  }
+
+  const licenceIssuedRecent = Number(studentStats?.licence_issued_recent ?? 0);
+  if (licenceIssuedRecent > 0) {
+    alerts.push({
+      code: 'LICENCE_ISSUED_RECENT',
+      level: 'info',
+      count: licenceIssuedRecent,
+      message: `${licenceIssuedRecent} ${licenceIssuedRecent === 1 ? 'licence was' : 'licences were'} issued in the last 7 days. Check the balance and close the file.`,
+      link: `/b/${slug}/past-students`,
     });
   }
 

@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { addDays, todayIST } from '@pulikkal/shared/dates';
 import { expect, type Page, test } from '@playwright/test';
 import { goInApp, tickRow, watchErrors } from '../support';
 
@@ -7,6 +8,19 @@ const webRequire = createRequire(path.resolve(process.cwd(), 'apps/web/package.j
 const writeXlsxFile = webRequire('write-excel-file/node') as (
   rows: Array<Array<{ value: string; fontWeight?: 'bold' }>>,
 ) => { toBuffer: () => Promise<Buffer> };
+
+async function dismissToasts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')) {
+      btn.click();
+    }
+  });
+  await page
+    .locator('button[aria-label="Dismiss"]')
+    .first()
+    .waitFor({ state: 'detached', timeout: 1000 })
+    .catch(() => {});
+}
 
 async function signInLocal(page: Page, loginPath: string, email: string): Promise<void> {
   await page.goto(loginPath);
@@ -56,6 +70,7 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
     await expect(page.getByRole('tab', { name: 'Documents' })).toHaveCount(0);
 
     // 2. Add student with discount, issue licence, find under Past students (T-E2E-16)
+    await dismissToasts(page);
     const pastPhone = `98478${widthSuffix}016`;
     const pastLicNo = `KL10 2026 ${widthSuffix}16`;
     const pastName = `Flow Sixteen ${widthSuffix}`;
@@ -71,17 +86,24 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
     await discDialog.getByLabel(/Reason for the discount/).fill('Family discount');
     await expect(discDialog.getByTestId('fee-to-pay')).toContainText('₹9,000');
     await discDialog.getByLabel('Instructor').selectOption({ label: 'Arun' });
+    await dismissToasts(page);
     await discDialog.getByRole('button', { name: 'Save student' }).click();
 
     await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
     await expect(page.getByRole('heading', { name: pastName })).toBeVisible();
     await expect(page.getByText(/Family discount/).first()).toBeVisible();
+    await dismissToasts(page);
 
-    await page.getByLabel('Change stage').selectOption('licence_issued');
+    await page.locator('#main-content').getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Change step by hand' }).click();
+    const stepDialog = page.getByRole('dialog', { name: 'Change step by hand' });
+    await expect(stepDialog).toBeVisible();
+    await stepDialog.getByLabel('Stage').selectOption('licence_issued');
+    await stepDialog.getByRole('button', { name: 'Save step', exact: true }).click();
     const licDialog = page.getByRole('dialog', { name: 'Licence issued' });
     await expect(licDialog).toBeVisible();
     await licDialog.getByLabel('Licence number').fill(pastLicNo);
-    await licDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await licDialog.getByRole('button', { name: 'Save step', exact: true }).click();
     await expect(licDialog).toBeHidden();
     await expect(page.getByText('Past', { exact: true }).first()).toBeVisible();
 
@@ -105,7 +127,7 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
     const bar = page.getByRole('region', { name: 'Selection actions' });
     await bar.getByRole('button', { name: "Set learner's test date" }).click();
     const dateDialog = page.getByRole('dialog', { name: "Set learner's test date" });
-    await dateDialog.getByLabel("Learner's test date", { exact: true }).fill('2026-12-27');
+    await dateDialog.getByLabel("Learner's test date", { exact: true }).fill(addDays(todayIST(), 7));
     await dateDialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText(/skipped: 1 with no application number/i).first()).toBeVisible();
 
@@ -214,12 +236,14 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
       .click();
     await expect(page.getByText(/Saved/i).first()).toBeVisible();
 
+    await dismissToasts(page);
     await goInApp(page, '/b/pulikkal/students?new=1');
     const sDialog = page.getByRole('dialog');
     await sDialog.getByLabel(/^Name/).fill(`Flow Fourteen ${widthSuffix}`);
     await sDialog.getByLabel(/WhatsApp number/i).fill(`98477${widthSuffix}777`);
     await sDialog.getByRole('radio', { name: 'Male' }).first().click();
     await sDialog.getByLabel(/Date of birth/).fill('2004-05-14');
+    await dismissToasts(page);
     await sDialog.getByRole('button', { name: 'Save student' }).click();
     await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
     await expect(page.getByText(/\b0\s*\/\s*30\b/).first()).toBeVisible();
@@ -233,6 +257,163 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20)', () => {
       .getByRole('button', { name: 'Save', exact: true })
       .click();
     await expect(page.getByText(/Saved/i).first()).toBeVisible();
+
+    const unexpectedErrors = errors.filter(
+      (e) => !e.includes('status of 401') && !e.includes('status of 404'),
+    );
+    expect(unexpectedErrors).toEqual([]);
+  });
+
+  test('T-E2E-27, T-E2E-28, T-E2E-29: D-116 licence steps, Undo, three alerts and activity labels against real API', async ({
+    page,
+  }, testInfo) => {
+    const errors = watchErrors(page);
+    const widthSuffix = testInfo.project.name.includes('360')
+      ? '36'
+      : testInfo.project.name.includes('768')
+        ? '76'
+        : '12';
+    const studentName = `D116 Flow ${widthSuffix}`;
+    const studentPhone = `98479${widthSuffix}116`;
+
+    await signInLocal(page, '/b/pulikkal/login', 'staff.a@test');
+
+    // Create a dedicated student with app no & Arun as instructor
+    await goInApp(page, '/b/pulikkal/students?new=1');
+    const addDialog = page.getByRole('dialog');
+    await addDialog.getByLabel(/^Name/i).fill(studentName);
+    await addDialog.getByLabel(/WhatsApp number/i).fill(studentPhone);
+    await addDialog.getByRole('radio', { name: 'Male', exact: true }).click();
+    await addDialog.getByLabel(/Date of birth/).fill('2003-04-10');
+    await addDialog.getByLabel(/Licence application number/).fill(`KL10D116${widthSuffix}`);
+    await addDialog.getByLabel('Instructor').selectOption({ label: 'Arun' });
+    await dismissToasts(page);
+    await addDialog.getByRole('button', { name: 'Save student' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
+    const profileUrl = new URL(page.url()).pathname;
+
+    // Three cards present, old Change stage absent
+    const main = page.locator('#main-content');
+    await expect(main.getByTestId('card-classes')).toBeVisible();
+    await expect(main.getByTestId('card-payment')).toBeVisible();
+    const licenceCard = main.getByTestId('card-licence');
+    await expect(licenceCard).toBeVisible();
+    await expect(main.getByLabel('Change stage')).toHaveCount(0);
+
+    // Step 1: Learner's test applied -> save -> Undo -> verify undone
+    await licenceCard.getByRole('button', { name: "Learner's test applied" }).click();
+    const appDialog = page.getByRole('dialog', { name: "Learner's test applied" });
+    await appDialog.getByLabel("Learner's test date").fill(addDays(todayIST(), 7));
+    await dismissToasts(page);
+    await appDialog.getByRole('button', { name: 'Save step' }).click();
+    await expect(page.getByText(`Learner's test applied saved for ${studentName}.`)).toBeVisible();
+    await page.getByRole('button', { name: 'Undo' }).first().click();
+    await expect(page.getByText('Undone.').first()).toBeVisible();
+    await expect(licenceCard.getByRole('button', { name: "Learner's test applied" })).toBeVisible();
+
+    // Advance via Change step by hand to Test scheduled, then mark Test failed (T-E2E-27 & T-E2E-29)
+    await dismissToasts(page);
+    await main.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Change step by hand' }).click();
+    const handDialog = page.getByRole('dialog', { name: 'Change step by hand' });
+    await handDialog.getByLabel('Stage').selectOption('test_scheduled');
+    await dismissToasts(page);
+    await handDialog.getByRole('button', { name: 'Save step', exact: true }).click();
+    await expect(licenceCard.getByRole('button', { name: 'Test failed' })).toBeVisible();
+
+    await licenceCard.getByRole('button', { name: 'Test failed' }).click();
+    await expect(licenceCard.getByRole('button', { name: 'Set new test date' })).toBeVisible();
+
+    // Open alerts bell -> TEST_FAILED appears with link to ?stage=test_failed
+    await page.reload();
+    await page.locator('button:visible', { hasText: 'Alerts' }).click();
+    const alertsDrawer = page.getByRole('dialog', { name: 'Alerts' });
+    const failedAlert = alertsDrawer.getByRole('button', { name: /failed the driving test/i });
+    await expect(failedAlert).toBeVisible();
+    await failedAlert.click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/students\?stage=test_failed/);
+    await expect(page.getByText(studentName).first()).toBeVisible();
+
+    // Check dashboard Recent activity names stage in words (T-DSH-18)
+    await goInApp(page, '/b/pulikkal');
+    await expect(page.getByText(new RegExp(`Priya set the stage of ${studentName}.*to Test failed`)).first()).toBeVisible();
+
+    // Return to student -> Go back one step -> Move back -> Test passed -> check TEST_PASSED alert -> Licence issued -> Undo
+    await goInApp(page, profileUrl);
+    await dismissToasts(page);
+    await main.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Go back one step' }).click();
+    const backConfirm = page.getByRole('alertdialog');
+    await expect(backConfirm).toBeVisible();
+    await backConfirm.getByRole('button', { name: 'Move back' }).click();
+    await expect(licenceCard.getByRole('button', { name: 'Test passed' })).toBeVisible();
+
+    await licenceCard.getByRole('button', { name: 'Test passed' }).click();
+    await expect(licenceCard.getByRole('button', { name: 'Licence issued' })).toBeVisible();
+
+    await page.reload();
+
+    await page.locator('button:visible', { hasText: 'Alerts' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Alerts' }).getByRole('button', { name: /passed the driving test/i }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await licenceCard.getByRole('button', { name: 'Licence issued' }).click();
+    const licDlg = page.getByRole('dialog', { name: 'Licence issued' });
+    await dismissToasts(page);
+    await licDlg.getByRole('button', { name: 'Save step', exact: true }).click();
+    await expect(page.getByText(`Licence issued saved for ${studentName}.`)).toBeVisible();
+
+    // Undo Licence issued -> returns to Test passed (current student again)
+    await page.getByRole('button', { name: 'Undo' }).first().click();
+    await expect(page.getByText('Undone.').first()).toBeVisible();
+    await expect(licenceCard.getByRole('button', { name: 'Licence issued' })).toBeVisible();
+
+    // Verify LICENCE_ISSUED_RECENT alert (from Flow Sixteen's recent licence) opens /past-students
+    await page.reload();
+    await page.locator('button:visible', { hasText: 'Alerts' }).click();
+    const licAlert = page
+      .getByRole('dialog', { name: 'Alerts' })
+      .getByRole('button', { name: /issued in the last 7 days/i });
+    await expect(licAlert).toBeVisible();
+    await licAlert.click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/past-students/);
+
+    // Check blocked card on student 2 (Ananya Krishnan, no application number in E2E seed)
+    await goInApp(page, '/b/pulikkal/students/2');
+    await expect(page.getByTestId('card-licence').getByText('Needs the application number.')).toBeVisible();
+    await expect(
+      page.getByTestId('card-licence').getByRole('button', { name: 'Add application number' }),
+    ).toBeVisible();
+
+    // Sign out -> sign in as instructor Arun (T-E2E-28 & T-E2E-29 instructor has no bell)
+    await page.request.post('/api/auth/logout', { headers: { 'X-Requested-With': 'pulikkal' } });
+    await page.context().clearCookies();
+    await page.goto('/b/pulikkal/login');
+    const panel = page.getByTestId('local-sign-in-panel');
+    await expect(panel).toBeVisible();
+    await panel.getByLabel('Sign in as').selectOption('instructor.a@test');
+    await panel.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/b\/pulikkal\/?$/);
+
+    // Instructor has no Alerts bell in top bar
+    await expect(page.locator('button:visible', { hasText: 'Alerts' })).toHaveCount(0);
+
+    // Open D116 Flow student drawer -> Test passed -> Licence issued asks confirmation -> Go back cancels
+    await goInApp(page, '/b/pulikkal/my-students');
+    await page.getByRole('button', { name: new RegExp(`${studentName} — open class history`) }).click();
+    const drawer = page.getByRole('dialog', { name: new RegExp(studentName) });
+    await expect(drawer.getByTestId('card-licence')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await drawer.getByTestId('card-licence').getByRole('button', { name: 'Licence issued' }).dispatchEvent('click');
+    const instLicDlg = page.getByRole('dialog', { name: 'Licence issued' });
+    await dismissToasts(page);
+    await instLicDlg.getByRole('button', { name: 'Save step', exact: true }).click();
+    const confirmIssued = page.getByRole('alertdialog');
+    await expect(confirmIssued).toContainText(/This cannot be undone here/i);
+    await confirmIssued.getByRole('button', { name: 'Go back' }).click();
+    await expect(confirmIssued).toBeHidden();
 
     const unexpectedErrors = errors.filter(
       (e) => !e.includes('status of 401') && !e.includes('status of 404'),

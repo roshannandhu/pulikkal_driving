@@ -1,3 +1,4 @@
+import { STAGE_LABELS } from '@pulikkal/shared/licence-steps';
 import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
 import { exceedsPaise, feeAfterDiscount, feeBeforeDiscount, formatINR } from '@pulikkal/shared/money';
 import { cleanIndianPhone, isValidIndianPhone } from '@pulikkal/shared/phone';
@@ -956,7 +957,10 @@ export async function updateBranchStudent(
       entity: 'students',
       entityId: studentId,
       studentId,
-      summary: `Updated student ${nextName} (${existing.code})`,
+      summary:
+        auditAction === 'student.stage'
+          ? `${actor.name} set the stage of ${nextName} (${existing.code}) to ${STAGE_LABELS[nextStage]}`
+          : `Updated student ${nextName} (${existing.code})`,
       before: Object.keys(before).length > 0 ? before : null,
       after: Object.keys(after).length > 0 ? after : null,
       client,
@@ -1569,7 +1573,7 @@ export async function setInstructorStudentStage(
       entity: 'students',
       entityId: studentId,
       studentId,
-      summary: `${actor.name} updated stage of ${existing.name} (${existing.code}) to ${req.stage}`,
+      summary: `${actor.name} set the stage of ${existing.name} (${existing.code}) to ${STAGE_LABELS[req.stage]}`,
       before: Object.keys(before).length > 0 ? before : null,
       after: Object.keys(after).length > 0 ? after : null,
       client,

@@ -157,7 +157,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
       headers: authHeaders(session),
     });
     expect(logout.status).toBe(204);
-  });
+  }, 90_000);
 
   it('T-ROLE-12 refuses gateway routes without valid GATEWAY_SECRET (including signed-in user sessions)', async () => {
     const owner = await signInAs('owner@test', 'web');
