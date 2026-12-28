@@ -105,12 +105,12 @@ export function PasswordSignInForm({
       </Button>
       <Link
         to={`/forgot-password?from=${from}`}
-        className="inline-block text-[13px] font-semibold text-text-secondary underline underline-offset-2 hover:text-text"
+        className="inline-flex min-h-[44px] items-center text-[13px] font-semibold text-text-secondary underline underline-offset-2 hover:text-text md:min-h-0"
       >
         Forgot password?
       </Link>
       <p className="text-[12px] text-text-muted">
-        First time? Sign in with Google, then set a password from your profile menu.
+        First time? Use the password the office gave you, or sign in with Google.
       </p>
     </form>
   );

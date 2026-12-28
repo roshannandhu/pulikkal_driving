@@ -1,4 +1,11 @@
-import { ApiError, type AdminBranch, type Role, type User } from '@pulikkal/shared';
+import {
+  ApiError,
+  newPasswordSchema,
+  PASSWORD_MAX,
+  type AdminBranch,
+  type Role,
+  type User,
+} from '@pulikkal/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
@@ -55,6 +62,8 @@ export function UserDialog({
   const [role, setRole] = useState<Role>('staff');
   const [branchIdStr, setBranchIdStr] = useState('');
   const [staffIdStr, setStaffIdStr] = useState('');
+  // D-121: a starting password, only when adding. The person chooses their own at first sign-in.
+  const [startingPassword, setStartingPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -76,6 +85,7 @@ export function UserDialog({
       setBranchIdStr(branches[0] ? String(branches[0].id) : '');
       setStaffIdStr('');
     }
+    setStartingPassword('');
     setFieldErrors({});
     setFormError(null);
   }, [open, editingUser, branches]);
@@ -169,6 +179,10 @@ export function UserDialog({
     if (role === 'vehicle_incharge' && !parsedStaffId) {
       errs.staff_id = "Choose the person's staff record.";
     }
+    if (!editingUser && startingPassword) {
+      const parsed = newPasswordSchema.safeParse(startingPassword);
+      if (!parsed.success) errs.password = parsed.error.issues[0]?.message ?? '';
+    }
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setFormError(null);
@@ -186,8 +200,13 @@ export function UserDialog({
           role,
           branch_id: role === 'super_admin' ? null : parsedBranchId,
           staff_id: hasStaffRecord(role) ? parsedStaffId : null,
+          ...(startingPassword ? { password: startingPassword } : {}),
         });
-        toast.success(`${trimmedName} can now sign in with ${trimmedEmail}.`);
+        toast.success(
+          startingPassword
+            ? `${trimmedName} can now sign in with ${trimmedEmail} and the starting password.`
+            : `${trimmedName} can now sign in with ${trimmedEmail}.`,
+        );
         onOpenChange(false);
         return;
       }
@@ -329,6 +348,20 @@ export function UserDialog({
 
         {isVehicleIncharge && (
           <p className="text-[13px] text-text-muted">A Vehicle In-charge sees only the vehicle log.</p>
+        )}
+
+        {!editingUser && (
+          <Input
+            label="Starting password"
+            name="starting-password"
+            type="password"
+            autoComplete="new-password"
+            maxLength={PASSWORD_MAX}
+            help="Optional. 8 to 72 characters. Tell the person this password; they will be asked to choose their own at first sign-in. Leave empty for Google sign-in only."
+            value={startingPassword}
+            onChange={(e) => setStartingPassword(e.target.value)}
+            error={fieldErrors.password}
+          />
         )}
       </form>
     </Dialog>

@@ -147,6 +147,7 @@ export const authRoutes: RouteEntry[] = [
         fail('RESET_LINK_INVALID');
       }
       user.password = req.new_password;
+      user.must_change_password = false;
       user.reset_token = null;
       user.reset_expires = null;
       user.failed_logins = 0;
@@ -172,8 +173,12 @@ export const authRoutes: RouteEntry[] = [
       const req = body as MePasswordRequest;
       const current = user!;
       // The current password is asked for whenever one is set.
-      if (current.password && current.password !== req.current_password) fail('WRONG_PASSWORD');
+      // D-121: not after the admin set it, because then the person is choosing their own.
+      if (current.password && !current.must_change_password && current.password !== req.current_password) {
+        fail('WRONG_PASSWORD');
+      }
       current.password = req.new_password;
+      current.must_change_password = false;
       appendAdminAudit({
         actor: current,
         action: 'auth.password_set',
@@ -326,6 +331,7 @@ export const authRoutes: RouteEntry[] = [
           current.role === 'instructor' ? instructorPermissionsOf(branchStore, current) : null,
         username: current.username ?? null,
         has_password: Boolean(current.password),
+        must_change_password: Boolean(current.must_change_password),
       };
     },
   },

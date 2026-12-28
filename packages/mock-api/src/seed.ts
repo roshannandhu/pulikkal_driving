@@ -60,6 +60,8 @@ export interface StoredUser {
   password?: string | null;
   failed_logins?: number;
   locked_until?: number | null;
+  // D-121: the password was set by the admin and the person has not chosen their own yet.
+  must_change_password?: boolean;
   // The one open reset link of this user (single use, 30 minutes).
   reset_token?: string | null;
   reset_expires?: number | null;

@@ -151,6 +151,9 @@ export const meResponseSchema = z
     // D-115: the signed-in person's user ID, and whether a password is set.
     username: z.string().nullable(),
     has_password: z.boolean(),
+    // D-121: the password was set by the admin; the app asks for a new one before anything else.
+    // Optional so that a server from before this change still passes; absent means false.
+    must_change_password: z.boolean().optional(),
   })
   .strict();
 

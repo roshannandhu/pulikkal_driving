@@ -10,6 +10,7 @@ import {
   roleSchema,
   userSchema,
 } from './common';
+import { newPasswordSchema } from './auth';
 import { alertSchema, monthFiguresSchema, nowFiguresSchema } from './dashboard';
 import { senderSchema } from './wa';
 
@@ -76,6 +77,8 @@ export const adminCreateUserRequestSchema = z
     role: roleSchema,
     branch_id: positiveIntIdSchema.nullable().optional(),
     staff_id: positiveIntIdSchema.nullable().optional(),
+    // D-121: a starting password. The person is asked to choose their own at first sign-in.
+    password: newPasswordSchema.optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -117,6 +120,8 @@ export const adminUpdateUserRequestSchema = z
     branch_id: positiveIntIdSchema.nullable().optional(),
     staff_id: positiveIntIdSchema.nullable().optional(),
     active: z.boolean().optional(),
+    // D-121: a new starting password for another person. It also clears a lock and signs them out.
+    new_password: newPasswordSchema.optional(),
   })
   .strict();
 

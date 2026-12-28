@@ -1,7 +1,17 @@
 import { controls } from '@pulikkal/mock-api';
+import { ApiError, type User } from '@pulikkal/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../../lib/api';
 import { renderAt, setupMockApp } from '../../../test-utils';
+
+/** The table row of one user. The Password column is the fourth cell (D-121). */
+async function rowOf(email: string) {
+  const table = await screen.findByRole('table', { name: 'Users' });
+  return (await within(table).findByText(email)).closest('tr') as HTMLElement;
+}
+
+const passwordCell = (row: HTMLElement) => within(row).getAllByRole('cell')[3]!;
 
 describe('SCR-ADMIN-USERS (F13-S02)', () => {
   setupMockApp('demo');
@@ -122,6 +132,161 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     expect(
       await screen.findByText('At least one owner account must stay active.'),
     ).toBeInTheDocument();
+  });
+
+  it('adds a user with a starting password, and without one as before (D-121)', async () => {
+    const create = vi.spyOn(api, 'epAdm05');
+    renderAt('/admin/users', 'owner@test');
+    expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
+    let inDialog = within(await screen.findByRole('dialog', { name: 'Add user' }));
+    expect(inDialog.getByLabelText('Starting password')).toHaveAttribute('type', 'password');
+    expect(
+      inDialog.getByText(
+        'Optional. 8 to 72 characters. Tell the person this password; they will be asked to choose their own at first sign-in. Leave empty for Google sign-in only.',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.change(inDialog.getByLabelText(/Gmail address/i), {
+      target: { value: 'new.person@test' },
+    });
+    fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'New Person' } });
+    // Too short: the shared rule's own message, and nothing is sent.
+    fireEvent.change(inDialog.getByLabelText('Starting password'), { target: { value: 'short' } });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
+    expect(await inDialog.findByText('Use at least 8 characters.')).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+
+    fireEvent.change(inDialog.getByLabelText('Starting password'), {
+      target: { value: 'start-1234' },
+    });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'New Person can now sign in with new.person@test and the starting password.',
+      ),
+    ).toBeInTheDocument();
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      email: 'new.person@test',
+      password: 'start-1234',
+    });
+    expect(passwordCell(await rowOf('new.person@test'))).toHaveTextContent('Starting password');
+
+    // Without a starting password the field is not sent and the toast is the old one.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
+    inDialog = within(await screen.findByRole('dialog', { name: 'Add user' }));
+    expect(inDialog.getByLabelText('Starting password')).toHaveValue('');
+    fireEvent.change(inDialog.getByLabelText(/Gmail address/i), {
+      target: { value: 'other.person@test' },
+    });
+    fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'Other Person' } });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Other Person can now sign in with other.person@test.'),
+    ).toBeInTheDocument();
+    expect(create.mock.calls[1]?.[0]).toMatchObject({ email: 'other.person@test' });
+    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('password');
+    const otherRow = await rowOf('other.person@test');
+    expect(passwordCell(otherRow)).toHaveTextContent('None');
+
+    // Editing a user has no starting password field: a reset has its own action.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(within(otherRow).getByRole('button', { name: 'Edit' }));
+    const editDialog = await screen.findByRole('dialog', { name: 'Edit Other Person' });
+    expect(within(editDialog).queryByLabelText('Starting password')).not.toBeInTheDocument();
+  }, 30_000);
+
+  it('resets a password from the row, but not on the own row, and shows the field error (D-121)', async () => {
+    const update = vi.spyOn(api, 'epAdm06');
+    renderAt('/admin/users', 'owner@test');
+
+    const ownRow = await rowOf('owner@test');
+    expect(within(ownRow).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(ownRow).queryByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
+
+    const row = await rowOf('staff.a@test');
+    expect(passwordCell(row)).toHaveTextContent('Set');
+    fireEvent.click(within(row).getByRole('button', { name: 'Reset password' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reset password for Priya?' });
+    const inDialog = within(dialog);
+    expect(
+      inDialog.getByText(
+        'Type a new starting password and tell Priya. They will be signed out everywhere and asked to choose their own at the next sign-in. This also unlocks the account.',
+      ),
+    ).toBeInTheDocument();
+    expect(inDialog.getByRole('button', { name: 'Go back' })).toBeInTheDocument();
+    const field = inDialog.getByLabelText('New starting password');
+    expect(field).toHaveAttribute('type', 'password');
+
+    // Too short: the shared rule's own message, and nothing is sent.
+    fireEvent.change(field, { target: { value: 'short' } });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Reset password' }));
+    expect(await inDialog.findByText('Use at least 8 characters.')).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+
+    // A VALIDATION on new_password from the server shows under the field.
+    update.mockRejectedValueOnce(
+      new ApiError({
+        status: 400,
+        code: 'VALIDATION',
+        message: 'Check the form.',
+        fields: { new_password: 'The server refused this password.' },
+      }),
+    );
+    fireEvent.change(field, { target: { value: 'office-3456' } });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Reset password' }));
+    expect(await inDialog.findByText('The server refused this password.')).toBeInTheDocument();
+
+    fireEvent.click(inDialog.getByRole('button', { name: 'Reset password' }));
+    expect(await screen.findByText('Password reset for Priya.')).toBeInTheDocument();
+    const staffA = (await api.epAdm04({})).items.find((u) => u.email === 'staff.a@test')!;
+    expect(update).toHaveBeenLastCalledWith(staffA.id, { new_password: 'office-3456' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(async () =>
+      expect(passwordCell(await rowOf('staff.a@test'))).toHaveTextContent('Starting password'),
+    );
+  }, 30_000);
+
+  it('shows the Password column after Role: the three states, Locked, and a dash from an older server (D-121)', async () => {
+    const base = {
+      role: 'staff',
+      branch_slug: 'pulikkal',
+      staff_id: null,
+      picture_url: null,
+      active: true,
+      last_login_at: null,
+    } as const;
+    const rows: User[] = [
+      { ...base, id: 11, email: 'none@test', name: 'No Password', password_state: 'none', locked: false },
+      { ...base, id: 12, email: 'starting@test', name: 'Starting', password_state: 'starting', locked: false },
+      { ...base, id: 13, email: 'set@test', name: 'Own Password', password_state: 'set', locked: false },
+      { ...base, id: 14, email: 'locked@test', name: 'Locked Out', password_state: 'set', locked: true },
+      // An older server sends neither field.
+      { ...base, id: 15, email: 'older@test', name: 'Older Server' },
+    ];
+    vi.spyOn(api, 'epAdm04').mockResolvedValue({ items: rows });
+    renderAt('/admin/users', 'owner@test');
+
+    await rowOf('none@test');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Name',
+      'Gmail',
+      'Role',
+      'Password',
+      'Branch',
+      'Staff record',
+      'Last sign-in',
+      'Active',
+      'Actions',
+    ]);
+    expect(passwordCell(await rowOf('none@test'))).toHaveTextContent(/None$/);
+    expect(passwordCell(await rowOf('starting@test'))).toHaveTextContent(/Starting password$/);
+    expect(passwordCell(await rowOf('set@test'))).toHaveTextContent(/Set$/);
+    expect(passwordCell(await rowOf('locked@test'))).toHaveTextContent(/SetLocked$/);
+    expect(passwordCell(await rowOf('older@test'))).toHaveTextContent(/—$/);
+    expect(screen.getAllByText('Locked')).toHaveLength(1);
   });
 
   it('redirects staff typing /admin/users back to /b/pulikkal', async () => {

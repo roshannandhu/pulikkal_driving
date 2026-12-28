@@ -63,6 +63,10 @@ export const userSchema = z
     picture_url: z.string().nullable(),
     active: z.boolean(),
     last_login_at: z.string().nullable(),
+    // D-121: only the Super Admin's user list fills these two. The password itself is never sent.
+    // `starting`: set by the admin, and the person has not yet chosen their own.
+    password_state: z.enum(['none', 'starting', 'set']).optional(),
+    locked: z.boolean().optional(),
   })
   .strict();
 

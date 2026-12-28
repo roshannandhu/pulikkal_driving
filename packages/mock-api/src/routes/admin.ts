@@ -26,11 +26,24 @@ import type {
   AdminUpdateUserRequest,
   AdminUsersQuery,
   EpAdm07Query,
+  User,
 } from '@pulikkal/shared';
-import { createEmptyBranchStore } from '../seed';
+import { createEmptyBranchStore, type StoredUser } from '../seed';
 import { appendAdminAudit, setRememberedUserEmail, toBranchRef, toPublicUser } from '../store';
 import { computeBranchAlerts, computeBranchMonthAndNow } from './dashboard';
 import { MockHttpError, type RouteEntry } from './types';
+
+// D-121: what EP-ADM-06 answers when an admin tries to reset their own password there.
+const OWN_PASSWORD_TEXT = 'Use "Password" in your profile menu for your own account.';
+
+/** D-121: the user list also says whether a password is set and whether it is locked. Never the password. */
+function toAdminUser(user: StoredUser, now: Date): User {
+  return {
+    ...toPublicUser(user),
+    password_state: !user.password ? 'none' : user.must_change_password ? 'starting' : 'set',
+    locked: (user.locked_until ?? 0) > now.getTime(),
+  };
+}
 
 function parsePositiveId(raw: string): number {
   if (!/^[1-9]\d*$/.test(raw)) {
@@ -162,7 +175,7 @@ export const adminRoutes: RouteEntry[] = [
     path: '/api/admin/users',
     query: adminUsersQuerySchema,
     response: adminUsersListResponseSchema,
-    run({ query, store }) {
+    run({ query, store, now }) {
       const q = query as AdminUsersQuery;
       const branchId = q.branch_id ? Number(q.branch_id) : undefined;
       const activeFilter =
@@ -172,7 +185,7 @@ export const adminRoutes: RouteEntry[] = [
         .filter((u) => (branchId === undefined ? true : u.branch_id === branchId))
         .filter((u) => (q.role === undefined ? true : u.role === q.role))
         .filter((u) => (activeFilter === undefined ? true : u.active === activeFilter))
-        .map(toPublicUser);
+        .map((u) => toAdminUser(u, now));
 
       return { items };
     },
@@ -183,7 +196,7 @@ export const adminRoutes: RouteEntry[] = [
     path: '/api/admin/users',
     request: adminCreateUserRequestSchema,
     response: userSchema,
-    run({ body, user, store, client }) {
+    run({ body, user, store, client, now }) {
       const req = body as AdminCreateUserRequest;
       const duplicate = store.central.users.some((u) => u.email.toLowerCase() === req.email);
       if (duplicate) {
@@ -221,6 +234,9 @@ export const adminRoutes: RouteEntry[] = [
         picture_url: null,
         active: true,
         last_login_at: null,
+        // D-121: a starting password, to be changed at first sign-in.
+        password: req.password ?? null,
+        must_change_password: Boolean(req.password),
       };
       store.central.users.push(created);
       // docs/05 EP-ADM-05: "sets staff.user_id", so the staff record is no longer offered for a login.
@@ -237,11 +253,16 @@ export const adminRoutes: RouteEntry[] = [
         entity: 'users',
         entity_id: created.id,
         summary: `Added user ${created.name} (${created.email})`,
-        after: { email: created.email, role: created.role, branch_slug: created.branch_slug },
+        after: {
+          email: created.email,
+          role: created.role,
+          branch_slug: created.branch_slug,
+          starting_password: Boolean(req.password),
+        },
         client,
       });
 
-      return toPublicUser(created);
+      return toAdminUser(created, now);
     },
   },
   {
@@ -250,7 +271,7 @@ export const adminRoutes: RouteEntry[] = [
     path: '/api/admin/users/:id',
     request: adminUpdateUserRequestSchema,
     response: userSchema,
-    run({ params, body, user, store, client }) {
+    run({ params, body, user, store, client, now }) {
       const id = parsePositiveId(params.id);
       const target = store.central.users.find((u) => u.id === id);
       if (!target) {
@@ -276,9 +297,35 @@ export const adminRoutes: RouteEntry[] = [
         }
       }
 
+      // D-121: a new starting password for another person. One's own goes through EP-AUTH-10.
+      if (req.new_password !== undefined && user?.id === target.id) {
+        throw new MockHttpError({
+          status: errorStatus('VALIDATION'),
+          code: 'VALIDATION',
+          message: errorMessage('VALIDATION'),
+          fields: { new_password: OWN_PASSWORD_TEXT },
+        });
+      }
+
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
       let revokeSession = false;
+
+      if (req.new_password !== undefined) {
+        target.password = req.new_password;
+        target.must_change_password = true;
+        target.failed_logins = 0;
+        target.locked_until = null;
+        revokeSession = true;
+        appendAdminAudit({
+          actor: user,
+          action: 'user.password_set',
+          entity: 'users',
+          entity_id: target.id,
+          summary: `Set a starting password for ${target.name} (${target.email})`,
+          client,
+        });
+      }
 
       if (req.name !== undefined && req.name !== target.name) {
         before.name = target.name;
@@ -331,21 +378,24 @@ export const adminRoutes: RouteEntry[] = [
         setRememberedUserEmail(null);
       }
 
-      appendAdminAudit({
-        actor: user,
-        action: req.active === false ? 'user.deactivate' : 'user.update',
-        entity: 'users',
-        entity_id: target.id,
-        summary:
-          req.active === false
-            ? `Switched off user ${target.name} (${target.email})`
-            : `Updated user ${target.name} (${target.email})`,
-        before: Object.keys(before).length > 0 ? before : null,
-        after: Object.keys(after).length > 0 ? after : null,
-        client,
-      });
+      // A request that only sets a password has its own audit row above (D-121).
+      if (Object.keys(req).some((key) => key !== 'new_password')) {
+        appendAdminAudit({
+          actor: user,
+          action: req.active === false ? 'user.deactivate' : 'user.update',
+          entity: 'users',
+          entity_id: target.id,
+          summary:
+            req.active === false
+              ? `Switched off user ${target.name} (${target.email})`
+              : `Updated user ${target.name} (${target.email})`,
+          before: Object.keys(before).length > 0 ? before : null,
+          after: Object.keys(after).length > 0 ? after : null,
+          client,
+        });
+      }
 
-      return toPublicUser(target);
+      return toAdminUser(target, now);
     },
   },
   {

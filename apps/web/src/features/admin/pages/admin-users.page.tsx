@@ -1,5 +1,5 @@
 import { ApiError, formatDate, type AdminUsersQuery, type Role, type User } from '@pulikkal/shared';
-import { Pencil, Plus, Users } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
@@ -9,12 +9,16 @@ import { Card } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { IconButton } from '../../../components/ui/IconButton';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
+import { useMe } from '../../auth/api';
 import { useAdminBranches, useAdminUsers, useUpdateUser } from '../api';
+import { ResetPasswordDialog } from '../components/reset-password.dialog';
 import { UserDialog } from '../components/user.dialog';
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -29,6 +33,13 @@ const ROLE_TONES: Record<Role, 'danger' | 'info' | 'neutral'> = {
   staff: 'info',
   instructor: 'neutral',
   vehicle_incharge: 'neutral',
+};
+
+// D-121: what the list says about a person's password. The password itself is never sent.
+const PASSWORD_LABELS: Record<NonNullable<User['password_state']>, string> = {
+  none: 'None',
+  starting: 'Starting password',
+  set: 'Set',
 };
 
 const ROLE_FILTER_OPTIONS = [
@@ -51,6 +62,7 @@ const ACTIVE_FILTER_OPTIONS = [
  */
 export function AdminUsersPage() {
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const branchIdParam = searchParams.get('branch_id') ?? '';
@@ -66,9 +78,11 @@ export function AdminUsersPage() {
   const usersQuery = useAdminUsers(query);
   const branchesQuery = useAdminBranches();
   const updateMutation = useUpdateUser();
+  const ownId = useMe().data?.user.id;
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [resetTarget, setResetTarget] = useState<User | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<User | null>(null);
 
   const users = usersQuery.data?.items ?? [];
@@ -145,6 +159,20 @@ export function AdminUsersPage() {
       cell: (row) => <Badge tone={ROLE_TONES[row.role]}>{ROLE_LABELS[row.role]}</Badge>,
     },
     {
+      id: 'password',
+      header: 'Password',
+      cardRole: 'meta',
+      hideBelow: 'xl',
+      cell: (row) => (
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-[13px] text-text-secondary">
+          {/* The cards below 768 px have no column headers. */}
+          {isPhone && <span>Password:</span>}
+          <span>{row.password_state ? PASSWORD_LABELS[row.password_state] : '—'}</span>
+          {row.locked && <Badge tone="warning">Locked</Badge>}
+        </span>
+      ),
+    },
+    {
       id: 'branch_id',
       header: 'Branch',
       cardRole: 'meta',
@@ -209,17 +237,42 @@ export function AdminUsersPage() {
       align: 'right',
       cardRole: 'actions',
       cell: (row) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Pencil className="h-3.5 w-3.5" />}
-          onClick={() => {
-            setEditingUser(row);
-            setDialogOpen(true);
-          }}
-        >
-          Edit
-        </Button>
+        <div className="flex items-center justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setEditingUser(row);
+              setDialogOpen(true);
+            }}
+          >
+            Edit
+          </Button>
+          {/* D-121: one's own password is changed from the profile menu, not here.
+              In the table it is an icon, so that the actions stay in view; a card has room for the words. */}
+          {row.id !== ownId &&
+            (isPhone ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<KeyRound className="h-3.5 w-3.5" />}
+                disabled={isOffline}
+                onClick={() => setResetTarget(row)}
+              >
+                Reset password
+              </Button>
+            ) : (
+              <IconButton
+                variant="secondary"
+                size="sm"
+                aria-label="Reset password"
+                icon={<KeyRound className="h-3.5 w-3.5" />}
+                disabled={isOffline}
+                onClick={() => setResetTarget(row)}
+              />
+            ))}
+        </div>
       ),
     },
   ];
@@ -310,6 +363,8 @@ export function AdminUsersPage() {
         branches={branches}
         existingUsers={users}
       />
+
+      <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} />
 
       <ConfirmDialog
         open={deactivateTarget !== null}

@@ -37,6 +37,10 @@ describe('SCR-LOGIN password form (EP-AUTH-07)', () => {
       'href',
       '/forgot-password?from=%2Fb%2Fpulikkal%2Flogin',
     );
+    // D-121: the office hands out a starting password.
+    expect(
+      screen.getByText('First time? Use the password the office gave you, or sign in with Google.'),
+    ).toBeInTheDocument();
 
     type('Gmail or user ID', 'staff.a');
     type('Password', SAMPLE_PASSWORD);
@@ -230,6 +234,85 @@ describe('Profile menu: Password (EP-AUTH-10)', () => {
     expect(String(url)).toContain('/api/me/password');
     expect(JSON.parse(String(init?.body))).toEqual({ new_password: 'new-password-1' });
   });
+});
+
+describe('Forced dialog "Choose your own password" (D-121)', () => {
+  setupMockApp();
+  const TITLE = 'Choose your own password';
+
+  /** The owner gives a sample user a new starting password (EP-ADM-06): /api/me then asks for a change. */
+  async function officeSetsPassword(email: string) {
+    await api.epAuth07({
+      login: 'owner@test',
+      password: SAMPLE_PASSWORD,
+      login_slug: 'admin',
+      client: 'web',
+    });
+    const { items } = await api.epAdm04({});
+    await api.epAdm06(items.find((u) => u.email === email)!.id, { new_password: 'office-3456' });
+  }
+
+  it('is shown while must_change_password is set, cannot be dismissed, and saves the new password only', async () => {
+    await officeSetsPassword('staff.a@test');
+    const save = vi.spyOn(api, 'epAuth10');
+    const readMe = vi.spyOn(api, 'epAuth04');
+    renderAt('/b/pulikkal', 'staff.a@test');
+
+    const dialog = await screen.findByRole('dialog', { name: TITLE }, LONG);
+    expect(
+      within(dialog).getByText(
+        'Your password was set by the office. Choose a new one that only you know.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+
+    // Escape and a click outside do nothing.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(screen.getByRole('dialog', { name: TITLE })).toBeInTheDocument();
+
+    // The rules and texts of the profile menu's password dialog.
+    type('New password', 'short');
+    type('Repeat new password', 'other');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Use at least 8 characters.')).toBeInTheDocument();
+    expect(screen.getByText('The two passwords are not the same.')).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+
+    const readsBefore = readMe.mock.calls.length;
+    type('New password', 'my-own-5678');
+    type('Repeat new password', 'my-own-5678');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Password saved.')).toBeInTheDocument();
+    // No current_password: the server does not ask for it while the flag is set.
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toStrictEqual({ new_password: 'my-own-5678' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // /api/me was read again, and it no longer asks.
+    expect(readMe.mock.calls.length).toBeGreaterThan(readsBefore);
+    expect((await api.epAuth04()).must_change_password).toBe(false);
+  }, 30_000);
+
+  it('is shown to an instructor too, and Sign out leaves through the usual sign-out', async () => {
+    await officeSetsPassword('instructor.a@test');
+    const signOut = vi.spyOn(api, 'epAuth03');
+    const { router } = renderAt('/b/pulikkal', 'instructor.a@test');
+
+    const dialog = await screen.findByRole('dialog', { name: TITLE }, LONG);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/\/login$/), LONG);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }, 30_000);
+
+  it('is not shown to a person whose password is their own', async () => {
+    renderAt('/b/pulikkal', 'staff.a@test');
+    await screen.findByRole('button', { name: 'Profile menu for Priya' }, LONG);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }, 30_000);
 });
 
 describe('Profile menu: User ID (EP-AUTH-11)', () => {

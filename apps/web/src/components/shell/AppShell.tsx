@@ -2,6 +2,7 @@ import { SA_ST, SA_ST_IN, type BranchRef, type User } from '@pulikkal/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { PageTransition } from '../motion/PageTransition';
+import { ForcedPasswordDialog } from '../../features/auth/components/forced-password.dialog';
 import { useAlerts } from '../../features/dashboard/api';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
 import { OverlayBackBlocker, useTrackNavigation } from '../../lib/back-navigation';
@@ -175,6 +176,9 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
           />
         </Suspense>
       )}
+
+      {/* D-121: every role chooses their own password after the office set one. */}
+      <ForcedPasswordDialog />
     </div>
   );
 }
