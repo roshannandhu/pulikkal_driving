@@ -251,7 +251,7 @@ export function AdminUsersPage() {
           </Button>
           {/* D-121: one's own password is changed from the profile menu, not here.
               In the table it is an icon, so that the actions stay in view; a card has room for the words. */}
-          {row.id !== ownId &&
+          {ownId !== undefined && row.id !== ownId &&
             (isPhone ? (
               <Button
                 variant="secondary"

@@ -51,7 +51,9 @@ export function ForcedPasswordDialog() {
       setSaved(true);
       toast.success('Password saved.');
     } catch (err) {
-      handleApiError(err);
+      handleApiError(err, {
+        onFieldErrors: (fields) => setErrors((prev) => ({ ...prev, password: fields.new_password })),
+      });
       // The flag may have been cleared elsewhere (another device): read it again.
       void meQuery.refetch();
     }

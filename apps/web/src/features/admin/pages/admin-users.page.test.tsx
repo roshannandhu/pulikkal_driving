@@ -188,16 +188,28 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     expect(await inDialog.findByText('Use at least 8 characters.')).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
 
+    // A VALIDATION on a field from the server shows under that field.
+    create.mockRejectedValueOnce(
+      new ApiError({
+        status: 400,
+        code: 'VALIDATION',
+        message: 'Check the form.',
+        fields: { password: 'The server refused this password.' },
+      }),
+    );
     fireEvent.change(inDialog.getByLabelText('Starting password'), {
       target: { value: 'start-1234' },
     });
+    fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
+    expect(await inDialog.findByText('The server refused this password.')).toBeInTheDocument();
+
     fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText(
         'New Person can now sign in with new.person@test and the starting password.',
       ),
     ).toBeInTheDocument();
-    expect(create.mock.calls[0]?.[0]).toMatchObject({
+    expect(create.mock.lastCall?.[0]).toMatchObject({
       email: 'new.person@test',
       password: 'start-1234',
     });
@@ -216,8 +228,8 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     expect(
       await screen.findByText('Other Person can now sign in with other.person@test.'),
     ).toBeInTheDocument();
-    expect(create.mock.calls[1]?.[0]).toMatchObject({ email: 'other.person@test' });
-    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('password');
+    expect(create.mock.lastCall?.[0]).toMatchObject({ email: 'other.person@test' });
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('password');
     const otherRow = await rowOf('other.person@test');
     expect(passwordCell(otherRow)).toHaveTextContent('None');
 

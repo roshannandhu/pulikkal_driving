@@ -13,14 +13,17 @@ Work through the sections below in order. Nothing here should be skipped before 
 Remaining items in this section:
 1. Configure R2 lifecycle retention (`12 weeks` = `84 days`) on **`pulikkal-backups`** in Cloudflare Dashboard -> **R2 -> `pulikkal-backups` -> Settings -> Object lifecycle rules**.
 2. Open `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/admin/login`, sign in with **`pulikkalmotors@gmail.com`**, and verify:
-   - **Staging D1 migrations (`0006`) & redeploy (Stage B11):** Before testing D-113 groups/enrolment on staging or Android, apply `apps/api/migrations/branch/0006_d113_groups_at_enrolment.sql` to both staging branch D1 databases and redeploy the staging Worker + VPS `wa-gateway`:
+   - **Done (2026-12-29) on the test server:** central `0004` and branch `0007` are applied on all three staging databases, and the staging Worker and website are redeployed with stages B12 to B15 (the VPS `wa-gateway` is not set up yet). After any later migration, the commands are:
      ```powershell
      cd apps/api
+     npx wrangler d1 migrations apply pulikkal-central-staging --env staging --remote
      npx wrangler d1 migrations apply pulikkal-branch-pulikkal-staging --env staging --remote
      npx wrangler d1 migrations apply pulikkal-branch-branch2-staging --env staging --remote
      cd ../..
      node ops/deploy.mjs --env staging
      ```
+   - Before deploying **production** (`B10`), run `wrangler d1 migrations list --remote` on `pulikkal-central`, `pulikkal-branch-pulikkal`, and `pulikkal-branch-branch2` to confirm all central (`0001`–`0004`, including `must_change_password` inside `0003` — split to `0005` only if an older `0003` was already applied on prod) and branch (`0001`–`0007`) migrations apply cleanly before uploading the Worker.
+   - Verify **Resend domain verification (B12/B12a):** verify your sending domain in Resend so password-reset emails reach staff/instructor Gmail addresses beyond the Resend account's own Gmail.
    - Create a test student, record a payment, and upload a bill photo in Money (`EP-FILE-01` -> live R2 bucket).
 3. Replace placeholder sample fees, branch addresses/phones, staff salaries, expense categories, vehicle numbers, and paperwork kinds in **Settings** (`SCR-SETTINGS`).
 
@@ -146,7 +149,8 @@ Nothing in this section has been run on a phone, an emulator or a Windows PC. Th
 - [ ] On a build whose SHA-1 has no OAuth client, the Google button shows "Google sign-in is not set up for this build. Sign in with your Gmail and password.", and the password form signs in.
 - [ ] One **screen update** arrives: after `eas update --channel production --message "test"`, More shows "Update ready" with "Restart"; the app never restarted by itself; after "Restart" the change is there (V-28, `T-OPS-15`).
 - [ ] On Android 13 or later the alerts question appears once after sign-in; "Turn on" brings Android's own permission question.
-- [ ] A **real push** arrives with the app closed, in the background and open (as a banner), and shows no name and no amount (V-29).
+- [ ] A **real push** arrives with the app closed, in the background and open (as a banner), and shows no name and no amount (V-29), including **`Student deleted`** (`B15` / `T-PSH-15`) delivered only to Super Admins other than the deleting actor.
+- [ ] Android device checks **`P7-T26`** (device script step 40: Delete student flow) and **`P7-T27`** (stage A01: forced `"Choose your own password"` sheet against the real API), plus removing deleted students manually from any live WhatsApp groups.
 - [ ] A tap on it opens the right screen in each of those three states.
 - [ ] A Super Admin's tap on a push of the other branch changes the branch first, then opens the screen.
 - [ ] Staff of one branch get nothing about the other branch; after sign-out the phone gets nothing.

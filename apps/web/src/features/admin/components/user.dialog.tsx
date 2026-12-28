@@ -246,6 +246,8 @@ export function UserDialog({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'EXISTS') {
         setFieldErrors({ email: 'This Gmail address is already registered.' });
+      } else if (err instanceof ApiError && err.code === 'VALIDATION' && err.fields) {
+        setFieldErrors(err.fields);
       } else if (err instanceof ApiError && err.code === 'LAST_SUPER_ADMIN') {
         setFormError('At least one owner account must stay active.');
       } else {

@@ -509,6 +509,10 @@ export function LoginPage({ variant }: LoginPageProps) {
                         </div>
                       )}
 
+                      <p className="text-[12px] text-text-muted">
+                        Use the Google account the owner registered for you.
+                      </p>
+
                       {/* D-117: the password form also shows inside the .exe. It signs in as
                           `client: 'web'`, so the session cookie is set in the app's own window. */}
                       <div className="flex items-center gap-3 text-[12px] text-text-muted">
@@ -552,6 +556,10 @@ export function LoginPage({ variant }: LoginPageProps) {
                         </div>
                       )}
 
+                      <p className="text-[12px] text-text-muted">
+                        Use the Google account the owner registered for you.
+                      </p>
+
                       {/* D-115: sign-in with a password, under the Google button */}
                       {!isMockMode && (
                         <div className="flex items-center gap-3 text-[12px] text-text-muted">
@@ -586,12 +594,6 @@ export function LoginPage({ variant }: LoginPageProps) {
                         </Suspense>
                       )}
                     </div>
-                  )}
-
-                  {!handoffCode && (
-                    <p className="text-[12px] text-text-muted">
-                      Use the Google account the owner registered for you.
-                    </p>
                   )}
                 </div>
               )}

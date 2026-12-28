@@ -379,7 +379,7 @@ export const adminRoutes: RouteEntry[] = [
       }
 
       // A request that only sets a password has its own audit row above (D-121).
-      if (Object.keys(req).some((key) => key !== 'new_password')) {
+      if (Object.entries(req).some(([key, value]) => key !== 'new_password' && value !== undefined)) {
         appendAdminAudit({
           actor: user,
           action: req.active === false ? 'user.deactivate' : 'user.update',
