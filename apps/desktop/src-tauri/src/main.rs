@@ -147,6 +147,7 @@ async fn start_handoff(
     let expected = state.clone();
     let app_handle = app.clone();
     let origin = app_origin();
+    let finish_origin = origin.clone();
 
     let config = tauri_plugin_oauth::OauthConfig {
         ports: None,
@@ -161,7 +162,7 @@ async fn start_handoff(
             if got_state == expected {
                 if let Some(win) = app_handle.get_webview_window("main") {
                     if let Ok(mut finish_url) =
-                        Url::parse(&format!("{origin}/api/auth/desktop/finish"))
+                        Url::parse(&format!("{finish_origin}/api/auth/desktop/finish"))
                     {
                         finish_url
                             .query_pairs_mut()
