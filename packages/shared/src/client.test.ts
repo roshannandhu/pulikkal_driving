@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient } from './client';
+import { ApiError, PASSWORD_OFF_TEXT, createApiClient } from './client';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -1353,5 +1353,30 @@ describe('typed API client for the vehicle log and paperwork jobs (D-108, D-110)
       code: 'START_KM_MISMATCH',
       data: { last_end_km: 45280, last_date: '2026-12-19' },
     });
+  });
+});
+
+describe('password calls on a server with no password sign-in yet', () => {
+  const notFound = () =>
+    jsonResponse({ error: { code: 'NOT_FOUND', message: 'This record could not be found.' } }, 404);
+
+  it('says that password sign-in is not switched on, not that a record is gone', async () => {
+    const client = createApiClient({ client: 'web', fetch: vi.fn(async () => notFound()) });
+    const calls = [
+      () => client.epAuth07({ login: 'a@b.c', password: 'secret-password', login_slug: 'pulikkal', client: 'web' }),
+      () => client.epAuth08({ login: 'a@b.c' }),
+      () => client.epAuth09({ token: 'x'.repeat(40), new_password: 'secret-password' }),
+    ];
+    for (const call of calls) {
+      const err = await call().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({ status: 409, code: 'WRONG_STATUS', message: PASSWORD_OFF_TEXT });
+    }
+  });
+
+  it('leaves NOT_FOUND alone on every other call', async () => {
+    const client = createApiClient({ client: 'web', fetch: vi.fn(async () => notFound()) });
+    const err = await client.epStu03(1).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 404, code: 'NOT_FOUND' });
   });
 });

@@ -301,6 +301,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | "Gmail or user ID" empty | Enter your Gmail address or user ID. |
 | "Password" empty | Enter your password. |
 | `BAD_CREDENTIALS` | The server's message: "The Gmail address, user ID or password is wrong." |
+| `NOT_FOUND` from `EP-AUTH-07`, `EP-AUTH-08` or `EP-AUTH-09` | "Password sign-in is not switched on yet. Sign in with the Google button." These three never answer `NOT_FOUND`; a server from before backend stage B12 has no such routes and does. The typed client of `packages/shared` turns it into this text (`PASSWORD_OFF_TEXT`), on the web and on Android, so the screens never say "This record no longer exists." for it |
 | `ACCOUNT_LOCKED` | The server's message: "Too many wrong passwords. Wait 15 minutes, or sign in with Google." |
 | `NOT_REGISTERED` | This Google account is not registered. Ask the owner to add your Gmail address. |
 | `USER_INACTIVE` | This account has been switched off. Contact the owner. |

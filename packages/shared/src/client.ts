@@ -331,6 +331,10 @@ import type {
   PastFoldersResponse,
 } from './types';
 
+/** What the password screens say when the server has no password sign-in yet (see `passwordCall`). */
+export const PASSWORD_OFF_TEXT =
+  'Password sign-in is not switched on yet. Sign in with the Google button.';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -372,6 +376,22 @@ export interface ApiClientOptions {
   getBranch?: () => string | null | undefined;
   getToken?: () => string | null | undefined;
   validateResponses?: boolean;
+}
+
+/**
+ * EP-AUTH-07, 08 and 09 never answer NOT_FOUND (docs/05). A server from before backend stage B12
+ * has no such routes and does, which the screens would show as "This record no longer exists".
+ * ponytail: drop this once every server has stage B12.
+ */
+async function passwordCall<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+      throw new ApiError({ status: 409, code: 'WRONG_STATUS', message: PASSWORD_OFF_TEXT });
+    }
+    throw err;
+  }
 }
 
 function buildQueryString(params?: Record<string, string | number | boolean | undefined>): string {
@@ -550,31 +570,37 @@ export function createApiClient(options: ApiClientOptions) {
     },
     // D-115: password sign-in, reset and the person's own credentials.
     epAuth07(body: AuthPasswordRequest, requestOptions?: RequestOptions): Promise<AuthGoogleResponse> {
-      return request({
-        method: 'POST',
-        path: '/api/auth/password',
-        body,
-        schema: authGoogleResponseSchema,
-        requestOptions,
-      });
+      return passwordCall(
+        request({
+          method: 'POST',
+          path: '/api/auth/password',
+          body,
+          schema: authGoogleResponseSchema,
+          requestOptions,
+        }),
+      );
     },
     epAuth08(body: AuthForgotRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
-      return request({
-        method: 'POST',
-        path: '/api/auth/forgot',
-        body,
-        schema: authOkResponseSchema,
-        requestOptions,
-      });
+      return passwordCall(
+        request({
+          method: 'POST',
+          path: '/api/auth/forgot',
+          body,
+          schema: authOkResponseSchema,
+          requestOptions,
+        }),
+      );
     },
     epAuth09(body: AuthResetRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
-      return request({
-        method: 'POST',
-        path: '/api/auth/reset',
-        body,
-        schema: authOkResponseSchema,
-        requestOptions,
-      });
+      return passwordCall(
+        request({
+          method: 'POST',
+          path: '/api/auth/reset',
+          body,
+          schema: authOkResponseSchema,
+          requestOptions,
+        }),
+      );
     },
     epAuth10(body: MePasswordRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
       return request({
