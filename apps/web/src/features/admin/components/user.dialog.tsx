@@ -67,28 +67,38 @@ export function UserDialog({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
+  // The fields are set once, when the dialog opens. The branch list comes from the server and may
+  // arrive after the dialog is open (or be a new empty list on every render until it does): it must
+  // never wipe what the person has typed. Both effects run on open; the second one reads the list.
   useEffect(() => {
     if (!open) return;
     if (editingUser) {
       setEmail(editingUser.email);
       setName(editingUser.name);
       setRole(editingUser.role);
-      const matchedBranch = editingUser.branch_slug
-        ? branches.find((b) => b.slug === editingUser.branch_slug)
-        : undefined;
-      setBranchIdStr(matchedBranch ? String(matchedBranch.id) : '');
       setStaffIdStr(editingUser.staff_id !== null ? String(editingUser.staff_id) : '');
     } else {
       setEmail('');
       setName('');
       setRole('staff');
-      setBranchIdStr(branches[0] ? String(branches[0].id) : '');
       setStaffIdStr('');
     }
+    setBranchIdStr('');
     setStartingPassword('');
     setFieldErrors({});
     setFormError(null);
-  }, [open, editingUser, branches]);
+  }, [open, editingUser]);
+
+  const firstBranchId = branches[0]?.id;
+  const editingBranchId = editingUser?.branch_slug
+    ? branches.find((b) => b.slug === editingUser.branch_slug)?.id
+    : undefined;
+  useEffect(() => {
+    if (!open) return;
+    // Editing: the person's own branch. Adding: the first branch, unless one was already chosen.
+    if (editingUser) setBranchIdStr(editingBranchId === undefined ? '' : String(editingBranchId));
+    else setBranchIdStr((chosen) => chosen || (firstBranchId === undefined ? '' : String(firstBranchId)));
+  }, [open, editingUser, editingBranchId, firstBranchId]);
 
   const selectedBranchObj = branches.find((b) => String(b.id) === branchIdStr) ?? null;
   const selectedBranchSlug = selectedBranchObj?.slug ?? '';

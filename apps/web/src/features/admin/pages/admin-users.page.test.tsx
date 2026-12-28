@@ -56,6 +56,36 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     }
   });
 
+  it('keeps what was typed when the branch list arrives after the dialog opened (real server)', async () => {
+    // The mock answers at once; a real server does not. Hold the branch list back.
+    const real = api.epAdm01.bind(api);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.spyOn(api, 'epAdm01').mockImplementation(async (...args) => {
+      await held;
+      return real(...args);
+    });
+    try {
+      renderAt('/admin/users', 'owner@test');
+      fireEvent.click(await screen.findByRole('button', { name: 'Add user' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Add user' }));
+
+      fireEvent.change(dialog.getByLabelText(/Gmail address/), { target: { value: 'typed.early@test' } });
+      fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: 'Typed Early' } });
+      fireEvent.change(dialog.getByLabelText(/Starting password/), { target: { value: 'start-1234' } });
+
+      release();
+      await waitFor(() => expect(dialog.getByLabelText(/Branch/i)).toHaveValue('1'));
+      expect(dialog.getByLabelText(/Gmail address/)).toHaveValue('typed.early@test');
+      expect(dialog.getByLabelText(/^Name/)).toHaveValue('Typed Early');
+      expect(dialog.getByLabelText(/Starting password/)).toHaveValue('start-1234');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('adds a Vehicle In-charge: fourth role, active staff with no login, the hint and the line (D-109)', async () => {
     renderAt('/admin/users', 'owner@test');
     expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
