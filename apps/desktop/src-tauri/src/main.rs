@@ -150,6 +150,7 @@ async fn start_handoff(
 
     let config = tauri_plugin_oauth::OauthConfig {
         ports: None,
+        redirect_uri: None,
         response: Some(
             "<!doctype html><html><body style='font-family:system-ui;padding:32px;background:#111318;color:#fff'><h2>Signed in to Pulikkal Motor</h2><p>You can close this tab and return to the app.</p></body></html>".into(),
         ),
