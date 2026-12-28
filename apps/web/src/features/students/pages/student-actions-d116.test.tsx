@@ -72,6 +72,7 @@ describe('the three cards and More of the staff profile (D-116)', () => {
       'Change step by hand',
       'Do not message',
       'Archive',
+      'Delete student',
     ]);
   }, 30_000);
 

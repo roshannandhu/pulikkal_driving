@@ -811,6 +811,7 @@ export const paymentRoutes: RouteEntry[] = [
         note: req.note?.trim() ? req.note.trim() : null,
         created_at: now.toISOString(),
         created_by_name: user?.name ?? 'Staff',
+        deleted_paise: 0,
       };
       b.cashHandovers.unshift(handover);
 

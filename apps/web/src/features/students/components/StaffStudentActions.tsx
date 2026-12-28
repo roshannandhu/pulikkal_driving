@@ -8,7 +8,7 @@ import {
   type Student,
   type StudentStage,
 } from '@pulikkal/shared';
-import { Archive, BadgePercent, BellOff, Calendar, ListChecks, Pencil, RotateCcw, Undo2 } from 'lucide-react';
+import { Archive, BadgePercent, BellOff, Calendar, ListChecks, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -39,6 +39,7 @@ import {
   type LicenceSnapshot,
 } from '../lib/licence-step-actions';
 import { ChangeStepDialog } from './change-step.dialog';
+import { DeleteStudentDialog } from './delete-student.dialog';
 import { DiscountDialog } from './discount.dialog';
 import { LearnersPassedDialog } from './learners-passed.dialog';
 import { LicenceIssuedDialog } from './licence-issued.dialog';
@@ -78,6 +79,7 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
 
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [learnersDateOpen, setLearnersDateOpen] = useState(false);
@@ -376,6 +378,14 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
           danger: true,
           onSelect: () => setArchiveOpen(true),
         },
+    // D-120: active, archived and past students alike.
+    {
+      label: 'Delete student',
+      icon: <Trash2 className={icon} aria-hidden="true" />,
+      disabled: isOffline,
+      danger: true,
+      onSelect: () => setDeleteOpen(true),
+    },
   ];
 
   return (
@@ -440,6 +450,15 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
         loading={archiveMutation.isPending}
         onConfirm={(reason) => void handleArchive(reason)}
       />
+
+      {deleteOpen && (
+        <DeleteStudentDialog
+          slug={slug}
+          student={student}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+        />
+      )}
 
       {/* The next step, when it asks for something. */}
       <TestDateDialog

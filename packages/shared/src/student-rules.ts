@@ -4,6 +4,7 @@
  */
 
 import { addDays } from './dates';
+import { formatINR } from './money';
 import { studentCategorySchema } from './schemas/students';
 import type { LicenceClassItem, StudentCategory, StudentStage } from './types';
 
@@ -204,4 +205,31 @@ export function upcomingTests<
     learners: list((student) => (student.learners_passed_on ? null : student.learners_test_date)),
     driving: list((student) => student.test_date),
   };
+}
+
+/**
+ * D-120: the "Delete student" button is enabled when the typed text is the student's code
+ * (spaces around it and letter case ignored) and the reason has 5 to 200 characters.
+ */
+export function canConfirmStudentDelete(code: string, typed: string, reason: string): boolean {
+  const length = reason.trim().length;
+  return typed.trim().toLowerCase() === code.trim().toLowerCase() && length >= 5 && length <= 200;
+}
+
+/**
+ * D-120: the text of the "Delete student" dialog and sheet, the same on the web and on Android.
+ * The classes are left out for a type with no classes (Licence Only).
+ */
+export function studentDeleteText(student: {
+  name: string;
+  code: string;
+  category: StudentCategory;
+  money: { paid_paise: number };
+  classes: { completed_classes: number } | null;
+}): string {
+  const done = student.classes?.completed_classes ?? 0;
+  const classes = categoryHasClasses(student.category)
+    ? `${done} ${done === 1 ? 'class' : 'classes'}, `
+    : '';
+  return `This deletes ${student.name} (${student.code}) for good: ${formatINR(student.money.paid_paise)} paid, ${classes}messages and group place. It cannot be undone, and totals and reports for past months will change.`;
 }

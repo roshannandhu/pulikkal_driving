@@ -1,5 +1,6 @@
 import {
   archiveStudentRequestSchema,
+  deleteStudentRequestSchema,
   balanceAfter,
   bulkCommitRequestSchema,
   bulkCommitResponseSchema,
@@ -41,6 +42,7 @@ import {
   todayIST,
   updateStudentRequestSchema,
   type ArchiveStudentRequest,
+  type DeleteStudentRequest,
   type BulkCommitRequest,
   type BulkValidateRequest,
   type ClassStatus,
@@ -654,6 +656,88 @@ export const studentRoutes: RouteEntry[] = [
       });
 
       return { student: hydrateStudent(branch!, student) };
+    },
+  },
+  {
+    // D-120: the student goes with every row that belongs to them. The audit row stays.
+    ep: 'EP-STU-22',
+    method: 'DELETE',
+    path: '/api/students/:id',
+    branchScoped: true,
+    request: deleteStudentRequestSchema,
+    status: 204,
+    run({ params, body, branch, user, client }) {
+      const b = branch!;
+      const id = parsePositiveId(params.id);
+      const student = findStudentOrThrow(b, id);
+      const req = body as DeleteStudentRequest;
+      if (req.code.toLowerCase() !== student.code.toLowerCase()) {
+        throw validation({ code: 'The code does not match.' });
+      }
+      const payments = b.payments.filter((p) => p.student.id === id);
+      const cashWithInstructor = payments.some(
+        (p) =>
+          p.voided_at === null &&
+          p.kind === 'payment' &&
+          p.method === 'cash' &&
+          p.collected_by !== null &&
+          p.handed_over_on === null,
+      );
+      if (cashWithInstructor) {
+        throw new MockHttpError({
+          status: errorStatus('CASH_NOT_HANDED_OVER'),
+          code: 'CASH_NOT_HANDED_OVER',
+          message: errorMessage('CASH_NOT_HANDED_OVER'),
+        });
+      }
+      const classEntries = b.classLog.filter((e) => e.student_id === id).length;
+
+      // A hand-over keeps its amount (BR-FEE-17): the deleted payments leave its count and show
+      // as `deleted_paise`. The mock has no hand-over items, so it matches by instructor and day.
+      for (const p of payments) {
+        if (p.collected_by === null || p.handed_over_on === null) continue;
+        const handover = b.cashHandovers.find(
+          (h) =>
+            h.instructor.id === p.collected_by!.id && h.received_on === p.handed_over_on && h.count > 0,
+        );
+        if (!handover) continue;
+        handover.count -= 1;
+        handover.deleted_paise = (handover.deleted_paise ?? 0) + p.amount_paise;
+      }
+      // The older audit rows stay, but no longer name a student that does not exist.
+      for (const row of b.activity) {
+        if (row.student?.id === id) row.student = null;
+      }
+
+      b.payments = b.payments.filter((p) => p.student.id !== id);
+      b.classLog = b.classLog.filter((e) => e.student_id !== id);
+      b.groupMembers = b.groupMembers.filter((m) => m.student_id !== id);
+      b.attendance = b.attendance.filter((a) => a.student_id !== id);
+      b.outbox = b.outbox.filter((o) => o.student?.id !== id);
+      b.lastRemindedOn.delete(id);
+      b.students = b.students.filter((s) => s.id !== id);
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'student.delete',
+        entity: 'students',
+        entity_id: id,
+        student: null,
+        summary: `Deleted ${student.name} (${student.code}): ${req.reason}`,
+        before: {
+          code: student.code,
+          name: student.name,
+          category: student.category,
+          total_fee_paise: student.money.total_fee_paise,
+          paid_paise: student.money.paid_paise,
+          payments: payments.filter((p) => p.kind === 'payment').length,
+          refunds: payments.filter((p) => p.kind === 'refund').length,
+          class_entries: classEntries,
+        },
+        after: { reason: req.reason },
+        client,
+      });
+      return undefined;
     },
   },
   {

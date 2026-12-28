@@ -87,7 +87,7 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Learning + Licence (`learning_licence`) | The usual student: takes driving classes (25 classes of 4 hours by default) and the licence process together (D-090) |
 | Learning (`learning`) | Student who takes classes only, with no licence process through the school |
 | Licence Only (`licence_only`) | Student who uses the school only for the licence process |
-| Past student | A student whose work is finished: licence issued, or all classes done for a Learning student. Kept for good and found by licence number, joining date and instructor (D-091) |
+| Past student | A student whose work is finished: licence issued, or all classes done for a Learning student. Kept for good, unless staff delete the student (D-120), and found by licence number, joining date and instructor (D-091) |
 | Learner's test | The MVD learner's licence test. Students prepare with the MVD LEADS app |
 | Batch period | A start date and end date typed by staff. It produces two WhatsApp groups, one for male and one for female students |
 | Group | One WhatsApp group belonging to a batch period |
@@ -100,6 +100,7 @@ IDs are never reused or renumbered. A removed item keeps its ID with the word "R
 | Gateway | Node service on a VPS that holds the WhatsApp link and sends messages |
 | Outbox | Table of messages waiting to be sent, one per branch database |
 | Void / cancel | Marking a payment, a transaction or a vehicle log entry as cancelled with a reason. The row stays |
+| Delete (a student) | Removing a student for good with everything recorded for them: payments, refunds, classes, messages and the group place, after the student's code and a reason are typed (D-120, BR-STU-22). It is the only delete of money and class rows there is; the audit log keeps who deleted whom and why. Archiving hides a student and keeps everything |
 | Business date | A calendar date in Indian Standard Time (UTC+5:30), written `YYYY-MM-DD` |
 | Paise | Money unit used in storage: 1 rupee = 100 paise, always an integer |
 | Mock API | A stand-in for the API that runs inside the app and answers with sample data (`17`). Used while the interface is built first, and afterwards in web component tests |

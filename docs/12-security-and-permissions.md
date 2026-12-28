@@ -5,7 +5,7 @@
 1. **Two branches, never mixed.** One resolver chooses the branch database from the server-side session (`02`, section 4). No other code can name a branch database or bucket.
 2. **The server decides.** Hiding a button is a convenience. Every endpoint checks the role and the record's reach again.
 3. **Least data.** An instructor's responses contain no notes or messages, and no money data except, for their own students, the balance and the fee of one extra class, and the receipt of a fee they record themselves (D-073). An instructor who may add students also receives the standard fee of each licence class and allowed type (D-094). An instructor never receives a discount, a past student or a licence number. A Vehicle In-charge's responses hold the branch's vehicles and that user's own vehicle log entries, and nothing about students, fees, messages or other staff (D-109).
-4. **Nothing disappears.** Money rows, class rows, vehicle log rows and audit rows cannot be edited or deleted, by constraint.
+4. **Nothing disappears.** Money rows, class rows, vehicle log rows and audit rows cannot be edited or deleted, by constraint. One exception, by the owner's decision (D-120): staff or the Super Admin may delete a whole student, and that student's payments, hand-over lines and class rows go with them. The constraint lets only that student's rows through, inside that one batch (`03`, section 3.3); audit rows, hand-over rows, `transactions` and vehicle log rows are never deleted, and the delete itself is an audit row that cannot be changed.
 5. **Only listed people get in, and no password is kept.** Accounts are created only by the Super Admin, with a Gmail address; nobody registers themselves. A person signs in with Google, or with a Gmail address or user ID and a password they set themselves (D-115). Only a salted hash of a password is stored, never the password; a failed password sign-in never says whether the account exists.
 6. **Secrets stay server-side.** No key or token is ever in the web bundle, the `.exe` or the Android app other than the user's own session. Three things in the apps are not secrets: the Google web client ID, the public key of the `.exe` updater (D-118), and the Firebase client file of the Android app (D-119), which names the project and can send nothing by itself.
 7. **A notification says nothing private.** A push holds a title and a count, never a name, a phone number or an amount, because it is read on a locked screen (D-119, BR-PSH-03).
@@ -32,6 +32,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Edit branch settings (`profile`, `class_defaults`, `licence_classes`, `payment_qr`, `vehicles`, `paperwork_kinds`) | yes | yes | no | no: reads no setting; the vehicles come from `EP-VEH-01` |
 | See the branch's UPI QR picture (BR-FEE-16) | yes | yes | yes | no |
 | Students: list, add, edit, archive, import | yes | yes | own students, read only, limited fields | no |
+| Delete a student with all their records (BR-STU-22, `EP-STU-22`; D-120) | yes: the student's code and a reason are typed; refused while an instructor holds cash from the student | the same, own branch | no | no |
 | Add a student (BR-STU-19, D-094) | through the student form | through the student form | for each type the Super Admin has switched on for them; the standard fee, no discount | no |
 | Give or change a discount (BR-FEE-18, D-095) | yes | yes | no | no |
 | Past students: list, search, folders (BR-STU-15, BR-STU-16) | yes | yes | no | no |
@@ -130,6 +131,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S26 | A notification shows a student's name or a sum on a locked screen, or reaches the other branch, a switched-off user or the phone's next owner (D-119) | The text is a title and a count only (BR-PSH-03), and the data is a path, a branch slug and a channel (BR-PSH-04); receivers are found at send time among active users by role and branch (BR-PSH-05, BR-PSH-12); a token moves to the user who last registered it and is deleted at sign-out (BR-PSH-11) | `T-PSH-01` to `T-PSH-05`, `T-PSH-09` |
 | S27 | A push opens a screen the person may not see, or a link made by someone else (D-119) | The app opens `data.path` only when it is an in-app route allowed for the signed-in role (`isSafePushPath`, the rule of D-114); anything else opens the role's home; signed out, the path is dropped and the login screen is shown | `T-APP-05`, `T-APP-06` |
 | S28 | Someone puts a false update in front of the apps (D-118) | The `.exe` installs only a file whose signature matches the public key built into it; the private key and its password are GitHub secrets only. An Android screen update comes only from the Expo project of `EAS_PROJECT_ID`, over HTTPS, signed in to by the owner's Expo account, and can change no native code or permission | `T-OPS-16`; `11` section 10 |
+| S29 | Staff delete a student to hide money: cash taken and not handed in, or payments that should stay on record (D-120) | The student's code must be typed and a reason of 5 to 200 characters given, and the server checks both, so a delete is never a slip or a single tap; the audit row `student.delete` is written in the same batch and cannot be changed or deleted: who, when, why, the code and name, the fee, the amount paid and the numbers of payments, refunds and class entries; a student whose cash an instructor still holds cannot be deleted (`CASH_NOT_HANDED_OVER`), and the condition is repeated inside the batch; a hand-over keeps its amount and shows "Deleted students: ₹X"; every Super Admin but the actor gets the push "Student deleted" within 5 minutes; the row shows in "Recent activity" and in the full audit log; an instructor and a Vehicle In-charge cannot call the endpoint; only the rows of that one student pass the triggers | `T-STU-40` to `T-STU-45`, `T-PSH-15` |
 | S17 | An instructor keeps cash taken from a student, records a wrong amount, or adds classes the student did not ask for (D-073) | The student gets a WhatsApp receipt for every collection (BR-WA-41) and a message for every extra class (BR-WA-62); cash stays listed under the instructor until the office marks it received (BR-FEE-17); amount up to the balance, today only, cash or UPI only; the fee per extra class comes from settings; audit rows; the office cancels a wrong entry | `T-FEE-22` to `T-FEE-26`, `T-CLS-14` |
 
 ## 6. Audit log
@@ -140,7 +142,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Area | Actions |
 |---|---|
-| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.learners_passed` `student.learners_test_date` `student.test_date` `student.wa_blocked` |
+| Students | `student.create` `student.update` `student.fee_change` `student.classes_total_change` `student.extra_classes` `student.category_change` `student.stage` `student.discount` `student.archive` `student.restore` `student.delete` `student.learners_passed` `student.learners_test_date` `student.test_date` `student.wa_blocked` |
 | Classes | `class.complete` `class.reduce` `class.correct` `class.course_completed` |
 | Fees | `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` |
 | Groups | `group.batch_create` `group.update` `group.member_add` `group.member_move` `group.member_remove` `group.wa_ready` `group.wa_failed` `group.invites_sent` |
@@ -160,13 +162,14 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 ### 6.3 Visible activity (dashboard "Recent activity", BR-DSH-03)
 
-`student.create` `student.archive` `student.learners_passed` `student.stage` `student.discount` `student.extra_classes` `class.complete` `class.course_completed` `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
+`student.create` `student.archive` `student.delete` `student.learners_passed` `student.stage` `student.discount` `student.extra_classes` `class.complete` `class.course_completed` `payment.create` `payment.collect` `payment.void` `refund.create` `cash.handover` `transaction.create` `salary.payment` `group.batch_create` `safety.create` `import.commit`
 
 ### 6.4 What is stored
 
 - `before_json` and `after_json` hold only the fields that changed.
 - Message bodies are not copied into the audit log (they are in `wa_outbox`).
 - Audit rows cannot be changed or deleted (trigger in `03`, section 3.10).
+- **`student.delete` (D-120).** `entity` = `students`, `entity_id` and `student_id` = the deleted student's `id`, which no longer exists in `students`. `summary`: "Deleted {name} ({code}): {reason}". `before_json`: `{ code, name, category, total_fee_paise, paid_paise, payments, refunds, class_entries }`, where the last three are counts (`payments` and `refunds` count cancelled rows too). `after_json`: `{ reason }`. No phone number, address or date of birth is written. The older audit rows of the student stay as they are; in `AuditEntry` their `student` is `null` from then on (`05`, section 3).
 - No password, password hash or reset token is ever written to an audit row or a log (D-115). `auth.password_set` is written for a first password, a change and a reset; `auth.username_set` for a user ID set, changed or removed.
 
 ## 7. Input validation
@@ -238,7 +241,7 @@ The Google lines are checked against Google's current Identity Services guidance
 The system stores names, phone numbers, addresses, dates of birth of students and staff, and photos of expense bills. No identity paper of a student is stored (D-101).
 
 - Collected only for running the school; not shared with anyone else.
-- A student who leaves is archived, not deleted, because fee history must be kept.
+- A student who leaves is archived, so that the fee history is kept. A student entered by mistake, entered twice, or whom the owner wants removed is deleted with all their records (BR-STU-22, D-120): name, phones, address and date of birth go with the student row, and so do their messages. What stays is the audit log: the row of the delete (code, name and totals, no phone number) and the older rows about the student, whose summaries name them and whose changed fields may hold an old phone number or address. Backups made before the delete still hold the student until they expire (`15`).
 - "Do not message" stops all WhatsApp to a student.
 - Backups contain personal data and are kept in a private bucket.
 - The owner is responsible for telling students that their number will receive WhatsApp messages from the school.
@@ -251,7 +254,7 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 1. Is `middleware/branch.ts` still the only file that reads a branch binding?
 2. Does every branch endpoint in `05` have a passing `T-ISO` and `T-ROLE` test?
 3. Can an instructor obtain any fee, payment, note or message field, by any endpoint, beyond their own students' `balance_paise` and `extra_class_fee_paise`, the answer of `EP-PAY-09` (D-073) and the standard fees of `enrol_options` (D-094), or any past student, discount or licence number?
-4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items`, `vehicle_logs` or `audit_log` other than the void update? Can a linked `transactions` row (one with `vehicle_log_id` or `job_id`) be edited, or cancelled through `EP-TXN-03` or `EP-TXN-04`?
+4. Is there any `UPDATE` or `DELETE` on `payments`, `class_log`, `cash_handovers`, `cash_handover_items`, `vehicle_logs` or `audit_log` other than the void update and the delete batch of `EP-STU-22` (D-120)? In that batch, can a row of any other student, a `cash_handovers` row or an `audit_log` row be deleted, and is `students.deleting` set anywhere else? Can a linked `transactions` row (one with `vehicle_log_id` or `job_id`) be edited, or cancelled through `EP-TXN-03` or `EP-TXN-04`?
 5. Does any code write `students.paid_paise` or `students.completed_classes`?
 6. Can a business action fail because WhatsApp is unavailable?
 7. Can one message be sent twice, or after its cause was withdrawn?
@@ -262,3 +265,4 @@ The `isolation-and-money-reviewer` agent answers each of these with evidence aft
 12. Can a Vehicle In-charge call any endpoint other than `EP-AUTH-03`, `EP-AUTH-04`, `EP-AUTH-10`, `EP-AUTH-11` (own password and user ID, D-115), `EP-PUSH-01`, `EP-PUSH-02` (own phone's push token, D-119) and `EP-VEH-01` to `EP-VEH-03`, read an entry that is not their own, or open any screen but the vehicle log? Does any check, on the server or in either app, treat "not an instructor" as staff (D-109)?
 13. Does the money of a vehicle log entry and of a paperwork job appear exactly once in `transactions`, and do the month's expenses and other income move by exactly that money when an entry or a payment is saved and when it is cancelled (D-108, D-110)?
 14. Password sign-in (D-115): is a password, a hash or a reset token present in any response, audit row or log? Does any answer of `EP-AUTH-07` or `EP-AUTH-08` tell whether an account exists? Can `EP-AUTH-10` or `EP-AUTH-11` change another user's row? Do a reset and a change of password revoke the sessions of section 4? Can a failed email fail a request?
+15. Deleting a student (D-120): can an instructor or a Vehicle In-charge call `EP-STU-22`, or staff of the other branch reach the student? Is a delete possible without the right code and a reason, or while an instructor holds cash from the student? Is the `student.delete` audit row in the same batch, with its snapshot and without a phone number? After a delete, does the nightly check return no row, and do both branches' other rows count the same as before?

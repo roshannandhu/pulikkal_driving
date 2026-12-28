@@ -104,6 +104,10 @@ export const ERRORS = {
     status: 409,
     message: 'This action is not allowed for the current status.',
   },
+  CASH_NOT_HANDED_OVER: {
+    status: 409,
+    message: 'An instructor still holds cash from this student. Record the hand-over first.',
+  },
   VEHICLE_LOG_EXISTS: {
     status: 409,
     message:

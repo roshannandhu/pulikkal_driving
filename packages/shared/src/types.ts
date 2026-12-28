@@ -179,6 +179,7 @@ import type {
 } from './schemas/staff';
 import type {
   archiveStudentRequestSchema,
+  deleteStudentRequestSchema,
   bulkCommitRequestSchema,
   bulkCommitResponseSchema,
   bulkValidateRequestSchema,
@@ -308,6 +309,7 @@ export type StudentDetailResponse = z.infer<typeof studentDetailResponseSchema>;
 export type UpdateStudentRequest = z.infer<typeof updateStudentRequestSchema>;
 export type StudentStaffResponse = z.infer<typeof studentStaffResponseSchema>;
 export type ArchiveStudentRequest = z.infer<typeof archiveStudentRequestSchema>;
+export type DeleteStudentRequest = z.infer<typeof deleteStudentRequestSchema>;
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
 export type SearchResultItem = z.infer<typeof searchResultItemSchema>;
 export type SearchResponse = z.infer<typeof searchResponseSchema>;

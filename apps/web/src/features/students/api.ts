@@ -2,6 +2,7 @@ import type {
   BulkCommitRequest,
   BulkValidateRequest,
   CreateStudentRequest,
+  DeleteStudentRequest,
   DiscountRequest,
   LearnersPassedRequest,
   LearnersTestDateRequest,
@@ -104,6 +105,47 @@ export function useArchiveStudent(slug: string, id: number) {
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
       void queryClient.invalidateQueries({ queryKey: bk.groups });
+    },
+  });
+}
+
+/**
+ * D-120: the student goes with their payments, classes, messages and group place. Their own
+ * queries are dropped, not refetched (a refetch answers NOT_FOUND), and only once the profile has
+ * left the screen: a profile still on screen asks again for a query that was dropped under it.
+ */
+export function useDeleteStudent(slug: string, id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeleteStudentRequest) => api.epStu22(id, body),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      const cache = queryClient.getQueryCache();
+      const profile = cache.find({ queryKey: bk.studentDetail(id) });
+      const forget = () => {
+        queryClient.removeQueries({ queryKey: bk.studentDetail(id) });
+        queryClient.removeQueries({ queryKey: [...bk.students, id] }); // classes, history, messages
+        queryClient.removeQueries({ queryKey: bk.paymentsList({ student_id: String(id) }) });
+        void queryClient.invalidateQueries({ queryKey: bk.students });
+        void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
+        void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: bk.groups });
+        void queryClient.invalidateQueries({ queryKey: bk.payments });
+        void queryClient.invalidateQueries({ queryKey: bk.cash });
+        void queryClient.invalidateQueries({ queryKey: bk.wa });
+        void queryClient.invalidateQueries({ queryKey: bk.safety });
+        void queryClient.invalidateQueries({ queryKey: bk.alerts });
+      };
+      if (!profile?.isActive()) {
+        forget();
+        return;
+      }
+      const stop = cache.subscribe((event) => {
+        if (event.type === 'observerRemoved' && event.query === profile && !profile.isActive()) {
+          stop();
+          forget();
+        }
+      });
     },
   });
 }

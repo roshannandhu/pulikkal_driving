@@ -33,7 +33,7 @@ modules/<name>/*.test.ts    tests named by the rule or test ID they prove
 1. Use `c.var.db` and `c.var.files`. Never read a binding. Never take a branch from input.
 2. One `db.batch()` per change: data rows, `audit_log` row, `idempotency_keys` row, and any `enqueue()` statement. If the batch fails, nothing is saved.
 3. Money is integer paise end to end. No floating-point arithmetic on money.
-4. Never update or delete `payments`, `class_log` or `audit_log`, except the single void update on a payment. Never write `paid_paise` or `completed_classes`.
+4. Never update or delete `payments`, `class_log` or `audit_log`, except the single void update on a payment, and the one batch of `EP-STU-22` that deletes a whole student with that student's `payments`, `class_log` and `cash_handover_items` rows (D-120; `docs/03` section 3.3). `audit_log` is never deleted, not even there. Never write `paid_paise` or `completed_classes`.
 5. Validate every body, query and path parameter with the strict shared schema. Reject unknown fields.
 6. Map database trigger aborts (`AMOUNT_EXCEEDS_BALANCE`, `CLASS_COUNT_OUT_OF_RANGE`, …) to the same error code in `docs/05` section 2.
 7. Soft rules answer `409 CONFIRM_REQUIRED` with the list of codes and proceed only when the request's `confirm` contains them (BR-GEN-04).

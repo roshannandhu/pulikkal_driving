@@ -36,7 +36,7 @@ Any other file. You review; you do not fix.
 - Does switching a user off stop the very next request?
 
 **3. Money and counts**
-- Any `UPDATE` or `DELETE` on `payments`, `class_log` or `audit_log` other than the void update? Any code that writes `paid_paise` or `completed_classes`?
+- Any `UPDATE` or `DELETE` on `payments`, `class_log` or `audit_log` other than the void update and the delete batch of `EP-STU-22` (D-120), which may remove only the rows of the one student being deleted and never an `audit_log` row (`docs/12` section 12, items 4 and 15)? Any code that writes `paid_paise` or `completed_classes`?
 - Do the triggers of `docs/03` exist in the migrations, word for word in effect?
 - After a sequence of payments, cancellations and refunds, does `paid_paise` equal the ledger? Run the nightly check query.
 - Do cancelled rows leave income, balances and reports? Are opening payments excluded from income?

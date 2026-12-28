@@ -366,6 +366,7 @@ CREATE TABLE students (
   created_by          INTEGER NOT NULL,
   created_by_name     TEXT    NOT NULL,
   updated_at          TEXT,
+  deleting            INTEGER NOT NULL DEFAULT 0 CHECK (deleting IN (0,1)),        -- 1 only inside the batch that deletes the student (D-120, below)
   CHECK (paid_paise <= total_fee_paise),
   CHECK (completed_classes <= total_classes),
   CHECK (category IN ('learning_licence','learning') OR (total_classes = 0 AND completed_classes = 0)),
@@ -396,6 +397,39 @@ CREATE TABLE bulk_imports (
 ```
 
 A past student (BR-STU-15, D-091) is not a stored state. The condition is written once in the student queries: `(category IN ('learning_licence','licence_only') AND stage = 'licence_issued') OR (category = 'learning' AND total_classes > 0 AND completed_classes = total_classes)`. The default student list, every instructor query and the student counts add `NOT (…)`; the Past students list adds the condition itself.
+
+**Deleting a student (D-120, BR-STU-22).** `EP-STU-22` removes a student and every row that points at them in one `db.batch()`, in this order. The rows that refer to others go first, because foreign keys are enforced:
+
+```sql
+-- 1  open the three delete triggers for this student, and only when no instructor still holds cash from them
+UPDATE students SET deleting = 1
+ WHERE id = ?1
+   AND NOT EXISTS (SELECT 1 FROM payments p
+                    WHERE p.student_id = ?1 AND p.kind = 'payment' AND p.method = 'cash'
+                      AND p.collected_by_staff_id IS NOT NULL AND p.voided_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM cash_handover_items i WHERE i.payment_id = p.id));
+-- 2  the student's lines in cash hand-overs; the cash_handovers rows stay, with their amount (3.4)
+DELETE FROM cash_handover_items WHERE payment_id IN (SELECT id FROM payments WHERE student_id = ?1);
+-- 3  payments and refunds, cancelled ones too
+DELETE FROM payments WHERE student_id = ?1;
+-- 4
+DELETE FROM class_log WHERE student_id = ?1;
+-- 5  group membership
+DELETE FROM group_members WHERE student_id = ?1;
+-- 6  Road Safety Class attendance
+DELETE FROM safety_class_attendance WHERE student_id = ?1;
+-- 7  messages, sent and waiting; a waiting add_member job carries student_id and goes with them (BR-WA-54)
+DELETE FROM wa_outbox WHERE student_id = ?1;
+-- 8
+DELETE FROM students WHERE id = ?1 AND deleting = 1;
+-- 9  audit_log row `student.delete`, with student_id = ?1 and the snapshot of 12, section 6.4
+```
+
+1. `deleting` is 1 only inside this batch. A batch commits whole or not at all, so the row with `deleting` = 1 is either gone or was never changed: no stored student ever has `deleting` = 1. Nothing else in `apps/api` sets the column.
+2. The service checks the cash block before the batch and answers `CASH_NOT_HANDED_OVER`. Statement 1 repeats the condition, so a collection saved between the check and the batch cannot be deleted: `deleting` stays 0, statement 2 or 3 is refused by its trigger and everything rolls back. The service then answers `CASH_NOT_HANDED_OVER` as well.
+3. The three triggers `payments_no_delete`, `cash_handover_items_no_delete` (3.4) and `class_log_no_delete` (3.5) let a delete through only for a row whose student has `deleting` = 1. Every other delete is refused as before, also a delete of another student's row inside the same batch.
+4. `audit_log.student_id` has no foreign key: the old audit rows and the new one keep the `id` of a student that no longer exists. `audit_log`, `cash_handovers`, `transactions`, `vehicle_logs` and `paperwork_jobs` rows are never deleted, and their triggers do not change.
+5. The counters are not touched, so the student code and the receipt numbers are not used again (section 5). Nothing is deleted from the file bucket.
 
 ### 3.4 Payments
 
@@ -429,7 +463,7 @@ CREATE INDEX payments_voided  ON payments(voided_at) WHERE voided_at IS NOT NULL
 CREATE INDEX payments_collected ON payments(collected_by_staff_id, id) WHERE collected_by_staff_id IS NOT NULL;
 ```
 
-Triggers (payments are never edited or deleted; the cache follows the ledger):
+Triggers (payments are never edited, and never deleted except with their whole student, D-120; the cache follows the ledger):
 
 ```sql
 CREATE TRIGGER payments_guard_insert BEFORE INSERT ON payments
@@ -479,11 +513,15 @@ BEGIN
    WHERE id = NEW.student_id;
 END;
 
+-- D-120: still refused, except for a payment of a student who is being deleted (3.3)
 CREATE TRIGGER payments_no_delete BEFORE DELETE ON payments
-BEGIN SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE'); END;
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE')
+   WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+END;
 ```
 
-The only update a payment row ever receives is the one that sets the four `void…` columns once.
+The only update a payment row ever receives is the one that sets the four `void…` columns once. The only delete is the one of 3.3, "Deleting a student": no trigger moves `paid_paise` then, because the student row goes in the same batch.
 
 Cash hand-overs (BR-FEE-17, D-073). A cash payment with `collected_by_staff_id` set, not cancelled, and with no `cash_handover_items` row is "with the instructor". A hand-over is a new row; the payment rows are never touched:
 
@@ -492,7 +530,7 @@ CREATE TABLE cash_handovers (
   id                  INTEGER PRIMARY KEY,
   uid                 TEXT    NOT NULL UNIQUE,
   instructor_staff_id INTEGER NOT NULL REFERENCES staff(id),
-  amount_paise        INTEGER NOT NULL CHECK (amount_paise > 0),   -- the sum of its payments
+  amount_paise        INTEGER NOT NULL CHECK (amount_paise > 0),   -- the sum of its payments when it was recorded; it stays when a student is deleted (D-120)
   received_on         TEXT    NOT NULL,                             -- business date the office received the cash
   note                TEXT,
   created_at          TEXT    NOT NULL,
@@ -518,10 +556,18 @@ END;
 CREATE TRIGGER cash_handovers_no_update BEFORE UPDATE ON cash_handovers BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
 CREATE TRIGGER cash_handovers_no_delete BEFORE DELETE ON cash_handovers BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
 CREATE TRIGGER cash_handover_items_no_update BEFORE UPDATE ON cash_handover_items BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
-CREATE TRIGGER cash_handover_items_no_delete BEFORE DELETE ON cash_handover_items BEGIN SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE'); END;
+-- D-120: still refused, except for the item of a payment whose student is being deleted (3.3)
+CREATE TRIGGER cash_handover_items_no_delete BEFORE DELETE ON cash_handover_items
+BEGIN
+  SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE')
+   WHERE COALESCE((SELECT s.deleting FROM payments p JOIN students s ON s.id = p.student_id
+                    WHERE p.id = OLD.payment_id), 0) <> 1;
+END;
 ```
 
 The API writes the hand-over row, its items and the audit row in one batch, with `amount_paise` equal to the sum of the items' payments.
+
+When a student is deleted (D-120, 3.3) their items leave the hand-over and the `cash_handovers` row is not touched: the office did receive that cash. Such a hand-over holds more than its remaining items add up to. The difference, `amount_paise` − the sum of the payments still in it, is returned as `CashHandover.deleted_paise` (`05`, section 3) and shown as "Deleted students: ₹X" (BR-FEE-17). It is worked out when read; nothing is stored for it.
 
 ### 3.5 Class log
 
@@ -564,8 +610,12 @@ END;
 CREATE TRIGGER class_log_no_update BEFORE UPDATE ON class_log
 BEGIN SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE'); END;
 
+-- D-120: still refused, except for a row of a student who is being deleted (3.3)
 CREATE TRIGGER class_log_no_delete BEFORE DELETE ON class_log
-BEGIN SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE'); END;
+BEGIN
+  SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE')
+   WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+END;
 ```
 
 ### 3.6 Groups
@@ -980,6 +1030,8 @@ SELECT s.id, s.code, s.paid_paise, COALESCE(p.paid, 0) AS ledger_paid
 
 and the matching query for classes. Any row returned is written to `audit_log` with action `reconcile.mismatch` and raises a red alert on the Super Admin overview. The job never corrects the value by itself.
 
+**After a student is deleted (D-120) the check stays valid.** The student row and its `payments` and `class_log` rows go in one batch (3.3), so no cache is left without its ledger and no ledger row without its student; both queries start from `students` and so never see the deleted student. `cash_handovers.amount_paise` is not a cache and is not checked: after a delete it may be more than its remaining items add up to (3.4).
+
 ## 7. Migration policy
 
 1. Files live in `apps/api/migrations/central/` and `apps/api/migrations/branch/`, named `NNNN_description.sql`, applied in order with `wrangler d1 migrations apply`.
@@ -988,7 +1040,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115), `central/0004_push_tokens.sql` (D-119).
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115), `central/0004_push_tokens.sql` (D-119). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 

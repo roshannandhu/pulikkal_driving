@@ -58,6 +58,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 409 | `WRONG_STATUS` | The record's current status does not allow this action (for example retrying a message that is not `failed` or `expired`; a paperwork job moved back, changed or paid after it was cancelled, or cancelled after it was delivered: BR-JOB-03 to 05) |
 | 409 | `USERNAME_TAKEN` | `EP-AUTH-11`: another user has this user ID |
 | 409 | `VEHICLE_LOG_EXISTS` | The vehicle already has an entry for that day that is not cancelled (BR-VEH-04, D-110) |
+| 409 | `CASH_NOT_HANDED_OVER` | `EP-STU-22`: an instructor still holds cash from this student, so the student cannot be deleted. Message: "An instructor still holds cash from this student. Record the hand-over first." (BR-STU-22, D-120) |
 | 422 | `GROUP_NAME_LOCKED` | Removed (D-113): a group's name can always be changed (BR-GRP-09) |
 | 422 | `CATEGORY_NOT_ALLOWED` | A transaction cannot be moved to or from the salary category (BR-TXN-04), and the general endpoints cannot create an entry in the `paperwork` category or move one into it (BR-TXN-03, D-108) |
 | 422 | `LINKED_ENTRY` | The transaction belongs to a vehicle log entry or a paperwork job (`Transaction.link`): it is not edited or cancelled through `EP-TXN-03` and `EP-TXN-04` (BR-VEH-07, BR-JOB-06; D-108, D-110) |
@@ -137,7 +138,9 @@ type Payment = { id: number; kind: 'payment' | 'refund'; receipt_no: string; stu
                  handed_over_on: string | null }  // cash taken by an instructor: the hand-over's received_on (BR-FEE-17)
 
 type CashHandover = { id: number; instructor: Ref; amount_paise: number; count: number; received_on: string;
-                      note: string | null; created_at: string; created_by_name: string }   // BR-FEE-17
+                      note: string | null; created_at: string; created_by_name: string;    // BR-FEE-17
+                      deleted_paise: number }  // D-120: amount_paise minus the payments still in it; 0 unless a student of it
+                                               // was deleted. `count` is the payments still in it, and may then be 0
 
 type ClassEntry = { id: number; kind: 'class' | 'reduce' | 'correction' | 'opening'; delta: number;
                     class_date: string; instructor: Ref | null; note: string | null;
@@ -238,6 +241,8 @@ type Alert = { code: string; level: 'info' | 'warning' | 'danger'; count: number
 type AuditEntry = { id: number; at: string; actor_name: string; actor_role: string; action: string; entity: string;
                     entity_id: number | null; student: StudentRef | null; summary: string;
                     before: object | null; after: object | null; client: string | null }
+                    // student is null when the row concerns no student, and for every row of a student who was
+                    // deleted since (D-120): the summary still names them
 ```
 
 ## 4. Public and sign-in (no branch)
@@ -379,7 +384,7 @@ The response lists every sender in the central database, including ones the gate
 
 ### EP-GW-02 · `POST /api/gateway/ack`
 **Body** `{ uid, branch, lease_token, result: "sent" | "failed", wa_message_id?, error_code?: "NOT_ON_WHATSAPP" | "DISCONNECTED" | "TIMEOUT" | "REJECTED" | "EXPIRED" | "UNKNOWN" | "ADD_REFUSED" | "NOT_GROUP_ADMIN", error?, add?: "added" | "already_member", members?: string[] }`
-**200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200. `add`, `ADD_REFUSED` and `NOT_GROUP_ADMIN` belong to an `add_member` job (BR-WA-54); `members`, the 10-digit phone numbers in the group, belongs to a `check_members` job (BR-WA-55), which can also end `NOT_GROUP_ADMIN`.
+**200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200; so is an ack for a row that no longer exists because its student was deleted (D-120). `add`, `ADD_REFUSED` and `NOT_GROUP_ADMIN` belong to an `add_member` job (BR-WA-54); `members`, the 10-digit phone numbers in the group, belongs to a `check_members` job (BR-WA-55), which can also end `NOT_GROUP_ADMIN`.
 
 ## 7. Settings, dashboard, search (branch)
 
@@ -432,6 +437,7 @@ The response lists every sender in the central database, including ones the gate
 | EP-STU-18 | `POST /api/students/:id/stage` | IN (own students) | `{ stage, passed_on?, test_date?, licence_no?, licence_issued_on?, confirm? }` | `{ student: StudentLite, past: boolean }` | BR-STU-17 (D-092). `passed_on` is required for `learners_passed`. `past` is true when the student has become a past student and left the instructor's lists. The pass does not touch groups (D-113). `FORBIDDEN` `VALIDATION` `CONFIRM_REQUIRED` (`TEST_BEFORE_30_DAYS`) `APP_NO_REQUIRED` (a stage of `learners_passed` or later, or a `test_date`, for a student with no application number; the body cannot carry the number, because only the office adds it: BR-STU-20, D-105) |
 | EP-STU-19 | `POST /api/students/enrol` · Idem | IN | `{ category, name, whatsapp, gender, dob, licence_class, payment?: { amount_paise, method: "cash" \| "upi", reference? }, confirm? }` | `{ student: { id, code, name, category }, balance_paise: number, receipt: { receipt_no, amount_paise, method } \| null, message: MessageResult, placement: GroupPlacement \| null, unplaced: "no_group" \| "no_gender" \| null }` | BR-STU-19 (D-094), BR-GRP-03 (D-113). `dob` is required (D-105). The student is placed in a group of their gender whose period holds today, in the same batch; the audit row names the instructor and the group (BR-DSH-03). `FORBIDDEN` when the instructor's switch for that type is off. `VALIDATION` `CONFIRM_REQUIRED` (`DUPLICATE_PHONE`) `AMOUNT_EXCEEDS_BALANCE` |
 | EP-STU-21 | `POST /api/students/learners-test-date` · Idem | SA ST | `{ student_ids: number[] (1 to 200), learners_test_date: string \| null }` | `{ updated: number, skipped: { student: StudentRef, reason: "archived" \| "no_licence" \| "no_app_no" }[] }` | BR-STU-21, BR-STU-20 (D-106). Sets the learner's test date, or clears it with `null`. Setting it moves `enrolled` to `learners_applied`; clearing it moves `learners_applied` back to `enrolled`. A student with no application number is skipped when a date is set (`no_app_no`); clearing does not need the number. `VALIDATION` for a date before a student's `enrol_date` |
+| EP-STU-22 | `DELETE /api/students/:id` | SA ST | `{ reason: string, code: string }` | `204`, no body | BR-STU-22 (D-120). Deletes the student with all their records: active, archived or past. `reason` has 5 to 200 characters after trimming. `code` (1 to 40 characters after trimming) is the student's code as the person typed it; it is compared with the student's code ignoring letter case. Not Idem: a second call answers `NOT_FOUND`. `NOT_FOUND` (also for a student of the other branch) `VALIDATION` (`fields.code` when the code differs; `fields.reason`) `FORBIDDEN` (an instructor, a Vehicle In-charge) `BRANCH_FORBIDDEN` `CASH_NOT_HANDED_OVER`. The apps enable the button with `canConfirmStudentDelete(code, typed, reason)` of `packages/shared`, and the server checks both again |
 
 ```ts
 type ImportRow = { row_no: number; name: string; whatsapp: string; gender?: string; alt_phone?: string;
@@ -639,6 +645,6 @@ The four kinds added by D-111 have the roles of the table above (SA ST); a Vehic
 
 ## 18. Endpoint count and checks
 
-- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 2 gateway, 7 settings and dashboard, 17 students (EP-STU-01 to 10, 14 to 19 and 21), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **133 endpoints** (131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 2 gateway, 7 settings and dashboard, 18 students (EP-STU-01 to 10, 14 to 19, 21 and 22), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **134 endpoints** (133 before D-120 added EP-STU-22; 131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly nine endpoints (D-109, D-115, D-119).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

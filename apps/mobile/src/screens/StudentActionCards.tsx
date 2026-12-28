@@ -22,6 +22,10 @@ import { ClassesCard, type ClassesCardProps } from './ClassesCard';
 export interface MoreItem {
   label: string;
   onPress: () => void;
+  /** Drawn as `danger-outline` (docs/07 section 5.1): Archive and "Delete student" (D-120). */
+  danger?: boolean;
+  /** For an item that saves on the tap (Restore): offline, or a save on its way. */
+  disabled?: boolean;
 }
 
 export interface StudentActionCardsProps {
@@ -168,9 +172,10 @@ export function StudentActionCards({ classes, payment, licence, more, disabled }
           <Button
             key={item.label}
             label={item.label}
-            variant="secondary"
+            variant={item.danger ? 'danger-outline' : 'secondary'}
             size="md"
             fullWidth
+            disabled={item.disabled}
             onPress={() => {
               setMoreOpen(false);
               item.onPress();

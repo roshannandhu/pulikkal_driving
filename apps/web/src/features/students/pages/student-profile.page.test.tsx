@@ -23,6 +23,10 @@ describe('SCR-STUDENT-PROFILE (F08-S14, F08-S15)', () => {
     // Restore takes the place of Archive.
     expect(screen.getByRole('menuitem', { name: 'Restore' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Archive' })).not.toBeInTheDocument();
+    // D-120: an archived student can still be deleted.
+    expect(screen.getByRole('menuitem', { name: 'Delete student' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('switches to Payments and History tabs from ?tab= query param', async () => {

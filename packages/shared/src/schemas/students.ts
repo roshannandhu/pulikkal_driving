@@ -322,6 +322,14 @@ export const archiveStudentRequestSchema = z
   })
   .strict();
 
+// EP-STU-22: DELETE /api/students/:id (D-120). `code` is the student's code, typed to confirm.
+export const deleteStudentRequestSchema = z
+  .object({
+    reason: z.string().trim().min(5).max(200),
+    code: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
 export const searchQuerySchema = z
   .object({
     q: z.string().trim().min(2).max(120),

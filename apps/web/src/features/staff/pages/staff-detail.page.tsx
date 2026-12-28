@@ -316,6 +316,11 @@ export function StaffDetailPage() {
             cell: (r) => (
               <span className="tabular whitespace-nowrap text-[14px] font-bold text-text">
                 {formatINR(r.amount_paise)}
+                {(r.deleted_paise ?? 0) > 0 && (
+                  <span className="block text-[12px] font-normal text-text-secondary">
+                    Deleted students: {formatINR(r.deleted_paise ?? 0)}
+                  </span>
+                )}
               </span>
             ),
           },

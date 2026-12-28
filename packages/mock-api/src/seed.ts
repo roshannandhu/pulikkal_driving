@@ -2085,6 +2085,7 @@ export function buildSeedData(
         note: 'Handed in at office',
         created_at: `${addDays(today, -1)}T11:00:00Z`,
         created_by_name: 'Priya',
+        deleted_paise: 0,
       },
     ];
     return { cashHandovers, nextHandoverId: 2 };

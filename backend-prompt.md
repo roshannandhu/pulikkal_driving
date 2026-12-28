@@ -2,7 +2,7 @@
 
 Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
 
-There are 15 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built. Stage B14 (D-119) adds push notifications for the Android app to what B01, B05 and B08 built, and closes three branch separation faults found by an audit.
+There are 16 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built. Stage B14 (D-119) adds push notifications for the Android app to what B01, B05 and B08 built, and closes three branch separation faults found by an audit. Stage B15 (D-120) lets staff and the owner delete a student with all their records, the one exception to the rule that money and class rows are permanent, on top of what B03, B04 and B14 built.
 
 The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
 
@@ -51,6 +51,7 @@ Node 22 or later, pnpm, and git (all already in use for the frontend track). Sta
 | B12 | 1 (D-115) | A person signs in with a Gmail address or a user ID and a password, sets both from the profile menu, and gets a reset link by email | nothing for the build; for one real email, a Resend account made with your Gmail and its API key, typed by you into `.dev.vars` and `wrangler secret put` |
 | B13 | 6 (D-116) | The alerts bell tells staff and the owner who failed the driving test, who passed and whose licence was issued in the last 7 days; "Recent activity" names each stage in words. The one-tap licence steps and Undo of the student screens work against the real API | nothing |
 | B14 | 6 (D-119) | A phone that chose "Turn on" is told within 5 minutes that something needs its owner, with a count and never a name or an amount; nothing at night; nothing about the other branch. Three branch separation faults are closed | nothing for the build; for a real push, your Expo project, the Firebase files given to EAS by you, and a Play or preview build of the Android app |
+| B15 | 6 (D-120) | Staff and the owner delete a student with all their records after typing the student's code and a reason; the totals move, the activity log keeps who and why, the owner's phone is told, and no other student's payment can be deleted | nothing; stage B14 done first |
 
 The same tasks, with owners, dependencies and marks, are in `docs/14-build-plan.md`. That copy is the authority.
 
@@ -62,10 +63,10 @@ Backend work uses agents the frontend track left idle, plus the usual checkers.
 |---|---|---|
 | `orchestrator` | Runs each stage: hands out the tasks, checks the evidence, marks the plan, writes the stage report | All |
 | `architect` | Settles any disagreement between documents; records decisions the owner makes | When needed |
-| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12, B14 |
+| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12, B14, B15 |
 | `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115), the two push-token endpoints (D-119) | B01, B02, B04, B05, B08, B12, B14 |
-| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13, B14 |
-| `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07, B14 |
+| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13, B14, B15 |
+| `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07, B14, B15 |
 | `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07, B14 |
 | `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10, B12 |
 | `desktop-packager` | The Windows `.exe` | B02 (proof only), B10 |
@@ -1408,7 +1409,7 @@ nothing else:
 4. RESEND_API_KEY and MAIL_FROM in src/env.ts, apps/api/.dev.vars.example and wrangler.jsonc (MAIL_FROM
    only: a variable, not a secret).
 5. The local test seed gives the sample users the sample password and user IDs.
-6. The T-AUTH cases, the role matrix with 131 endpoints (133 in `permissions.ts` since D-119: EP-PUSH-01 and 02 get their routes in stage B14 and are left out of the matrix until then), both reviewers.
+6. The T-AUTH cases, the role matrix with 131 endpoints (133 in `permissions.ts` since D-119: EP-PUSH-01 and 02 get their routes in stage B14 and are left out of the matrix until then; 134 since D-120: EP-STU-22 gets its route in stage B15), both reviewers.
 The Google flows (EP-AUTH-01, EP-AUTH-02) must behave exactly as before.
 
 NEEDED FROM THE OWNER BEFORE THIS STAGE
@@ -1521,12 +1522,14 @@ CHECKS
   In-charge reaches exactly seven endpoints: EP-AUTH-03, 04, 10, 11 and EP-VEH-01 to 03).
   Since D-119 permissions.ts also lists EP-PUSH-01 and EP-PUSH-02 for every role: their routes are
   built in stage B14, where the numbers become 133 and nine. Until then leave those two IDs out of the
-  matrix and say so in the report.
+  matrix and say so in the report. Since D-120 it lists EP-STU-22 as well (134 IDs): its route is
+  built in stage B15, and it is left out until then in the same way.
 - A unit test beside lib/password.ts (hash then verify; a wrong password; two hashes of one password
   differ; a broken stored string is false) and beside lib/mail.ts (500, a thrown fetch and no key each
   return false and do not throw).
-- pnpm --filter shared test (errors.ts against docs/05 §2: 58 codes; permissions against docs/05: 133
-  since D-119, which is not this stage's work; 131 before).
+- pnpm --filter shared test (errors.ts against docs/05 §2: 58 codes, 59 since D-120; permissions
+  against docs/05: 133 since D-119 and 134 since D-120, neither of which is this stage's work; 131
+  before).
 - pnpm lint, pnpm typecheck, pnpm test, pnpm e2e.
 - isolation-and-money-reviewer answers docs/12 §12 items 9, 12 and 14 with evidence; code-reviewer checks
   the code against docs/02 §6.7 and docs/05 §4.
@@ -1584,8 +1587,9 @@ of the licence, "Undo" on the toast, "Go back one step". The screens are built o
 P7-T22). The step logic and the one copy of the stage names are in packages/shared/src/licence-steps.ts
 (nextLicenceSteps, STAGE_LABELS, LICENCE_BAR, licenceBarIndex, previousStage), and the mock already
 answers the three alerts (packages/mock-api/src/routes/dashboard.ts). D-116 changed NO contract: no
-endpoint (131 when it was decided; D-119 later made it 133, in stage B14), no table, column or
-migration, no error code (58 still), no schema, no permission row. So apps/api needs only the two small things below.
+endpoint (131 when it was decided; D-119 later made it 133, in stage B14, and D-120 made it 134, in
+stage B15), no table, column or migration, no error code (58 then; 59 since D-120), no schema, no
+permission row. So apps/api needs only the two small things below.
 
 UNDO NEEDS NOTHING FROM THE SERVER
 "Undo" and "Go back one step" are ordinary requests to endpoints that exist: EP-STU-21 and EP-STU-08
@@ -1677,8 +1681,8 @@ CHECKS
   the next call is 403). T-STU-14, T-STU-27, T-STU-29, T-ROLE-17 and T-DSH-03 unchanged, except where
   one of them asserts the old summary text: change that assertion to the new sentence and say so.
 - T-ROLE-01 and T-ISO-01 generated with the same endpoints before and after this stage; pnpm --filter
-  shared test (58 error codes; 133 endpoint IDs since D-119, 131 before): the numbers must NOT move in
-  this stage.
+  shared test (58 error codes and 133 endpoint IDs since D-119, 131 before; 59 and 134 since D-120):
+  the numbers must NOT move in this stage.
 - T-DSH-17 with the test clock at 2026-12-20T19:00:00Z as well (00:30 IST on the 21st): a licence
   issued on 2026-12-15 counts and one issued on 2026-12-14 does not, which proves the IST date.
 - pnpm lint, pnpm typecheck, pnpm test, pnpm e2e. (If stage B12 is not done, `pnpm --filter api
@@ -1695,7 +1699,7 @@ CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
 
 DO NOT
 - Add or change an endpoint, a request or response shape, a table, a column, a migration, an error
-  code or a permission row. The same endpoints and 58 error codes before and after.
+  code or a permission row. The same endpoints and the same error codes before and after.
 - Store an alert, or add a setting for the 7 days.
 - Change who may set a stage, the application-number rule (BR-STU-20), or what EP-STU-18 does with a
   date: it sets dates and never clears one. An instructor's undo therefore leaves the pass date or the
@@ -1732,7 +1736,8 @@ apps/wa-gateway for fix 3 only.
 WHERE THINGS STAND
 D-119 added push on Android. The contracts are written: packages/shared has the two request schemas,
 the client methods epPush01 and epPush02, and EP-PUSH-01 and EP-PUSH-02 in permissions.ts for all four
-roles (133 endpoint IDs, was 131); the mock answers both with { ok: true } and sends nothing (P1-T25).
+roles (133 endpoint IDs, was 131; 134 since D-120 added EP-STU-22, whose route is stage B15's work);
+the mock answers both with { ok: true } and sends nothing (P1-T25).
 The Android app asks the person once, gets an Expo push token and calls EP-PUSH-01; it calls EP-PUSH-02
 before EP-AUTH-03 at sign-out (P7-T25). apps/api has neither endpoint, no table and sends nothing.
 D-117 and D-118 (Google sign-in set-up, the installer, the apps updating themselves) changed nothing
@@ -1945,7 +1950,8 @@ CHECKS
 - T-ROLE-22, T-WA-36 (apps/api), T-GW-13 (pnpm --filter wa-gateway test).
 - T-ROLE-01 and T-ISO-01 generated with 133 endpoints; T-ROLE-18: the Vehicle In-charge reaches
   exactly nine (EP-AUTH-03, 04, 10, 11, EP-PUSH-01, 02, EP-VEH-01 to 03). pnpm --filter shared test:
-  58 error codes (unchanged), 133 endpoints.
+  the error codes unchanged by this stage (59 since D-120, 58 before), and 134 endpoint IDs since
+  D-120 (133 before): EP-STU-22 has no route until stage B15 and is left out of the two matrices.
 - T-PSH-06 and T-PSH-12 with clocks on both sides of midnight UTC, which proves the IST hours.
 - No test reaches the network: Expo's service is always the stub.
 - pnpm lint (the branch-binding rule still passes: the push module names no binding), pnpm typecheck,
@@ -1968,8 +1974,9 @@ DO NOT
 - Put a student's name, a phone number, a code, a receipt number or an amount into a push, a log line
   or system_kv. Do not log a push token.
 - Send a push from a request, add a queue or an outbox for pushes, or retry a failed send.
-- Add a setting, a screen, an endpoint or a table beyond those named here (133 endpoints after this
-  stage, 58 error codes), a dependency, a secret or a Worker variable.
+- Add a setting, a screen, an endpoint or a table beyond those named here (133 routes after this
+  stage; EP-STU-22 and its error code CASH_NOT_HANDED_OVER belong to stage B15), a dependency, a
+  secret or a Worker variable.
 - Send a push to a role the table does not name, to the web or the `.exe`, or to a student.
 - Add push to WhatsApp: no wa_outbox row is written by this stage, and enqueue() is not touched.
 - Change EP-AUTH-03, or delete a user's tokens when a session ends.
@@ -1994,6 +2001,246 @@ REPORT in the format of backend-prompt.md section 5.
 - After 21:00 repeat: nothing arrives until 07:00, then one line "While you were away".
 
 **Needed before this stage:** nothing for the build and its tests. For a real push on a phone: your Expo project (`eas init`), the Firebase project with its two files given to EAS by you and never pasted into the conversation, and a Play or preview build of the Android app (`docs/15-setup-deploy-operations.md` sections 8.2 to 8.4).
+
+### B15 · Delete a student with all their records (D-120)
+
+**You will see:** on a student's page, staff or the owner open More, press "Delete student", type a reason and the student's code, and the student is gone with their payments, classes, messages and group place. The month's totals go down by what that student had paid. The activity log keeps one line saying who deleted whom and why, and the owner's phone shows "Student deleted · 1 student. Open the app." A student whose cash an instructor still holds cannot be deleted. No other student's payment can be deleted, by anyone, in any way.
+
+```text
+STAGE B15 · Delete a student with all their records (D-120)
+Repository: this folder. Follow backend-prompt.md section 5 and AGENTS.md. Work in apps/api only.
+
+WHERE THINGS STAND
+D-120 is the owner's decision of 2026-12-28: a student entered by mistake, entered twice, or who has
+left can be deleted for good. It is the ONE exception to rule 4 of AGENTS.md and to BR-GEN-03, and it
+covers the rows of the deleted student only. The contracts are written (P2-T23): packages/shared has
+deleteStudentRequestSchema, the client method epStu22, EP-STU-22 in permissions.ts for super_admin
+and staff (134 endpoint IDs, was 133), the error CASH_NOT_HANDED_OVER (409; 59 error codes, was 58),
+the helper canConfirmStudentDelete, and deleted_paise in CashHandover. The mock deletes from its
+store. The web profile (P2-T24) and the Android profile (P7-T26) have "Delete student" under More,
+and Android has Archive and Restore too. apps/api has no such route; its triggers refuse every
+delete of a payment, a class entry and a hand-over line; its CashHandover has no deleted_paise.
+Stage B14 must be done first: the push item of this stage is one more row of the tables B14 built.
+If P6-T28 is not marked [x], stop and say so.
+
+GOAL
+1. Branch migration 0007: the column students.deleting and three triggers made again.
+2. EP-STU-22, with its one batch and its audit row.
+3. The answers that change because a student can now be missing: CashHandover, AuditEntry, the ack.
+4. The push item "Student deleted" for the Super Admin.
+5. The tests, both reviewers.
+
+AGENTS AND TASKS, IN THIS ORDER (row P6-T30 in docs/14-build-plan.md section 9)
+1. orchestrator          Read docs/14 P6-T30, P2-T23, P2-T24, P7-T26 and docs/16 D-120.
+2. database-builder      Migration branch/0007_d120_delete_student.sql and the Drizzle schema
+3. api-builder           EP-STU-22; CashHandover; AuditEntry; "Recent activity"; the push item
+4. whatsapp-automation   The ack and the receipt for an outbox row that is gone
+5. qa-tester             T-STU-40 to T-STU-45, T-PSH-15, the two matrices with 134 endpoints
+6. web-builder, mobile-builder   Re-check P2-T24 and P7-T26 (marked [m]) against the real API
+7. isolation-and-money-reviewer, code-reviewer   Review the stage
+8. orchestrator          Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-120 · docs/04 BR-GEN-03, BR-GEN-06, BR-STU-22 with the table "What a delete removes",
+BR-FEE-17, §13 (both tables: the row "A student was deleted" and the row "Student deleted") ·
+docs/03 §3.3 ("Deleting a student": the batch, in order), §3.4 and §3.5 (the three triggers), §3.10,
+§6, §7 · docs/05 §2 (CASH_NOT_HANDED_OVER), §3 (CashHandover, AuditEntry), §6 (EP-GW-02), §8
+(EP-STU-22), §18 · docs/06 §4.2 · docs/12 §1 principle 4, §2, §5 S29, §6.1, §6.3, §6.4, §11, §12
+items 4 and 15 · docs/13 T-STU-40 to T-STU-46, T-PSH-15, T-FEE-11, T-FEE-12, T-FEE-26, T-CLS-11 ·
+packages/shared/src/schemas/students.ts (deleteStudentRequestSchema), schemas/payments.ts
+(cashHandoverSchema), errors.ts and permissions.ts · apps/api/migrations/branch/0002_triggers.sql,
+src/modules/students/service.ts (archive, as the nearest neighbour), src/modules/payments/ (the
+hand-over queries), src/modules/dashboard/queries.ts and src/modules/push/ as they are now.
+
+BUILD, IN DETAIL
+P6-T30, migration (database-builder) — apps/api/migrations/branch/0007_d120_delete_student.sql
+  - It is file 0007 because 0006 is D-113 (stage B11). Branch folder: it is applied to both branch
+    databases. Never edit 0001 or 0002: they are applied (docs/03 §7 rule 3).
+  - Exactly this, and nothing else (docs/03 §3.3 to §3.5 are the authority if a letter differs):
+      ALTER TABLE students ADD COLUMN deleting INTEGER NOT NULL DEFAULT 0 CHECK (deleting IN (0,1));
+
+      DROP TRIGGER payments_no_delete;
+      CREATE TRIGGER payments_no_delete BEFORE DELETE ON payments
+      BEGIN
+        SELECT RAISE(ABORT, 'PAYMENT_IMMUTABLE')
+         WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+      END;
+
+      DROP TRIGGER cash_handover_items_no_delete;
+      CREATE TRIGGER cash_handover_items_no_delete BEFORE DELETE ON cash_handover_items
+      BEGIN
+        SELECT RAISE(ABORT, 'HANDOVER_IMMUTABLE')
+         WHERE COALESCE((SELECT s.deleting FROM payments p JOIN students s ON s.id = p.student_id
+                          WHERE p.id = OLD.payment_id), 0) <> 1;
+      END;
+
+      DROP TRIGGER class_log_no_delete;
+      CREATE TRIGGER class_log_no_delete BEFORE DELETE ON class_log
+      BEGIN
+        SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE')
+         WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+      END;
+  - NO OTHER TRIGGER CHANGES. audit_no_update, audit_no_delete, cash_handovers_no_update,
+    cash_handovers_no_delete, cash_handover_items_no_update, payments_guard_update,
+    class_log_no_update, transactions_no_delete, vehicle_logs_no_delete and paperwork_jobs_no_delete
+    stay exactly as they are. No table is rebuilt and no row is changed by this file.
+  - src/db/branch.schema.ts gains `deleting`; the schema test (docs/03 §7 rule 4) covers it.
+  - The migration applies to an empty database and to a seeded one, and the Worker that is live
+    today keeps working with it: with deleting = 0 everywhere the three triggers refuse every delete,
+    as before.
+P6-T30, the endpoint (api-builder) — src/modules/students/
+  - EP-STU-22  DELETE /api/students/:id   roles: super_admin and staff (the row is already in
+    packages/shared/src/permissions.ts as SA_ST; register the route with that ID so the role matrix
+    and the isolation matrix find it). An instructor and a Vehicle In-charge get FORBIDDEN from the
+    role middleware. The branch is c.var.db, as everywhere: never a branch from the body or the query.
+  - Body: deleteStudentRequestSchema from packages/shared, strict: { reason, code }. NOT an Idem
+    endpoint: no Idempotency-Key is read and no idempotency row is written. A second call answers
+    NOT_FOUND, which is the right answer.
+  - In this order:
+      1. Read the student by id in this branch. None → NOT_FOUND (entity students). Active, archived
+         and past students are all allowed: there is no STUDENT_ARCHIVED here.
+      2. The typed code: trim it, compare with students.code ignoring letter case. Different →
+         VALIDATION with fields.code = "The code does not match."
+      3. The one block: a payment of this student with kind 'payment', method 'cash',
+         collected_by_staff_id set, voided_at empty and no cash_handover_items row ("with the
+         instructor", docs/03 §3.4) → CASH_NOT_HANDED_OVER (409). Nothing else blocks: not a
+         balance, a refund, a test date or a waiting message.
+      4. Read what the audit row needs: code, name, category, total_fee_paise, paid_paise, and three
+         counts: payments (kind 'payment', cancelled ones too), refunds (kind 'refund', cancelled
+         ones too), class_entries (class_log rows).
+      5. ONE db.batch(), the nine statements of docs/03 §3.3 in that order:
+           UPDATE students SET deleting = 1 WHERE id = ? AND NOT EXISTS (… the cash condition …)
+           DELETE FROM cash_handover_items WHERE payment_id IN (SELECT id FROM payments WHERE student_id = ?)
+           DELETE FROM payments WHERE student_id = ?
+           DELETE FROM class_log WHERE student_id = ?
+           DELETE FROM group_members WHERE student_id = ?
+           DELETE FROM safety_class_attendance WHERE student_id = ?
+           DELETE FROM wa_outbox WHERE student_id = ?
+           DELETE FROM students WHERE id = ? AND deleting = 1
+           INSERT INTO audit_log … (below)
+         Children first, because D1 enforces foreign keys. Do NOT switch foreign keys off or defer
+         them. A waiting add_member job carries student_id, so it goes with the outbox rows: that is
+         how the "add to group" job is cancelled (BR-GRP-05, as EP-GRP-06 does).
+      6. Answer 204 with no body.
+  - The first statement repeats the cash condition on purpose. If an instructor records a cash
+    collection between step 3 and the batch, deleting stays 0, the delete of the hand-over lines or
+    of the payments is refused by its trigger and the whole batch rolls back. Catch that
+    (PAYMENT_IMMUTABLE or HANDOVER_IMMUTABLE from THIS batch) and answer CASH_NOT_HANDED_OVER, not
+    INTERNAL. Any other failure rolls everything back too: deleting is 0 again and the student is
+    whole.
+  - The audit row (docs/12 §6.4), in the same batch (rule 5 of AGENTS.md):
+      action 'student.delete', entity 'students', entity_id = student_id = the student's id
+      summary  "Deleted {name} ({code}): {reason}"
+      before_json { code, name, category, total_fee_paise, paid_paise, payments, refunds, class_entries }
+      after_json  { reason }
+    NO phone number, address or date of birth in the row. audit_log.student_id has no foreign key,
+    so the id of a student that no longer exists is fine there.
+  - Nothing is sent to the student: no enqueue(), no wa_outbox row. Nothing is deleted from the file
+    bucket. The counters are not touched: the student code and the receipt numbers are never used
+    again.
+  - students.deleting is set by this batch and by nothing else in apps/api. It is not returned in
+    any shape: Student, StudentRow and StudentLite do not change.
+P6-T30, answers that change (api-builder)
+  - CashHandover (EP-PAY-11, EP-PAY-12): `count` = the cash_handover_items rows still there, which
+    may be 0; `deleted_paise` = amount_paise − the sum of the payments still in it (0 for a new
+    hand-over). cash_handovers.amount_paise is NEVER updated: the office did receive that cash.
+    Worked out when read; nothing is stored for it.
+  - AuditEntry (EP-AUD-01, EP-DASH-01 activity, EP-STU-14): `student` is null when the row's student
+    no longer exists. If a query joins students with an inner join, the old rows of a deleted
+    student would vanish from the audit log: make it a left join. EP-STU-14 for a deleted student is
+    NOT_FOUND like every other call for that id.
+  - "Recent activity" (BR-DSH-03): add 'student.delete' to the visible list of docs/12 §6.3
+    (src/modules/dashboard/queries.ts).
+  - Dashboards, dues, reports and the Super Admin overview need no change: they add up rows, so the
+    month's fee income, the outstanding sum and the counts move by themselves. Check it; do not
+    write a correction.
+P6-T30, the gateway ack (whatsapp-automation) — src/wa/
+  - EP-GW-02 for a uid that is not in the outbox (the student was deleted while the row was leased)
+    answers 200 { ok: true } and changes nothing: no send count, no failure count. A delivery
+    receipt in EP-GW-01 for such a uid is skipped. If the code already does this, add only the test.
+P6-T30, the push item (api-builder) — src/modules/push/
+  - One more event row: audit action 'student.delete' → every Super Admin, with `branch`; the
+    actor is left out as for every event (BR-PSH-06). Branch staff get nothing for it.
+  - One more row of the text table, word for word from docs/04 §13:
+      Student deleted   "Student deleted"   "{n} students. Open the app."   /(staff)/(tabs)/students   system
+    Singular for 1: "1 student. Open the app." No name, no code, no reason in the push.
+  - No request sends a push (BR-PSH-09): EP-STU-22 writes the audit row and the 5-minute scan does
+    the rest. Quiet hours and the 07:00 summary apply as to every event.
+
+RECHECK (docs/17 §6)
+  - P2-T23 against the real API: the calls of T-MOCK-07 give the same answers from apps/api.
+  - P2-T24: T-E2E-30 with pnpm e2e against the local API, and the "Cash handed in" card of a staff
+    member shows "Deleted students: ₹X" after a delete.
+  - P7-T26 on a phone or an emulator, if one is at hand: device script step 40 (docs/13 §9).
+
+CHECKS
+- pnpm --filter api test: T-STU-40 to T-STU-45 and T-PSH-15 as docs/13 writes them. In short: the
+  student's rows are gone and every other row of both branches is counted the same as before; the
+  hand-over keeps its amount, with count and deleted_paise right; the audit row is there, with its
+  snapshot and no phone number, and a second call is NOT_FOUND with no second audit row; an
+  instructor and a Vehicle In-charge get FORBIDDEN, staff of the other branch NOT_FOUND for an id
+  their branch does not have, BRANCH_FORBIDDEN for the other branch's header; a wrong code, a short
+  or long reason and an unknown field are VALIDATION; cash with an instructor is
+  CASH_NOT_HANDED_OVER until the hand-over is recorded, and a cancelled collection does not block;
+  by direct SQL ANOTHER STUDENT'S PAYMENT, CLASS ENTRY AND HAND-OVER LINE STILL CANNOT BE DELETED,
+  not even inside a batch that has deleting = 1 for someone else; cash_handovers and audit_log rows
+  cannot be deleted at all; no student has deleting = 1 afterwards; the two nightly queries of
+  docs/03 §6 return no row; the push goes to the Super Admins except the actor, and to no staff.
+- T-FEE-11, T-CLS-11, T-FEE-26 and T-FEE-12 pass unchanged: the old guards still hold.
+- T-ROLE-01 and T-ISO-01 generated with 134 endpoints; pnpm --filter shared test: 59 error codes,
+  134 endpoint IDs.
+- A static test, beside the one that guards paid_paise and completed_classes: `deleting` is named
+  only in the delete service of EP-STU-22, in the Drizzle schema and in tests.
+- pnpm lint (the branch-binding rule still passes), pnpm typecheck, pnpm test, pnpm e2e.
+- isolation-and-money-reviewer: delete a student in pulikkal and count every table of branch2 before
+  and after; try to delete with the other branch's header, as an instructor, with the wrong code,
+  with cash still with an instructor; try by direct SQL to delete another student's payment, a
+  cash_handovers row and an audit_log row; read the audit row for a phone number; add up the month
+  before and after and compare with the student's payments; run the nightly check. code-reviewer:
+  the code against docs/03 §3.3 and docs/04 BR-STU-22; one batch; nothing added that the documents
+  do not ask for.
+
+CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
+- The migration on the staging and production databases: it is applied with the next deploy
+  (docs/15 §6), to both branch databases, before the Worker with EP-STU-22.
+- A real "Student deleted" push on a real phone (V-29, as for every push).
+- The student's place in the real WhatsApp group: the software does not remove anyone from a group;
+  staff do it in WhatsApp by hand.
+
+DO NOT
+- Delete or update a row of audit_log, cash_handovers, transactions, vehicle_logs or paperwork_jobs,
+  or drop, weaken or skip any trigger other than the three named. Do not touch another student's
+  rows. Do not write students.paid_paise or students.completed_classes.
+- Use PRAGMA foreign_keys = OFF, defer_foreign_keys, or a delete outside the one batch.
+- Edit an applied migration file, or fold this change into 0001 or 0002.
+- Add a soft delete, an "undo", a recycle bin, a bulk delete, a setting to switch deleting off, or a
+  delete of anything but a student. Archive and Restore (EP-STU-05, EP-STU-06) stay as they are.
+- Put an Idempotency-Key on EP-STU-22, or let an instructor or a Vehicle In-charge call it.
+- Write a phone number, an address or a date of birth into the audit row, a log line or a push.
+- Send a WhatsApp message or a push from the request, or tell the student.
+- Delete a file from R2, or reuse a student code or a receipt number.
+- Add an endpoint, a table, an error code, a dependency, a secret or a Worker variable beyond those
+  named here (134 endpoints and 59 error codes after this stage).
+- Change packages/shared, packages/mock-api or a screen to make a check pass. A real difference
+  found in the recheck goes through doc-change first.
+
+DONE WHEN
+Every check passes and no must fix is open. P6-T30 is marked [x]; P2-T23, P2-T24 and P7-T26 are
+marked [x] with today's date after the recheck (P7-T26 stays [m] with the reason when no phone or
+emulator was at hand). docs/reports/backend-B15.md is written and the work is committed locally.
+
+REPORT in the format of backend-prompt.md section 5.
+```
+
+**Look at it yourself**
+
+- As staff, open a student who has payments and classes. More → "Delete student". The button stays grey until you type a reason and the student's code. Press it: "Deleted {name}." and the Students list opens without them.
+- Open Payments and the dashboard: that student's payments are gone and this month's fee income is lower by what they paid this month.
+- As the owner, open the activity log: "Deleted {name} ({code}): {reason}", with who and when. On the owner's phone, within 5 minutes: "Student deleted · 1 student. Open the app."
+- As an instructor, take ₹500 in cash from a student. As staff, try to delete that student: "An instructor still holds cash from this student. Record the hand-over first." Press "Mark received" on the Payments page, then delete: it works, and the staff member's "Cash handed in" card shows "Deleted students: ₹500".
+- As an instructor, open a student: there is no "Delete student".
+
+**Needed before this stage:** nothing. Stage B14 must be done first.
 
 ## 7. After the backend
 

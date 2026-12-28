@@ -141,6 +141,7 @@ import type {
   AdminUsersListResponse,
   AdminUsersQuery,
   ArchiveStudentRequest,
+  DeleteStudentRequest,
   AuthForgotRequest,
   AuthGoogleRequest,
   AuthGoogleResponse,
@@ -893,6 +894,16 @@ export function createApiClient(options: ApiClientOptions) {
         method: 'POST',
         path: `/api/students/${id}/restore`,
         schema: studentStaffResponseSchema,
+        requestOptions,
+      });
+    },
+    // D-120: deletes the student with all their records. It cannot be undone.
+    epStu22(id: number, body: DeleteStudentRequest, requestOptions?: RequestOptions): Promise<void> {
+      return request({
+        method: 'DELETE',
+        path: `/api/students/${id}`,
+        body,
+        allowNoContent: true,
         requestOptions,
       });
     },

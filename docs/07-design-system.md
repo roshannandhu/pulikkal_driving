@@ -184,7 +184,7 @@ Built on shadcn `button`. Props: `variant`, `size`, `icon`, `iconRight`, `loadin
 | `dark` | Strong secondary action; active option in a set | bg `colors.black`, text white | bg `colors.blackHover` | bg `colors.charcoal` |
 | `secondary` | Ordinary actions | bg white, 1 px `colors.borderStrong`, text `colors.text` | border `colors.black`, bg `colors.subtle` | bg `colors.muted` |
 | `ghost` | Low-weight actions, table row actions | transparent, text `colors.textSecondary` | bg `colors.muted`, text `colors.text` | bg `colors.border` |
-| `danger-outline` | Cancel payment, archive, log out a sender | bg white, 1 px `colors.redBorder`, text `colors.dangerText` | bg `colors.redSoft`, border `colors.red` | bg `colors.redBorder` |
+| `danger-outline` | Cancel payment, archive, delete a student (D-120), log out a sender | bg white, 1 px `colors.redBorder`, text `colors.dangerText` | bg `colors.redSoft`, border `colors.red` | bg `colors.redBorder` |
 | `whatsapp` | Open in WhatsApp, send link, send reminder | bg `colors.whatsappText` (`#15803D`), text white | bg `colors.whatsappHover` | bg `colors.whatsappPressed` |
 
 | Size | Height | Side padding | Text | Icon | Radius | Where |
@@ -303,7 +303,7 @@ Rahul K   PLK-00042   Balance ₹2,500
 | Classes card | "{done} of {total}" and the hours; `primary` "+1 class"; "−1"; "Add extra classes". When the course is complete, "Add extra classes" is the `primary` button. Not drawn for a Licence Only student |
 | Payment card | "Balance ₹…", or "Fully paid"; `primary` "Take payment" (for an instructor hidden when the balance is 0, as before); "Send reminder" (`whatsapp`, `sm`; staff and Super Admin, balance above 0). An instructor without `collect_fees` sees the balance line only |
 | Licence card | The licence step bar (CMP-Stepper `status`, section 5.4) and the next-step button or buttons from `nextLicenceSteps` (`04` section 1). Two buttons after a scheduled test: "Test passed" `primary`, "Test failed" `secondary`. Blocked: no button, the line "Needs the application number." and, for staff, the `secondary` button "Add application number"; for an instructor the line "Ask the office to add the application number." After Licence issued: the bar full and "Licence issued on {date}." Not drawn for a Learning student |
-| More | One `secondary` button "More" under the cards. It opens a menu on the web and a bottom sheet on phones and on Android. Destructive items (Archive) come last, in `dangerText` |
+| More | One `secondary` button "More" under the cards. It opens a menu on the web and a bottom sheet on phones and on Android. Destructive items come last, in `dangerText`: Archive, then "Delete student" as the very last item (D-120). The button that confirms a delete is `danger-outline`, as every destructive button is; there is no solid danger variant |
 | Success | Toast "{button label} saved for {name}." with "Undo" (section 5.5) where the screen allows it |
 | Android | The same three cards from the kit's Card and Button. The bar is `StepBar` in `apps/mobile/src/ui/` (`10`): the same five steps, current and failed marks and caption, drawn as five dots joined by a line with the current step's name and caption written under it, so it fits 360 dp at 130% font size |
 

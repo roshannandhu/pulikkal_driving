@@ -11,7 +11,7 @@ Owners: `api-builder` (modules, lib, index), `auth-security-builder` (middleware
 1. **Branch access.** Only `middleware/branch.ts` reads `c.env.DB_BRANCH_*` or `c.env.FILES_*`. Everywhere else use `c.var.db` and `c.var.files`. Never take a branch from a body, query or path.
 2. **Contract.** Field names, paths, error codes and roles come from `docs/05-api-reference.md`. Validate every input with the strict schema from `packages/shared`. An endpoint needs a row in `packages/shared/src/permissions.ts`.
 3. **One batch per change.** Data rows, the `audit_log` row, the `idempotency_keys` row and any `enqueue()` statement go in one `db.batch()`.
-4. **Permanent rows.** Never update or delete `payments`, `class_log` or `audit_log`, except the single void update on a payment. Never write `students.paid_paise` or `students.completed_classes`.
+4. **Permanent rows.** Never update or delete `payments`, `class_log` or `audit_log`, except the single void update on a payment, and the `payments`, `class_log` and `cash_handover_items` rows of a student who is deleted whole through `EP-STU-22` (D-120). Never write `students.paid_paise` or `students.completed_classes`.
 5. **Money and dates.** Integer paise only. Business dates through `todayIST()`. No floating-point money, no UTC date slicing.
 6. **Messages.** Only `wa/enqueue.ts` inserts into `wa_outbox`. A business action never waits for WhatsApp.
 7. **Roles.** Instructors get the `StudentLite` shape from its own mapper, for their own students only. Anything else is `403 FORBIDDEN`.

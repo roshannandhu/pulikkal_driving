@@ -30,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 133 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 134 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(133);
-    expect(keys.length).toBe(133);
-    expect(new Set(keys).size).toBe(133);
+    expect(docIds.size).toBe(134);
+    expect(keys.length).toBe(134);
+    expect(new Set(keys).size).toBe(134);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -105,6 +105,11 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(isRoleAllowed('EP-STU-21', 'super_admin')).toBe(true);
     expect(isRoleAllowed('EP-STU-21', 'staff')).toBe(true);
     expect(isRoleAllowed('EP-STU-21', 'instructor')).toBe(false);
+    // D-120: deleting a student is for the office only.
+    expect(isRoleAllowed('EP-STU-22', 'super_admin')).toBe(true);
+    expect(isRoleAllowed('EP-STU-22', 'staff')).toBe(true);
+    expect(isRoleAllowed('EP-STU-22', 'instructor')).toBe(false);
+    expect(isRoleAllowed('EP-STU-22', 'vehicle_incharge')).toBe(false);
 
     expect(Object.keys(SETTINGS_KEY_ROLES).sort()).toEqual([
       'class_defaults',

@@ -74,6 +74,7 @@ describe('typed API client for fees by instructors, extra classes and the UPI QR
       note: null,
       created_at: '2026-12-21T05:00:00Z',
       created_by_name: 'Priya',
+      deleted_paise: 0,
     };
     const mockFetch = vi
       .fn()

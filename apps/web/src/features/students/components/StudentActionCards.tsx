@@ -267,7 +267,8 @@ export function StudentActionCards({
             <DropdownMenu.Content
               align="start"
               sideOffset={4}
-              className="z-(--z-dialog) min-w-[220px] rounded-sm border border-border bg-surface p-1 shadow-sm"
+              // The list scrolls when it is taller than the room left on a phone (D-120 made it longer).
+              className="z-(--z-dialog) max-h-(--radix-dropdown-menu-content-available-height) min-w-[220px] overflow-y-auto rounded-sm border border-border bg-surface p-1 shadow-sm"
             >
               {moreItems.map((item) => (
                 <DropdownMenu.Item

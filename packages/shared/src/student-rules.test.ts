@@ -4,6 +4,7 @@ import {
   STUDENT_CATEGORIES,
   TEST_DAY_BUCKETS,
   canAddCategory,
+  canConfirmStudentDelete,
   categoryHasClasses,
   categoryHasLicence,
   isCategoryOffered,
@@ -12,6 +13,7 @@ import {
   offeredCategories,
   standardFeePaise,
   studentCategoryLabel,
+  studentDeleteText,
   studentMarkVariant,
   testDayBucket,
   testDayBucketLabel,
@@ -202,5 +204,44 @@ describe('test lists by day (BR-DSH-08, D-107)', () => {
     expect(upcomingTests([], today)).toEqual({ learners: [], driving: [] });
     // The list given is not reordered.
     expect(items[0].name).toBe('Zara');
+  });
+});
+
+describe('canConfirmStudentDelete (D-120)', () => {
+  it('needs the typed code and a reason of 5 to 200 characters', () => {
+    expect(canConfirmStudentDelete('PLK-0042', 'PLK-0042', 'Entered twice')).toBe(true);
+    expect(canConfirmStudentDelete('PLK-0042', '  plk-0042 ', 'Entered twice')).toBe(true);
+    expect(canConfirmStudentDelete('PLK-0042', 'PLK-0043', 'Entered twice')).toBe(false);
+    expect(canConfirmStudentDelete('PLK-0042', '', 'Entered twice')).toBe(false);
+    expect(canConfirmStudentDelete('PLK-0042', 'PLK-0042', ' abc  ')).toBe(false);
+    expect(canConfirmStudentDelete('PLK-0042', 'PLK-0042', 'x'.repeat(201))).toBe(false);
+  });
+});
+
+describe('studentDeleteText (D-120)', () => {
+  const rahul = {
+    name: 'Rahul',
+    code: 'PLK-00042',
+    category: 'learning_licence' as const,
+    money: { paid_paise: 250000 },
+    classes: { completed_classes: 12 },
+  };
+
+  it('names the student, the money paid and the classes done', () => {
+    expect(studentDeleteText(rahul)).toBe(
+      'This deletes Rahul (PLK-00042) for good: ₹2,500 paid, 12 classes, messages and group place. It cannot be undone, and totals and reports for past months will change.',
+    );
+    expect(studentDeleteText({ ...rahul, classes: { completed_classes: 1 } })).toContain(
+      '₹2,500 paid, 1 class, messages',
+    );
+    expect(
+      studentDeleteText({ ...rahul, money: { paid_paise: 0 }, classes: { completed_classes: 0 } }),
+    ).toContain('₹0 paid, 0 classes, messages');
+  });
+
+  it('leaves the classes out for Licence Only', () => {
+    expect(studentDeleteText({ ...rahul, category: 'licence_only', classes: null })).toBe(
+      'This deletes Rahul (PLK-00042) for good: ₹2,500 paid, messages and group place. It cannot be undone, and totals and reports for past months will change.',
+    );
   });
 });

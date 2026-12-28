@@ -123,6 +123,7 @@ describe('SCR-STUDENT-PROFILE (F20)', () => {
       'Refund',
       'Do not message',
       'Archive',
+      'Delete student',
     ]);
   });
 });

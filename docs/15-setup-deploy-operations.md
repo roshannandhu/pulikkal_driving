@@ -309,6 +309,7 @@ Rules:
 - **Rollback:** `npx wrangler rollback` returns the Worker and its web app to the previous version (check with `npx wrangler rollback --help`). Migrations are forward-only and are not rolled back; this is why they must stay compatible with the previous version.
 - The `.exe` needs no release for a change of the site (`11`, section 10). A change of the shell is released with a tag (section 8.5) and installs itself (D-118). Android screen changes go out with EAS Update, and native changes with a Google Play build (section 8.4).
 - Stage B14 adds the central migration `0004_push_tokens.sql` (D-119): run it before the Worker that sends pushes is deployed (section 4.5). No secret is added for push: Expo's push service is called without a key.
+- Stage B15 adds the branch migration `0007_d120_delete_student.sql` (D-120): apply it to **both** branch databases before the Worker with `EP-STU-22` is deployed (section 4.5). It adds one column and makes three triggers again; the Worker that is already live works with it unchanged, because those triggers refuse every delete until that column is set. No secret and no variable is added.
 - The gateway is updated separately (section 7.7), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
 
 ## 7. VPS for the WhatsApp gateway
@@ -748,6 +749,12 @@ The first full check against the free limits is task `P8-T06`.
 2. A person who has never set a password: profile menu (web) or More (Android) → "Password" → type a new one.
 3. "Forgot password?" on the login page sends a link to the account's Gmail. Until a domain is verified in Resend (section 4.4) this email reaches only the owner's own account.
 4. "Too many wrong passwords": wait 15 minutes, or use the Google button.
+
+### 11.12 A student was deleted by mistake (D-120)
+1. The app cannot bring a deleted student back: the student, the payments, the classes, the messages and the group place are gone (BR-STU-22). Open the activity log (web, Super Admin) and find the row "Deleted {name} ({code}): {reason}": it holds who did it and when, the fee, the amount paid and the numbers of payments, refunds and class entries.
+2. Usual way: add the student again and enter the payments again from the paper receipts or the WhatsApp messages the student still has. The student gets a new code and the payments new receipt numbers; the old ones are never used again.
+3. Only when much was lost and little was entered since: within 7 days the branch database can be put back to a moment before the delete (section 11.7 and section 9.3). Everything entered in that branch after that moment is lost too and must be entered again.
+4. Nobody edits the database by hand, ever.
 
 ## 12. Go-live order
 

@@ -85,6 +85,7 @@ export const PERMISSIONS = {
   'EP-STU-19': IN_ONLY,
   // EP-STU-20 removed by D-113.
   'EP-STU-21': SA_ST,
+  'EP-STU-22': SA_ST,
 
   // Section 9: Classes (3 endpoints)
   'EP-CLS-01': SA_ST_IN,

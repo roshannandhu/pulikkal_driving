@@ -223,11 +223,15 @@ export const cashHandoverSchema = z
     id: positiveIntIdSchema,
     instructor: refSchema,
     amount_paise: z.number().int().positive(),
-    count: z.number().int().positive(),
+    // D-120: the payments still in it. 0 when every student of the hand-over was deleted.
+    count: z.number().int().nonnegative(),
     received_on: isoDateSchema,
     note: z.string().nullable(),
     created_at: z.string().min(1),
     created_by_name: z.string().min(1),
+    // D-120: `amount_paise` minus the payments still in it; 0 unless a student of it was deleted.
+    // Optional so that an API from before stage B15, which does not send it, still passes.
+    deleted_paise: z.number().int().nonnegative().optional(),
   })
   .strict();
 

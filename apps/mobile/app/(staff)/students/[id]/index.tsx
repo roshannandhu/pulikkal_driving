@@ -1,6 +1,8 @@
 import {
   ApiError,
   STAGE_LABELS,
+  canConfirmStudentDelete,
+  studentDeleteText,
   categoryHasClasses,
   categoryHasLicence,
   cleanIndianPhone,
@@ -18,11 +20,12 @@ import {
   type Payment,
   type Student,
   type StudentDetailResponse,
+  type StudentStaffResponse,
 } from '@pulikkal/shared';
 import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
@@ -66,7 +69,19 @@ import { Skeleton } from '../../../../src/ui/Skeleton';
 import { toast } from '../../../../src/ui/Toast';
 
 type Tab = 'payments' | 'classes';
-type SaveKind = 'remind' | 'passed' | 'learnersDate' | 'testDate' | 'discount' | 'stage' | 'step' | 'back';
+type SaveKind =
+  | 'remind'
+  | 'passed'
+  | 'learnersDate'
+  | 'testDate'
+  | 'discount'
+  | 'stage'
+  | 'step'
+  | 'back'
+  | 'archive'
+  | 'restore'
+  | 'delete';
+type RemovalErrors = { reason?: string; code?: string; form?: string };
 
 // Texts of docs/09 (SCR-STUDENT-PROFILE, SCR-DUES, SCR-STUDENTS) where docs/10 names none; docs/10 texts otherwise.
 const TEST_BEFORE_30_TEXT =
@@ -76,6 +91,12 @@ const NO_CLASSES = 'No classes marked yet. Press +1 class after the first class.
 const NO_CONNECTION = 'No internet connection';
 // Undo did not go through: another save was on its way, or the server skipped the student.
 const NOT_UNDONE = 'Not undone. Try "Go back one step" in More.';
+// Archive (D-120): the texts of the web's dialog (docs/09 SCR-STUDENT-PROFILE).
+const ARCHIVE_TITLE = 'Archive this student?';
+const ARCHIVE_TEXT = 'Archived students get no messages and cannot take payments or classes.';
+const CODE_MISMATCH = 'The code does not match.';
+const MIN_REASON = 5;
+const MAX_REASON = 200;
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'payments', label: 'Payments' },
@@ -226,9 +247,18 @@ export default function StaffStudentProfileScreen() {
   // from More, which has no Undo.
   const [stepMode, setStepMode] = useState<LicenceStep | null>(null);
   const [backOpen, setBackOpen] = useState(false);
+  // Archive and "Delete student" (D-120). The two sheets are never open together, so they share the
+  // reason typed and the errors; `form` is a rule the server refused the save for.
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [removalReason, setRemovalReason] = useState('');
+  const [typedCode, setTypedCode] = useState('');
+  const [removalErrors, setRemovalErrors] = useState<RemovalErrors>({});
 
   const inFlight = useRef(false);
   const keys = useRef<ActionKeyMap>(new Map());
+  // Set when the student was deleted (D-120).
+  const deleted = useRef(false);
 
   const studentKey = ['b', branchSlug, 'student', studentId] as const;
   const studentQuery = useQuery({
@@ -252,7 +282,18 @@ export default function StaffStudentProfileScreen() {
     queryFn: () => api.epPay01({ student_id: String(studentId), opening: 'yes' }),
     enabled: Boolean(branchSlug) && tab === 'payments',
   });
-  const stackTitle = <Stack.Screen options={{ headerTitle: 'Student' }} />;
+  // D-120: what is cached for a deleted student goes when the screen does. Removing it while the
+  // screen is still open would make the three queries above read the student again. This effect
+  // stays below them, so that it is cleaned up after they have let go of the cache.
+  useEffect(
+    () => () => {
+      if (deleted.current) {
+        queryClient.removeQueries({ queryKey: ['b', branchSlug, 'student', studentId] });
+      }
+    },
+    [queryClient, branchSlug, studentId],
+  );
+  const stackTitle =<Stack.Screen options={{ headerTitle: 'Student' }} />;
 
   if (!student) {
     if (studentQuery.error instanceof ApiError && studentQuery.error.code === 'NOT_FOUND') {
@@ -429,6 +470,8 @@ export default function StaffStudentProfileScreen() {
     handlers: {
       fields?: (fields: Record<string, string>) => void;
       confirm?: (items: ConfirmItem[]) => void;
+      /** Shows a refused rule in the open sheet. A toast is drawn under an open sheet. */
+      rule?: (message: string) => void;
     } = {},
   ) {
     if (err instanceof ApiError && err.code !== 'CONFIRM_REQUIRED') hapticError();
@@ -445,7 +488,7 @@ export default function StaffStudentProfileScreen() {
           setArchivedNow(true);
           return;
         }
-        toast.error(message);
+        (handlers.rule ?? toast.error)(message);
       },
     });
   }
@@ -657,8 +700,111 @@ export default function StaffStudentProfileScreen() {
     );
   }
 
+  function refreshLists(...names: string[]) {
+    for (const name of names) {
+      void queryClient.invalidateQueries({ queryKey: ['b', branchSlug, name] });
+    }
+  }
+
+  function openRemoval(open: (value: boolean) => void) {
+    setRemovalReason('');
+    setTypedCode('');
+    setRemovalErrors({});
+    open(true);
+  }
+
+  // EP-STU-05 and EP-STU-06 answer the student as it now is: the profile shows it at once, and the
+  // lists that hold or leave out an archived student are read again (docs/09 section 2.2).
+  function statusSaved(answer: StudentStaffResponse, text: string) {
+    queryClient.setQueryData(studentKey, answer);
+    setArchivedNow(false);
+    toast.success(text);
+    studentRefresh();
+    refreshLists('dues', 'groups');
+  }
+
+  // EP-STU-05 (not Idem, docs/05: no key is sent).
+  function saveArchive() {
+    const reason = removalReason.trim();
+    if (reason.length < MIN_REASON) return;
+    setRemovalErrors({});
+    void run(
+      'archive',
+      () => api.epStu05(studentId, { reason }),
+      (answer) => {
+        setArchiveOpen(false);
+        statusSaved(answer, 'Archived.');
+      },
+      (err) =>
+        onSaveFailure(err, {
+          fields: (f) => setRemovalErrors({ reason: f.reason }),
+          rule: (message) => setRemovalErrors({ form: message }),
+        }),
+    );
+  }
+
+  // EP-STU-06 (not Idem). Saved on the tap in More, as on the web.
+  function restore() {
+    void run(
+      'restore',
+      () => api.epStu06(studentId),
+      (answer) => statusSaved(answer, 'Restored.'),
+      (err) => onSaveFailure(err),
+    );
+  }
+
+  // EP-STU-22 (D-120; not Idem: a second call answers NOT_FOUND). On 204 the profile is replaced by
+  // the list the student was in (docs/10): `dismissTo` goes back to that list when it is under the
+  // profile and puts it in the profile's place when it is not, so Back never returns here. Nothing
+  // of the student is read again: the lists a student shows in are, and the student's own cache
+  // goes with the screen.
+  function deleteStudent() {
+    if (!student || !canConfirmStudentDelete(student.code, typedCode, removalReason)) return;
+    const { name, past } = student;
+    const body = { reason: removalReason.trim(), code: typedCode.trim() };
+    setRemovalErrors({});
+    void run(
+      'delete',
+      () => api.epStu22(studentId, body),
+      () => {
+        deleted.current = true;
+        setDeleteOpen(false);
+        toast.success(`Deleted ${name}.`);
+        // The keys of the web (docs/09 section 2.2), and the search results of Home and Payments.
+        refreshLists(
+          'students',
+          'dues',
+          'dashboard',
+          'payments',
+          'groups',
+          'safety',
+          'alerts',
+          'wa',
+          'search',
+        );
+        router.dismissTo(past ? '/(staff)/past-students' : '/(staff)/(tabs)/students');
+      },
+      (err) => {
+        // Someone else deleted the student meanwhile: the profile is gone, so leave for the list.
+        if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+          deleted.current = true;
+          setDeleteOpen(false);
+          toast.error('This record no longer exists.');
+          refreshLists('students', 'dues', 'dashboard', 'search');
+          router.dismissTo(past ? '/(staff)/past-students' : '/(staff)/(tabs)/students');
+          return;
+        }
+        onSaveFailure(err, {
+          fields: (f) =>
+            setRemovalErrors({ reason: f.reason, code: f.code ? CODE_MISMATCH : undefined }),
+          rule: (message) => setRemovalErrors({ form: message }),
+        });
+      },
+    );
+  }
+
   // More (D-116): what is not one of the three cards. "Go back one step" is hidden at Enrolled.
-  const more: MoreItem[] = [
+  const activeMore: MoreItem[] = [
     { label: 'Edit details', onPress: () => router.push(`/(staff)/students/${studentId}/edit`) },
     { label: 'Give discount', onPress: openDiscount },
     ...(hasLicence && student.learners_passed_on === null
@@ -671,7 +817,16 @@ export default function StaffStudentProfileScreen() {
           { label: 'Change step by hand', onPress: () => openStage(null) },
         ]
       : []),
+    { label: 'Archive', danger: true, onPress: () => openRemoval(setArchiveOpen) },
   ];
+  // D-120: an archived student has Restore alone, and "Delete student" is last for every student.
+  const more: MoreItem[] = [
+    ...(archived ? [{ label: 'Restore', disabled: saveDisabled, onPress: restore }] : activeMore),
+    { label: 'Delete student', danger: true, onPress: () => openRemoval(setDeleteOpen) },
+  ];
+  const removalDirty = removalReason !== '' || typedCode !== '';
+  const closeArchive = () => closeSheet(removalDirty, () => setArchiveOpen(false), busy !== null);
+  const closeDelete = () => closeSheet(removalDirty, () => setDeleteOpen(false), busy !== null);
 
   function renderTab(): ReactNode {
     if (tab === 'payments') {
@@ -762,7 +917,7 @@ export default function StaffStudentProfileScreen() {
               }
             : null
         }
-        more={archived ? [] : more}
+        more={more}
         disabled={saveDisabled || archived}
       />
 
@@ -1060,6 +1215,89 @@ export default function StaffStudentProfileScreen() {
         <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
           {stepBack ? backConfirmText(student.name, stepBack) : ''}
         </Text>
+      </Sheet>
+
+      <Sheet
+        visible={archiveOpen}
+        onClose={closeArchive}
+        title={ARCHIVE_TITLE}
+        footer={
+          <>
+            <Button
+              label="Archive"
+              variant="danger-outline"
+              fullWidth
+              disabled={saveDisabled || removalReason.trim().length < MIN_REASON}
+              loading={busy === 'archive'}
+              onPress={saveArchive}
+            />
+            <Button label="Go back" variant="secondary" fullWidth onPress={closeArchive} />
+          </>
+        }
+      >
+        {removalErrors.form ? <Banner tone="warning" message={removalErrors.form} /> : null}
+        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+          {ARCHIVE_TEXT}
+        </Text>
+        <Field
+          label="Reason"
+          required
+          value={removalReason}
+          onChangeText={(text) => {
+            setRemovalReason(text);
+            setRemovalErrors((current) => ({ ...current, reason: undefined }));
+          }}
+          error={removalErrors.reason}
+          maxLength={MAX_REASON}
+        />
+      </Sheet>
+
+      <Sheet
+        visible={deleteOpen}
+        onClose={closeDelete}
+        title={`Delete ${student.name}?`}
+        footer={
+          <>
+            <Button
+              label="Delete student"
+              variant="danger-outline"
+              fullWidth
+              disabled={
+                saveDisabled || !canConfirmStudentDelete(student.code, typedCode, removalReason)
+              }
+              loading={busy === 'delete'}
+              onPress={deleteStudent}
+            />
+            <Button label="Go back" variant="secondary" fullWidth onPress={closeDelete} />
+          </>
+        }
+      >
+        {removalErrors.form ? <Banner tone="warning" message={removalErrors.form} /> : null}
+        <Text style={styles.sheetText} maxFontSizeMultiplier={1.3}>
+          {studentDeleteText(student)}
+        </Text>
+        <Field
+          label="Reason"
+          required
+          value={removalReason}
+          onChangeText={(text) => {
+            setRemovalReason(text);
+            setRemovalErrors((current) => ({ ...current, reason: undefined }));
+          }}
+          error={removalErrors.reason}
+          maxLength={MAX_REASON}
+        />
+        <Field
+          label={`Type ${student.code} to confirm`}
+          value={typedCode}
+          onChangeText={(text) => {
+            setTypedCode(text);
+            setRemovalErrors((current) => ({ ...current, code: undefined }));
+          }}
+          error={removalErrors.code}
+          autoCapitalize="characters"
+          autoCorrect={false}
+        />
       </Sheet>
     </ScrollView>
   );

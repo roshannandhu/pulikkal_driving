@@ -216,6 +216,7 @@ describe('fees taken by instructors and cash hand-overs (D-073)', () => {
       note: null,
       created_at: '2026-12-21T05:00:00Z',
       created_by_name: 'Priya',
+      deleted_paise: 0,
     };
     expect(cashHandoverSchema.safeParse(handover).success).toBe(true);
     expect(cashHandoverSchema.safeParse({ ...handover, amount_paise: 0 }).success).toBe(false);

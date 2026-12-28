@@ -27,7 +27,7 @@ Exact permissions: `12-security-and-permissions.md`.
 | # | Module | Summary |
 |---|---|---|
 | M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password that each person sets and changes themselves, with "Forgot password" by email (D-115); a login page per branch; Super Admin switches between branches |
-| M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive |
+| M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive; delete with all records, after the student's code and a reason are typed (D-120) |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
 | M5 | Groups | Batch periods with a male and a female WhatsApp group that staff make on the school's phone and register by pasting their invite links; a new student is placed in the group of their gender when enrolled, with nothing asked; the student added to the WhatsApp group by the school's number, within a daily limit; the link sent by itself when WhatsApp does not allow the add; "Check who joined", "Add on WhatsApp", a contacts file and "Mark as added" for the rest (D-113, D-103, D-096) |
@@ -85,6 +85,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S21 | I see each day's vehicle log with the km run, fuel and other expenses, by vehicle and by driver, and I cancel a wrong entry with a reason | `BR-VEH-06`, `BR-VEH-08`, `SCR-MONEY`, `MOB-MONEY` |
 | US-S22 | I keep the list of our vehicles and the kinds of paperwork with their fees | `BR-VEH-01`, `BR-JOB-01`, `SCR-SETTINGS` |
 | US-S23 | On a student's page I see three things, classes, payment and licence, each with one button for what comes next; I undo a wrong licence step; and I am told who failed the test, who passed, and whose licence was issued this week (D-116) | `04` section 1 "The next step on the screens", `BR-DSH-07`, `SCR-STUDENT-PROFILE`, `MOB-STUDENT-PROFILE` |
+| US-S24 | I delete a student who was entered by mistake, entered twice, or who has left, with everything recorded for them: I type the student's code and a reason, I am told it cannot be undone, and the owner is told (D-120). A student I want to keep I archive, as before | `BR-STU-22`, `EP-STU-22`, `SCR-STUDENT-PROFILE`, `MOB-STUDENT-PROFILE` |
 
 ### 4.3 Instructor
 
@@ -121,7 +122,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 |---|---|---|
 | US-N1 | As branch staff, my phone tells me when a student failed or passed the test or got the licence, when our WhatsApp number stopped, when an instructor took cash, which tests are tomorrow and that fees are overdue, for my branch only | `BR-PSH-02`, `BR-PSH-05`, `EP-PUSH-01` |
 | US-N2 | As an instructor, my phone tells me when a student is given to me, when extra classes are added or a payment is recorded for my student, and when my student has the test tomorrow | `BR-PSH-02`, `BR-PSH-05` |
-| US-N3 | As the owner, I get one summary of both branches each evening, and I am told at once about a refund, a cancelled payment, a password reset and a locked account | `BR-PSH-02` |
+| US-N3 | As the owner, I get one summary of both branches each evening, and I am told at once about a refund, a cancelled payment, a deleted student (D-120), a password reset and a locked account | `BR-PSH-02` |
 | US-N4 | As the Vehicle In-charge, I am reminded in the evening when I have not entered today's vehicle log | `BR-PSH-02` |
 | US-N5 | A notification never shows a student's name, a phone number or an amount, and none comes at night: what happened after 21:00 arrives at 07:00 as one line | `BR-PSH-03`, `BR-PSH-07` |
 | US-N6 | I am asked once whether I want alerts, I can say "Not now", and I can switch each kind off in the Android settings | `MOB-MORE`, `10` section 15 |
@@ -131,7 +132,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | ID | Requirement |
 |---|---|
 | NFR-1 | A branch user can never read or change another branch's data. Proven by an automated test for every route (`T-ISO-…`) |
-| NFR-2 | Money and class counts can always be traced: nothing is edited silently or deleted |
+| NFR-2 | Money and class counts can always be traced: nothing is edited silently or deleted. One exception (D-120): a whole student may be deleted with their rows, by staff or the Super Admin, after the student's code and a reason are typed; the audit log keeps who deleted whom, when and why, with the totals that went |
 | NFR-3 | A payment, expense or class entry is saved even when WhatsApp is down |
 | NFR-4 | Every screen works from 360 px to 1920 px wide with no sideways scrolling |
 | NFR-5 | Screens appear within 2 seconds on a 4G phone; a tap gives visible feedback within 100 ms |

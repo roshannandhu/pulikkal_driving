@@ -101,7 +101,7 @@ The gateway asks for at most 5 jobs per sender per pull.
 
 ### 4.2 Ack (`EP-GW-02`)
 
-One call per job, straight after the send attempt. The API finds the row by `branch` and `uid`, checks the `lease_token`, and applies BR-WA-14 or BR-WA-15. For an `add_member` job it applies BR-WA-54, and for a `check_members` job BR-WA-55. An ack with a stale token changes nothing and still answers 200, so the gateway never retries an ack forever.
+One call per job, straight after the send attempt. The API finds the row by `branch` and `uid`, checks the `lease_token`, and applies BR-WA-14 or BR-WA-15. For an `add_member` job it applies BR-WA-54, and for a `check_members` job BR-WA-55. An ack with a stale token changes nothing and still answers 200, so the gateway never retries an ack forever. The same holds for an ack, or a delivery receipt, whose row no longer exists: when a student is deleted (BR-STU-22, D-120) their outbox rows go with them, also one that is leased at that moment.
 
 ### 4.3 Gateway behaviour
 
