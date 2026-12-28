@@ -74,7 +74,7 @@ export function ForgotPasswordPage() {
         </form>
       )}
       <p className="text-[12px] text-text-muted">
-        No email? Sign in with the Google button, then set a new password from your profile menu.
+        No email? Ask the office to reset your password, or sign in with the Google button.
       </p>
       <Link to={signInPath} className={PUBLIC_LINK_CLASS}>
         Back to sign in

@@ -26,7 +26,7 @@ Exact permissions: `12-security-and-permissions.md`.
 
 | # | Module | Summary |
 |---|---|---|
-| M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password that each person sets and changes themselves, with "Forgot password" by email (D-115); a login page per branch; Super Admin switches between branches |
+| M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password, with "Forgot password" by email (D-115). The Super Admin may give a new person a starting password and reset a password; the person is then asked to choose their own, and changes it when they like (D-121); a login page per branch; Super Admin switches between branches |
 | M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive; delete with all records, after the student's code and a reason are typed (D-120) |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |
@@ -57,6 +57,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-A7 | I see every cancelled payment and refund with who did it and why | `EP-REP-01` kind `voids`, `SCR-REPORTS` |
 | US-A8 | I see who changed what and when | `EP-AUD-01`, `SCR-AUDIT` |
 | US-A9 | For each instructor I switch on or off: taking fees, adding extra classes, and adding students of each type | `BR-STU-18`, `SCR-STAFF-DETAIL` |
+| US-A10 | When I add a person I can give them a starting password, and when someone cannot sign in I reset their password. I tell them the password; they are signed out everywhere and asked to choose their own at the next sign-in. I never see anyone's password, and I see only whether one is set and whether the account is locked (D-121) | `EP-ADM-05`, `EP-ADM-06`, `SCR-ADMIN-USERS` |
 
 ### 4.2 Branch Staff
 
@@ -111,10 +112,11 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | ID | Story | Delivered by |
 |---|---|---|
 | US-P1 | Besides the Google button, I sign in by typing my Gmail address or my user ID, and my password | `EP-AUTH-07`, `SCR-LOGIN`, `MOB-LOGIN` |
-| US-P2 | I set my own password and my own user ID, and change them when I like. Nobody else sets them for me | `EP-AUTH-10`, `EP-AUTH-11`, the profile menu of `SCR-SHELL`, `MOB-MORE` |
-| US-P3 | When I forget my password I ask for a link by email, or I sign in with Google and set a new one | `EP-AUTH-08`, `EP-AUTH-09`, `SCR-FORGOT-PASSWORD`, `SCR-RESET-PASSWORD`, `MOB-FORGOT-PASSWORD` |
+| US-P2 | I set my own password and my own user ID, and change them when I like. Nobody else sets my user ID and nobody ever sees my password. When the owner gave me a starting password or reset mine, the app asks me to choose my own before anything else, on the web and on the phone (D-121) | `EP-AUTH-10`, `EP-AUTH-11`, the profile menu and the "Choose your own password" dialog of `SCR-SHELL`, `MOB-MORE` |
+| US-P3 | When I forget my password I ask for a link by email, or I sign in with Google and set a new one, or I ask the owner to reset it (D-121) | `EP-AUTH-08`, `EP-AUTH-09`, `EP-ADM-06`, `SCR-FORGOT-PASSWORD`, `SCR-RESET-PASSWORD`, `MOB-FORGOT-PASSWORD`, `SCR-ADMIN-USERS` |
 | US-P4 | In the `.exe` I type my password in the app's own window and no browser opens; the Google button works in the `.exe` and in the Android app from Google Play (D-117) | `EP-AUTH-07`, `EP-AUTH-01`, `11` section 5, `MOB-LOGIN` |
 | US-P5 | My Android app and my `.exe` get fixes by themselves. The phone never restarts the app while I work: it tells me "Update ready" and I restart when I like (D-118) | `10` section 13, `MOB-MORE`, `11` section 10 |
+| US-P6 | On my Android phone the Back button never closes the app by surprise: it goes one screen back, then to my Home tab, and the app closes only when I press Back again after "Press Back again to exit" (D-122) | `10` section 5 |
 
 ### 4.6 Push notifications on Android (D-119)
 

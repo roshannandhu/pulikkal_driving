@@ -273,7 +273,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115). Three variants share one page component.
 - **Roles** Public.
 - **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
-- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Sign in with Google, then set a password from your profile menu."
+- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Use the password the office gave you, or sign in with Google." (D-121)
 - **Phone layout** One column. Black band 40% of the height with the logo at 112 px; white card below with the same content. The Google button is full width.
 - **Components** CMP-Card, CMP-Button, CMP-Skeleton (branch name), CMP-Input (the two fields of the password form; paste code, `.exe` only).
 - **Variant rules**
@@ -319,7 +319,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** Ask for a link to set a new password (D-115).
 - **Roles** Public.
 - **Data** None.
-- **Desktop layout** The two panels of SCR-LOGIN. Right panel: heading "Forgot password"; CMP-Input "Gmail or user ID"; CMP-Button primary "Send reset link"; the link "Back to sign in" (to the path in `pm.lastLogin`, else `/admin/login`); and the note, always visible: "No email? Sign in with the Google button, then set a new password from your profile menu."
+- **Desktop layout** The two panels of SCR-LOGIN. Right panel: heading "Forgot password"; CMP-Input "Gmail or user ID"; CMP-Button primary "Send reset link"; the link "Back to sign in" (to the path in `pm.lastLogin`, else `/admin/login`); and the note, always visible: "No email? Ask the office to reset your password, or sign in with the Google button."
 - **Phone layout** As SCR-LOGIN: black band, then the white card with the same content. The button is full width.
 - **Components** CMP-Card, CMP-Input, CMP-Button.
 - **Actions**
@@ -361,7 +361,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 - **Purpose** Frame, navigation, branch context, alerts, search, session.
 - **Roles** SA ST IN VI.
-- **Data** EP-AUTH-04 at start (`['me']`); EP-DASH-03 and EP-DASH-04 as in 4.3. For a VI the shell calls only EP-AUTH-04 and EP-AUTH-03, and EP-AUTH-10 and EP-AUTH-11 from the profile menu (D-115): the alerts and the search are not asked for, because the server would answer `FORBIDDEN` (D-109).
+- **Data** EP-AUTH-04 at start (`['me']`), with `must_change_password` (D-121); EP-DASH-03 and EP-DASH-04 as in 4.3. For a VI the shell calls only EP-AUTH-04 and EP-AUTH-03, and EP-AUTH-10 and EP-AUTH-11 from the profile menu and the "Choose your own password" dialog (D-115, D-121): the alerts and the search are not asked for, because the server would answer `FORBIDDEN` (D-109).
 - **Desktop layout** CMP-Sidebar at the left, CMP-TopBar across the top of the content column, the page below with the padding of `07`, section 3 and a maximum content width of 1440 px.
 - **Phone layout** CMP-TopBar, the page with 16 px padding and bottom padding equal to the bottom navigation height plus 24 px, CMP-BottomNav fixed at the bottom. Toasts sit above the bottom navigation.
 - **Components** CMP-Sidebar, CMP-TopBar, CMP-BottomNav, CMP-BranchSwitcher, CMP-CommandMenu, CMP-AlertsDrawer, CMP-Avatar, CMP-Switch, CMP-Toast.
@@ -376,12 +376,15 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | "Save" in the Password dialog | primary | Sends `{ current_password?, new_password }` | EP-AUTH-10 | Close; toast "Password saved."; refetch `['me']` | `WRONG_PASSWORD`: the server's message under "Current password". Other errors: section 2 |
 | "Save" in the User ID dialog | primary | Sends `{ username }` | EP-AUTH-11 | Close; toast "User ID saved."; refetch `['me']` | `USERNAME_TAKEN`: the server's message under the field. Other errors: section 2 |
 | "Remove user ID" | secondary | Sends `{ username: null }` | EP-AUTH-11 | Close; toast "User ID removed."; refetch `['me']` | Section 2 |
+| "Save password" in the "Choose your own password" dialog (D-121) | primary | Sends `{ new_password }` only, with no current password | EP-AUTH-10 | Refetch `['me']`; toast "Password saved."; the dialog goes | The error text of section 2; the dialog stays |
+| "Sign out" in the "Choose your own password" dialog | secondary | Ends the session, as "Sign out" above | EP-AUTH-03 | As "Sign out" above | As "Sign out" above |
 
 - **Password dialog (D-115)** Title "Set password" when `has_password` of EP-AUTH-04 is false, "Change password" when it is true. Fields: "Current password" (only when `has_password`), "New password", "Repeat new password"; button "Save".
 - **User ID dialog (D-115)** Title "User ID". Field "User ID", prefilled with `username`; help "4 to 20 characters: small letters, numbers, dot or underscore. You can sign in with it instead of your Gmail."; button "Save"; and "Remove user ID" (secondary), only when one is set.
+- **"Choose your own password" dialog (D-121)** Shown by the shell to every role, on every signed-in route, whenever `must_change_password` of EP-AUTH-04 is true: after the Super Admin gave the person a starting password or reset it, and whichever way the person signed in, with the password or with Google. **It cannot be dismissed**: no close button, Escape does nothing and a click outside does nothing; it stays when the route under it changes. It has the look of CMP-Dialog `sm`, and is a bottom sheet below 768 px. Title "Choose your own password". Text "Your password was set by the office. Choose a new one that only you know." Fields "New password" (help "At least 8 characters.") and "Repeat new password", both CMP-Input of type `password`, with the rules and texts of the Password dialog. Buttons "Save password" (primary) and "Sign out" (secondary), the only way out without a new password. No "Current password" is asked: the server does not check one while the flag is set. On success `['me']` is read again, the toast "Password saved." shows and the dialog goes; the page under it was never left. The server itself refuses nothing while the flag is set (`12` section 4): the dialog is what makes the person choose.
 
 - **States** While `['me']` loads: the app-start view of `07`, section 9 (the logo with the spinner ring on black). If the session ends while the app is open, the next request's `UNAUTHENTICATED` sends the user to the login page with `?next=`.
-- **Validation messages** Password dialog: "Use at least 8 characters."; "The two passwords are not the same."; `WRONG_PASSWORD`: "The current password is wrong." User ID dialog: "Use 4 to 20 characters: small letters, numbers, dot or underscore."; `USERNAME_TAKEN`: "This user ID is taken. Choose another."
+- **Validation messages** Password dialog: "Use at least 8 characters."; "The two passwords are not the same."; `WRONG_PASSWORD`: "The current password is wrong." "Choose your own password" dialog (D-121): the same two texts for the new password, and "Use at most 72 characters."; it has no current password, so no `WRONG_PASSWORD`. User ID dialog: "Use 4 to 20 characters: small letters, numbers, dot or underscore."; `USERNAME_TAKEN`: "This user ID is taken. Choose another."
 - **Motion** M-page on every route change, M-drawer for the sidebar drawer and the alerts drawer, M-toast.
 
 ### SCR-ADMIN-OVERVIEW · `/admin`
@@ -439,17 +442,21 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** Decide who can sign in, with which role, in which branch.
 - **Roles** SA.
 - **Data** EP-ADM-04 (filters `branch_id`, `role`, `active` in the URL); EP-ADM-01 for branch names; inside the dialog, EP-STF-01 sent with `X-Branch` set to the chosen branch: with `instructors=1` for an instructor, and with `active=1` for a Vehicle In-charge.
-- **Desktop layout** Header with "Add user" (primary). CMP-FilterBar: branch, role, active. CMP-DataTable: Name (with CMP-Avatar), Gmail, Role CMP-Badge, Branch, Linked staff record (instructors and the Vehicle In-charge), Last sign-in, Active (CMP-Switch), "Edit".
-- **Phone layout** Cards: name, Gmail, role and branch badges, the switch, "Edit".
-- **Components** CMP-DataTable, CMP-FilterBar, CMP-Dialog, CMP-Input, CMP-SegmentedControl, CMP-Select, CMP-Switch, CMP-ConfirmDialog.
-- **Dialog fields** Gmail address; Name; Role (CMP-SegmentedControl: Owner, Branch staff, Instructor, Vehicle In-charge; below 768 px a CMP-Select with the same four); Branch (hidden for Owner); Staff record (instructors: the instructors of that branch that have no login, with the hint "The instructor must first be added under Staff and salary in that branch."; Vehicle In-charge, D-109: the active staff of that branch that have no login, instructors or not, with the hint "The person must first be added under Staff and salary in that branch." and the line "A Vehicle In-charge sees only the vehicle log.").
+- **Desktop layout** Header with "Add user" (primary). CMP-FilterBar: branch, role, active. CMP-DataTable: Name (with CMP-Avatar), Gmail, Role CMP-Badge, Password (D-121, below), Branch, Linked staff record (instructors and the Vehicle In-charge), Last sign-in, Active (CMP-Switch), "Edit" and "Reset password".
+- **Password column (D-121)** After Role. The text follows `password_state` of the row: "None" (`none`), "Starting password" (`starting`), "Set" (`set`). When `locked` is true a small CMP-Badge "Locked" (warning) stands beside it. When the server does not send `password_state` (a server from before D-121) the cell shows "—". No password is ever shown, and there is none to show.
+- **Phone layout** Cards: name, Gmail, role and branch badges, the line "Password: {text}" with the "Locked" badge, the switch, "Edit" and "Reset password".
+- **Table widths (D-121)** In the table (768 px and up) "Reset password" is a CMP-IconButton with a key icon, the accessible name and tooltip "Reset password": a worded button made the table wider than its box. The Password column shows from 1280 px, like "Last sign-in"; below that the state is read on the phone card or in the reset dialog.
+- **Components** CMP-DataTable, CMP-FilterBar, CMP-Dialog, CMP-Input, CMP-SegmentedControl, CMP-Select, CMP-Switch, CMP-Badge, CMP-ConfirmDialog.
+- **Dialog fields** Gmail address; Name; Role (CMP-SegmentedControl: Owner, Branch staff, Instructor, Vehicle In-charge; below 768 px a CMP-Select with the same four); Branch (hidden for Owner); Staff record (instructors: the instructors of that branch that have no login, with the hint "The instructor must first be added under Staff and salary in that branch."; Vehicle In-charge, D-109: the active staff of that branch that have no login, instructors or not, with the hint "The person must first be added under Staff and salary in that branch." and the line "A Vehicle In-charge sees only the vehicle log."); and, last, in the "Add user" dialog only (D-121): "Starting password", optional, CMP-Input of type `password`, with the hint "Optional. 8 to 72 characters. Tell the person this password; they will be asked to choose their own at first sign-in. Leave empty for Google sign-in only." The "Edit" dialog has no password field: a password is changed with "Reset password".
+- **"Reset password" (D-121)** A row action beside "Edit", on every row but the Super Admin's own (one's own password is changed with "Password" in the profile menu). It opens a CMP-Dialog `sm`: title "Reset password for {name}?"; text "Type a new starting password and tell {name}. They will be signed out everywhere and asked to choose their own at the next sign-in. This also unlocks the account."; field "New starting password" (CMP-Input of type `password`, 8 to 72 characters); buttons "Reset password" (primary) and "Go back".
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
-| Add user → Save | primary | Sends `email`, `name`, `role`, `branch_id`, `staff_id` | EP-ADM-05 | Toast "{name} can now sign in with {email}." | Texts below |
+| Add user → Save | primary | Sends `email`, `name`, `role`, `branch_id`, `staff_id`, and `password` when "Starting password" is filled (D-121) | EP-ADM-05 | Toast "{name} can now sign in with {email} and the starting password." when a starting password was given, else "{name} can now sign in with {email}." | Texts below |
 | Edit → Save | primary | Sends the changed fields | EP-ADM-06 | Toast "Saved. {name} has been signed out and must sign in again." when role or branch changed, else "Saved." | Texts below |
 | Active switch | CMP-Switch | After confirm ("{name} will be signed out everywhere at once."), sets `active` | EP-ADM-06 | Toast | Switch returns; show the server message |
+| Reset password → "Reset password" (D-121) | primary | Sends `{ new_password }` and nothing else | EP-ADM-06 | Close; toast "Password reset for {name}."; the row reads "Starting password" and loses its "Locked" badge | A `VALIDATION` on `new_password` shows the server's text under the field; other errors: section 2 |
 
 - **States** Loading: table skeleton. Empty with filters: "No users match these filters." with "Clear filters".
 - **Validation messages**
@@ -460,6 +467,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Name | Enter the person's name (2 to 80 characters). |
 | Branch | Choose a branch. |
 | Staff record | Choose the instructor's staff record. · Vehicle In-charge: Choose the person's staff record. |
+| Starting password, New starting password (D-121) | The shared rule's own texts: "Use at least 8 characters." · "Use at most 72 characters." "New starting password" empty: the first of them. "Starting password" may be left empty |
+| `VALIDATION` on `new_password` for one's own account | The server's text: "Use "Password" in your profile menu for your own account." (the action is not offered on one's own row, so this is seen only when two windows disagree) |
 | `EXISTS` | This Gmail address is already registered. |
 | `LAST_SUPER_ADMIN` | At least one owner account must stay active. |
 
@@ -1564,7 +1573,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (129 endpoints; the two gateway
 | EP-AUTH-07 | SCR-LOGIN |
 | EP-AUTH-08 | SCR-FORGOT-PASSWORD |
 | EP-AUTH-09 | SCR-RESET-PASSWORD |
-| EP-AUTH-10 | SCR-SHELL (profile menu, "Password") |
+| EP-AUTH-10 | SCR-SHELL (profile menu, "Password"; the "Choose your own password" dialog, D-121) |
 | EP-AUTH-11 | SCR-SHELL (profile menu, "User ID") |
 | EP-ADM-01 | SCR-ADMIN-BRANCHES, SCR-ADMIN-USERS, SCR-ADMIN-WA |
 | EP-ADM-02 | SCR-ADMIN-BRANCHES |

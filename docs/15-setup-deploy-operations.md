@@ -176,7 +176,7 @@ npx wrangler secret put RESEND_API_KEY --env staging
 
 `GATEWAY_SECRET` and `RESEND_API_KEY` are the only Worker secrets. They are never written into `wrangler.jsonc`, a document, a commit or a chat message. The sender of the email is the variable `MAIL_FROM` (4.3).
 
-**No domain is verified in Resend.** `MAIL_FROM` is therefore Resend's test sender (`onboarding@resend.dev`), and with it Resend delivers only to the Resend account's own Gmail, which is the owner's. So "Forgot password" reaches the Super Admin only. Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu; the screens say so (`02`, section 6.7). To send to everyone later: verify a domain in Resend (DNS records), set `MAIL_FROM` to an address of that domain and deploy. No code changes. Without `RESEND_API_KEY` the Worker sends no email, logs it, and every request still succeeds.
+**No domain is verified in Resend.** `MAIL_FROM` is therefore Resend's test sender (`onboarding@resend.dev`), and with it Resend delivers only to the Resend account's own Gmail, which is the owner's. So "Forgot password" reaches the Super Admin only. Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu; the screens say so (`02`, section 6.7). Since D-121 the Super Admin can also reset that person's password on the Users page, which needs no email (section 11.13). To send to everyone later: verify a domain in Resend (DNS records), set `MAIL_FROM` to an address of that domain and deploy. No code changes. Without `RESEND_API_KEY` the Worker sends no email, logs it, and every request still succeeds.
 
 ### 4.5 Migrations
 
@@ -206,7 +206,7 @@ INSERT INTO users (email, name, role, branch_id, staff_id, active, created_at)
 VALUES ('owner@gmail.com', 'Owner Name', 'super_admin', NULL, NULL, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 ```
 
-The email is lower-cased. Every later user is added in the app (`EP-ADM-05`).
+The email is lower-cased. The seed sets no password and no user ID: the first Super Admin signs in with the Google button once and sets them from the profile menu. Every later user is added in the app (`EP-ADM-05`), where the Super Admin may type a starting password for the person (D-121). A user added with a starting password signs in with it and is asked to choose their own; a user added without one signs in with the Google button first.
 
 ### 4.7 Web address
 
@@ -308,6 +308,7 @@ Rules:
 - A migration must work with the Worker that is already live, because that Worker keeps serving between steps 2 and 4. Add columns and tables first; remove things only in a later release (`03`, section 7).
 - **Rollback:** `npx wrangler rollback` returns the Worker and its web app to the previous version (check with `npx wrangler rollback --help`). Migrations are forward-only and are not rolled back; this is why they must stay compatible with the previous version.
 - The `.exe` needs no release for a change of the site (`11`, section 10). A change of the shell is released with a tag (section 8.5) and installs itself (D-118). Android screen changes go out with EAS Update, and native changes with a Google Play build (section 8.4).
+- Stage B12a (D-121) adds the column `users.must_change_password`. It is part of the central migration `0003_password_signin.sql` as long as no server has applied `0003`; had one applied it, the column would come as `0005_d121_must_change_password.sql` (`03`, section 2). Apply the central migrations before the Worker of stage B12a is deployed: it reads the column on every `/api/me`. No secret and no variable is added.
 - Stage B14 adds the central migration `0004_push_tokens.sql` (D-119): run it before the Worker that sends pushes is deployed (section 4.5). No secret is added for push: Expo's push service is called without a key.
 - Stage B15 adds the branch migration `0007_d120_delete_student.sql` (D-120): apply it to **both** branch databases before the Worker with `EP-STU-22` is deployed (section 4.5). It adds one column and makes three triggers again; the Worker that is already live works with it unchanged, because those triggers refuse every delete until that column is set. No secret and no variable is added.
 - The gateway is updated separately (section 7.7), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
@@ -492,6 +493,8 @@ Each profile's `env` also sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`10`, section
 | Screen update without a new build | `eas update --channel production --message "what changed"` | Phones receive it at next launch (check flags with `eas update --help`) |
 
 A new build is needed only when a native library is added or the Expo SDK is upgraded.
+
+**Until the live server is deployed (owner, 2026-12-28).** Only the test (staging) server exists. Every build made for testing therefore uses the staging address: on Android the `preview` profile, never `production` or a production APK. The `.exe` released so far is built for the staging address as well (section 8.5). This note goes when the production deploy of section 12 is done.
 
 ### 8.2 The Expo project (once; D-118, D-119)
 
@@ -744,11 +747,12 @@ The first full check against the free limits is task `P8-T06`.
 3. If it was Worker requests, raise the gateway's poll interval to 30 seconds (`02`, section 10).
 4. If it happens twice, move to the Cloudflare paid plan (US$5 a month) in the dashboard. No code change.
 
-### 11.11 Someone forgot their password (D-115)
-1. They press the Google button on the login page and sign in as before. The Google button is never locked.
-2. A person who has never set a password: profile menu (web) or More (Android) → "Password" → type a new one.
-3. "Forgot password?" on the login page sends a link to the account's Gmail. Until a domain is verified in Resend (section 4.4) this email reaches only the owner's own account.
-4. "Too many wrong passwords": wait 15 minutes, or use the Google button.
+### 11.11 Someone forgot their password (D-115, D-121)
+1. The Super Admin gives them a new starting password: Users → "Reset password" (section 11.13). It needs no email and works for everyone but the Super Admin's own account.
+2. Meanwhile they can press the Google button on the login page and sign in as before. The Google button is never locked.
+3. A person who has never set a password: profile menu (web) or More (Android) → "Password" → type a new one.
+4. "Forgot password?" on the login page sends a link to the account's Gmail. Until a domain is verified in Resend (section 4.4) this email reaches only the owner's own account.
+5. "Too many wrong passwords": wait 15 minutes, or use the Google button, or have the Super Admin reset the password, which unlocks the account at once.
 
 ### 11.12 A student was deleted by mistake (D-120)
 1. The app cannot bring a deleted student back: the student, the payments, the classes, the messages and the group place are gone (BR-STU-22). Open the activity log (web, Super Admin) and find the row "Deleted {name} ({code}): {reason}": it holds who did it and when, the fee, the amount paid and the numbers of payments, refunds and class entries.
@@ -756,12 +760,21 @@ The first full check against the free limits is task `P8-T06`.
 3. Only when much was lost and little was entered since: within 7 days the branch database can be put back to a moment before the delete (section 11.7 and section 9.3). Everything entered in that branch after that moment is lost too and must be entered again.
 4. Nobody edits the database by hand, ever.
 
+### 11.13 A person cannot sign in (D-121)
+1. The Super Admin opens the web app → Users and finds the person's row. "Active" must be on. The "Password" column reads "None", "Starting password" or "Set"; a "Locked" badge means five wrong passwords in a row.
+2. Press "Reset password" on that row, type a new starting password of 8 to 72 characters and press "Reset password" (`EP-ADM-06`). The account is unlocked and the person is signed out everywhere.
+3. Tell the person the password. Nobody can look it up afterwards, the Super Admin included.
+4. The person signs in with their Gmail address or user ID and that password, on the web, in the `.exe` or in the Android app, and is asked at once to choose their own.
+5. For a new person, "Add user" with "Starting password" filled does the same in one step. Without it the person signs in with the Google button.
+6. A Super Admin cannot reset their own password this way: profile menu → "Password", or "Forgot password?" (that email reaches the owner's Gmail, section 4.4), or another Super Admin's "Reset password".
+7. Every reset is recorded with who did it: the owner's activity log shows "Set a starting password for {name} ({email})". This is done on the web only; the Android app has no Users page.
+
 ## 12. Go-live order
 
 1. Staging passes the owner's acceptance script (`13`).
 2. Production databases, buckets, secret and migrations are in place; the owner is seeded as Super Admin (section 4).
 3. Production deploy and smoke check (section 6).
-4. Super Admin sets each branch's profile (name, short name, address, phone), licence classes and fees, class defaults; adds staff records and their logins.
+4. Super Admin sets each branch's profile (name, short name, address, phone), licence classes and fees, class defaults; adds staff records and their logins, with a starting password for each person who will sign in with a password (D-121; section 11.13).
 5. `data-migration` imports the existing students in opening mode for each branch (BR-IMP-07) and compares totals with the school's sheet.
 6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
 7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.

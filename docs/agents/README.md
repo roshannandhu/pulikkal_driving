@@ -127,6 +127,8 @@ Checker report (saved as `docs/reports/phase-<N>-<agent>.md`): findings most ser
 
 **Running several at once.** Tasks without a dependency between them can run in parallel only when they belong to different owners, because owners do not share folders. Use separate worktrees for parallel builders.
 
+**Which tool builds what, from 2026-12-28 (owner).** Claude Code runs the agents that work in `apps/api`, `apps/wa-gateway`, `packages/`, `apps/web`, `apps/desktop` and `docs/`. Antigravity runs `mobile-builder` and the checkers of its work, in `apps/mobile` only, from `android-fix-prompt.md` (stages A01 to A03; tasks `P7-T27` to `P7-T29`). Folder ownership (section 2) does not change: the split says which tool runs an agent. The two tools share one working folder and no worktree, so the git rules of `docs/14-build-plan.md` section 1 apply to both: stage only your own files, and never `git add -A`, `git stash`, `git reset`, `git checkout` on files, `git rebase` or `git clean`.
+
 ## 6. Changing an agent
 
 Edit its brief here. The wrappers do not need to change unless the agent's name or one-line description changes.

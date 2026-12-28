@@ -100,7 +100,7 @@ describe('Forgot password page (EP-AUTH-08)', () => {
   it('answers with the same sentence for a known and an unknown login', async () => {
     const known = renderAt('/forgot-password?from=%2Fb%2Fpulikkal%2Flogin', null);
     expect(await screen.findByRole('heading', { name: 'Forgot password' }, LONG)).toBeInTheDocument();
-    expect(screen.getByText(/No email\? Sign in with the Google button/)).toBeInTheDocument();
+    expect(screen.getByText(/No email\? Ask the office to reset your password/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
     expect(await screen.findByText('Enter your Gmail address or user ID.')).toBeInTheDocument();

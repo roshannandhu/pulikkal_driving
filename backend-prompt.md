@@ -2,9 +2,11 @@
 
 Pulikkal Motor Driving School ERP. These prompts build the **real backend**: the API on Cloudflare Workers (`apps/api`), the two databases, sign-in with Google, the WhatsApp gateway (`apps/wa-gateway`), and the Windows `.exe` shell, finishing with go-live. The web app and the Android app already exist, built on a mock API (`frontend-prompt.md`); this track makes them work against the real thing.
 
-There are 16 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built. Stage B14 (D-119) adds push notifications for the Android app to what B01, B05 and B08 built, and closes three branch separation faults found by an audit. Stage B15 (D-120) lets staff and the owner delete a student with all their records, the one exception to the rule that money and class rows are permanent, on top of what B03, B04 and B14 built.
+There are 17 stages. Stage B11 (D-113) changes what B07 built. Stage B12 (D-115) adds sign-in with a password to what B01 and B02 built. Stage B12a (D-121) lets the Super Admin give a starting password and reset one, on top of B12. Stage B13 (D-116) adds three alerts and the stage's name in the activity log to what B03 and B08 built. Stage B14 (D-119) adds push notifications for the Android app to what B01, B05 and B08 built, and closes three branch separation faults found by an audit. Stage B15 (D-120) lets staff and the owner delete a student with all their records, the one exception to the rule that money and class rows are permanent, on top of what B03, B04 and B14 built.
 
 The prompts say who does what and how it is checked. Exact tables, endpoints, rules and texts stay in `docs/`. If this file and a document in `docs/` ever differ, the document is right.
+
+**Which tool, from 2026-12-28 (owner).** Claude Code builds `apps/api`, `apps/wa-gateway`, `packages/`, `apps/web`, `apps/desktop` and `docs/`, so stage B12a and the stages after it are run in Claude Code. Antigravity builds `apps/mobile` only, from `android-fix-prompt.md`. The prompts are used in the same way in either tool. Both tools work in this folder at the same time: stage only your own files, and never run `git add -A`, `git stash`, `git reset`, `git checkout` on files, `git rebase` or `git clean` (`docs/14-build-plan.md` section 1).
 
 ## 1. How to use this file in Antigravity
 
@@ -49,6 +51,7 @@ Node 22 or later, pnpm, and git (all already in use for the frontend track). Sta
 | B10 | 8 | The `.exe` is installed, backups work, the owner's own students are imported, and the system goes live | a Windows PC; the existing student sheets; everyone's Gmail; a go-live date |
 | B11 | 5 (D-113) | Students are added to their group when enrolled; a group is made from its pasted link; "Check who joined" shows who is in the group | the spare number, two test phones and two test group links, for the real-phone checks only |
 | B12 | 1 (D-115) | A person signs in with a Gmail address or a user ID and a password, sets both from the profile menu, and gets a reset link by email | nothing for the build; for one real email, a Resend account made with your Gmail and its API key, typed by you into `.dev.vars` and `wrangler secret put` |
+| B12a | 1 (D-121) | You add a person with a starting password; they sign in with it and are asked to choose their own. "Reset password" on the Users page gives a new starting password, unlocks the account and signs the person out everywhere | nothing; stage B12 done first |
 | B13 | 6 (D-116) | The alerts bell tells staff and the owner who failed the driving test, who passed and whose licence was issued in the last 7 days; "Recent activity" names each stage in words. The one-tap licence steps and Undo of the student screens work against the real API | nothing |
 | B14 | 6 (D-119) | A phone that chose "Turn on" is told within 5 minutes that something needs its owner, with a count and never a name or an amount; nothing at night; nothing about the other branch. Three branch separation faults are closed | nothing for the build; for a real push, your Expo project, the Firebase files given to EAS by you, and a Play or preview build of the Android app |
 | B15 | 6 (D-120) | Staff and the owner delete a student with all their records after typing the student's code and a reason; the totals move, the activity log keeps who and why, the owner's phone is told, and no other student's payment can be deleted | nothing; stage B14 done first |
@@ -63,9 +66,9 @@ Backend work uses agents the frontend track left idle, plus the usual checkers.
 |---|---|---|
 | `orchestrator` | Runs each stage: hands out the tasks, checks the evidence, marks the plan, writes the stage report | All |
 | `architect` | Settles any disagreement between documents; records decisions the owner makes | When needed |
-| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12, B14, B15 |
-| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115), the two push-token endpoints (D-119) | B01, B02, B04, B05, B08, B12, B14 |
-| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B13, B14, B15 |
+| `database-builder` | Migrations, triggers, seeds, the nightly reconcile job | B00 (none), B01, B03, B04, B08, B12, B12a, B14, B15 |
+| `auth-security-builder` | Sessions, headers, idempotency, the role and branch guards, Google sign-in, gateway auth, the permission rows of the vehicle log, sign-in with a password (D-115), the forced change of a starting password (D-121), the two push-token endpoints (D-119) | B01, B02, B04, B05, B08, B12, B12a, B14 |
+| `api-builder` | Every module's routes and services | B00, B01, B03 to B05, B07, B08, B10, B12a, B13, B14, B15 |
 | `whatsapp-automation` | Outbox, templates, limits, scheduler, gateway pull and ack | B05, B07, B14, B15 |
 | `gateway-builder` | The Node/Baileys service on the VPS | B05, B06, B07, B14 |
 | `devops-release` | Cloudflare, CI, the VPS, backups, deploys | B00, B02, B06, B09, B10, B12 |
@@ -1550,7 +1553,7 @@ DO NOT
 - Let any answer of EP-AUTH-07 or EP-AUTH-08 tell whether an account exists.
 - Let a failed email fail a request.
 - Let anyone set a password or a user ID for another person: no admin endpoint for it, no field on
-  EP-ADM-05 or EP-ADM-06.
+  EP-ADM-05 or EP-ADM-06. (changed by D-121: see B12a)
 - Give the Vehicle In-charge any endpoint beyond the seven of this stage (the two push-token
   endpoints of D-119 belong to stage B14), or lock Google sign-in.
 - Change packages/shared, packages/mock-api or a screen to make a check pass. A real difference found in
@@ -1572,6 +1575,144 @@ REPORT in the format of backend-prompt.md section 5.
 - Press "Forgot password?" with the owner's own Gmail: the email arrives, the link opens "Set a new password", and it works once.
 
 **Needed before this stage:** nothing for the build. For one real email: a Resend account made with your Gmail and its API key, which you type yourself into `apps/api/.dev.vars` and into `wrangler secret put RESEND_API_KEY`. Do not paste the key into the conversation.
+
+### B12a · D-121 admin-set passwords
+
+**You will see:** on the Users page you add a person with a starting password; they sign in with it and are asked at once to choose their own. "Reset password" gives a person a new starting password, unlocks the account and signs them out everywhere. The Users list says for each person whether a password is set and whether the account is locked. Nobody, you included, can read a password. This stage is built by Claude Code, after stage B12.
+
+```text
+STAGE B12a · D-121 admin-set passwords
+Repository: this folder. Follow backend-prompt.md section 5, AGENTS.md and docs/02-architecture.md §6.7.
+Built by Claude Code, after stage B12. Work in apps/api only.
+
+WHERE THINGS STAND
+Stage B12 built password sign-in (D-115): central migration 0003, EP-AUTH-07 to EP-AUTH-11, username
+and has_password on GET /api/me. D-121 (owner, 2026-12-28) lets the Super Admin give a starting
+password and reset one. The contracts are already written (P1-T26): packages/shared has `password` on
+the request of EP-ADM-05, `new_password` on that of EP-ADM-06, `password_state` and `locked` on User,
+and `must_change_password` on the answer of /api/me; the mock plays all of it
+(packages/mock-api/src/routes/admin.ts, auth.ts and d121.test.ts). The web screens are built on the
+mock (P1-T27). apps/api knows none of it. Because the API checks its requests with the shared schemas,
+it ALREADY ACCEPTS the two new fields and silently drops them: "Add user" with a starting password
+answers 200 and stores no password. So stage B12 must not be deployed to a server without this stage.
+
+GOAL
+Build D-121 in apps/api, as docs/16 D-121, docs/02 §6.7, docs/03 §2, docs/05 §3 to §5 and docs/12 §4
+say, and nothing else:
+1. The column users.must_change_password, and the central Drizzle schema.
+2. EP-ADM-05 with `password`; EP-ADM-06 with `new_password`.
+3. password_state and locked on the answers of EP-ADM-04, 05 and 06 (the list fields).
+4. must_change_password on EP-AUTH-04 (/api/me); EP-AUTH-10 and EP-AUTH-09 as D-121 changes them.
+5. The tests T-AUTH-27 to T-AUTH-31, both reviewers.
+No new endpoint (134), no new error code (59), no new permission row, no new dependency.
+
+NEEDED FROM THE OWNER BEFORE THIS STAGE
+Nothing.
+
+AGENTS AND TASKS, IN THIS ORDER (row P1-T28 in docs/14-build-plan.md section 4)
+1. orchestrator            Read docs/14 P1-T26 to P1-T28 and docs/16 D-121, D-115.
+2. database-builder        The column and the central Drizzle schema
+3. api-builder             EP-ADM-04, 05 and 06 (src/modules/admin)
+4. auth-security-builder   EP-AUTH-04, 09 and 10 (src/modules/auth)
+5. qa-tester               T-AUTH-27 to T-AUTH-31; T-AUTH-12, 22, 23 and 26 still green
+6. web-builder             Re-check P1-T27 (marked [m]) against the real API
+7. isolation-and-money-reviewer, code-reviewer   Review the stage
+8. orchestrator            Marks, stage report, local commit
+
+READ FIRST
+docs/16 D-121, D-115 · docs/02 §6.1, §6.6, §6.7 · docs/03 §2, §7 · docs/05 §3 (User), §4 (EP-AUTH-04,
+09, 10), §5 (EP-ADM-04 to 06) · docs/12 §2, §4, §5 S30, §6.2, §6.4, §12 item 16 · docs/13 §4
+(T-AUTH-27 to 31) · docs/15 §6 · packages/shared/src/schemas/admin.ts, auth.ts and common.ts ·
+packages/mock-api/src/routes/admin.ts and auth.ts (the order of the checks, to copy) ·
+apps/api/src/modules/admin/service.ts, src/modules/auth/routes.ts and src/lib/password.ts as they are.
+
+BUILD, IN DETAIL
+P1-T28, database (database-builder)
+  - The column, exactly docs/03 §2:
+      must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1))
+  - WHERE IT GOES. The rule (docs/03 §2, and §7 rule 3):
+      * First find out whether 0003_password_signin.sql has been applied to ANY remote database:
+        `npx wrangler d1 migrations list pulikkal-central-staging --remote --env staging` lists the
+        files still to be applied there (check the flags with --help; the production database too,
+        if it exists). If you cannot run it, ask the owner. Do not assume.
+      * NOT applied anywhere: add one more `ALTER TABLE users ADD COLUMN` line to
+        apps/api/migrations/central/0003_password_signin.sql and make the local databases again.
+        A file that no server has applied may be edited: rule 3 speaks of applied files.
+      * Applied somewhere: do NOT edit 0003. Write a new file,
+        apps/api/migrations/central/0005_d121_must_change_password.sql, with that one ALTER TABLE.
+        The number is 0005 even when no 0004 exists yet: 0004 belongs to the push table of stage B14
+        (0004_push_tokens.sql) in every document. wrangler applies every file whose name is not in
+        its list of applied files, and the two files do not touch each other, so either may reach a
+        server first. Never number this file 0004, and never renumber a file.
+  - src/db/central.schema.ts: the column. Every sample user of test/seed.ts and
+    scripts/seed-e2e-local.mjs keeps 0, the default. scripts/seed-super-admin.mjs is not touched.
+P1-T28, admin endpoints (api-builder) — src/modules/admin/
+  - EP-ADM-05: when `password` is given, hash it with hashPassword of src/lib/password.ts and, in the
+    SAME db.batch() as the user row, store password_hash, password_set_at and
+    must_change_password = 1. The audit row user.create gains "starting_password": true or false
+    in after_json. Without `password` nothing changes from today.
+  - EP-ADM-06: when `new_password` is given:
+      * the target is the caller → VALIDATION with fields.new_password =
+        `Use "Password" in your profile menu for your own account.` Nothing is changed.
+      * otherwise, in ONE db.batch(): password_hash and password_set_at, must_change_password = 1,
+        failed_logins = 0, locked_until = NULL (so it also unlocks), revokeAllUserSessionsQuery for
+        that person, and the audit row user.password_set (actor: the caller; summary "Set a starting
+        password for {name} ({email})"; no before_json and no after_json).
+      * a body with only `new_password` writes that row and NO user.update row. With other fields
+        as well, their usual row (user.update or user.deactivate) is written beside it, same batch.
+  - EP-ADM-04, 05 and 06: every User in the answer carries password_state ('none' when
+    password_hash is NULL, 'starting' when must_change_password = 1, else 'set') and locked
+    (locked_until is in the future). One mapper for the three. The hash never leaves the server.
+P1-T28, the person's own password (auth-security-builder) — src/modules/auth/
+  - EP-AUTH-04 GET /api/me: add must_change_password (true when the column is 1). Always sent.
+  - EP-AUTH-10: while the caller's must_change_password is 1, current_password is not required and
+    not checked. The batch also sets must_change_password = 0. The rest is as today: the other
+    sessions are revoked, audit auth.password_set.
+  - EP-AUTH-09: the batch also sets must_change_password = 0.
+  - No middleware and no other endpoint looks at the flag: the server refuses nothing while it is 1
+    (docs/12 §4 says why).
+RECHECK (docs/17 §6)
+  - P1-T27 (web) against the real API: T-E2E-31 with `pnpm e2e`.
+
+CHECKS
+- pnpm --filter api test: T-AUTH-27 to T-AUTH-31; T-AUTH-12, 22, 23 and 26 unchanged and green; the
+  migration and schema test of docs/03 §7 rule 4; T-ROLE-01 unchanged (there is no new endpoint).
+- npx vitest run packages/shared/src/permissions.test.ts packages/shared/src/errors.test.ts: 134 IDs
+  and 59 codes, as before.
+- pnpm lint, pnpm typecheck, pnpm test, pnpm e2e.
+- isolation-and-money-reviewer answers docs/12 §12 items 14 and 16 with evidence; code-reviewer checks
+  the code against docs/02 §6.7 and docs/05 §4, §5.
+
+CANNOT BE VERIFIED LOCALLY (write it under "Not verified")
+- Whether 0003 was applied on a remote database, when wrangler cannot be run against it.
+- The "Choose your own password" sheet of the Android app against the real API: it is built in
+  Antigravity (P7-T27) and needs a device.
+
+DO NOT
+- Add an endpoint, an error code, a permission row or a dependency.
+- Return, log or audit a password or a hash, or show a starting password again once it was typed.
+- Let anyone but a Super Admin set a password, let EP-ADM-06 set the caller's own, or let anyone set
+  another person's user ID.
+- Refuse any other call because must_change_password is 1.
+- Number a migration 0004, or edit a migration that a server has applied.
+- Change packages/shared, packages/mock-api, apps/web or apps/mobile to make a check pass.
+
+DONE WHEN
+Every check passes and no must fix is open. P1-T28 is marked [x]; P1-T27 is marked [x] with today's
+date after the recheck. docs/reports/backend-B12a.md is written and the work is committed locally,
+with your own files only (another tool works in this folder: the note at the top of this file).
+
+REPORT in the format of backend-prompt.md section 5. Say which of the two migration cases applied.
+```
+
+**Look at it yourself**
+
+- Users → "Add user", with a starting password. In a private window sign in as that person with it: "Choose your own password" covers the page and cannot be closed. Choose one; it goes.
+- Back on Users the person's row read "Starting password" and now reads "Set".
+- As that person type a wrong password five times: the row shows "Locked". "Reset password" → the badge goes, the person is signed out, and the new starting password signs in.
+- Your own row has no "Reset password".
+
+**Needed before this stage:** nothing. Stage B12 must be done first.
 
 ### B13 · Three staff alerts and the stage's name in the activity log (D-116)
 
@@ -1781,7 +1922,9 @@ P6-T28, migration (database-builder) — apps/api/migrations/central/0004_push_t
       CREATE INDEX push_tokens_user ON push_tokens(user_id)
   - Central only. No branch migration: no branch table or column changes in this stage.
   - It is file 0004 because password sign-in is 0003 (stage B12). If B12 is not done, do it first:
-    do not number this file 0003.
+    do not number this file 0003. Stage B12a (D-121) does not move it: its column sits inside 0003,
+    or, when a server had already applied 0003, in 0005_d121_must_change_password.sql. So this file
+    is 0004 also when a 0005 is already in the folder (docs/03 §2).
   - src/db/central.schema.ts mirrors it by hand; the schema test (docs/03 §7 rule 4) covers it.
 P6-T28, endpoints (auth-security-builder) — src/modules/auth/
   - EP-PUSH-01  PUT /api/me/push-token   roles: every signed-in role (as EP-AUTH-10 and EP-AUTH-11)

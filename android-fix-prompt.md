@@ -13,12 +13,12 @@ Owner's decision, 2026-12-28. The work is split in a new way:
 
 ---
 
-### A01 · The nine known bugs
+### A01 · The ten known bugs
 
 **You will see:** Back no longer closes the app, errors are readable, bill photos open, the Super Admin has a More screen, and a person with a starting password is asked to choose their own.
 
 ```text
-STAGE A01 · Android: the nine known bugs
+STAGE A01 · Android: the ten known bugs
 
 Repository: this folder. Follow AGENTS.md and backend-prompt.md section 5 (the standing rules and
 the report format). Work ONLY in apps/mobile, plus your report file
@@ -29,15 +29,16 @@ WHERE THINGS STAND
   Its unit tests pass. It has never been run on a phone or an emulator.
 - The owner installed the "preview" APK. It talks to the test server
   https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev/api .
-- The test server is at backend stage B11. Another tool (Claude Code) is building the missing
-  server stages in apps/api RIGHT NOW, in this same folder: B12 password sign-in, B13 licence
-  alerts, B14 push notifications, B15 delete student. Until each one is deployed, these calls
-  answer 404 NOT_FOUND: EP-AUTH-07 to 11, EP-PUSH-01/02, EP-STU-22.
+- The test server was at backend stage B11 when the owner tested. The missing server stages are
+  built and deployed separately (B12 password sign-in, B12a starting passwords, B13 licence
+  alerts, B14 push notifications, B15 delete student). Until each one is DEPLOYED to the test
+  server, these calls answer 404 NOT_FOUND there: EP-AUTH-07 to 11, EP-PUSH-01/02, EP-STU-22.
+  Do not build or change anything on the server in these stages.
 - A read-only audit already found the bugs below, with files and lines (HEAD 5e3de4c). Line
   numbers may have moved a little: find the code by its text.
 
 GOAL
-Fix the nine bugs below. Each fix has a test where pure logic is involved, and every fix is
+Fix the ten bugs below. Each fix has a test where pure logic is involved, and every fix is
 checked on a real device or an emulator, not only in Vitest.
 
 AGENTS AND TASKS, IN THIS ORDER
@@ -53,7 +54,8 @@ READ FIRST
 - AGENTS.md; .agents/rules/mobile.md; docs/agents/mobile-builder.md
 - docs/10-mobile-app.md: section 1 (what is on Android), section 2 (variables), the paragraph on
   Back (search "hardware Back"), MOB-MORE, section 9 (errors), sections on D-118 and D-119
-- docs/13-testing-and-qa.md section 9: the Android device script, steps 1 to 40
+- docs/13-testing-and-qa.md section 9: the Android device script, steps 1 to 41
+- docs/10-mobile-app.md section 5 (the Back table of D-122) and section 9 (the error texts)
 - docs/reports/back-navigation-audit.md
 - apps/mobile/src/lib/back-navigation.ts (all of it), apps/mobile/src/api.ts,
   apps/mobile/app/_layout.tsx and every nested _layout.tsx
@@ -175,6 +177,13 @@ BUG 9 · NEW: "Choose your own password" (decision D-121)
   is still missing, report it under "Needs" and stop there for this bug. Do NOT edit
   packages/shared yourself.
 
+BUG 10 · Two help lines on the sign-in screens (D-121)
+  app/login.tsx (about line 273): "First time? Sign in with Google, then set a password from
+  your profile menu." becomes "First time? Use the password the office gave you, or sign in
+  with Google." app/forgot-password.tsx (about line 89): "No email? Sign in with the Google
+  button, then set a new password from your profile menu." becomes "No email? Ask the office
+  to reset your password, or sign in with the Google button."
+
 CHECKS
 - `pnpm lint` exit 0; `pnpm typecheck` clean; `npx vitest run apps/mobile --maxWorkers=2` all
   pass. Report the numbers.
@@ -199,7 +208,7 @@ DO NOT
   apps/api/.dev.vars or the client_secret files.
 
 DONE WHEN
-- All nine bugs are fixed or reported as blocked with the exact reason.
+- All ten bugs are fixed or reported as blocked with the exact reason.
 - The three checks pass.
 - docs/reports/android-fix-report.md has a table: bug, reproduced (yes/no, on what), cause,
   fix (files), test, checked on device (yes/no).
@@ -225,7 +234,7 @@ Repository: this folder. Follow AGENTS.md and backend-prompt.md section 5. Work 
 apps/mobile, plus docs/reports/android-fix-report.md. Stage A01 is done.
 
 WHERE THINGS STAND
-- The nine known bugs are fixed (A01). Nobody has yet walked the whole app on a device.
+- The ten known bugs are fixed (A01). Nobody has yet walked the whole app on a device.
 - Ask Claude Code's latest status from the owner, or check the server yourself:
   `curl -s -X POST <test server>/api/auth/forgot -H "content-type: application/json" -d "{}"`
   answers 404 while B12 is missing and something else once it is deployed. Note in the report
@@ -240,7 +249,7 @@ it must not (AGENTS.md rule 3), data of the other branch (rule 2).
 
 AGENTS AND TASKS, IN THIS ORDER
 1. orchestrator: split the walk by role and hand it out; keep one defect table.
-2. qa-tester: walk docs/13 section 9, steps 1 to 40, in order, on the device. First in mock
+2. qa-tester: walk docs/13 section 9, steps 1 to 41, in order, on the device. First in mock
    mode (all four sample roles), then against the test server with the owner signed in. For
    every step: pass, fail (what you saw, screenshot name, logcat lines), or could not run (why).
 3. responsive-checker: every screen at a small phone (360 x 640), a large phone, and font
@@ -280,7 +289,7 @@ BUILD, IN DETAIL
 
 CHECKS
 - `pnpm lint`, `pnpm typecheck`, `npx vitest run apps/mobile --maxWorkers=2`. Report the numbers.
-- The 40 steps: how many passed, failed then fixed, could not run.
+- The 41 steps: how many passed, failed then fixed, could not run.
 
 CANNOT BE VERIFIED LOCALLY
 - Whatever needed a server stage that was not live. Name the stage for each such step.

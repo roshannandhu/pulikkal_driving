@@ -193,7 +193,7 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 ### 6.1 Identity
 
 - There are three ways to sign in (D-115): the Google button; a Gmail address and a password; a user ID and a password. All three lead to the same account and the same kind of session. The password ways are in section 6.7.
-- The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused. Nobody registers themselves, and a Gmail address is compulsory for every account.
+- The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused. Nobody registers themselves, and a Gmail address is compulsory for every account. The Super Admin may give the new person a starting password, and may later reset a person's password (D-121, section 6.7).
 - The first Super Admin is inserted by a seed command (`15`, section 4).
 - A password is never stored: only its hash is (section 6.7).
 
@@ -264,10 +264,10 @@ Google gives the phone a token only when Google Cloud holds an Android OAuth cli
 | Token | 32 random bytes, base64url. Only its SHA-256 hash is stored |
 | Lifetime | Web and desktop: 7 days after last use. Android: 30 days after last use |
 | Sliding | `last_seen_at` and `expires_at` are updated at most once per hour per session |
-| Revocation | Logout, user deactivated, role or branch changed: all that user's sessions are revoked at once. Password reset: all that user's sessions. Password changed: all that user's sessions except the one that made the change (D-115) |
+| Revocation | Logout, user deactivated, role or branch changed: all that user's sessions are revoked at once. Password reset: all that user's sessions. Password changed: all that user's sessions except the one that made the change (D-115). Password set for another person by the Super Admin (`EP-ADM-06` with `new_password`): all that person's sessions (D-121) |
 | Check | Every request reads the session and the user from the central database |
 
-### 6.7 Password sign-in (D-115)
+### 6.7 Password sign-in (D-115, D-121)
 
 The Google flows of sections 6.3 to 6.5 are unchanged. This section adds the two password ways.
 
@@ -278,16 +278,26 @@ The Google flows of sections 6.3 to 6.5 are unchanged. This section adds the two
 - A `login` with an `@` is looked up by `users.email`; any other by `users.username`.
 - The login-page rules of section 6.2 apply as they do for Google (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`), after the password has been found right.
 - An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. The answer gives no hint which.
-- **Lockout.** Each wrong password adds 1 to `users.failed_logins`. The fifth in a row sets `users.locked_until` to 15 minutes ahead. While it is in the future, `EP-AUTH-07` answers `ACCOUNT_LOCKED` for that account without checking the password. A right password and a reset set the count to 0 and clear the lock. Google sign-in is never locked.
+- **Lockout.** Each wrong password adds 1 to `users.failed_logins`. The fifth in a row sets `users.locked_until` to 15 minutes ahead. While it is in the future, `EP-AUTH-07` answers `ACCOUNT_LOCKED` for that account without checking the password. A right password and a reset set the count to 0 and clear the lock; a reset is one by the emailed link or one by the Super Admin (D-121). Google sign-in is never locked.
 
 **User ID.** Optional and unique. Lower case, 4 to 20 characters of `a-z 0-9 . _`, so it can never look like an email. The person sets, changes or removes it (`EP-AUTH-11`). A taken one answers `USERNAME_TAKEN`.
 
-**First password.** Nobody is given a password. The person sets it, in one of two ways:
+**First password (D-121).** A person gets a first password in one of three ways:
 
-1. Sign in once with Google, then "Password" in the profile menu (`EP-AUTH-10`). No current password is asked while none is set.
-2. "Forgot password" on the login screen.
+1. The Super Admin gives a starting password when adding the user (`EP-ADM-05`, field `password`) and tells it to the person. The person signs in with it and is asked at once to choose their own (below).
+2. With no starting password: sign in once with Google, then "Password" in the profile menu (`EP-AUTH-10`). No current password is asked while none is set.
+3. "Forgot password" on the login screen.
 
-**Changing the password** (`EP-AUTH-10`). The current password is required when one is set; a wrong one answers `WRONG_PASSWORD`. The person's other sessions are revoked; the one that made the change stays.
+**Starting password and reset by the Super Admin (D-121).** Only the Super Admin can do this, and only through `EP-ADM-05` and `EP-ADM-06`.
+
+- A starting password follows the rule of every new password (8 to 72 characters) and is stored as a hash like any other. The Super Admin sets it and never sees one again: no answer holds a password or a hash.
+- `users.must_change_password` is set to 1 whenever the Super Admin sets a password, at creation or by a reset.
+- **Reset** (`EP-ADM-06`, field `new_password`) is for another person, never for one's own account (`VALIDATION`; one's own password goes through `EP-AUTH-10`). One batch: the new hash and `password_set_at`, `must_change_password` = 1, `failed_logins` = 0, `locked_until` = NULL (so a reset also unlocks), all that person's sessions revoked, and the audit row `user.password_set`.
+- **The person chooses their own.** `EP-AUTH-04` answers `must_change_password`. While it is true, the web app and the Android app show "Choose your own password", which cannot be closed, whichever way the person signed in, with the password or with Google (`09` SCR-SHELL, `10` section 4). `EP-AUTH-10` then takes the new password with no current password, and sets the flag back to 0. A reset by the emailed link (`EP-AUTH-09`) sets it to 0 too.
+- **The server does not refuse other calls while the flag is 1.** The starting password is known to the Super Admin anyway, so the forced change protects the person's privacy, not the system (`12` section 4). The apps ask; the API does not gate.
+- A user ID is never set by anyone but the person.
+
+**Changing the password** (`EP-AUTH-10`). The current password is required when one is set; a wrong one answers `WRONG_PASSWORD`. One exception (D-121): while `must_change_password` is 1 the current password is neither required nor checked. The person's other sessions are revoked; the one that made the change stays.
 
 **Forgot password** (`EP-AUTH-08`, then `EP-AUTH-09`).
 
@@ -315,10 +325,11 @@ sequenceDiagram
 - The token is 32 random bytes, base64url. Only its SHA-256 hash is stored (`password_resets.token_hash`). It works once and for 30 minutes. A wrong, used or expired token answers `RESET_LINK_INVALID`.
 - The email is in English and goes to the account's Gmail (`users.email`), never to an address typed on the screen.
 - The page `/reset-password` is a web page. The emailed link opens it, also on a phone.
+- The batch of `EP-AUTH-09` also sets `must_change_password` to 0 (D-121): a password set through the link is the person's own.
 
 **Hashing.** A password has 8 to 72 characters. It is stored as PBKDF2-SHA-256 through Web Crypto: 100,000 iterations (the most the Workers runtime allows; V-25), a 16-byte random salt, written as `pbkdf2$100000${salt_b64}${hash_b64}` in `users.password_hash`. The check compares in constant time. The code is `apps/api/src/lib/password.ts`.
 
-**Email.** `apps/api/src/lib/mail.ts` calls Resend with `fetch`. A failed send is logged and never fails the request. No domain is verified in Resend, so with Resend's test sender the email reaches only the Resend account's own Gmail, which is the Super Admin's (`15`, section 4.4; V-26). Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu. The screens say so.
+**Email.** `apps/api/src/lib/mail.ts` calls Resend with `fetch`. A failed send is logged and never fails the request. No domain is verified in Resend, so with Resend's test sender the email reaches only the Resend account's own Gmail, which is the Super Admin's (`15`, section 4.4; V-26). Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu. The screens say so. Since D-121 the Super Admin can also give that person a new starting password ("Reset password" on the Users page), which needs no email.
 
 ## 7. Data flow for a payment
 
