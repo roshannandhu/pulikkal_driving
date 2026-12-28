@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeWaProvider } from '../src/fake-provider';
+import { startGatewayFromEnv } from '../src/index';
 import { GatewayJournal } from '../src/journal';
 import { createLogger, maskPhone } from '../src/logger';
 import { GatewayPuller } from '../src/puller';
@@ -659,5 +660,57 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
 
     journal.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('T-GW-13 restores every sender-N.sqlite in DATA_DIR even when SENDER_IDS is unset', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-gw-restore-'));
+    fs.writeFileSync(path.join(tmpDir, 'sender-1.sqlite'), '');
+    fs.writeFileSync(path.join(tmpDir, 'sender-2.sqlite'), '');
+    fs.writeFileSync(path.join(tmpDir, 'other.sqlite'), '');
+    fs.writeFileSync(path.join(tmpDir, 'sender-0.sqlite'), '');
+
+    const openedDbPaths: string[] = [];
+    const gw = startGatewayFromEnv(
+      {
+        GATEWAY_SECRET: 'test-secret',
+        DATA_DIR: tmpDir,
+        WA_PROVIDER: 'baileys',
+      },
+      {
+        baileysOptions: {
+          fetchVersion: async () => ({ version: [2, 3000, 0] as [number, number, number] }),
+          openAuthState: async (dbPath) => {
+            openedDbPaths.push(path.basename(dbPath));
+            return {
+              state: { creds: {} as never, keys: {} as never },
+              saveCreds: async () => {},
+              close: () => {},
+            };
+          },
+          createSocket: () => ({
+            user: { id: '919847000000:1@s.whatsapp.net' },
+            ev: { on: () => {} },
+            requestPairingCode: async () => '12345678',
+            onWhatsApp: async () => [],
+            sendMessage: async () => undefined,
+            groupGetInviteInfo: async () => ({ id: 'g@g.us', subject: 'g', participants: [] }) as never,
+            groupMetadata: async () => ({ id: 'g@g.us', subject: 'g', participants: [] }) as never,
+            groupParticipantsUpdate: async () => [],
+            logout: async () => {},
+            end: () => {},
+          }),
+        },
+      },
+    );
+
+    try {
+      expect(gw.sessions.listTrackedIds()).toEqual([1, 2]);
+      await vi.waitFor(() => {
+        expect([...openedDbPaths].sort()).toEqual(['sender-1.sqlite', 'sender-2.sqlite']);
+      });
+    } finally {
+      gw.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

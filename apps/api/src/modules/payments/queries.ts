@@ -600,3 +600,18 @@ export async function listDuesWithTotals(
 }
 
 export type PaymentStatusHelper = PaymentStatus;
+
+export async function countOverdueDues(d1: D1Database, today: string): Promise<number> {
+  const row = await d1
+    .prepare(
+      `SELECT COUNT(*) AS cnt
+         FROM students s
+        WHERE s.status = 'active'
+          AND (s.total_fee_paise - s.paid_paise) > 0
+          AND s.test_date IS NOT NULL
+          AND s.test_date < ?1`,
+    )
+    .bind(today)
+    .first<{ cnt: number }>();
+  return Number(row?.cnt ?? 0);
+}

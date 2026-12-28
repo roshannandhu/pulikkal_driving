@@ -162,4 +162,69 @@ describe('Vehicle In-charge users (T-ROLE-20)', () => {
     expect(off.status).toBe(200);
     expect(await off.json()).toMatchObject({ active: false, role: 'vehicle_incharge', staff_id: 4 });
   });
+
+  it('T-ROLE-22 never carries any staff_id across a branch move without a new branch staff_id, while keeping it on same-branch edits', async () => {
+    setTestClock(DEFAULT_TEST_CLOCK);
+    const owner = await signInAs('owner@test', 'web');
+    const patch = (id: number, body: Record<string, unknown>) =>
+      SELF.fetch(`http://example.com/api/admin/users/${id}`, {
+        method: 'PATCH',
+        headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      });
+
+    const instRow = await env.DB_CENTRAL.prepare(
+      "SELECT id, branch_id, staff_id FROM users WHERE email = 'instructor.a@test'",
+    ).first<{ id: number; branch_id: number; staff_id: number }>();
+    expect(instRow).toBeTruthy();
+
+    // Same-branch rename keeps existing staff_id.
+    const sameBranchRename = await patch(instRow!.id, { name: 'Arun Updated' });
+    expect(sameBranchRename.status).toBe(200);
+    expect(await sameBranchRename.json()).toMatchObject({
+      name: 'Arun Updated',
+      role: 'instructor',
+      branch_slug: 'pulikkal',
+      staff_id: instRow!.staff_id,
+    });
+
+    // Moving instructor to branch2 without staff_id is refused with 400 VALIDATION on fields.staff_id.
+    const movedInstNoStaff = await patch(instRow!.id, { branch_id: 2 });
+    expect(movedInstNoStaff.status).toBe(400);
+    expect(await movedInstNoStaff.json()).toMatchObject({
+      error: {
+        code: 'VALIDATION',
+        fields: { staff_id: expect.any(String) },
+      },
+    });
+
+    // Moving vehicle_incharge to branch2 without staff_id is also refused on fields.staff_id.
+    const viRow = await env.DB_CENTRAL.prepare(
+      "SELECT id FROM users WHERE email = 'vehicle.a@test'",
+    ).first<{ id: number }>();
+    const movedViNoStaff = await patch(viRow!.id, { branch_id: 2 });
+    expect(movedViNoStaff.status).toBe(400);
+    expect(await movedViNoStaff.json()).toMatchObject({
+      error: {
+        code: 'VALIDATION',
+        fields: { staff_id: expect.any(String) },
+      },
+    });
+
+    // Moving instructor to branch2 with a staff_id of branch2 succeeds and rebinds staff.user_id cleanly.
+    const movedInstOk = await patch(instRow!.id, { branch_id: 2, staff_id: 2 });
+    expect(movedInstOk.status).toBe(200);
+    expect(await movedInstOk.json()).toMatchObject({
+      role: 'instructor',
+      branch_slug: 'branch2',
+      staff_id: 2,
+    });
+    const oldStaff = await env.DB_BRANCH_PULIKKAL.prepare('SELECT user_id FROM staff WHERE id = ?1')
+      .bind(instRow!.staff_id)
+      .first<{ user_id: number | null }>();
+    expect(oldStaff?.user_id).toBeNull();
+    const newStaff = await env.DB_BRANCH_BRANCH2.prepare('SELECT user_id FROM staff WHERE id = 2')
+      .first<{ user_id: number | null }>();
+    expect(newStaff?.user_id).toBe(instRow!.id);
+  });
 });

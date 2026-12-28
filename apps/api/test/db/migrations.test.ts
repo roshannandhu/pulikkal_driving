@@ -96,6 +96,46 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
     ).rejects.toThrow();
   });
 
+  it('central 0004 adds push_tokens with unique token and index push_tokens_user (D-119)', async () => {
+    const db = env.DB_CENTRAL;
+    await db
+      .prepare(
+        `INSERT INTO users (email, name, role, branch_id, active, created_at)
+         VALUES ('push.u1@test', 'Push U1', 'staff', 1, 1, '2026-12-20T04:30:00Z'),
+                ('push.u2@test', 'Push U2', 'staff', 1, 1, '2026-12-20T04:30:00Z')`,
+      )
+      .run();
+    const u1 = await db
+      .prepare("SELECT id FROM users WHERE email = 'push.u1@test'")
+      .first<{ id: number }>();
+    const u2 = await db
+      .prepare("SELECT id FROM users WHERE email = 'push.u2@test'")
+      .first<{ id: number }>();
+
+    await db
+      .prepare(
+        `INSERT INTO push_tokens (user_id, token, device_label, created_at, last_seen_at)
+         VALUES (?, 'ExponentPushToken[mig0004abc]', 'Pixel 8', '2026-12-20T04:30:00Z', '2026-12-20T04:30:00Z')`,
+      )
+      .bind(u1!.id)
+      .run();
+
+    await expect(
+      db
+        .prepare(
+          `INSERT INTO push_tokens (user_id, token, device_label, created_at, last_seen_at)
+           VALUES (?, 'ExponentPushToken[mig0004abc]', 'Other Phone', '2026-12-20T04:31:00Z', '2026-12-20T04:31:00Z')`,
+        )
+        .bind(u2!.id)
+        .run(),
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+
+    const idx = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'push_tokens_user'")
+      .first<{ name: string }>();
+    expect(idx?.name).toBe('push_tokens_user');
+  });
+
   it('T-VAL-05 rejects unknown enum, negative amount, end_date < start_date, discount without reason, and classes on licence_only', async () => {
     const db = env.DB_BRANCH_PULIKKAL;
 

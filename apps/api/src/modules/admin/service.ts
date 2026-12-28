@@ -434,13 +434,12 @@ export async function updateAdminUser(
   let nextStaffId: number | null;
   let nextBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
   if (isStaffLinkedRole(nextRole)) {
-    // A change to Vehicle In-charge follows the rules of EP-ADM-05, where `staff_id` is sent: the
-    // staff link of the old role is not carried over (D-109).
-    // A staff id belongs to one branch, so an in-charge moved to another branch must be given a
-    // staff record there; the old id would point at somebody else.
+    // A staff id belongs to one branch, so any staff-linked role moved to another branch must be
+    // given a staff record there; the old id would point at somebody else (D-109, B14). A change
+    // to Vehicle In-charge also requires an explicit staff_id when coming from another role.
+    const sameBranch = nextBranchId === existing.branch_id;
     const carriesOver =
-      nextRole !== 'vehicle_incharge' ||
-      (existing.role === 'vehicle_incharge' && nextBranchId === existing.branch_id);
+      sameBranch && (nextRole !== 'vehicle_incharge' || existing.role === 'vehicle_incharge');
     nextStaffId = req.staff_id !== undefined ? req.staff_id : carriesOver ? existing.staff_id : null;
     if (!nextStaffId) {
       throw new AppError('VALIDATION', {

@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const waSenders = sqliteTable('wa_senders', {
   id: integer('id').primaryKey(),
@@ -121,6 +121,20 @@ export const systemKv = sqliteTable('system_kv', {
   updated_at: text('updated_at').notNull(),
 });
 
+export const pushTokens = sqliteTable(
+  'push_tokens',
+  {
+    id: integer('id').primaryKey(),
+    user_id: integer('user_id').notNull(),
+    token: text('token').notNull(),
+    device_label: text('device_label'),
+    created_at: text('created_at').notNull(),
+    last_seen_at: text('last_seen_at').notNull(),
+    disabled_at: text('disabled_at'),
+  },
+  (table) => [index('push_tokens_user').on(table.user_id)],
+);
+
 export const CENTRAL_TABLES = {
   waSenders,
   branches,
@@ -131,4 +145,5 @@ export const CENTRAL_TABLES = {
   waSendCounts,
   adminAuditLog,
   systemKv,
+  pushTokens,
 } as const;

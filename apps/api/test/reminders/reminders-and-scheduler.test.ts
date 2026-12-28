@@ -261,4 +261,68 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
       priority: 3,
     });
   });
+
+  it('T-WA-36 isolates per-branch failures in the scheduler so branch2 reminders and 03:00 reconcile still run', async () => {
+    // Enable branch2 sender and set an upcoming test tomorrow so branch2 has a due fee reminder.
+    await env.DB_CENTRAL.batch([
+      env.DB_CENTRAL.prepare(
+        `INSERT OR IGNORE INTO wa_senders (id, label, phone, status, desired, connected_at, created_at)
+         VALUES (2, 'Sender 2', '919847000002', 'connected', 'idle', '2026-12-20T04:30:00Z', '2026-12-20T04:30:00Z')`,
+      ),
+      env.DB_CENTRAL.prepare('UPDATE branches SET wa_sender_id = 2 WHERE id = 2'),
+    ]);
+    await env.DB_BRANCH_BRANCH2.prepare(
+      "UPDATE students SET test_date = '2026-12-28' WHERE id = 4",
+    ).run();
+
+    // Seed settings for fee_reminder so 03:00 IST triggers due fee reminder in both branches when send_time <= '03:00'.
+    const feeCfg = JSON.stringify({
+      enabled: true,
+      days_before: [7, 3, 1],
+      send_time: '00:00',
+    });
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE settings SET value_json = ?1 WHERE key = 'fee_reminder'",
+    )
+      .bind(feeCfg)
+      .run();
+    await env.DB_BRANCH_BRANCH2.prepare(
+      "UPDATE settings SET value_json = ?1 WHERE key = 'fee_reminder'",
+    )
+      .bind(feeCfg)
+      .run();
+
+    const errors: Array<{ event: string; fields: Record<string, unknown> }> = [];
+    // 2026-12-20T21:30:00.000Z == 2026-12-21 03:00:00 IST.
+    const clock0300 = new Date('2026-12-20T21:30:00.000Z');
+    setTestClock(clock0300);
+
+    await expect(
+      runScheduledWaHousekeeping(env, clock0300, {
+        onBranchPass: (slug) => {
+          if (slug === 'pulikkal') {
+            throw new Error('simulated pulikkal failure');
+          }
+        },
+        logError: (event, fields) => {
+          errors.push({ event, fields });
+        },
+      }),
+    ).resolves.toBeUndefined();
+
+    // branch2 fee reminder queued despite pulikkal throwing.
+    const b2Count = await env.DB_BRANCH_BRANCH2.prepare(
+      "SELECT COUNT(*) AS c FROM wa_outbox WHERE template_kind = 'fee_reminder'",
+    ).first<{ c: number }>();
+    expect(b2Count?.c).toBeGreaterThan(0);
+
+    // 03:00 reconcile ran and recorded reconcile.last_day = '2026-12-21'.
+    const recKv = await env.DB_CENTRAL.prepare(
+      "SELECT value FROM system_kv WHERE key = 'reconcile.last_day'",
+    ).first<{ value: string }>();
+    expect(recKv?.value).toBe('2026-12-21');
+
+    // Error was logged with the failing branch's slug.
+    expect(errors.some((e) => e.fields.branch === 'pulikkal')).toBe(true);
+  });
 });

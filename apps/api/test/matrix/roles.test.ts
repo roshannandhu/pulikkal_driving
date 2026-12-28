@@ -7,10 +7,10 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * Endpoints whose routes belong to a later backend stage (B14: EP-PUSH-01/02; B15: EP-STU-22).
+ * Endpoints whose routes belong to a later backend stage (B15: EP-STU-22).
  * Every other endpoint in PERMISSIONS is implemented; any unmapped route fails T-ROLE-02.
  */
-const LATER_STAGE_ENDPOINTS = new Set<EndpointId>(['EP-PUSH-01', 'EP-PUSH-02', 'EP-STU-22']);
+const LATER_STAGE_ENDPOINTS = new Set<EndpointId>(['EP-STU-22']);
 
 function samplePath(path: string): string {
   return path
@@ -118,6 +118,8 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
       'EP-AUTH-04',
       'EP-AUTH-10',
       'EP-AUTH-11',
+      'EP-PUSH-01',
+      'EP-PUSH-02',
       'EP-VEH-01',
       'EP-VEH-02',
       'EP-VEH-03',

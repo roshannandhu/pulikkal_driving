@@ -12,6 +12,8 @@ import {
   meUsernameRequestSchema,
   meUsernameResponseSchema,
   publicBranchResponseSchema,
+  pushTokenDeleteRequestSchema,
+  pushTokenRequestSchema,
   testSessionAndroidResponseSchema,
   testSessionRequestSchema,
   testSessionWebResponseSchema,
@@ -20,12 +22,13 @@ import type { ClientKind, InstructorPermissions, Role, StudentCategory, User } f
 import { and, eq, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { staff } from '../../db/branch.schema';
-import { branches, desktopHandoffs, sessions, users } from '../../db/central.schema';
+import { branches, desktopHandoffs, pushTokens, sessions, users } from '../../db/central.schema';
 import { createCentralDb } from '../../db/client';
 import type { AppEnv } from '../../env';
 import { insertAdminAuditQuery } from '../../lib/audit';
 import { AppError, parseWithSchema } from '../../lib/errors';
 import { verifyGoogleIdToken } from '../../lib/google';
+import { readJsonBody } from '../../lib/http';
 import { uid } from '../../lib/ids';
 import { sendMail } from '../../lib/mail';
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from '../../lib/password';
@@ -91,14 +94,6 @@ function emptyInstructorPermissions(): InstructorPermissions {
     add_extra_classes: false,
     add_students: [],
   };
-}
-
-async function parseJsonBody(c: Context<AppEnv>): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    throw new AppError('VALIDATION', { fields: { _root: 'Invalid JSON body' } });
-  }
 }
 
 const USER_WITH_BRANCH_SELECT = {
@@ -389,7 +384,7 @@ registerRouteMetadata('EP-AUTH-01', 'POST', '/api/auth/google', false);
 authRoutes.post('/api/auth/google', requireRole('EP-AUTH-01'), async (c) => {
   await enforceAuthRateLimit(c);
 
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(authGoogleRequestSchema, rawBody);
   const currentNow = now();
   const loginAt = currentNow.toISOString();
@@ -437,7 +432,7 @@ registerRouteMetadata('EP-AUTH-07', 'POST', '/api/auth/password', false);
 authRoutes.post('/api/auth/password', requireRole('EP-AUTH-07'), async (c) => {
   await enforceAuthRateLimit(c);
 
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(authPasswordRequestSchema, rawBody);
   const currentNow = now();
   const loginAt = currentNow.toISOString();
@@ -548,7 +543,7 @@ registerRouteMetadata('EP-AUTH-08', 'POST', '/api/auth/forgot', false);
 authRoutes.post('/api/auth/forgot', requireRole('EP-AUTH-08'), async (c) => {
   await enforceAuthRateLimit(c);
 
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(authForgotRequestSchema, rawBody);
   const currentNow = now();
   const currentIso = currentNow.toISOString();
@@ -615,7 +610,7 @@ registerRouteMetadata('EP-AUTH-09', 'POST', '/api/auth/reset', false);
 authRoutes.post('/api/auth/reset', requireRole('EP-AUTH-09'), async (c) => {
   await enforceAuthRateLimit(c);
 
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(authResetRequestSchema, rawBody);
   const currentNow = now();
   const currentIso = currentNow.toISOString();
@@ -698,7 +693,7 @@ registerRouteMetadata('EP-AUTH-10', 'PUT', '/api/me/password', false);
 authRoutes.put('/api/me/password', sessionMiddleware, requireRole('EP-AUTH-10'), async (c) => {
   const user = c.var.user!;
   const session = c.var.session!;
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(mePasswordRequestSchema, rawBody);
   const currentIso = nowISO();
   const centralDb = createCentralDb(c.env.DB_CENTRAL);
@@ -763,7 +758,7 @@ authRoutes.put('/api/me/password', sessionMiddleware, requireRole('EP-AUTH-10'),
 registerRouteMetadata('EP-AUTH-11', 'PUT', '/api/me/username', false);
 authRoutes.put('/api/me/username', sessionMiddleware, requireRole('EP-AUTH-11'), async (c) => {
   const user = c.var.user!;
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(meUsernameRequestSchema, rawBody);
   const currentIso = nowISO();
   const centralDb = createCentralDb(c.env.DB_CENTRAL);
@@ -981,6 +976,44 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
   );
 });
 
+// EP-PUSH-01: PUT /api/me/push-token (D-119)
+registerRouteMetadata('EP-PUSH-01', 'PUT', '/api/me/push-token', false);
+authRoutes.put('/api/me/push-token', sessionMiddleware, requireRole('EP-PUSH-01'), async (c) => {
+  const user = c.var.user!;
+  const rawBody = await readJsonBody(c);
+  const req = parseWithSchema(pushTokenRequestSchema, rawBody);
+  const at = nowISO();
+
+  await c.env.DB_CENTRAL.prepare(
+    `INSERT INTO push_tokens (user_id, token, device_label, created_at, last_seen_at, disabled_at)
+     VALUES (?1, ?2, ?3, ?4, ?4, NULL)
+     ON CONFLICT(token) DO UPDATE SET
+       user_id = excluded.user_id,
+       device_label = excluded.device_label,
+       last_seen_at = excluded.last_seen_at,
+       disabled_at = NULL`,
+  )
+    .bind(user.id, req.token, req.device_label ?? null, at)
+    .run();
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-PUSH-02: DELETE /api/me/push-token (D-119)
+registerRouteMetadata('EP-PUSH-02', 'DELETE', '/api/me/push-token', false);
+authRoutes.delete('/api/me/push-token', sessionMiddleware, requireRole('EP-PUSH-02'), async (c) => {
+  const user = c.var.user!;
+  const rawBody = await readJsonBody(c);
+  const req = parseWithSchema(pushTokenDeleteRequestSchema, rawBody);
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  await centralDb
+    .delete(pushTokens)
+    .where(and(eq(pushTokens.token, req.token), eq(pushTokens.user_id, user.id)));
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
 // EP-AUTH-05: GET /api/public/branches/:slug
 registerRouteMetadata('EP-AUTH-05', 'GET', '/api/public/branches/:slug', false);
 authRoutes.get('/api/public/branches/:slug', requireRole('EP-AUTH-05'), async (c) => {
@@ -1011,7 +1044,7 @@ authRoutes.post('/api/test/session', async (c) => {
     throw new AppError('NOT_FOUND');
   }
 
-  const rawBody = await parseJsonBody(c);
+  const rawBody = await readJsonBody(c);
   const req = parseWithSchema(testSessionRequestSchema, rawBody);
   const email = req.email.toLowerCase();
   const centralDb = createCentralDb(c.env.DB_CENTRAL);

@@ -7,6 +7,8 @@ import { runDailyStepIfDue } from '../db/reconcile';
 import type { Env } from '../env';
 import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
+import { runBranchPushScan, runCentralPushScan } from '../modules/push/scan';
+import type { PushLogFn } from '../modules/push/send';
 import { getBranchSettings } from '../modules/settings/service';
 import { prepareEnqueue } from './enqueue';
 import { istDayHourMin } from './limits';
@@ -23,15 +25,32 @@ function istDateTimeUtcMs(date: string, hhmm: string): number {
   return Date.parse(`${date}T${hhmm}:00.000Z`) - IST_OFFSET_MS;
 }
 
+export interface SchedulerRunOptions {
+  pushFetch?: typeof fetch;
+  onBranchPass?: (branchSlug: string) => void | Promise<void>;
+  onBranchPushScan?: (branchSlug: string) => void | Promise<void>;
+  logError?: PushLogFn;
+}
+
+function defaultSchedulerLog(event: string, fields: Record<string, unknown>): void {
+  console.error(JSON.stringify({ event, ...fields }));
+}
+
 /**
- * Scheduled housekeeping across all 5 steps (`docs/06 §10`, `BR-WA-60`, `T-WA-28`):
+ * Scheduled housekeeping across all 6 steps (`docs/06 §10`, `docs/02 §4.3`, `BR-WA-60`, `D-119`):
  * 1. Return stale leases (> 10 min) back to pending.
  * 2. Expire outbox rows whose lifetime has elapsed.
  * 3. Queue automatic balance reminders (`BR-WA-44`).
  * 4. Queue Road Safety Class reminders (`BR-WA-47`).
  * 5. Queue day-before learner's & driving test reminders (`BR-WA-63`, `D-107`).
+ * 6. Run push notification scan for the branch (`BR-PSH-01..12`), inside its own try/catch.
  */
-export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = now()): Promise<void> {
+export async function runScheduledWaHousekeeping(
+  env: Env,
+  currentNow: Date = now(),
+  options: SchedulerRunOptions = {},
+): Promise<void> {
+  const logError = options.logError ?? defaultSchedulerLog;
   const centralDb = createCentralDb(env.DB_CENTRAL);
   const activeBranches = await centralDb.select().from(branches).where(eq(branches.active, 1));
 
@@ -43,121 +62,124 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
   const { minOfDay } = istDayHourMin(currentNow);
 
   for (const branch of activeBranches) {
-    const d1 = openBranchD1ByBinding(env, branch.db_binding);
-    if (!d1) continue;
+    try {
+      await options.onBranchPass?.(branch.slug);
+      const d1 = openBranchD1ByBinding(env, branch.db_binding);
+      if (!d1) continue;
 
-    // Steps 1 & 2 always run even when no sender is assigned yet.
-    await d1.batch([
-      d1
-        .prepare(
-          `UPDATE wa_outbox
-              SET status = 'pending',
-                  lease_token = NULL,
-                  leased_at = NULL
-            WHERE status = 'leased'
-              AND leased_at IS NOT NULL
-              AND leased_at <= ?1`,
-        )
-        .bind(staleCutoff),
-      d1
-        .prepare(
-          `UPDATE group_members
-              SET add_queued_at = NULL,
-                  add_error = 'failed'
-            WHERE EXISTS (
-              SELECT 1 FROM wa_outbox o
-               WHERE o.job = 'add_member'
-                 AND o.status = 'pending'
-                 AND o.expires_at IS NOT NULL
-                 AND o.expires_at <= ?1
-                 AND o.related_id = group_members.group_id
-                 AND o.student_id = group_members.student_id
-            )`,
-        )
-        .bind(at),
-      d1
-        .prepare(
-          `UPDATE wa_outbox
-              SET status = 'expired'
-            WHERE status = 'pending'
-              AND expires_at IS NOT NULL
-              AND expires_at <= ?1`,
-        )
-        .bind(at),
-    ]);
+      // Steps 1 & 2 always run even when no sender is assigned yet.
+      await d1.batch([
+        d1
+          .prepare(
+            `UPDATE wa_outbox
+                SET status = 'pending',
+                    lease_token = NULL,
+                    leased_at = NULL
+              WHERE status = 'leased'
+                AND leased_at IS NOT NULL
+                AND leased_at <= ?1`,
+          )
+          .bind(staleCutoff),
+        d1
+          .prepare(
+            `UPDATE group_members
+                SET add_queued_at = NULL,
+                    add_error = 'failed'
+              WHERE EXISTS (
+                SELECT 1 FROM wa_outbox o
+                 WHERE o.job = 'add_member'
+                   AND o.status = 'pending'
+                   AND o.expires_at IS NOT NULL
+                   AND o.expires_at <= ?1
+                   AND o.related_id = group_members.group_id
+                   AND o.student_id = group_members.student_id
+              )`,
+          )
+          .bind(at),
+        d1
+          .prepare(
+            `UPDATE wa_outbox
+                SET status = 'expired'
+              WHERE status = 'pending'
+                AND expires_at IS NOT NULL
+                AND expires_at <= ?1`,
+          )
+          .bind(at),
+      ]);
 
-    if (branch.wa_sender_id === null) continue;
+      if (branch.wa_sender_id !== null) {
+        const branchDb = createBranchDb(d1);
+        const [settings, templateRows] = await Promise.all([
+          getBranchSettings(branchDb),
+          d1
+            .prepare(
+              `SELECT kind, body, enabled FROM wa_templates
+               WHERE kind IN ('fee_reminder', 'safety_class_reminder', 'learners_test_reminder', 'driving_test_reminder')`,
+            )
+            .all<{ kind: string; body: string; enabled: number }>(),
+        ]);
+        const tplByKind = new Map(
+          templateRows.results.map((r) => [r.kind, { body: r.body, enabled: r.enabled }]),
+        );
 
-    const branchDb = createBranchDb(d1);
-    const [settings, templateRows] = await Promise.all([
-      getBranchSettings(branchDb),
-      d1
-        .prepare(
-          `SELECT kind, body, enabled FROM wa_templates
-           WHERE kind IN ('fee_reminder', 'safety_class_reminder', 'learners_test_reminder', 'driving_test_reminder')`,
-        )
-        .all<{ kind: string; body: string; enabled: number }>(),
-    ]);
-    const tplByKind = new Map(templateRows.results.map((r) => [r.kind, { body: r.body, enabled: r.enabled }]));
+        const actor = { id: null, name: 'Scheduler' };
+        const queueStmts: D1PreparedStatement[] = [];
 
-    const actor = { id: null, name: 'Scheduler' };
-    const queueStmts: D1PreparedStatement[] = [];
+        // Step 3: Automatic balance reminders (BR-WA-44).
+        const feeTpl = tplByKind.get('fee_reminder') ?? null;
+        if (
+          settings.fee_reminder.enabled &&
+          feeTpl?.enabled === 1 &&
+          minOfDay >= hhmmToMinutes(settings.fee_reminder.send_time) &&
+          settings.fee_reminder.days_before.length > 0
+        ) {
+          const targetDates = settings.fee_reminder.days_before.map((d) => addDays(today, d));
+          const feeCandidates = await d1
+            .prepare(
+              `SELECT id, uid, code, name, whatsapp, total_fee_paise, paid_paise, test_date, wa_blocked, wa_invalid
+               FROM students
+               WHERE status = 'active'
+                 AND test_date IN (SELECT value FROM json_each(?1))
+                 AND total_fee_paise > paid_paise
+                 AND stage NOT IN ('test_passed', 'licence_issued')
+                 AND wa_blocked = 0
+                 AND wa_invalid = 0`,
+            )
+            .bind(JSON.stringify(targetDates))
+            .all<{
+              id: number;
+              uid: string;
+              code: string;
+              name: string;
+              whatsapp: string;
+              total_fee_paise: number;
+              paid_paise: number;
+              test_date: string | null;
+              wa_blocked: number;
+              wa_invalid: number;
+            }>();
 
-    // Step 3: Automatic balance reminders (BR-WA-44).
-    const feeTpl = tplByKind.get('fee_reminder') ?? null;
-    if (
-      settings.fee_reminder.enabled &&
-      feeTpl?.enabled === 1 &&
-      minOfDay >= hhmmToMinutes(settings.fee_reminder.send_time) &&
-      settings.fee_reminder.days_before.length > 0
-    ) {
-      const targetDates = settings.fee_reminder.days_before.map((d) => addDays(today, d));
-      const feeCandidates = await d1
-        .prepare(
-          `SELECT id, uid, code, name, whatsapp, total_fee_paise, paid_paise, test_date, wa_blocked, wa_invalid
-           FROM students
-           WHERE status = 'active'
-             AND test_date IN (SELECT value FROM json_each(?1))
-             AND total_fee_paise > paid_paise
-             AND stage NOT IN ('test_passed', 'licence_issued')
-             AND wa_blocked = 0
-             AND wa_invalid = 0`,
-        )
-        .bind(JSON.stringify(targetDates))
-        .all<{
-          id: number;
-          uid: string;
-          code: string;
-          name: string;
-          whatsapp: string;
-          total_fee_paise: number;
-          paid_paise: number;
-          test_date: string | null;
-          wa_blocked: number;
-          wa_invalid: number;
-        }>();
-
-      for (const s of feeCandidates.results) {
-        const prep = await prepareEnqueue({
-          d1,
-          waSenderId: branch.wa_sender_id,
-          kind: 'fee_reminder',
-          student: s,
-          values: {
-            branch_name: settings.profile.name,
-            branch_phone: settings.profile.phone,
-            balance_paise: Math.max(0, s.total_fee_paise - s.paid_paise),
-            test_date: s.test_date ?? '',
-          },
-          dedupeKey: `fee:${s.id}:${today}`,
-          actor,
-          relatedType: 'student',
-          relatedId: s.id,
-          at,
-          templateOverride: feeTpl,
-        });
-        if (prep.statement) queueStmts.push(prep.statement);
-      }
+          for (const s of feeCandidates.results) {
+            const prep = await prepareEnqueue({
+              d1,
+              waSenderId: branch.wa_sender_id,
+              kind: 'fee_reminder',
+              student: s,
+              values: {
+                branch_name: settings.profile.name,
+                branch_phone: settings.profile.phone,
+                balance_paise: Math.max(0, s.total_fee_paise - s.paid_paise),
+                test_date: s.test_date ?? '',
+              },
+              dedupeKey: `fee:${s.id}:${today}`,
+              actor,
+              relatedType: 'student',
+              relatedId: s.id,
+              at,
+              templateOverride: feeTpl,
+            });
+            if (prep.statement) queueStmts.push(prep.statement);
+          }
     }
 
     // Step 4: Road Safety Class reminders (BR-WA-47).
@@ -359,9 +381,42 @@ export async function runScheduledWaHousekeeping(env: Env, currentNow: Date = no
       }
     }
 
-    if (queueStmts.length > 0) {
-      await d1.batch(queueStmts);
+        if (queueStmts.length > 0) {
+          await d1.batch(queueStmts);
+        }
+      }
+
+      // Step 6: Branch push scan runs last in its own try/catch so push errors never stop WA.
+      try {
+        await options.onBranchPushScan?.(branch.slug);
+        await runBranchPushScan(env.DB_CENTRAL, d1, branch, currentNow, {
+          pushFetch: options.pushFetch,
+          logError,
+        });
+      } catch (err) {
+        logError('scheduler.branch_push_failed', {
+          branch: branch.slug,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } catch (err) {
+      logError('scheduler.branch_failed', {
+        branch: branch.slug,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
+  }
+
+  try {
+    await runCentralPushScan(env.DB_CENTRAL, currentNow, {
+      pushFetch: options.pushFetch,
+      logError,
+    });
+  } catch (err) {
+    logError('scheduler.central_push_failed', {
+      branch: 'central',
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
   // Daily clean-up & cache check once a day at 03:00 IST (BR-WA-61, BR-DSH-06).
