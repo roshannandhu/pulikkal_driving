@@ -29,8 +29,19 @@ export async function readPushChoice(): Promise<PushChoice> {
   return parsePushChoice(await SecureStore.getItemAsync(ASKED_KEY).catch(() => null));
 }
 
+// The More row of every role reads the state once; this tells it to read again (D-119).
+const changeListeners = new Set<() => void>();
+
+export function onPushChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
 export async function savePushChoice(choice: 'on' | 'off'): Promise<void> {
   await SecureStore.setItemAsync(ASKED_KEY, choice).catch(() => {});
+  for (const listener of changeListeners) listener();
 }
 
 type Notifications = typeof import('expo-notifications');

@@ -12,6 +12,17 @@ export const PUSH_CHANNELS = [
 export const PUSH_ASK_TITLE = 'Get alerts about tests, payments and problems?';
 export const PUSH_ASK_BODY = 'You can turn each kind off in Android settings.';
 export const PUSH_BLOCKED_TEXT = 'Notifications are blocked. Turn them on in Android settings.';
+export const PUSH_FAILED_TEXT = 'Could not turn alerts on. Try again from More.';
+export const PUSH_FAILED_ROW_TEXT = 'Could not turn alerts on. Try again.';
+/** EP-PUSH-01 answers 404 on a server that is before stage B14. */
+export const PUSH_NOT_READY_TEXT = 'Alerts are not switched on yet.';
+
+/** What to tell the person when turning alerts on failed: where it failed decides the wording. */
+export function pushFailureText(err: unknown, where: 'sheet' | 'row'): string {
+  const e = err as { status?: unknown; code?: unknown } | null;
+  if (e && typeof e === 'object' && (e.status === 404 || e.code === 'NOT_FOUND')) return PUSH_NOT_READY_TEXT;
+  return where === 'sheet' ? PUSH_FAILED_TEXT : PUSH_FAILED_ROW_TEXT;
+}
 
 // --- Asked once -----------------------------------------------------------------------------------
 

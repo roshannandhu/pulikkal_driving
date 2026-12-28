@@ -11,6 +11,10 @@ import {
   isSafePushPath,
   parsePushChoice,
   PUSH_CHANNELS,
+  PUSH_FAILED_ROW_TEXT,
+  PUSH_FAILED_TEXT,
+  PUSH_NOT_READY_TEXT,
+  pushFailureText,
   pushPermissionOf,
   shouldAskForPush,
   type PushTapSession,
@@ -154,5 +158,20 @@ describe('push: what a tap does', () => {
       path: '/(admin)/overview',
       selectBranch: null,
     });
+  });
+});
+
+describe('pushFailureText (docs/10 section 9, "Alerts cannot be switched on")', () => {
+  it('reads "Alerts are not switched on yet." for a server without the alert routes (404)', () => {
+    expect(pushFailureText({ status: 404, code: 'NOT_FOUND' }, 'sheet')).toBe(PUSH_NOT_READY_TEXT);
+    expect(pushFailureText({ status: 404, code: 'NOT_FOUND' }, 'row')).toBe(PUSH_NOT_READY_TEXT);
+    expect(PUSH_NOT_READY_TEXT).toBe('Alerts are not switched on yet.');
+  });
+
+  it('reads "Could not turn alerts on..." for any other failure, worded for where it is shown', () => {
+    expect(pushFailureText(new Error('no token'), 'sheet')).toBe(PUSH_FAILED_TEXT);
+    expect(PUSH_FAILED_TEXT).toBe('Could not turn alerts on. Try again from More.');
+    expect(pushFailureText({ status: 500, code: 'INTERNAL' }, 'row')).toBe(PUSH_FAILED_ROW_TEXT);
+    expect(pushFailureText(undefined, 'row')).toBe(PUSH_FAILED_ROW_TEXT);
   });
 });

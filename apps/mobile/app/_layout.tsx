@@ -1,5 +1,5 @@
 import { colors, space, typeScale } from '@pulikkal/shared/tokens';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -9,6 +9,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { api, bootstrapSession } from '../src/api';
 import { UPDATES_ON, updateChecker } from '../src/lib/app-update-native';
 import { resetToRoute } from '../src/lib/back-navigation';
+import { useHardwareBack } from '../src/lib/use-hardware-back';
 import {
   onlineState,
   useIsOffline,
@@ -18,6 +19,7 @@ import {
 import { decidePushTap } from '../src/lib/push';
 import { listenForPushTaps } from '../src/lib/push-native';
 import { ReduceMotionProvider } from '../src/motion/reduce';
+import { ForcedPasswordSheet } from '../src/screens/ForcedPasswordSheet';
 import { PushPrompt } from '../src/screens/PushPrompt';
 import { setSelectedBranch, useSession } from '../src/session';
 import { Banner } from '../src/ui/Banner';
@@ -51,6 +53,14 @@ function AppShell({ children }: { children: ReactNode }) {
     void updateChecker.check(false);
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void updateChecker.check(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // docs/10 section 9: queries are read again when the app returns to the front (stale ones only, 30 s).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      focusManager.setFocused(state === 'active');
     });
     return () => sub.remove();
   }, []);
@@ -100,6 +110,7 @@ function AppShell({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   useOnlineMonitor(checkHealth, handleRecovered);
+  useHardwareBack(); // D-122: the one hardware Back rule
 
   if (isServiceLimit) {
     return (
@@ -128,6 +139,7 @@ function AppShell({ children }: { children: ReactNode }) {
       ) : null}
       <View style={styles.content}>{children}</View>
       <PushPrompt />
+      <ForcedPasswordSheet />
     </View>
   );
 }

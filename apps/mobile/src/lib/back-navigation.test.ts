@@ -28,10 +28,14 @@ vi.mock('../session', () => ({
 }));
 
 import {
+  decideHardwareBack,
+  EXIT_WINDOW_MS,
   goBackOrFallback,
   isMobileRouteAllowedForRole,
   resetToRoute,
   resolveSafeMobileFallback,
+  routeOfSegments,
+  type HardwareBackInput,
   type MobileRouterLike,
 } from './back-navigation';
 
@@ -205,15 +209,133 @@ describe('changed mobile screens back-navigation wiring (D-114)', () => {
       'app/login.tsx',
       'app/(admin)/overview.tsx',
       'src/screens/MoreScreen.tsx',
-      'src/ui/HeaderMeta.tsx',
     ]) {
       const source = fs.readFileSync(path.join(mobileRoot, rel), 'utf8');
       expect(source).toContain('resetToRoute(');
       expect(source).not.toMatch(/router\.replace\(/);
     }
 
+    // "Switch branch" (the header chip and More) goes through leaveBranch, which resets the stack itself.
+    for (const rel of ['src/screens/MoreScreen.tsx', 'src/ui/HeaderMeta.tsx']) {
+      const source = fs.readFileSync(path.join(mobileRoot, rel), 'utf8');
+      expect(source).toContain('leaveBranch(');
+      expect(source).not.toContain('setSelectedBranch(null)');
+    }
+
     const rootLayout = fs.readFileSync(path.join(mobileRoot, 'app/_layout.tsx'), 'utf8');
     expect(rootLayout).toContain("session.status === 'signed_out'");
     expect(rootLayout).toContain('queryClient.clear()');
+  });
+});
+
+// T-APP-11, D-122, docs/10 section 5: hardware Back, row by row.
+describe('decideHardwareBack (D-122)', () => {
+  const NOW = 1_000_000;
+  const base: HardwareBackInput = {
+    role: 'staff',
+    branchChosen: true,
+    route: '/(staff)/(tabs)',
+    canGoBack: false,
+    now: NOW,
+    lastPressAt: null,
+  };
+  const decide = (over: Partial<HardwareBackInput>) => decideHardwareBack({ ...base, ...over });
+
+  it('routeOfSegments keeps the groups and handles the root', () => {
+    expect(routeOfSegments(['(staff)', '(tabs)', 'students'])).toBe('/(staff)/(tabs)/students');
+    expect(routeOfSegments(['(staff)', '(tabs)'])).toBe('/(staff)/(tabs)');
+    expect(routeOfSegments([])).toBe('/');
+  });
+
+  it('an inner screen with a screen behind it, and a tab with history: navigation goes back', () => {
+    expect(decide({ route: '/(staff)/students/[id]', canGoBack: true })).toEqual({ type: 'default' });
+    expect(decide({ route: '/(staff)/(tabs)/payments', canGoBack: true })).toEqual({ type: 'default' });
+    expect(decide({ route: '/(staff)/(tabs)', canGoBack: true, role: 'super_admin' })).toEqual({ type: 'default' });
+  });
+
+  it('a main tab other than Home with no tab history goes to the Home tab of the role', () => {
+    expect(decide({ route: '/(staff)/(tabs)/students' })).toEqual({ type: 'go', target: '/(staff)/(tabs)' });
+    expect(decide({ route: '/(staff)/(tabs)/more', role: 'super_admin' })).toEqual({
+      type: 'go',
+      target: '/(staff)/(tabs)',
+    });
+    expect(decide({ route: '/(instructor)/(tabs)/more', role: 'instructor' })).toEqual({
+      type: 'go',
+      target: '/(instructor)/(tabs)',
+    });
+    expect(decide({ route: '/(vehicle)/(tabs)/more', role: 'vehicle_incharge' })).toEqual({
+      type: 'go',
+      target: '/(vehicle)/(tabs)',
+    });
+  });
+
+  it('an inner screen with nothing behind it and no handler of its own goes to the Home tab, never out', () => {
+    expect(decide({ route: '/(staff)/groups' })).toEqual({ type: 'go', target: '/(staff)/(tabs)' });
+    expect(decide({ route: '/(instructor)/students/3', role: 'instructor' })).toEqual({
+      type: 'go',
+      target: '/(instructor)/(tabs)',
+    });
+  });
+
+  for (const [role, route] of [
+    ['staff', '/(staff)/(tabs)'],
+    ['instructor', '/(instructor)/(tabs)'],
+    ['vehicle_incharge', '/(vehicle)/(tabs)'],
+  ] as const) {
+    it(`Home as ${role}: toast on the first press, exit within 2 seconds, toast again after 2 seconds`, () => {
+      expect(decide({ role, route, lastPressAt: null })).toEqual({ type: 'confirm_exit' });
+      expect(decide({ role, route, lastPressAt: NOW - 1900 })).toEqual({ type: 'exit' });
+      expect(decide({ role, route, lastPressAt: NOW - 2100 })).toEqual({ type: 'confirm_exit' });
+      expect(decide({ role, route, lastPressAt: NOW - EXIT_WINDOW_MS })).toEqual({ type: 'exit' });
+      expect(decide({ role, route, lastPressAt: NOW + 5 })).toEqual({ type: 'confirm_exit' });
+    });
+  }
+
+  it('Home of an opened branch as a Super Admin goes back to Both branches', () => {
+    expect(decide({ role: 'super_admin', route: '/(staff)/(tabs)' })).toEqual({ type: 'leave_branch' });
+    // A second press does not exit: the first press already left the branch.
+    expect(decide({ role: 'super_admin', route: '/(staff)/(tabs)', lastPressAt: NOW - 500 })).toEqual({
+      type: 'leave_branch',
+    });
+  });
+
+  it('MOB-ADMIN-OVERVIEW and MOB-LOGIN: a first press shows the toast, a second within 2 seconds exits', () => {
+    for (const route of ['/(admin)/overview', '/login']) {
+      const role = route === '/login' ? null : 'super_admin';
+      expect(decide({ role, route, branchChosen: false })).toEqual({ type: 'confirm_exit' });
+      expect(decide({ role, route, branchChosen: false, lastPressAt: NOW - 1000 })).toEqual({ type: 'exit' });
+      expect(decide({ role, route, branchChosen: false, lastPressAt: NOW - 3000 })).toEqual({
+        type: 'confirm_exit',
+      });
+    }
+  });
+
+  it('no input answers "exit" on a first press', () => {
+    const routes = [
+      '/',
+      '/login',
+      '/forgot-password',
+      '/(admin)/overview',
+      '/(staff)/(tabs)',
+      '/(staff)/(tabs)/students',
+      '/(staff)/groups',
+      '/(instructor)/(tabs)',
+      '/(vehicle)/(tabs)',
+    ];
+    for (const role of ['super_admin', 'staff', 'instructor', 'vehicle_incharge', null]) {
+      for (const branchChosen of [true, false]) {
+        for (const route of routes) {
+          expect(decide({ role, branchChosen, route, lastPressAt: null }).type).not.toBe('exit');
+        }
+      }
+    }
+  });
+
+  it('never sends a role to another role\'s Home tab', () => {
+    // A staff-group route opened by an instructor, or by a Super Admin with no branch: toast, not a redirect.
+    expect(decide({ role: 'instructor', route: '/(staff)/(tabs)/students' }).type).toBe('confirm_exit');
+    expect(decide({ role: 'super_admin', branchChosen: false, route: '/(staff)/(tabs)/students' }).type).toBe(
+      'confirm_exit',
+    );
   });
 });

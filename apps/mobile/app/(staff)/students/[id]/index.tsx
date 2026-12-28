@@ -27,6 +27,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { DELETE_FAILED_TEXT, studentIsGone } from '../../../../src/lib/student-delete';
+import { nonApiErrorText } from '../../../../src/lib/error-text';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
 import { useBackFallback, useGoBack } from '../../../../src/lib/back-navigation';
@@ -88,7 +90,6 @@ const TEST_BEFORE_30_TEXT =
   "The test is less than 30 days after the learner's test, or no pass date is recorded. Save anyway?";
 const NO_PAYMENTS = 'No payments yet.';
 const NO_CLASSES = 'No classes marked yet. Press +1 class after the first class.';
-const NO_CONNECTION = 'No internet connection';
 // Undo did not go through: another save was on its way, or the server skipped the student.
 const NOT_UNDONE = 'Not undone. Try "Go back one step" in More.';
 // Archive (D-120): the texts of the web's dialog (docs/09 SCR-STUDENT-PROFILE).
@@ -145,7 +146,7 @@ function safetyText(safety: Student['safety']): string {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof ApiError ? error.message : NO_CONNECTION;
+  return error instanceof ApiError ? error.message : nonApiErrorText(error);
 }
 
 // A sheet with changed fields asks before it closes (docs/10 section 9). A busy sheet does not close.
@@ -450,7 +451,7 @@ export default function StaffStudentProfileScreen() {
     kind: SaveKind,
     task: () => Promise<T>,
     onDone: (answer: T) => void,
-    onFail: (err: unknown) => void,
+    onFail: (err: unknown) => void | Promise<unknown>,
   ) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -458,7 +459,8 @@ export default function StaffStudentProfileScreen() {
     try {
       onDone(await task());
     } catch (err) {
-      onFail(err);
+      // Awaited: a failure handler that reads something again keeps the screen busy until it is done.
+      await onFail(err);
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -785,14 +787,20 @@ export default function StaffStudentProfileScreen() {
         router.dismissTo(past ? '/(staff)/past-students' : '/(staff)/(tabs)/students');
       },
       (err) => {
-        // Someone else deleted the student meanwhile: the profile is gone, so leave for the list.
+        // NOT_FOUND: someone else deleted the student, or this server has no EP-STU-22 at all (nothing was
+        // deleted). Leave for the list only when the student cannot be read any more either.
         if (err instanceof ApiError && err.code === 'NOT_FOUND') {
-          deleted.current = true;
-          setDeleteOpen(false);
-          toast.error('This record no longer exists.');
-          refreshLists('students', 'dues', 'dashboard', 'search');
-          router.dismissTo(past ? '/(staff)/past-students' : '/(staff)/(tabs)/students');
-          return;
+          return studentIsGone(() => api.epStu03(studentId)).then((gone) => {
+            if (!gone) {
+              setRemovalErrors({ form: DELETE_FAILED_TEXT });
+              return;
+            }
+            deleted.current = true;
+            setDeleteOpen(false);
+            toast.error('This record no longer exists.');
+            refreshLists('students', 'dues', 'dashboard', 'search');
+            router.dismissTo(past ? '/(staff)/past-students' : '/(staff)/(tabs)/students');
+          });
         }
         onSaveFailure(err, {
           fields: (f) =>

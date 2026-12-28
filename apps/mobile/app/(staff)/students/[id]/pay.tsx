@@ -29,6 +29,7 @@ import {
   type HostInstance,
   type ScrollViewInstance,
 } from 'react-native';
+import { nonApiErrorText } from '../../../../src/lib/error-text';
 import { api, handleMobileApiError } from '../../../../src/api';
 import { sendWithActionKey, type ActionKeyMap } from '../../../../src/lib/action-key';
 import { useBackFallback, useGoBack } from '../../../../src/lib/back-navigation';
@@ -184,7 +185,7 @@ export default function RecordPaymentScreen() {
               ? 'Student not found'
               : studentQuery.error instanceof ApiError
                 ? studentQuery.error.message
-                : 'No internet connection'
+                : nonApiErrorText(studentQuery.error)
           }
           actionLabel={notFound ? 'Back' : 'Retry'}
           onAction={notFound ? goBack : () => void studentQuery.refetch()}

@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IS_MOCK_MODE } from '../api';
-import { resetToRoute } from '../lib/back-navigation';
-import { getCurrentBranchName, setSelectedBranch, useSession } from '../session';
+import { leaveBranch } from '../lib/branch-switch';
+import { getCurrentBranchName, useSession } from '../session';
 import { Badge } from './Badge';
 import { fontFamily } from './fonts';
 
@@ -28,10 +28,7 @@ export function HeaderMeta({ showBranchChip = false }: { showBranchChip?: boolea
       {showBranchChip && isOwner ? (
         <Pressable
           onPress={() => {
-            void setSelectedBranch(null).then(() => {
-              queryClient.removeQueries({ queryKey: ['b'] });
-              resetToRoute(router, '/(admin)/overview');
-            });
+            void leaveBranch(router, queryClient);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Branch ${getCurrentBranchName()}. Tap to switch branch.`}

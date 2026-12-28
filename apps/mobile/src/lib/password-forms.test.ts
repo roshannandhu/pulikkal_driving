@@ -1,7 +1,8 @@
-import { meUsernameRequestSchema } from '@pulikkal/shared';
+import { ApiError, meUsernameRequestSchema } from '@pulikkal/shared';
 import { describe, expect, it } from 'vitest';
 import {
   cleanUsername,
+  forcedPasswordFailureText,
   LOGIN_EMPTY_TEXT,
   loginError,
   PASSWORD_EMPTY_TEXT,
@@ -84,5 +85,24 @@ describe('the "User ID" sheet (EP-AUTH-11)', () => {
   it('sends it trimmed and in small letters, as the server stores it', () => {
     expect(cleanUsername('  Arun.Raj ')).toBe('arun.raj');
     expect(usernameError('  Arun.Raj ')).toBeUndefined();
+  });
+});
+
+describe('the forced "Choose your own password" sheet (D-121)', () => {
+  it('shows a refused password under the field, and never as a toast under the sheet', () => {
+    const fields = new ApiError({
+      status: 400,
+      code: 'VALIDATION',
+      message: 'Check the form.',
+      fields: { new_password: 'Use at least 8 characters.' },
+    });
+    expect(forcedPasswordFailureText(fields)).toBe('Use at least 8 characters.');
+    const rule = new ApiError({ status: 409, code: 'WRONG_STATUS', message: 'Not allowed now.' });
+    expect(forcedPasswordFailureText(rule)).toBe('Not allowed now.');
+  });
+
+  it('says "No internet connection" only when there was no answer, else "Something went wrong. Try again."', () => {
+    expect(forcedPasswordFailureText(new TypeError('Network request failed'))).toBe('No internet connection');
+    expect(forcedPasswordFailureText(new Error('boom'))).toBe('Something went wrong. Try again.');
   });
 });

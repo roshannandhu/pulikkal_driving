@@ -99,6 +99,83 @@ export function resetToRoute(router: MobileRouterLike, target: string): void {
   router.replace(target as never);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Hardware Back where there is no previous screen (D-122, docs/10 section 5, T-APP-11).
+// One pure function; `use-hardware-back.ts` wires it once for the whole app.
+// ---------------------------------------------------------------------------------------------
+
+export const EXIT_WINDOW_MS = 2000;
+export const EXIT_TOAST = 'Press Back again to exit';
+
+export type HardwareBackAction =
+  /** Return false: expo-router / React Navigation go back (a screen or a tab is behind this one). */
+  | { type: 'default' }
+  /** Replace to this route (the Home tab of the role). */
+  | { type: 'go'; target: string }
+  /** A Super Admin on Home of an opened branch: back to "Both branches" and clear the branch. */
+  | { type: 'leave_branch' }
+  /** First press: show EXIT_TOAST and remember the time. */
+  | { type: 'confirm_exit' }
+  /** Second press within EXIT_WINDOW_MS: return false so the system closes the app. */
+  | { type: 'exit' };
+
+export interface HardwareBackInput {
+  role: string | null | undefined;
+  branchChosen: boolean;
+  /** The route with its groups, e.g. `/(staff)/(tabs)/students` (see routeOfSegments). */
+  route: string;
+  /** router.canGoBack(): another screen, or an earlier tab of the history, is behind this one. */
+  canGoBack: boolean;
+  now: number;
+  lastPressAt: number | null;
+}
+
+const GROUP_HOME: Record<string, string> = {
+  '(staff)': '/(staff)/(tabs)',
+  '(instructor)': '/(instructor)/(tabs)',
+  '(vehicle)': '/(vehicle)/(tabs)',
+};
+
+/** `['(staff)', '(tabs)', 'students']` becomes `/(staff)/(tabs)/students`; no segments is `/`. */
+export function routeOfSegments(segments: readonly string[]): string {
+  return normalizeRoute(`/${segments.join('/')}`);
+}
+
+function pressAgain(now: number, lastPressAt: number | null): HardwareBackAction {
+  const gap = lastPressAt === null ? null : now - lastPressAt;
+  return gap !== null && gap >= 0 && gap <= EXIT_WINDOW_MS ? { type: 'exit' } : { type: 'confirm_exit' };
+}
+
+/**
+ * What hardware Back does (the first row that fits applies). A sheet or dialog closes first and a
+ * half-filled form asks first: both are handled before this runs (Modal.onRequestClose, usePreventRemove).
+ * The app never closes on a first press.
+ */
+export function decideHardwareBack(input: HardwareBackInput): HardwareBackAction {
+  if (input.canGoBack) return { type: 'default' };
+
+  const parts = normalizeRoute(input.route).split('/').filter(Boolean);
+  const group = parts[0] ?? '';
+  const home = GROUP_HOME[group];
+  const isOverview = group === '(admin)';
+  const isTabs = home !== undefined && parts[1] === '(tabs)';
+
+  if (!home || isOverview) return pressAgain(input.now, input.lastPressAt); // login, overview, anything unknown
+
+  if (isTabs && (parts.length === 2 || (parts.length === 3 && parts[2] === 'index'))) {
+    return input.role === 'super_admin' && input.branchChosen
+      ? { type: 'leave_branch' }
+      : pressAgain(input.now, input.lastPressAt);
+  }
+
+  // A main tab other than Home with no tab history, or an inner screen with nothing behind it and no
+  // screen handler of its own: the Home tab, when this role may open it.
+  if (isMobileRouteAllowedForRole(home, input.role, input.branchChosen ? 'chosen' : null)) {
+    return { type: 'go', target: home };
+  }
+  return pressAgain(input.now, input.lastPressAt);
+}
+
 /**
  * Hook returning a callback that goes back in history or replaces to the role-safe fallback.
  */

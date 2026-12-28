@@ -22,7 +22,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { api, handleMobileApiError, IS_MOCK_MODE } from '../../../src/api';
+import { api, API_BASE_URL, handleMobileApiError, IS_MOCK_MODE } from '../../../src/api';
 import { formatMonthLabel, monthDateRange } from '../../../src/lib/month';
 import { useIsOffline } from '../../../src/lib/online';
 import { METHOD_LABEL } from '../../../src/lib/receipt';
@@ -78,7 +78,6 @@ function ClipIcon() {
 
 function BillPreview({ billKey, branchSlug }: { billKey: string; branchSlug: string }) {
   const token = getCurrentToken();
-  const baseUrl = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
 
   const mockImg = useQuery({
     queryKey: ['b', branchSlug, 'bill-file', billKey],
@@ -105,7 +104,7 @@ function BillPreview({ billKey, branchSlug }: { billKey: string; branchSlug: str
 
   return (
     <Image
-      source={{ uri: `${baseUrl}/api/files/${billKey}`, headers }}
+      source={{ uri: `${API_BASE_URL}/api/files/${billKey}`, headers }}
       style={styles.billImage}
       resizeMode="contain"
       accessibilityLabel="Bill photo"

@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { nonApiErrorText } from '../../../src/lib/error-text';
 import { api } from '../../../src/api';
 import { ListStagger } from '../../../src/motion/ListStagger';
 import { PressScale } from '../../../src/motion/PressScale';
@@ -154,7 +155,7 @@ export default function InstructorStudentsScreen() {
   const dash = listQuery.data;
   if (!dash) {
     const message =
-      listQuery.error instanceof ApiError ? listQuery.error.message : 'No internet connection';
+      listQuery.error instanceof ApiError ? listQuery.error.message : nonApiErrorText(listQuery.error);
     return (
       <View style={styles.screen}>
         <EmptyState message={message} actionLabel="Retry" onAction={() => void listQuery.refetch()} />

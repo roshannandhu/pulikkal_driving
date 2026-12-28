@@ -35,6 +35,7 @@ import {
   type HostInstance,
   type ScrollViewInstance,
 } from 'react-native';
+import { nonApiErrorText } from '../lib/error-text';
 import { api, handleMobileApiError } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
 import { useBackFallback, useGoBack } from '../lib/back-navigation';
@@ -75,7 +76,6 @@ const STUDENT_ADDED = 'Student added';
 const SAVED = 'Saved';
 const CONFIRM_TITLE = 'Please confirm';
 const NOT_FOUND = 'Student not found';
-const NO_CONNECTION = 'No internet connection';
 const GENDER_LABEL: Record<Gender, string> = { male: 'Male', female: 'Female' };
 const METHOD_LABEL: Record<Method, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank', other: 'Other' };
 const METHODS: Method[] = ['cash', 'upi', 'bank', 'other'];
@@ -104,7 +104,7 @@ function instructorChoices(
 }
 
 function errorText(error: unknown): string {
-  return error instanceof ApiError ? error.message : NO_CONNECTION;
+  return error instanceof ApiError ? error.message : nonApiErrorText(error);
 }
 
 function confirmDiscard(onDiscard: () => void) {

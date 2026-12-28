@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { nonApiErrorText } from '../src/lib/error-text';
 import logoPng from '../assets/logo.png';
 import { api, API_BASE_URL, completeTokenSignIn, IS_MOCK_MODE, observedFetch } from '../src/api';
 import { resetToRoute } from '../src/lib/back-navigation';
@@ -98,7 +99,7 @@ export default function LoginScreen() {
       } else if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
       } else {
-        setErrorText('No internet connection');
+        setErrorText(nonApiErrorText(err));
       }
     } finally {
       setGoogleBusy(false);
@@ -136,7 +137,7 @@ export default function LoginScreen() {
       if (err instanceof ApiError) {
         setPasswordError(LOGIN_ERROR_TEXT[err.code] ?? err.message);
       } else {
-        setPasswordError('No internet connection');
+        setPasswordError(nonApiErrorText(err));
       }
     } finally {
       setPasswordBusy(false);
@@ -174,7 +175,7 @@ export default function LoginScreen() {
       if (err instanceof ApiError) {
         setErrorText(LOGIN_ERROR_TEXT[err.code] ?? err.message);
       } else {
-        setErrorText('No internet connection');
+        setErrorText(nonApiErrorText(err));
       }
     } finally {
       setBusyEmail(null);
@@ -270,7 +271,7 @@ export default function LoginScreen() {
         </Card>
 
         <Text style={styles.formHelp} maxFontSizeMultiplier={1.3}>
-          First time? Sign in with Google, then set a password from your profile menu.
+          First time? Use the password the office gave you, or sign in with Google.
         </Text>
 
         {IS_MOCK_MODE || __DEV__ ? (

@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { nonApiErrorText } from '../lib/error-text';
 import { api, handleMobileApiError, refreshInstructorPermissions } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
 import { useBackFallback, useGoBack } from '../lib/back-navigation';
@@ -70,7 +71,7 @@ export function EnrolScreen() {
   const stackTitle = <Stack.Screen options={{ headerTitle: 'Add student' }} />;
 
   if (settings.error) {
-    const message = settings.error instanceof ApiError ? settings.error.message : 'No internet connection';
+    const message = settings.error instanceof ApiError ? settings.error.message : nonApiErrorText(settings.error);
     return (
       <View style={styles.screen}>
         {stackTitle}

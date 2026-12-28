@@ -28,6 +28,8 @@ import { CountUpText } from '../../src/motion/CountUpText';
 import { ListStagger } from '../../src/motion/ListStagger';
 import { PressScale } from '../../src/motion/PressScale';
 import { clearSession, setSelectedBranch } from '../../src/session';
+import { AccountCard } from '../../src/screens/AccountCard';
+import { AppInfoCard } from '../../src/screens/AppInfoCard';
 import { Badge, type BadgeTone } from '../../src/ui/Badge';
 import { Button } from '../../src/ui/Button';
 import { Card } from '../../src/ui/Card';
@@ -366,6 +368,10 @@ export default function AdminOverviewScreen() {
             </Card>
           </>
         )}
+
+        {/* The Super Admin's More: Password, User ID, Notifications, version and update (docs/10 MOB-MORE). */}
+        <AccountCard />
+        <AppInfoCard />
 
         <Button
           label="Sign out"

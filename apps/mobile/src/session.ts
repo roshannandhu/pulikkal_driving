@@ -16,6 +16,8 @@ export interface SessionSnapshot {
   // D-115: the person's user ID and whether a password is set, from EP-AUTH-04.
   username: string | null;
   hasPassword: boolean;
+  // D-121: the office set this person's password; the app asks for their own before anything else.
+  mustChangePassword: boolean;
   expiredNotice: boolean;
 }
 
@@ -28,6 +30,7 @@ let session: SessionSnapshot = {
   instructor: null,
   username: null,
   hasPassword: false,
+  mustChangePassword: false,
   expiredNotice: false,
 };
 
@@ -90,6 +93,7 @@ export function setBootstrappedSignedOut(expiredNotice = false): void {
     instructor: null,
     username: null,
     hasPassword: false,
+    mustChangePassword: false,
     expiredNotice,
   };
   emit();
@@ -108,6 +112,7 @@ export function setSignedInSession(params: {
   instructor?: InstructorPermissions | null;
   username: string | null;
   hasPassword: boolean;
+  mustChangePassword?: boolean;
   preferredBranchSlug?: string | null;
 }): void {
   const validPreferred =
@@ -127,6 +132,7 @@ export function setSignedInSession(params: {
     instructor: params.instructor ?? null,
     username: params.username,
     hasPassword: params.hasPassword,
+    mustChangePassword: params.mustChangePassword ?? false,
     expiredNotice: false,
   };
   emit();
@@ -139,7 +145,11 @@ export function setInstructorPermissions(instructor: InstructorPermissions | nul
 }
 
 /** EP-AUTH-04 was read again after a password or user ID was saved (D-115). */
-export function setAccount(account: { username: string | null; hasPassword: boolean }): void {
+export function setAccount(account: {
+  username: string | null;
+  hasPassword: boolean;
+  mustChangePassword?: boolean;
+}): void {
   session = { ...session, ...account };
   emit();
 }
@@ -164,6 +174,7 @@ export async function clearSession(expired = false): Promise<void> {
     instructor: null,
     username: null,
     hasPassword: false,
+    mustChangePassword: false,
     expiredNotice: expired,
   };
   await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});

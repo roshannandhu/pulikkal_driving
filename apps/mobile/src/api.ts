@@ -1,5 +1,6 @@
 import { ApiError, createApiClient, type ConfirmItem } from '@pulikkal/shared';
 import { normalizeMobileApiBaseUrl } from './lib/api-url';
+import { nonApiErrorText } from './lib/error-text';
 import { onlineState } from './lib/online';
 import {
   clearSession,
@@ -119,6 +120,7 @@ export async function bootstrapSession(): Promise<void> {
       instructor: me.instructor,
       username: me.username,
       hasPassword: me.has_password,
+      mustChangePassword: me.must_change_password ?? false,
       preferredBranchSlug: lastBranch,
     });
   } catch (err) {
@@ -140,6 +142,7 @@ export async function completeTokenSignIn(token: string) {
     instructor: me.instructor,
     username: me.username,
     hasPassword: me.has_password,
+    mustChangePassword: me.must_change_password ?? false,
     preferredBranchSlug: null,
   });
   return me;
@@ -162,7 +165,11 @@ export async function refreshInstructorPermissions(): Promise<void> {
 export async function refreshAccount(): Promise<void> {
   try {
     const me = await api.epAuth04();
-    setAccount({ username: me.username, hasPassword: me.has_password });
+    setAccount({
+      username: me.username,
+      hasPassword: me.has_password,
+      mustChangePassword: me.must_change_password ?? false,
+    });
   } catch {
     // The next sign-in reads it again; the screen keeps what it has.
   }
@@ -181,7 +188,8 @@ export interface HandleMobileErrorOptions {
  */
 export function handleMobileApiError(err: unknown, options: HandleMobileErrorOptions = {}): void {
   if (!(err instanceof ApiError)) {
-    toast.error('No internet connection');
+    // "No internet connection" only when the request got no answer (docs/10 section 9).
+    toast.error(nonApiErrorText(err));
     return;
   }
 

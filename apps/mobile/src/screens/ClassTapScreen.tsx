@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { nonApiErrorText } from '../lib/error-text';
 import { api, handleMobileApiError, refreshInstructorPermissions } from '../api';
 import { sendWithActionKey, type ActionKeyMap } from '../lib/action-key';
 import { useBackFallback, useGoBack } from '../lib/back-navigation';
@@ -440,7 +441,7 @@ export function ClassTapScreen({ studentId, viewer }: { studentId: number; viewe
 
   if (!student || !progress) {
     if (failure) {
-      const message = failure instanceof ApiError ? failure.message : 'No internet connection';
+      const message = failure instanceof ApiError ? failure.message : nonApiErrorText(failure);
       return (
         <View style={styles.screen}>
           {stackTitle}

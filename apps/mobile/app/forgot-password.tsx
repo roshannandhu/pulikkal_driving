@@ -3,6 +3,7 @@ import { colors, radius, space, typeScale } from '@pulikkal/shared/tokens';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { nonApiErrorText } from '../src/lib/error-text';
 import { api } from '../src/api';
 import { goBackOrFallback, type MobileRouterLike } from '../src/lib/back-navigation';
 import { useIsOffline } from '../src/lib/online';
@@ -35,7 +36,7 @@ export default function ForgotPasswordScreen() {
       await api.epAuth08({ login: login.trim() });
       setSent(true);
     } catch (err) {
-      setFieldError(err instanceof ApiError ? err.message : 'No internet connection');
+      setFieldError(err instanceof ApiError ? err.message : nonApiErrorText(err));
     } finally {
       setBusy(false);
     }
@@ -86,7 +87,7 @@ export default function ForgotPasswordScreen() {
       </Card>
 
       <Text style={styles.note} maxFontSizeMultiplier={1.3}>
-        No email? Sign in with the Google button, then set a new password from your profile menu.
+        No email? Ask the office to reset your password, or sign in with the Google button.
       </Text>
     </ScrollView>
   );

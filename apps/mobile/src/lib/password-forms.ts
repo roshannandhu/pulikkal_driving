@@ -1,7 +1,8 @@
 // Pure checks of the password and user ID forms (D-115): MOB-LOGIN, the forgot-password screen and the
 // "Password" and "User ID" sheets of MOB-MORE. The rules themselves come from packages/shared.
 // No React and no Expo imports, so Vitest runs it (D-079).
-import { newPasswordSchema, USERNAME_PATTERN } from '@pulikkal/shared';
+import { ApiError, newPasswordSchema, USERNAME_PATTERN } from '@pulikkal/shared';
+import { nonApiErrorText } from './error-text';
 
 export const LOGIN_EMPTY_TEXT = 'Enter your Gmail address or user ID.';
 export const PASSWORD_EMPTY_TEXT = 'Enter your password.';
@@ -57,4 +58,13 @@ export function cleanUsername(text: string): string {
 
 export function usernameError(text: string): string | undefined {
   return USERNAME_PATTERN.test(cleanUsername(text)) ? undefined : USERNAME_INVALID_TEXT;
+}
+
+/**
+ * Why saving the forced new password failed (D-121). The sheet is a Modal that covers the toast layer,
+ * so the text is shown under the "New password" field and never as a toast.
+ */
+export function forcedPasswordFailureText(err: unknown): string {
+  if (err instanceof ApiError) return err.fields?.new_password ?? err.message;
+  return nonApiErrorText(err);
 }

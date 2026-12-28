@@ -25,10 +25,14 @@ export interface SheetProps {
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** False: no backdrop tap, no ×, and Back does nothing (D-121 "Choose your own password"). */
+  dismissible?: boolean;
 }
 
+function noop() {}
+
 /** Bottom sheet with M-sheet slide (300 ms up / 200 ms down) + backdrop fade (docs/08 §8). */
-export function Sheet({ visible, onClose, title, children, footer }: SheetProps) {
+export function Sheet({ visible, onClose, title, children, footer, dismissible = true }: SheetProps) {
   const reduced = useReduceMotion();
   const translateY = useSharedValue(reduced ? 0 : 400);
   const backdropOpacity = useSharedValue(reduced ? 1 : 0);
@@ -62,7 +66,7 @@ export function Sheet({ visible, onClose, title, children, footer }: SheetProps)
       visible={visible}
       transparent
       animationType="none"
-      onRequestClose={onClose}
+      onRequestClose={dismissible ? onClose : noop}
       statusBarTranslucent
     >
       <KeyboardAvoidingView
@@ -70,28 +74,32 @@ export function Sheet({ visible, onClose, title, children, footer }: SheetProps)
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close sheet"
-          />
+          {dismissible ? (
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close sheet"
+            />
+          ) : null}
         </Animated.View>
         <Animated.View style={[styles.panel, sheetAnimStyle]}>
           <View style={styles.header}>
             <Text style={styles.title} maxFontSizeMultiplier={1.3} numberOfLines={2}>
               {title}
             </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              style={styles.closeBtn}
-            >
-              <Text style={styles.closeText} maxFontSizeMultiplier={1.3}>
-                ×
-              </Text>
-            </Pressable>
+            {dismissible ? (
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={styles.closeBtn}
+              >
+                <Text style={styles.closeText} maxFontSizeMultiplier={1.3}>
+                  ×
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
           <ScrollView
             style={styles.body}

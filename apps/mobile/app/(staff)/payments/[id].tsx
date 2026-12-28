@@ -12,6 +12,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { nonApiErrorText } from '../../../src/lib/error-text';
 import { api, handleMobileApiError } from '../../../src/api';
 import { useBackFallback, useGoBack } from '../../../src/lib/back-navigation';
 import { useIsOffline } from '../../../src/lib/online';
@@ -93,7 +94,7 @@ export default function ReceiptScreen() {
               ? 'Receipt not found'
               : receiptQuery.error instanceof ApiError
                 ? receiptQuery.error.message
-                : 'No internet connection'
+                : nonApiErrorText(receiptQuery.error)
           }
           actionLabel={notFound ? 'Back' : 'Retry'}
           onAction={notFound ? goBack : () => void receiptQuery.refetch()}
