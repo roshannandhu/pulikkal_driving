@@ -78,7 +78,7 @@ export function toClassTimelineItems(entries: ClassEntry[]): TimelineItem[] {
       formatDate(entry.class_date),
       entry.instructor ? `Instructor: ${entry.instructor.name}` : null,
       `Count after: ${entry.count_after}`,
-      `Recorded by ${entry.created_by_name} on ${formatDate(entry.created_at.slice(0, 10))}`,
+      `Recorded by ${entry.created_by_name} on ${formatDate(entry.created_at)}`,
     ].filter(Boolean);
 
     return {

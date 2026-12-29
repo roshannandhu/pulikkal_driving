@@ -154,7 +154,7 @@ export function MessagesTable({
       cardRole: 'meta',
       cell: (row) => (
         <span className="tabular whitespace-nowrap text-[12px] text-text-secondary">
-          {formatDate(row.created_at.slice(0, 10))}
+          {formatDate(row.created_at)}
         </span>
       ),
     },
@@ -237,7 +237,7 @@ export function MessagesTable({
       cell: (row) =>
         row.sent_at ? (
           <span className="tabular inline-flex items-center gap-1 whitespace-nowrap text-[12px] text-text-secondary">
-            {formatDate(row.sent_at.slice(0, 10))}
+            {formatDate(row.sent_at)}
             {row.delivered_at && (
               <CheckCheck className="h-3.5 w-3.5 text-whatsapp" aria-label="Delivered" />
             )}

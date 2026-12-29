@@ -402,7 +402,7 @@ export function WaTemplatesPage() {
 
         <p className="text-[12px] text-text-muted">
           {currentTemplate.updated_by_name && currentTemplate.updated_at
-            ? `Last changed by ${currentTemplate.updated_by_name} on ${formatDate(currentTemplate.updated_at.slice(0, 10))}`
+            ? `Last changed by ${currentTemplate.updated_by_name} on ${formatDate(currentTemplate.updated_at)}`
             : 'Using the default message draft.'}
         </p>
 

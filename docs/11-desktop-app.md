@@ -243,7 +243,7 @@ To remove the warning the owner buys a code-signing certificate and puts it into
 | The session | Kept: the `sid` cookie lives in the WebView2 profile, which an update does not touch |
 | By hand | The owner can still download the newest installer from the release page and run it over the old one |
 
-Not compiled yet (V-30): the PC this was written on has no Rust. The first run of the release workflow is the proof that it builds, and a second release is the proof that the first updates itself.
+Compiled and proven (V-30, settled 2026-12-29): the release workflow builds it on GitHub (the PC this was written on has no Rust), and the installed 1.0.1 updated itself to 1.0.2 in passive mode, restarted by itself and kept the session (`docs/reports/desktop-release-1.0.2.md`).
 
 ## 11. Building
 
@@ -314,6 +314,6 @@ Lines 12 to 18 are not verified at the time of D-117 and D-118: nothing of the d
 | 9 | The `no-cors` connection check from the loader page | Do the check in Rust |
 | 10 | SmartScreen warning on unsigned installers | Section 9 |
 | 11 | If `<APP_DOMAIN>` changes, every installed app points to the old address | Keep the old address redirecting; publish a new release, which the apps install by themselves (section 10) |
-| 12 | V-30: the updater code was never compiled; whether `latest.json` downloads without a sign-in; whether passive install and restart work | Run the new installer by hand over the old one |
+| 12 | V-30: settled on 2026-12-29. The updater code compiles on GitHub, `latest.json` downloads without a sign-in, and passive install and restart worked on a test PC (1.0.1 to 1.0.2) | If a later release fails to update, run the new installer by hand over the old one |
 | 13 | V-31: the NSIS keys of section 8 against the Tauri 2 schema of the installed version; the look on a clean PC | Leave out a key that does not exist; that part keeps Tauri's default look |
 | 14 | V-32: settled by D-124. The code sets the whole user agent to `PulikkalDesktop/<version>`, and section 3 now says the same. The installed 1.0.1 was driven on a test PC on 2026-12-29: that exact user agent, and password sign-in worked | Nothing depends on it: the web page finds the shell by `window.__TAURI__` (section 5.1) |

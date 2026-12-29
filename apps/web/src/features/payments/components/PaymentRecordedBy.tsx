@@ -10,7 +10,7 @@ export interface PaymentRecordedByProps {
  * (docs/09, BR-FEE-15, BR-FEE-17, D-073).
  */
 export function PaymentRecordedBy({ payment }: PaymentRecordedByProps) {
-  const dateText = formatDate(payment.created_at.slice(0, 10));
+  const dateText = formatDate(payment.created_at);
 
   if (!payment.collected_by) {
     return (

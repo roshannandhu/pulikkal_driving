@@ -122,7 +122,7 @@ export function DashPage() {
   const activityItems: TimelineItem[] = (data?.activity ?? []).map((entry) => ({
     id: String(entry.id),
     title: entry.summary,
-    meta: `${entry.actor_name} · ${formatDate(entry.at.slice(0, 10))}`,
+    meta: `${entry.actor_name} · ${formatDate(entry.at)}`,
     tone: entry.action.includes('void') || entry.action.includes('refund') ? 'warning' : 'neutral',
   }));
 

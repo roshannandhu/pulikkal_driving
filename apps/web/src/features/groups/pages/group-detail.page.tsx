@@ -403,7 +403,7 @@ export function GroupDetailPage() {
       hideBelow: 'xl',
       cell: (row) => (
         <div className="text-[12px] text-text-secondary">
-          <p className="tabular whitespace-nowrap">{formatDate(row.added_at.slice(0, 10))}</p>
+          <p className="tabular whitespace-nowrap">{formatDate(row.added_at)}</p>
           <p className="text-text-muted">
             {row.source === 'enrolment'
               ? 'Enrolled'

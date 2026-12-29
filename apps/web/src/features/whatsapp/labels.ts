@@ -105,7 +105,7 @@ export function formatEstimateLine(estimate: Estimate): string {
   }
   const time = formatEstimateFinishTime(estimate.finishes_at);
   if (estimate.spills_to_next_day) {
-    return `Finishes on ${formatDate(estimate.finishes_at.slice(0, 10))} around ${time}.`;
+    return `Finishes on ${formatDate(estimate.finishes_at)} around ${time}.`;
   }
   return `Takes about ${formatEstimateDuration(estimate.minutes)}. Finishes around ${time}.`;
 }
