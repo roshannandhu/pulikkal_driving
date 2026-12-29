@@ -87,6 +87,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S22 | I keep the list of our vehicles and the kinds of paperwork with their fees | `BR-VEH-01`, `BR-JOB-01`, `SCR-SETTINGS` |
 | US-S23 | On a student's page I see three things, classes, payment and licence, each with one button for what comes next; I undo a wrong licence step; and I am told who failed the test, who passed, and whose licence was issued this week (D-116) | `04` section 1 "The next step on the screens", `BR-DSH-07`, `SCR-STUDENT-PROFILE`, `MOB-STUDENT-PROFILE` |
 | US-S24 | I delete a student who was entered by mistake, entered twice, or who has left, with everything recorded for them: I type the student's code and a reason, I am told it cannot be undone, and the owner is told (D-120). A student I want to keep I archive, as before | `BR-STU-22`, `EP-STU-22`, `SCR-STUDENT-PROFILE`, `MOB-STUDENT-PROFILE` |
+| US-S25 | On the student list, the profile and the group page I see at once whether each student is in the WhatsApp group, has only been sent the link, or is in no group; a boy in a Girls group (or the reverse) is marked in red; one button puts every student who is waiting for a group into it, and one button brings in everyone who has not joined yet; the dashboard and one push a day tell me how many have not joined (D-129) | `BR-GRP-05`, `BR-GRP-15..17`, `BR-DSH-07`, `BR-PSH-02`, `SCR-STUDENTS`, `SCR-STUDENT-PROFILE`, `SCR-GROUP-DETAIL` |
 
 ### 4.3 Instructor
 

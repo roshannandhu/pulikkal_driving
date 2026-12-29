@@ -148,7 +148,7 @@ Texts in quotes are examples; final wording comes from `content-writer` and `pac
 | Action | Goes to / endpoint | Feedback |
 |---|---|---|
 | Pull down | Refetch both | Spinner |
-| Tap an alert | `TEST_SOON_DUE` → `MOB-DUES`; `NO_INSTRUCTOR`, `WA_INVALID_NUMBERS` → `MOB-STUDENTS` with that filter; `TEST_FAILED`, `TEST_PASSED` → `MOB-STUDENTS` with `stage` = `test_failed` or `test_passed` (D-116); `LICENCE_ISSUED_RECENT` → `MOB-PAST-STUDENTS` (D-116); any other `WA_…` → `MOB-WA-STATUS`; `STUDENT_NO_GROUP`, `GROUP_TO_ADD` → `MOB-GROUPS`; any other alert shows its message only | — |
+| Tap an alert | `TEST_SOON_DUE` → `MOB-DUES`; `NO_INSTRUCTOR`, `WA_INVALID_NUMBERS` → `MOB-STUDENTS` with that filter; `TEST_FAILED`, `TEST_PASSED` → `MOB-STUDENTS` with `stage` = `test_failed` or `test_passed` (D-116); `LICENCE_ISSUED_RECENT` → `MOB-PAST-STUDENTS` (D-116); any other `WA_…` → `MOB-WA-STATUS`; `STUDENT_NO_GROUP`, `GROUP_TO_ADD`, `GROUP_WRONG_GENDER` (D-129) → `MOB-GROUPS`; any other alert shows its message only | — |
 | Record payment | Student search (`EP-DASH-04`) → `MOB-PAYMENT-FORM` | — |
 | Tap a row of a test list | `MOB-STUDENT-PROFILE` | — |
 | Remind (a Driving tests row with a balance) | `EP-PAY-07` (key) | The toasts of "Send balance reminder" on `MOB-STUDENT-PROFILE` |

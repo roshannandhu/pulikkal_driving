@@ -154,7 +154,7 @@ CREATE TABLE admin_audit_log (
 CREATE INDEX admin_audit_at ON admin_audit_log(at);
 
 CREATE TABLE system_kv (
-  key        TEXT PRIMARY KEY,      -- 'gateway.last_pull_at', 'gateway.version', 'reconcile.last_run'; the push keys are listed below (D-119)
+  key        TEXT PRIMARY KEY,      -- 'gateway.last_pull_at', 'gateway.version', 'reconcile.last_run', 'groups.auto_check.{slug}' (D-129); the push keys are listed below (D-119)
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -201,10 +201,12 @@ The push scan keeps its state in `system_kv`. Every key is written by the scan o
 | `push.cursor.central` | An `admin_audit_log.id` | The same for the central rows (a password reset asked for, an account locked) |
 | `push.wa.{slug}` | `ok`, `disconnected` or `paused` | The state of the branch's WhatsApp number that was last pushed. A push is sent only when the state changes to `disconnected` or `paused` |
 | `push.wa_failed.{slug}` | A business date | The last day a "messages failed" push went out for the branch: at most one a day |
-| `push.daily.fees_overdue.{slug}`, `push.daily.tests_tomorrow.{slug}`, `push.daily.vehicle_log.{slug}` | A business date | The last day that daily item was handled for the branch, whether or not anyone had to be told |
+| `push.daily.fees_overdue.{slug}`, `push.daily.tests_tomorrow.{slug}`, `push.daily.vehicle_log.{slug}`, `push.daily.groups_not_joined.{slug}` (D-129) | A business date | The last day that daily item was handled for the branch, whether or not anyone had to be told |
 | `push.daily.summary` | A business date | The last day the Super Admin's daily summary went out |
 
 `{slug}` is the branch's slug. The keys hold no personal data.
+
+**Daily check marker (D-129).** `groups.auto_check.{slug}` is not a push key: it holds the business date on which the scheduler last queued the daily "Check who joined" for the branch (BR-WA-64). It is written by the scheduler only, in the same way as the marker of the daily reconcile (BR-WA-61), and is never written when `settings.groups.auto_check` is false.
 
 **Gateway login keys (D-128).** The table `gateway_auth_state` is added by `central/0005_gateway_auth_state.sql`. It is used only when the gateway runs with `STATE_STORE=api` (on Render, whose disk is wiped at every restart; `06`, section 4.3); with the default `disk` it stays empty. One row is one row of a sender's Baileys auth state: the creds row has `type` = `'creds'` and `id` = `'creds'`, and every signal-key row has its kind in `type` and its own id in `id`. `value` is ciphertext: the gateway encrypts it with AES-256-GCM and the key `GATEWAY_STATE_KEY` before it leaves, and the Worker, the database and a backup file never hold that key (`12`, section 5, S10). Only `EP-GW-03` reads the table and only `EP-GW-04` writes it; no user session reaches it. Deleting a sender (`EP-ADM-17`) deletes its rows through the foreign key. It holds no student and no money data, and no branch database gains a table or a column. No audit row is written for it: it is machine data, like `wa_send_counts`.
 
@@ -252,7 +254,7 @@ Setting keys and their JSON shapes:
 | `test_reminder` | `{"enabled":true,"send_time":"18:00"}`: the reminder sent the day before a learner's test and a driving test (BR-WA-63, D-107) | super_admin |
 | `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
 | `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
-| `groups` | `{"name_pattern":"{branch} {gender} {month} {year}"}` | super_admin |
+| `groups` | `{"name_pattern":"{branch} {gender} {month} {year}","auto_check":false}`: `auto_check` switches the daily "Check who joined" (BR-WA-64, D-129; off at first) | super_admin |
 
 Default `licence_classes` (fees are placeholders until the owner gives real ones):
 
@@ -303,6 +305,7 @@ Rules for setting values (checked by the API when a setting is saved):
 | `safety_class.reminders` | At most 4; `days_before` 0 to 7 |
 | `welcome.mock_test_link` | An `https://` address up to 200 characters, or empty |
 | `groups.name_pattern` | Up to 60 characters; must contain `{gender}` (BR-GRP-10) |
+| `groups.auto_check` | `true` or `false`. A stored `groups` value that has no `auto_check` (every branch made before D-129) reads as `false`, because the settings read merges the default: no migration and no change to the seed. Saving `groups` without it stores `false` (D-129) |
 
 ### 3.2 Staff
 
@@ -673,7 +676,9 @@ CREATE TABLE group_members (
 CREATE INDEX group_members_group ON group_members(group_id);
 ```
 
-`wa_status` meanings: `manual` (staff pasted an invite link; every group made from D-113 on). `pending`, `creating`, `ready` and `failed` belong to groups the software created before D-113 and are never set again. `source` = `enrolment` is a member placed when the student was enrolled (BR-GRP-03); `learners_passed` belongs to members placed before D-113.
+`wa_status` meanings: `manual` (staff pasted an invite link; every group made from D-113 on). `pending`, `creating`, `ready` and `failed` belong to groups the software created before D-113 and are never set again. `source` = `enrolment` is a member placed when the student was enrolled (BR-GRP-03); `learners_passed` belongs to members placed before D-113; `manual` is a member added by hand or by "Place waiting students" (BR-GRP-15).
+
+**No column for D-129.** A student's `group_state` and the "Wrong group" mark are derived when read (BR-GRP-17): the state from `wa_added_at`, `add_queued_at` and `invite_sent_at` above, the mark from `students.gender` and `groups.gender`. Nothing is stored, so there is no migration for D-129.
 
 ### 3.7 Road Safety Class
 

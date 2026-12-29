@@ -47,7 +47,9 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Payments: record, cancel, refund, receipts, dues, reminders | yes | yes | no | no |
 | Payments: record a fee taken in cash or UPI (BR-FEE-15, `EP-PAY-09`) | through the payment form | through the payment form | own students, today, up to the balance, while `can_collect_fees` is on (a payment with a student the instructor adds, BR-STU-19, is always allowed) | no |
 | Cash with instructors: see it, mark it received (BR-FEE-17) | yes | yes | no | no |
-| Groups: members, contacts file, mark as added, check who joined, send link, add on WhatsApp (BR-GRP-13, BR-GRP-14) | yes | yes | no | no |
+| Groups: members, contacts file, mark as added, check who joined, send link, add on WhatsApp (BR-GRP-13, BR-GRP-14), place waiting students, bring in everyone not joined (BR-GRP-15, BR-GRP-16, D-129) | yes | yes | no | no |
+| See a student's group chip and the "Wrong group" mark (BR-GRP-17, D-129) | yes | yes | no: `StudentLite` has no group | no |
+| Switch on the daily "Check who joined" (`groups.auto_check`, BR-WA-64, D-129) | yes | read only | no | no |
 | Road Safety Class and attendance | yes | yes | no | no |
 | Expenses, petrol, other income, categories | yes | yes | no | no |
 | Vehicle log: add the day's entry for a vehicle (BR-VEH-02, `EP-VEH-03`) | no | no | no | yes: today or yesterday, one for a vehicle and day |
@@ -121,7 +123,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S11 | Malicious upload | Type and size checked from the bytes, random key, private bucket, served with `Content-Disposition` and `X-Content-Type-Options: nosniff` | `T-FILE-*` |
 | S12 | Message sent twice or to the wrong student | Unique `dedupe_key`; lease token; gateway journal; target taken from the student row at queue time | `T-WA-*` |
 | S13 | Runaway sending gets the number banned | Safety limits, automatic pause, pause-all switch | `T-WA-LIM-*` |
-| S19 | Adding people to WhatsApp groups gets the number banned (D-103) | One student for each `add_member` job and only a member of that group; the limit `adds_per_day` for each number, with 0 as the switch; the hours, gap and caps of the outbox; an add that WhatsApp refused is never tried again by itself; proved on the spare number before any number of the school (V-22) | `T-GRP-24` to `T-GRP-30`, `T-WA-DEV-17`, `T-WA-DEV-18` |
+| S19 | Adding people to WhatsApp groups gets the number banned (D-103) | One student for each `add_member` job and only a member of that group; the limit `adds_per_day` for each number, with 0 as the switch; the hours, gap and caps of the outbox; an add that WhatsApp refused is never tried again by itself; proved on the spare number before any number of the school (V-22); the button "Bring in" (D-129) adds only under the same limits, at most 200 members a call, and sends the link where adding is off or the day's adds are used up | `T-GRP-24` to `T-GRP-30`, `T-GRP-45` to `T-GRP-48`, `T-WA-DEV-17`, `T-WA-DEV-18` |
 | S14 | Open redirect through the desktop hand-off | Redirect host fixed to `127.0.0.1`, port numeric and ranged | `T-AUTH-09` |
 | S15 | Data loss | Time Travel 7 days, weekly export 12 weeks, restore drill | `T-OPS-*` |
 | S16 | Unknown field or type slips into the database | Strict Zod schemas on every route; database `CHECK` constraints | `T-VAL-*` |
@@ -158,7 +160,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Staff | `staff.create` `staff.update` `staff.permissions` `salary.payable_set` `salary.payment` |
 | Settings | `settings.update` `template.update` |
 | WhatsApp | `wa.remind` `wa.remind_bulk` `wa.announce` `wa.send_template` `wa.retry` `wa.cancel` `wa.mark_sent` `wa.number_invalid` |
-| Groups | `group.members_marked` `group.members_add_queued` `group.members_checked` |
+| Groups | `group.members_marked` `group.members_add_queued` `group.members_checked` `group.place_waiting` `group.bring_in` (D-129; `group.member_add` and `group.member_move` also carry `after.gender_mismatch`) |
 | Other | `import.commit` `reconcile.mismatch` |
 
 ### 6.2 Actions (central `admin_audit_log`)

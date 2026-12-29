@@ -67,6 +67,7 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 422 | `APP_NO_REQUIRED` | The student's type has a licence, the student has no application number, and the request sets a test date or a stage that needs it (BR-STU-20, D-105). Bulk requests do not answer it: they skip the student with the reason `no_app_no` |
 | 422 | `USE_SALARY_ENDPOINT` | BR-TXN-03 |
 | 422 | `WA_BLOCKED` `WA_INVALID` `WA_NO_SENDER` `TEMPLATE_DISABLED` `TEMPLATE_UNKNOWN_VARIABLE` `GROUP_NOT_READY` | WhatsApp rules |
+| 422 | `GENDER_REQUIRED` | `EP-GRP-05`: a student named in the request has no gender, so cannot be added or moved into a group. Nothing is saved. Message: "Set the gender of {names} before adding them to a group." (up to 5 names, then "and {k} more"). Checked before `CONFIRM_REQUIRED` (BR-GRP-05, D-129) |
 | 422 | `ATTENDANCE_TOO_EARLY` `CLASS_NOT_EDITABLE` `INVITEE_MARKED` | Road Safety Class rules |
 | 422 | `UNKNOWN_BINDING` | Branch creation named a binding the Worker does not have |
 | 422 | `FILE_TOO_LARGE` `FILE_TYPE` | Upload rules |
@@ -117,7 +118,7 @@ type Student = {
   past: boolean;                                             // BR-STU-15, computed
   wa_blocked: boolean; wa_invalid: boolean; notes: string | null;
   status: 'active' | 'archived'; archived_at: string | null; archived_reason: string | null;
-  group: Ref | null;
+  group: StudentGroup | null;                                // null = no group (BR-GRP-17, D-129)
   safety: { state: 'attended' | 'invited' | 'none'; date: string | null };   // BR-SAF-08
   created_at: string; created_by_name: string }
 
@@ -135,6 +136,9 @@ type StudentRow = Pick<Student, 'id'|'code'|'category'|'name'|'whatsapp'|'gender
                                |'learners_test_date'|'learners_passed_on'        // D-106
                                |'instructor'|'money'|'classes'|'wa_invalid'|'wa_blocked'|'status'|'enrol_date'
                                |'licence_no'|'licence_issued_on'|'past'>
+// The rows of EP-STU-01 for SA and ST (D-129): a StudentRow with the student's group. The rows of the dues list
+// (EP-PAY-06) and of the dashboard test lists (EP-DASH-01) stay StudentRow, with no group.
+type StudentListRow = StudentRow & { group: StudentGroup | null }
 
 type Payment = { id: number; kind: 'payment' | 'refund'; receipt_no: string; student: StudentRef;
                  amount_paise: number; method: Method; reference: string | null; note: string | null;
@@ -161,9 +165,18 @@ type Group = { id: number; name: string; gender: 'male' | 'female'; start_date: 
                direct_add: boolean }               // the group has a link and the sender's adds_per_day is above 0 (BR-WA-52)
 type GroupMember = { student: StudentRef; source: 'learners_passed' | 'manual' | 'enrolment'; added_at: string;
                      added_by_name: string; invite_sent_at: string | null;
-                     wa_added_at: string | null;   // null = "To add" (BR-GRP-11)
+                     wa_added_at: string | null;   // null = not in the group yet (BR-GRP-11)
                      add_queued_at: string | null; // a direct add is queued and has not ended (BR-GRP-04)
-                     add_error: 'refused' | 'not_admin' | 'failed' | null }   // why the last direct add did not add them
+                     add_error: 'refused' | 'not_admin' | 'failed' | null;   // why the last direct add did not add them
+                     state: MemberState;           // BR-GRP-17, D-129: the chip; derived, same rule as StudentGroup.state
+                     wrong_gender: boolean }       // BR-GRP-17: the student's gender is set and is not the group's
+// D-129. `group_state` of a student is `no_group` when `group` is null, else `group.state`. Derived when read, stored nowhere.
+type MemberState = 'in_group' | 'adding' | 'link_sent' | 'to_add'
+type StudentGroup = Ref & { state: MemberState; wrong_gender: boolean }
+// EP-STU-04, when it changes `gender` of a member of a group of the other gender (BR-GRP-17): `suggested` is the
+// not archived group of the new gender whose period holds the student's `enrol_date`, or null.
+type GroupMismatch = { current: Ref; suggested: Ref | null }
+type BringInSkip = { student: StudentRef; reason: 'needs_staff' | 'already_today' }   // EP-GRP-13
 type GroupStep = 'adding' | 'link_sent' | 'waiting_for_group' | 'limit_reached' | 'needs_staff'
                | 'in_group'                        // BR-GRP-04; in_group: a member already, and in the WhatsApp group
 type GroupPlacement = { group: Ref; step: GroupStep }
@@ -404,11 +417,11 @@ The response lists every sender in the central database, including ones the gate
 | ID | Method and path | Roles | Body / query | 200 | Rules |
 |---|---|---|---|---|---|
 | EP-SET-01 | `GET /api/settings` | SA ST IN | — | `{ profile, class_defaults, licence_classes, fee_reminder, test_reminder, safety_class, welcome, groups, payment_qr, vehicles, paperwork_kinds }` (`vehicles: Vehicle[]`, `paperwork_kinds: PaperworkKind[]`; D-110, D-108); an instructor receives only `profile`, `class_defaults` and `payment_qr`, and, when they may add students, `enrol_options: { licence_class: string, label: string, category: StudentCategory, standard_fee_paise: number }[]`: one row for each active licence class and each type whose switch is on, a type with classes being left out where its fee is 0 (BR-STU-19, D-094). A Vehicle In-charge may not call it: `EP-VEH-01` gives the vehicles | 03 §3.1 |
-| EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after. `vehicles` and `paperwork_kinds` are saved by staff and the Super Admin; a `vehicle_no` or a `code` that is in use and is changed or left out is `VALIDATION` (BR-VEH-01, BR-JOB-01) |
+| EP-SET-02 | `PUT /api/settings/:key` | per key (03 §3.1) | the full value for that key | the saved value | Whole value replaced; audited with before and after. `vehicles` and `paperwork_kinds` are saved by staff and the Super Admin; a `vehicle_no` or a `code` that is in use and is changed or left out is `VALIDATION` (BR-VEH-01, BR-JOB-01). `groups` is `{ name_pattern: string, auto_check: boolean }` and is saved by the Super Admin only (D-129, `03` §3.1); the "Check who joined every day" switch of the web app saves it as it saves every setting, with `auto_check` omitted meaning false, and the audit row `settings.update` holds the old and new value |
 | EP-SET-03 | `GET /api/settings/payment-qr` | SA ST IN | — | the picture of `settings.payment_qr`, `Cache-Control: private, max-age=300` | BR-FEE-16 (D-073). `NOT_FOUND` when none is set. Read only from the resolved branch's bucket |
 | EP-DASH-01 | `GET /api/dashboard?month=YYYY-MM` | SA ST | — | `{ month: MonthFigures, now: NowFigures, tests: { learners: StudentRow[], driving: StudentRow[] }, activity: AuditEntry[], trend: { month: string, fee_income_paise, expenses_paise }[] /* last 6 months */, expense_breakdown: { category: string, amount_paise }[] }` | BR-DSH-01..03, BR-DSH-08 (D-107). `tests` replaces `tests_soon`: each list holds every active student with that test from today to today + 7, with or without a balance, by date and then by name, and has no longest length |
 | EP-DASH-02 | `GET /api/dashboard/instructor` | IN | — | `{ students: number, marked_today: number, marked_this_month: number, almost_done: number, items: StudentLite[] }` | BR-DSH-04. The app builds the instructor's two test lists from `learners_test_date`, `learners_passed_on` and `test_date` of `items` (BR-DSH-08) |
-| EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07. The codes, who sees each and what it counts: the alert table of `04` section 9. D-116 added `TEST_FAILED` (`warning`), `TEST_PASSED` (`info`) and `LICENCE_ISSUED_RECENT` (`info`), each with a `count` and a `link`; the shape `Alert` did not change |
+| EP-DASH-03 | `GET /api/alerts` | SA ST | — | `{ items: Alert[] }` | BR-DSH-07. The codes, who sees each and what it counts: the alert table of `04` section 9. D-116 added `TEST_FAILED` (`warning`), `TEST_PASSED` (`info`) and `LICENCE_ISSUED_RECENT` (`info`), each with a `count` and a `link`; the shape `Alert` did not change. D-129 widened `GROUP_TO_ADD` (members who have not joined, links sent included; message and link in `04`), added `GROUP_WRONG_GENDER` (`warning`) and a second sentence to `STUDENT_NO_GROUP` when students in it have no gender; the shape `Alert` did not change |
 | EP-DASH-04 | `GET /api/search?q=` | SA ST IN | `q` at least 2 characters | `{ items: { id, code, name, whatsapp, category, status, past }[] }` max 8 | Matches name (contains), code, phone digits, application number, licence number. Past students are found too (`past`: BR-STU-15). Instructors: own students of BR-STU-13 only |
 
 ## 8. Students (branch)
@@ -416,7 +429,7 @@ The response lists every sender in the central database, including ones the gate
 ### EP-STU-01 · `GET /api/students`
 **Roles** SA ST IN (an instructor gets `StudentLite[]`, the own students of BR-STU-13 only, and may use only `q`).
 **Query** `category` · `status` (`active` default, `archived`, `all`) · `past` (`no` default, `yes`, `all`; BR-STU-15) · `q` (also matches the licence number) · `licence_class` · `gender` (`male`, `female`) · `enrol_from`, `enrol_to` · `licence_from`, `licence_to` (on `licence_issued_on`) · `stage` · `instructor_id` (`none` for unassigned) · `payment` (`due`, `paid`, `pending`, `partial`) · `group_id` (`none` for passed students in no group) · `learners` (`passed`, `pending`) · `safety` (`attended`, `pending`) · `test_from`, `test_to` · `wa` (`invalid`, `blocked`) · `sort` (`recent` default, `name`, `test_date`, `balance`, `licence_date`: newest licence first, then by name; the Past students screen uses it).
-**200** list of `StudentRow`.
+**200** list of `StudentListRow` for SA and ST (a `StudentRow` with `group: StudentGroup | null`: the chip and the "Wrong group" mark of BR-GRP-17, D-129). An instructor gets `StudentLite[]`, with no group, as before (rule 3 of `AGENTS.md`).
 
 ### EP-STU-02 · `POST /api/students` · Idem
 **Roles** SA ST.
@@ -426,14 +439,14 @@ The response lists every sender in the central database, including ones the gate
 **Rules** BR-STU-01..06, BR-FEE-18, BR-GRP-03, BR-GRP-04, BR-WA-40.
 
 ### EP-STU-03 · `GET /api/students/:id`
-**Roles** SA ST IN (instructor: `StudentLite`, own students; otherwise `FORBIDDEN`). **200** `{ student }`.
+**Roles** SA ST IN (instructor: `StudentLite`, own students; otherwise `FORBIDDEN`). **200** `{ student }`. For SA and ST `student.group` is `StudentGroup | null`: the group's `id` and `name` with `state` and `wrong_gender` (BR-GRP-17, D-129).
 
 ### EP-STU-04 · `PATCH /api/students/:id`
 **Roles** SA ST.
 **Body** any of `name, whatsapp, alt_phone, gender, dob, address, licence_class, licence_app_no, stage, licence_no, licence_issued_on, instructor_staff_id, notes, wa_blocked, category, learners_passed_on (null to clear), total_fee_paise + fee_change_reason, total_classes + classes_change_reason, confirm`. `dob` is never required here, and `dob: null` is refused (`VALIDATION`) once the student has a date of birth (D-105). The learner's test date and the test date are not set here: EP-STU-21 and EP-STU-08.
-**200** `{ student }`.
+**200** `{ student, group_mismatch: GroupMismatch | null }` (D-129). `group_mismatch` is not null only when the request changes `gender` of a student who is a member of a group whose gender differs from the new one: `current` is that group and `suggested` the not archived group of the new gender whose period holds the student's `enrol_date`, or null. The edit is saved either way and no group is changed by it; the screen asks "Move to {suggested}?" and on yes calls `EP-GRP-05` for `suggested` (no new endpoint). Every other edit answers `group_mismatch: null`.
 **Errors** `FEE_BELOW_PAID` `HAS_CLASSES` `CLASS_COUNT_OUT_OF_RANGE` `STUDENT_ARCHIVED` `CONFIRM_REQUIRED` `APP_NO_REQUIRED` (a `learners_passed_on`, or a `stage` of `learners_passed` or later, for a student whose type has a licence and who has no application number; the number may be sent in the same request).
-**Rules** BR-STU-07..09, BR-STU-12, BR-STU-14, BR-STU-20, BR-CLS-06. The discount is not set here: EP-STU-17.
+**Rules** BR-STU-07..09, BR-STU-12, BR-STU-14, BR-STU-20, BR-CLS-06, BR-GRP-17. The discount is not set here: EP-STU-17.
 
 | ID | Method and path | Roles | Body | 200 | Rules |
 |---|---|---|---|---|---|
@@ -506,14 +519,16 @@ All **Roles** SA ST.
 |---|---|---|---|---|
 | EP-GRP-01 | `GET /api/groups` | `?archived=yes\|no (default no)` | `{ items: Group[], unplaced: number }` | Newest period first |
 | EP-GRP-02 | `POST /api/groups/batch` · Idem | `{ start_date, end_date, male_invite_link, female_invite_link }` | `{ groups: Group[2], placed: number }` | BR-GRP-01, BR-GRP-08, BR-WA-53 (D-113). Both links are required and must start with `https://chat.whatsapp.com/` (`VALIDATION`). Both groups are `manual` at once |
-| EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | |
+| EP-GRP-03 | `GET /api/groups/:id` | — | `{ group: Group, members: GroupMember[] }` | Each member carries `state` and `wrong_gender` (BR-GRP-17, D-129) |
 | EP-GRP-04 | `PATCH /api/groups/:id` | `{ name?, start_date?, end_date?, invite_link?, archived? }` | `{ group, brought_in: number }` | BR-GRP-02, BR-GRP-09. The name is never locked (D-113). Setting `invite_link` sets `wa_status` = `manual` and brings in the members who have no link, no add queued and are not added (BR-GRP-04, D-103); `brought_in` is the number of them for whom an add or the link was queued, 0 otherwise (it was `links_queued` before D-103). `GROUP_PERIOD_OVERLAP` |
-| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add and are brought into the group by themselves when it has a link (D-103) |
+| EP-GRP-05 | `POST /api/groups/:id/members` · Idem | `{ student_ids: number[] (1 to 200), confirm? }` | `{ added: number, moved: number }` | BR-GRP-04, BR-GRP-05. The new members are To add and are brought into the group by themselves when it has a link (D-103). Errors: `422 GENDER_REQUIRED` when any named student has no gender (the whole request is refused; D-129), `409 CONFIRM_REQUIRED` with `GENDER_MISMATCH` (its `data.students` names them; once confirmed they are kept and show "Wrong group", and the audit row `group.member_add` or `group.member_move` has `after.gender_mismatch`), `409 WRONG_STATUS` for an archived group, `STUDENT_ARCHIVED`, `NOT_FOUND` |
 | EP-GRP-06 | `DELETE /api/groups/:id/members/:studentId` | — | 204 | BR-GRP-05 |
 | EP-GRP-08 | `POST /api/groups/:id/send-invites` · Idem | `{ student_ids: number[] (1 to 200), dry_run: boolean }` | `Queued` | BR-GRP-06, BR-WA-46 ("Send link", D-096). Only the members named; one who was sent a link today is skipped (`already_today`). `GROUP_NOT_READY` |
 | EP-GRP-09 | `POST /api/groups/:id/members/mark-added` | `{ student_ids: number[] (1 to 200), added: boolean }` | `{ group: Group, members: GroupMember[] }` | BR-GRP-11 (D-096). Sets `wa_added_at` to now, or clears it, for those members |
 | EP-GRP-10 | `POST /api/groups/:id/wa-add` · Idem | `{ student_ids: number[] (1 to 200) }` | `{ group: Group, members: GroupMember[], queued: number, skipped: { student: StudentRef, reason: "in_group" \| "already_queued" \| "archived" \| "invalid_number" \| "blocked" \| "limit_reached" }[] }` | BR-GRP-13, BR-WA-54 ("Add on WhatsApp", D-103). Queues an `add_member` job for each named member who is not skipped. `VALIDATION` for a student who is not a member. `GROUP_NOT_READY` `WA_NO_SENDER` `WRONG_STATUS` (the sender's `adds_per_day` is 0) |
 | EP-GRP-11 | `POST /api/groups/:id/check-members` · Idem | — | `{ group: Group, queued: boolean }` | BR-GRP-14, BR-WA-55 ("Check who joined", D-113). Queues a `check_members` job and answers at once; `queued` is false when one for this hour is already waiting. The screen reloads `EP-GRP-03` until `members_checked_at` changes. `GROUP_NOT_READY` (the group has no link) `WA_NO_SENDER` |
+| EP-GRP-12 | `POST /api/groups/:id/place-waiting` · Idem | `{ dry_run: boolean }` | With `dry_run` true: `{ count: number, students: StudentRef[] }`, `count` being every student the call could take and `students` the first 200 of them (oldest `enrol_date` first, then `id`); nothing is changed. With `dry_run` false: `{ placed: number, steps: Record<GroupStep, number>, remaining: number }`: `placed` students (at most 200), how many of them ended in each step of BR-GRP-04 (all six keys, 0 when none), and how many are still waiting | BR-GRP-15, BR-GRP-04 ("Place waiting students", D-129). Takes the current, not archived students in no group whose gender is the group's, whatever their `enrol_date`; never a student with no gender. One batch: the members (`source` `manual`), what BR-GRP-04 queues for each, and the audit row `group.place_waiting`. The group may have any `wa_status`; the step of a group with no link is `waiting_for_group`. `409 WRONG_STATUS` (archived group) `NOT_FOUND` `VALIDATION` |
+| EP-GRP-13 | `POST /api/groups/:id/bring-in` · Idem | `{ dry_run: boolean }` | With `dry_run` true: `{ adds: StudentRef[], links: StudentRef[], skipped: BringInSkip[], remaining: number, estimate: Estimate }`: who would be added on WhatsApp, who would be sent the link, who is skipped and why, how many members were not looked at, and the time for `adds` plus `links` messages (BR-WA-38); nothing is changed. With `dry_run` false: `{ adds_queued: number, links_queued: number, skipped: BringInSkip[], remaining: number }` | BR-GRP-16, BR-WA-46, BR-WA-52, BR-WA-54 ("Bring in {n} not joined", D-129). Takes the members whose `state` is `to_add` or `link_sent`, oldest first; at most 200 are queued in one call (a skipped member is not counted); the order of rules per member is in BR-GRP-16. One batch: the `add_member` jobs with `add_queued_at`, the `group_invite` rows with `invite_sent_at`, and the audit row `group.bring_in`; `wa_send_counts.adds` is raised for the adds as BR-WA-52 says. `GROUP_NOT_READY` (not `ready` or `manual`) `WA_NO_SENDER` `409 WRONG_STATUS` (archived group) `NOT_FOUND` `VALIDATION` |
 
 ## 12. Road Safety Class (branch)
 
@@ -658,6 +673,6 @@ The four kinds added by D-111 have the roles of the table above (SA ST); a Vehic
 
 ## 18. Endpoint count and checks
 
-- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 4 gateway (EP-GW-03 and 04 since D-128), 7 settings and dashboard, 18 students (EP-STU-01 to 10, 14 to 19, 21 and 22), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **136 endpoints** (134 before D-128 added EP-GW-03 and 04; D-121 added none: a field each on EP-ADM-05 and EP-ADM-06, two on `User` and one on the answer of EP-AUTH-04, and no error code; 133 before D-120 added EP-STU-22; 131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 4 gateway (EP-GW-03 and 04 since D-128), 7 settings and dashboard, 18 students (EP-STU-01 to 10, 14 to 19, 21 and 22), 3 classes, 12 payments, 12 groups (EP-GRP-01 to 06 and 08 to 13; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **138 endpoints** (136 before D-129 added EP-GRP-12 and 13; 134 before D-128 added EP-GW-03 and 04; D-121 added none: a field each on EP-ADM-05 and EP-ADM-06, two on `User` and one on the answer of EP-AUTH-04, and no error code; 133 before D-120 added EP-STU-22; 131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly nine endpoints (D-109, D-115, D-119).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

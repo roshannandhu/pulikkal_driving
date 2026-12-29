@@ -369,8 +369,9 @@ One cron trigger, `*/5 * * * *` (the free plan allows five). Each run, for each 
 | 2 | Mark messages past `expires_at` as `expired` | BR-WA-17 |
 | 3 | Enqueue due fee reminders | BR-WA-44 |
 | 4 | Enqueue due Road Safety Class reminders | BR-WA-47 |
+| 4a | Enqueue the daily "Check who joined" for each group with a link, once an IST day from 09:00, only when `settings.groups.auto_check` is on (D-129; after the test reminders of BR-WA-63, which this table does not list) | BR-WA-64 |
 | 5 | Once a day at 03:00 IST: compare cached totals with the ledgers; delete expired sessions and hand-offs; delete send counts older than 60 days | BR-DSH-06 |
-| 6 | Push scan (D-119): the new `audit_log` rows after the branch's cursor, the state of the WhatsApp number, and the daily items at 09:00, 18:00 and 20:00 IST are turned into pushes and sent through Expo's push service | BR-PSH-01 to BR-PSH-12 |
+| 6 | Push scan (D-119): the new `audit_log` rows after the branch's cursor, the state of the WhatsApp number, and the daily items at 09:00, 10:00 (D-129), 18:00 and 20:00 IST are turned into pushes and sent through Expo's push service | BR-PSH-01 to BR-PSH-12 |
 
 Every step is safe to run twice (unique keys and `INSERT OR IGNORE`; for step 6 the cursor and the daily keys in `system_kv`, BR-PSH-08).
 
