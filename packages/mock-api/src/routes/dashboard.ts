@@ -230,6 +230,21 @@ export function computeBranchAlerts(
     });
   }
 
+  // BR-FEE-19, BR-DSH-07, D-133: collections of instructors that wait for approval.
+  const toApprove = branch.pendingCollections.filter((c) => c.status === 'pending').length;
+  if (toApprove > 0) {
+    alerts.push({
+      code: 'COLLECTIONS_TO_APPROVE',
+      level: 'warning',
+      count: toApprove,
+      message:
+        toApprove === 1
+          ? '1 collection is waiting for your approval.'
+          : `${toApprove} collections are waiting for your approval.`,
+      link: `/b/${branch.slug}/payments`,
+    });
+  }
+
   // D-116: the licence steps the office acts on. Each count clears when the office acts.
   const current = branch.students.filter((s) => s.status === 'active');
   const testFailed = current.filter((s) => s.stage === 'test_failed').length;

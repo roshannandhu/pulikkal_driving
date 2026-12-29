@@ -453,7 +453,8 @@ describe('test lists (BR-DSH-08, D-107)', () => {
     expect(items.map((s) => s.id)).not.toContain(5);
     const withoutAllowed = JSON.stringify(res.body)
       .replaceAll('balance_paise', '')
-      .replaceAll('extra_class_fee_paise', '');
+      .replaceAll('extra_class_fee_paise', '')
+        .replaceAll('pending_collection_paise', '');
     expect(withoutAllowed).not.toContain('_paise');
     expect(withoutAllowed).not.toContain('money');
   });

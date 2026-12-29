@@ -47,6 +47,17 @@ export const gatewayJobSchema = z
     target: z.string().min(1),
     body: z.string(),
     expires_at: z.string().nullable(),
+    // D-134: the receipt PDF of a `payment_received` message (EP-GW-05); null for every other job.
+    // Optional so that an API from before D-134, which does not send it, still passes.
+    attachment: z
+      .object({
+        url: z.string().min(1),
+        filename: z.string().min(1),
+        mime: z.literal('application/pdf'),
+      })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict();
 

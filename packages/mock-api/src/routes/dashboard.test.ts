@@ -72,7 +72,8 @@ describe('mock dashboard routes (F09-S05)', () => {
     // D-073: the only money fields an instructor's student carries are these two.
     const withoutAllowed = JSON.stringify(inst.body)
       .replaceAll('balance_paise', '')
-      .replaceAll('extra_class_fee_paise', '');
+      .replaceAll('extra_class_fee_paise', '')
+        .replaceAll('pending_collection_paise', '');
     expect(withoutAllowed).not.toContain('_paise');
     // A01, A02, A03, A04, A10, A12 and A13; A14 and A16 are past students and left out (BR-STU-13).
     expect((inst.body as { students: number }).students).toBe(7);

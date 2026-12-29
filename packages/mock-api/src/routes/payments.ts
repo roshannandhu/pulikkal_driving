@@ -12,6 +12,13 @@ import {
   epPay11ResponseSchema,
   epPay12QuerySchema,
   epPay12ResponseSchema,
+  epPay13QuerySchema,
+  epPay13ResponseSchema,
+  epPay14ResponseSchema,
+  epPay15RequestSchema,
+  epPay15ResponseSchema,
+  exceedsPaise,
+  formatINR,
   categoryHasClasses,
   errorMessage,
   errorStatus,
@@ -32,6 +39,9 @@ import {
   type EpPay09Request,
   type EpPay11Request,
   type EpPay12Query,
+  type EpPay13Query,
+  type EpPay15Request,
+  type PendingCollection,
   type Payment,
   type PaymentsQuery,
   type RecordPaymentRequest,
@@ -51,10 +61,12 @@ import {
   isOwnStudent,
   mockEstimate,
   nextReceiptNo,
+  pendingCollectionPaise,
   toStudentRef,
   toStudentRow,
 } from '../derive';
-import { appendBranchActivity } from '../store';
+import type { StoredPendingCollection } from '../seed';
+import { appendBranchActivity, type BranchStore } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
 
 function parsePositiveId(raw: string, field = 'id'): number {
@@ -73,6 +85,27 @@ function diffDays(fromIso: string, toIso: string): number {
   const a = Date.parse(`${fromIso}T00:00:00Z`);
   const b = Date.parse(`${toIso}T00:00:00Z`);
   return Math.round((b - a) / 86_400_000);
+}
+
+function mockError(code: Parameters<typeof errorStatus>[0]): MockHttpError {
+  return new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
+}
+
+/** A request as staff read it (D-133): with the student's balance now, so a stale one is visible. */
+function toPendingCollection(b: BranchStore, c: StoredPendingCollection): PendingCollection {
+  const student = findStudentRaw(b, c.student.id);
+  return {
+    ...structuredClone(c),
+    balance_paise: student ? computeStudentMoney(b, student).balance_paise : 0,
+  };
+}
+
+function findPendingCollection(b: BranchStore, rawId: string): StoredPendingCollection {
+  const found = b.pendingCollections.find((c) => c.id === parsePositiveId(rawId));
+  if (!found) throw mockError('NOT_FOUND');
+  // BR-FEE-19: a request is decided once.
+  if (found.status !== 'pending') throw mockError('WRONG_STATUS');
+  return found;
 }
 
 export const paymentRoutes: RouteEntry[] = [
@@ -617,7 +650,7 @@ export const paymentRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epPay09RequestSchema,
     response: epPay09ResponseSchema,
-    run({ params, body, branch, store, user, now, client }) {
+    run({ params, body, branch, user, now, client }) {
       const b = branch!;
       const id = parsePositiveId(params.id);
       const req = body as EpPay09Request;
@@ -653,70 +686,56 @@ export const paymentRoutes: RouteEntry[] = [
         ? { id: staffRow.id, name: staffRow.name }
         : { id: user?.staff_id ?? 1, name: user?.name ?? 'Instructor' };
 
-      const paidOn = todayIST(now);
-      const payment: Payment = {
-        id: b.nextPaymentId++,
-        kind: 'payment',
-        receipt_no: nextReceiptNo(b),
+      // BR-FEE-15, D-133: up to the balance minus what already waits for this student.
+      const balance = computeStudentMoney(b, student).balance_paise;
+      const waiting = pendingCollectionPaise(b, student.id);
+      if (req.amount_paise < 100 || exceedsPaise(req.amount_paise, Math.max(0, balance - waiting))) {
+        throw mockError('AMOUNT_EXCEEDS_BALANCE');
+      }
+
+      // A request, not a payment: no receipt number, no message, the balance stays (mock rule 16).
+      const requestId = b.nextPendingCollectionId++;
+      const record: StoredPendingCollection = {
+        id: requestId,
+        uid: `${b.slug}-pc-${requestId}`,
         student: toStudentRef(student),
+        instructor: instructorRef,
         amount_paise: req.amount_paise,
         method: req.method,
         reference: req.reference?.trim() ? req.reference.trim() : null,
-        note: null,
-        paid_on: paidOn,
-        opening: false,
-        created_at: now.toISOString(),
-        created_by_name: instructorRef.name,
-        voided_at: null,
-        voided_by_name: null,
-        void_reason: null,
-        collected_by: instructorRef,
-        handed_over_on: null,
+        requested_at: now.toISOString(),
+        status: 'pending',
+        decided_at: null,
+        decided_by_name: null,
+        reject_reason: null,
+        payment: null,
       };
-      b.payments.unshift(payment);
-
-      const money = computeStudentMoney(b, student);
-      const message = computeMessageResult(b, store, student, 'payment');
-      if (message === 'queued') {
-        enqueueMockOutbox(b, store, {
-          kind: 'payment_received',
-          student,
-          values: {
-            amount_paise: payment.amount_paise,
-            receipt_no: payment.receipt_no,
-            paid_on: payment.paid_on,
-            method: payment.method,
-            total_fee_paise: money.total_fee_paise,
-            total_paid_paise: money.paid_paise,
-            balance_paise: money.balance_paise,
-          },
-          actorName: instructorRef.name,
-        });
-      }
+      b.pendingCollections.push(record);
 
       appendBranchActivity(b, {
         actor: user,
-        action: 'payment.collect',
-        entity: 'payments',
-        entity_id: payment.id,
+        action: 'payment.collect_request',
+        entity: 'pending_collection',
+        entity_id: requestId,
         student: toStudentRef(student),
-        summary: `${instructorRef.name} collected ${payment.receipt_no} from ${student.name}`,
+        summary: `${instructorRef.name} sent ${formatINR(record.amount_paise)} from ${student.name} for approval`,
         after: {
-          receipt_no: payment.receipt_no,
-          amount_paise: payment.amount_paise,
-          method: payment.method,
+          amount_paise: record.amount_paise,
+          method: record.method,
           collected_by_staff_id: instructorRef.id,
         },
         client,
       });
 
       return {
-        receipt_no: payment.receipt_no,
-        amount_paise: payment.amount_paise,
-        method: req.method,
-        paid_on: paidOn,
-        balance_paise: money.balance_paise,
-        message,
+        request: {
+          uid: record.uid,
+          amount_paise: record.amount_paise,
+          method: record.method,
+          requested_at: record.requested_at,
+        },
+        pending_collection_paise: waiting + record.amount_paise,
+        balance_paise: balance,
       };
     },
   },
@@ -860,6 +879,182 @@ export const paymentRoutes: RouteEntry[] = [
       const items = filtered.slice(offset, offset + limit).map((h) => structuredClone(h));
       const next_cursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor };
+    },
+  },
+  {
+    // D-133, BR-FEE-19: the collections of instructors that wait for approval. Staff and Super Admin only.
+    ep: 'EP-PAY-13',
+    method: 'GET',
+    path: '/api/pending-collections',
+    branchScoped: true,
+    query: epPay13QuerySchema,
+    response: epPay13ResponseSchema,
+    run({ query, branch }) {
+      const b = branch!;
+      const q = query as EpPay13Query;
+      const status = q.status ?? 'pending';
+      const limit = q.limit ? Number(q.limit) : 50;
+      const offset = q.cursor && /^\d+$/.test(q.cursor) ? Number(q.cursor) : 0;
+      const filtered = b.pendingCollections
+        .filter((c) => status === 'all' || c.status === status)
+        .filter((c) => !q.instructor_staff_id || c.instructor.id === Number(q.instructor_staff_id))
+        // Oldest first for the waiting ones, newest first otherwise.
+        .sort((a, z) => (status === 'pending' ? a.id - z.id : z.id - a.id));
+      const items = filtered.slice(offset, offset + limit).map((c) => toPendingCollection(b, c));
+      const waiting = b.pendingCollections.filter((c) => c.status === 'pending');
+      return {
+        items,
+        next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
+        totals: {
+          count: waiting.length,
+          amount_paise: waiting.reduce((sum, c) => sum + c.amount_paise, 0),
+        },
+      };
+    },
+  },
+  {
+    // One step: the payment with the next receipt number, its message, for cash the hand-over, and the
+    // request marked approved (mock rule 16).
+    ep: 'EP-PAY-14',
+    method: 'POST',
+    path: '/api/pending-collections/:id/approve',
+    branchScoped: true,
+    response: epPay14ResponseSchema,
+    run({ params, branch, store, user, now, client }) {
+      const b = branch!;
+      const record = findPendingCollection(b, params.id);
+      const student = findStudentRaw(b, record.student.id);
+      if (!student) throw mockError('NOT_FOUND');
+      if (student.status === 'archived') throw mockError('STUDENT_ARCHIVED');
+      // The balance is checked again: it may have fallen since the request.
+      if (exceedsPaise(record.amount_paise, computeStudentMoney(b, student).balance_paise)) {
+        throw mockError('AMOUNT_EXCEEDS_BALANCE');
+      }
+
+      const approver = user?.name ?? 'Staff';
+      const today = todayIST(now);
+      const payment: Payment = {
+        id: b.nextPaymentId++,
+        kind: 'payment',
+        receipt_no: nextReceiptNo(b),
+        student: toStudentRef(student),
+        amount_paise: record.amount_paise,
+        method: record.method,
+        reference: record.reference,
+        note: null,
+        paid_on: today,
+        opening: false,
+        created_at: now.toISOString(),
+        created_by_name: approver,
+        voided_at: null,
+        voided_by_name: null,
+        void_reason: null,
+        collected_by: { ...record.instructor },
+        // The office has the cash: it is never "with the instructor" (BR-FEE-17).
+        handed_over_on: record.method === 'cash' ? today : null,
+      };
+      b.payments.unshift(payment);
+
+      let handover: CashHandover | null = null;
+      if (record.method === 'cash') {
+        handover = {
+          id: b.nextHandoverId++,
+          instructor: { ...record.instructor },
+          amount_paise: record.amount_paise,
+          count: 1,
+          received_on: today,
+          note: null,
+          created_at: now.toISOString(),
+          created_by_name: approver,
+          deleted_paise: 0,
+        };
+        b.cashHandovers.unshift(handover);
+      }
+
+      record.status = 'approved';
+      record.decided_at = now.toISOString();
+      record.decided_by_name = approver;
+      record.payment = { id: payment.id, receipt_no: payment.receipt_no };
+
+      const money = computeStudentMoney(b, student);
+      const message = computeMessageResult(b, store, student, 'payment');
+      if (message === 'queued') {
+        enqueueMockOutbox(b, store, {
+          kind: 'payment_received',
+          student,
+          values: {
+            amount_paise: payment.amount_paise,
+            receipt_no: payment.receipt_no,
+            paid_on: payment.paid_on,
+            method: payment.method,
+            total_fee_paise: money.total_fee_paise,
+            total_paid_paise: money.paid_paise,
+            balance_paise: money.balance_paise,
+          },
+          actorName: approver,
+        });
+      }
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'payment.collect',
+        entity: 'payments',
+        entity_id: payment.id,
+        student: toStudentRef(student),
+        summary: `${approver} approved ${payment.receipt_no} collected by ${record.instructor.name} from ${student.name}`,
+        after: {
+          receipt_no: payment.receipt_no,
+          amount_paise: payment.amount_paise,
+          method: payment.method,
+          collected_by_staff_id: record.instructor.id,
+        },
+        client,
+      });
+
+      return {
+        collection: toPendingCollection(b, record),
+        payment: structuredClone(payment),
+        money,
+        handover: handover ? structuredClone(handover) : null,
+        message,
+      };
+    },
+  },
+  {
+    // The reason and nothing else: no payment, no receipt number, no message.
+    ep: 'EP-PAY-15',
+    method: 'POST',
+    path: '/api/pending-collections/:id/reject',
+    branchScoped: true,
+    request: epPay15RequestSchema,
+    response: epPay15ResponseSchema,
+    run({ params, body, branch, user, now, client }) {
+      const b = branch!;
+      const req = body as EpPay15Request;
+      const record = findPendingCollection(b, params.id);
+      const decider = user?.name ?? 'Staff';
+      record.status = 'rejected';
+      record.decided_at = now.toISOString();
+      record.decided_by_name = decider;
+      record.reject_reason = req.reason;
+
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'payment.collect_reject',
+        entity: 'pending_collection',
+        entity_id: record.id,
+        student: { ...record.student },
+        summary: `${decider} rejected ${formatINR(record.amount_paise)} collected by ${record.instructor.name} from ${record.student.name}`,
+        after: {
+          amount_paise: record.amount_paise,
+          method: record.method,
+          collected_by_staff_id: record.instructor.id,
+          reason: req.reason,
+        },
+        client,
+      });
+
+      return { collection: toPendingCollection(b, record) };
     },
   },
 ];

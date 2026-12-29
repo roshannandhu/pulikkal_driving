@@ -131,6 +131,9 @@ export const studentLiteSchema = z
     classes: classProgressSchema,
     balance_paise: z.number().int().min(0),
     extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
+    // D-133: the total of this student's collection requests that wait for approval, 0 when none.
+    // The balance does not yet include them.
+    pending_collection_paise: z.number().int().min(0),
   })
   .strict();
 
@@ -605,10 +608,11 @@ export const enrolResponseSchema = z
         category: studentCategorySchema,
       })
       .strict(),
+    // D-133: the whole fee. The payment taken now is a request that waits for approval.
     balance_paise: z.number().int().min(0),
-    receipt: z
+    pending_collection: z
       .object({
-        receipt_no: z.string().min(1),
+        uid: z.string().min(1),
         amount_paise: z.number().int().positive(),
         method: enrolPaymentMethodSchema,
       })

@@ -97,6 +97,7 @@ const sampleStudentLite = {
   },
   balance_paise: 500000,
   extra_class_fee_paise: 50000,
+  pending_collection_paise: 0,
 };
 
 describe('student schemas (P2-T01)', () => {
@@ -480,7 +481,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed',
       learners_test_date: null, learners_passed_on: '2026-12-14', test_date: null,
       classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, class_status: 'in_progress' },
-      balance_paise: 500000, extra_class_fee_paise: 50000,
+      balance_paise: 500000, extra_class_fee_paise: 50000, pending_collection_paise: 0,
     });
     expect(instructorStageResponseSchema.safeParse({ student: lite, past: false }).success).toBe(true);
     expect(instructorStageResponseSchema.safeParse({ student: lite, past: true }).success).toBe(true);
@@ -498,7 +499,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       enrolResponseSchema.safeParse({
         student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
         balance_paise: 750000,
-        receipt: { receipt_no: 'PLK-R-000040', amount_paise: 200000, method: 'cash' },
+        pending_collection: { uid: 'pc-40', amount_paise: 200000, method: 'cash' },
         message: 'queued',
         placement: null,
         unplaced: null,
@@ -508,7 +509,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       enrolResponseSchema.safeParse({
         student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only' },
         balance_paise: 350000,
-        receipt: null,
+        pending_collection: null,
         message: 'off',
         placement: { group: { id: 3, name: 'Pulikkal Boys Dec 2026' }, step: 'adding' },
         unplaced: null,
@@ -517,7 +518,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
     expect(
       enrolResponseSchema.safeParse({
         student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only', total_fee_paise: 1 },
-        balance_paise: 350000, receipt: null, message: 'off',
+        balance_paise: 350000, pending_collection: null, message: 'off',
       }).success,
     ).toBe(false);
   });

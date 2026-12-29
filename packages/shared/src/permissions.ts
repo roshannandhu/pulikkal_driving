@@ -54,11 +54,12 @@ export const PERMISSIONS = {
   'EP-ADM-16': SA,
   'EP-ADM-17': SA,
 
-  // Section 6: Gateway (4 endpoints; EP-GW-03 and 04 are the login-key mirror of D-128)
+  // Section 6: Gateway (5 endpoints; EP-GW-03 and 04 are the login-key mirror of D-128; EP-GW-05 the receipt PDF of D-134)
   'EP-GW-01': 'gateway',
   'EP-GW-02': 'gateway',
   'EP-GW-03': 'gateway',
   'EP-GW-04': 'gateway',
+  'EP-GW-05': 'gateway',
 
   // Section 7: Settings, dashboard, search (7 endpoints)
   'EP-SET-01': SA_ST_IN,
@@ -96,7 +97,7 @@ export const PERMISSIONS = {
   'EP-CLS-02': SA_ST_IN,
   'EP-CLS-03': SA_ST_IN,
 
-  // Section 10: Payments and dues (12 endpoints)
+  // Section 10: Payments and dues (15 endpoints; EP-PAY-13 to 15 by D-133)
   'EP-PAY-01': SA_ST,
   'EP-PAY-02': SA_ST,
   'EP-PAY-03': SA_ST,
@@ -109,6 +110,9 @@ export const PERMISSIONS = {
   'EP-PAY-10': SA_ST,
   'EP-PAY-11': SA_ST,
   'EP-PAY-12': SA_ST,
+  'EP-PAY-13': SA_ST,
+  'EP-PAY-14': SA_ST,
+  'EP-PAY-15': SA_ST,
 
   // Section 11: Groups (12 endpoints; EP-GRP-07 removed and EP-GRP-11 added by D-113; EP-GRP-12 and 13 by D-129)
   'EP-GRP-01': SA_ST,

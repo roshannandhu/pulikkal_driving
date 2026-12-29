@@ -83,12 +83,19 @@ export function isBlobLike(v: unknown): v is Blob {
   );
 }
 
-/** The only money fields an instructor may receive (D-073): balance & extra class fee on students, plus the endpoint's own single amount on EP-PAY-09 and EP-CLS-03. */
-const INSTRUCTOR_MONEY_FIELDS: ReadonlySet<string> = new Set(['balance_paise', 'extra_class_fee_paise']);
+/**
+ * The only money fields an instructor may receive (D-073): balance & extra class fee on students, the total of
+ * the student's requests that wait for approval (D-133), plus the endpoint's own single amount on EP-PAY-09 and EP-CLS-03.
+ */
+const INSTRUCTOR_MONEY_FIELDS: ReadonlySet<string> = new Set([
+  'balance_paise',
+  'extra_class_fee_paise',
+  'pending_collection_paise',
+]);
 const INSTRUCTOR_ENDPOINT_MONEY_FIELDS: Readonly<Partial<Record<EndpointId, ReadonlySet<string>>>> = {
-  'EP-PAY-09': new Set(['amount_paise', 'balance_paise']),
+  'EP-PAY-09': new Set(['amount_paise', 'balance_paise', 'pending_collection_paise']),
   'EP-CLS-03': new Set(['added_fee_paise', 'balance_paise']),
-  // D-094: the receipt of the money taken with a new student, and the standard fees of `enrol_options`.
+  // D-094, D-133: the request for the money taken with a new student, and the standard fees of `enrol_options`.
   'EP-STU-19': new Set(['amount_paise', 'balance_paise']),
   'EP-SET-01': new Set(['standard_fee_paise']),
 };

@@ -15,6 +15,10 @@ import {
   epPay10ResponseSchema,
   epPay11RequestSchema,
   epPay12ResponseSchema,
+  epPay13QuerySchema,
+  epPay13ResponseSchema,
+  epPay15RequestSchema,
+  pendingCollectionSchema,
 } from './payments';
 import { paymentSchema } from './common';
 
@@ -182,17 +186,51 @@ describe('fees taken by instructors and cash hand-overs (D-073)', () => {
     expect(epPay09RequestSchema.safeParse({ amount_paise: 0, method: 'cash' }).success).toBe(false);
   });
 
-  it('EP-PAY-09 answer carries the receipt, the new balance and the message', () => {
+  it('EP-PAY-09 answers with the request and no receipt, payment date or message (D-133)', () => {
+    const answer = {
+      request: { uid: 'pc-1', amount_paise: 200000, method: 'cash', requested_at: '2026-12-21T05:00:00Z' },
+      pending_collection_paise: 200000,
+      balance_paise: 500000,
+    };
+    expect(epPay09ResponseSchema.safeParse(answer).success).toBe(true);
+    expect(epPay09ResponseSchema.safeParse({ ...answer, receipt_no: 'PLK-R-000124' }).success).toBe(false);
+    expect(epPay09ResponseSchema.safeParse({ ...answer, message: 'queued' }).success).toBe(false);
+  });
+
+  it('a PendingCollection is strict, and EP-PAY-13 to 15 take what docs/05 says (D-133)', () => {
+    const collection = {
+      id: 7,
+      uid: 'pc-7',
+      student: { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '9847000002' },
+      instructor: { id: 1, name: 'Arun' },
+      amount_paise: 200000,
+      method: 'upi',
+      reference: 'UPI123',
+      requested_at: '2026-12-21T05:00:00Z',
+      status: 'pending',
+      decided_at: null,
+      decided_by_name: null,
+      reject_reason: null,
+      payment: null,
+      balance_paise: 500000,
+    };
+    expect(pendingCollectionSchema.safeParse(collection).success).toBe(true);
+    expect(pendingCollectionSchema.safeParse({ ...collection, method: 'bank' }).success).toBe(false);
+    expect(pendingCollectionSchema.safeParse({ ...collection, total_fee_paise: 1 }).success).toBe(false);
     expect(
-      epPay09ResponseSchema.safeParse({
-        receipt_no: 'PLK-R-000124',
-        amount_paise: 200000,
-        method: 'cash',
-        paid_on: '2026-12-21',
-        balance_paise: 300000,
-        message: 'queued',
+      epPay13ResponseSchema.safeParse({
+        items: [collection],
+        next_cursor: null,
+        totals: { count: 1, amount_paise: 200000 },
       }).success,
     ).toBe(true);
+    expect(epPay13QuerySchema.safeParse({ status: 'all', instructor_staff_id: '3' }).success).toBe(true);
+    expect(epPay13QuerySchema.safeParse({ status: 'waiting' }).success).toBe(false);
+    // A reason of 5 to 200 characters after trimming.
+    expect(epPay15RequestSchema.safeParse({ reason: ' abc  ' }).success).toBe(false);
+    expect(epPay15RequestSchema.safeParse({ reason: 'Wrong' }).success).toBe(true);
+    expect(epPay15RequestSchema.safeParse({ reason: 'x'.repeat(201) }).success).toBe(false);
+    expect(epPay15RequestSchema.safeParse({ reason: 'Wrong amount', note: 'x' }).success).toBe(false);
   });
 
   it('EP-PAY-11 needs one to 200 payment IDs', () => {

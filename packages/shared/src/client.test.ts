@@ -32,25 +32,67 @@ describe('typed API client for fees by instructors, extra classes and the UPI QR
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
   });
 
-  it('EP-PAY-09 posts a fee taken by an instructor and parses the receipt', async () => {
+  it('EP-PAY-09 sends a fee taken by an instructor for approval and parses the request (D-133)', async () => {
     const mockFetch = vi.fn(async () =>
       jsonResponse({
-        receipt_no: 'PLK-R-000124',
-        amount_paise: 200000,
-        method: 'cash',
-        paid_on: '2026-12-21',
-        balance_paise: 300000,
-        message: 'queued',
+        request: { uid: 'pc-1', amount_paise: 200000, method: 'cash', requested_at: '2026-12-21T05:00:00Z' },
+        pending_collection_paise: 200000,
+        balance_paise: 500000,
       }),
     );
     const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
 
     const answer = await client.epPay09(2, { amount_paise: 200000, method: 'cash' }, { idempotencyKey: key });
 
-    expect(answer.receipt_no).toBe('PLK-R-000124');
+    expect(answer.request.uid).toBe('pc-1');
+    expect(answer.pending_collection_paise).toBe(200000);
     const [url, init] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/students/2/collect');
     expect(JSON.parse(String(init.body))).toEqual({ amount_paise: 200000, method: 'cash' });
+  });
+
+  it('EP-PAY-13 to 15 list, approve and reject the collections that wait (D-133)', async () => {
+    const collection = {
+      id: 7,
+      uid: 'pc-7',
+      student: { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '9847000002' },
+      instructor: { id: 1, name: 'Arun' },
+      amount_paise: 200000,
+      method: 'cash',
+      reference: null,
+      requested_at: '2026-12-21T05:00:00Z',
+      status: 'pending',
+      decided_at: null,
+      decided_by_name: null,
+      reject_reason: null,
+      payment: null,
+      balance_paise: 500000,
+    };
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [collection], next_cursor: null, totals: { count: 1, amount_paise: 200000 } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ collection: { ...collection, status: 'rejected', decided_at: '2026-12-21T06:00:00Z', decided_by_name: 'Priya', reject_reason: 'Wrong amount' } }),
+      );
+    const client = createApiClient({ client: 'web', fetch: mockFetch, validateResponses: true });
+
+    const list = await client.epPay13({ status: 'pending' });
+    expect(list.totals).toEqual({ count: 1, amount_paise: 200000 });
+    expect((mockFetch.mock.calls[0] as unknown as [string])[0]).toBe('/api/pending-collections?status=pending');
+
+    const rejected = await client.epPay15(7, { reason: 'Wrong amount' }, { idempotencyKey: key });
+    expect(rejected.collection.status).toBe('rejected');
+    const [url, init] = mockFetch.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/pending-collections/7/reject');
+    expect(JSON.parse(String(init.body))).toEqual({ reason: 'Wrong amount' });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ nonsense: true }));
+    await expect(client.epPay14(7, { idempotencyKey: key })).rejects.toBeTruthy();
+    const [approveUrl, approveInit] = mockFetch.mock.calls[2] as unknown as [string, RequestInit];
+    expect(approveUrl).toBe('/api/pending-collections/7/approve');
+    expect(approveInit.method).toBe('POST');
   });
 
   it('EP-PAY-10 reads the cash that instructors still hold', async () => {
@@ -954,6 +996,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, class_status: 'completed' },
     balance_paise: 0,
     extra_class_fee_paise: 50000,
+    pending_collection_paise: 0,
   };
 
   function mock(answer: unknown) {
@@ -998,7 +1041,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     const fetchMock = mock({
       student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
       balance_paise: 750000,
-      receipt: { receipt_no: 'PLK-R-000040', amount_paise: 200000, method: 'cash' },
+      pending_collection: { uid: 'pc-40', amount_paise: 200000, method: 'cash' },
       message: 'queued',
       placement: null,
       unplaced: 'no_group',
@@ -1014,7 +1057,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       payment: { amount_paise: 200000, method: 'cash' as const },
     };
     const answer = await client.epStu19(body, { idempotencyKey: key });
-    expect(answer.receipt?.receipt_no).toBe('PLK-R-000040');
+    expect(answer.pending_collection?.amount_paise).toBe(200000);
     const [url, init] = call(fetchMock);
     expect(url).toBe('/api/students/enrol');
     expect(JSON.parse(String(init.body))).toEqual(body);

@@ -29,7 +29,7 @@ function parseErrorCodesFromDocs(): Map<string, number> {
 describe('errors.ts contract with docs/05 §2', () => {
   it('contains every error code from docs/05 §2 with matching status and non-empty message', () => {
     const docCodes = parseErrorCodesFromDocs();
-    expect(docCodes.size).toBe(61);
+    expect(docCodes.size).toBe(62);
 
     for (const [code, status] of docCodes.entries()) {
       expect(ERRORS).toHaveProperty(code);

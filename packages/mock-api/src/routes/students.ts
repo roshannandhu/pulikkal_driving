@@ -87,6 +87,7 @@ import {
   toStudentLite,
   toStudentListRow,
 } from '../derive';
+import type { StoredPendingCollection } from '../seed';
 import type { BranchStore } from '../store';
 import { appendBranchActivity } from '../store';
 import { MockHttpError, type RouteEntry } from './types';
@@ -709,6 +710,14 @@ export const studentRoutes: RouteEntry[] = [
           message: errorMessage('CASH_NOT_HANDED_OVER'),
         });
       }
+      // D-133: a request that waits blocks the delete; the decided ones go with the student.
+      if (b.pendingCollections.some((c) => c.student.id === id && c.status === 'pending')) {
+        throw new MockHttpError({
+          status: errorStatus('COLLECTION_PENDING'),
+          code: 'COLLECTION_PENDING',
+          message: errorMessage('COLLECTION_PENDING'),
+        });
+      }
       const classEntries = b.classLog.filter((e) => e.student_id === id).length;
 
       // A hand-over keeps its amount (BR-FEE-17): the deleted payments leave its count and show
@@ -728,6 +737,7 @@ export const studentRoutes: RouteEntry[] = [
         if (row.student?.id === id) row.student = null;
       }
 
+      b.pendingCollections = b.pendingCollections.filter((c) => c.student.id !== id);
       b.payments = b.payments.filter((p) => p.student.id !== id);
       b.classLog = b.classLog.filter((e) => e.student_id !== id);
       b.groupMembers = b.groupMembers.filter((m) => m.student_id !== id);
@@ -1338,17 +1348,27 @@ export const studentRoutes: RouteEntry[] = [
       });
       // BR-GRP-03, D-113: the group of the student's gender whose period holds today.
       const placed = placeStudentInGroup(b, store, student, todayIST(now), now, actorName);
-      const payment = req.payment
-        ? addStudentPayment(b, student, {
-            amountPaise: req.payment.amount_paise,
-            method: req.payment.method,
-            reference: req.payment.reference?.trim() ? req.payment.reference.trim() : null,
-            paidOn: todayIST(now),
-            now,
-            actorName,
-            collectedBy: instructor,
-          })
-        : null;
+      // D-133: the payment taken now is a request that waits for approval, whatever `can_collect_fees` says.
+      let pending: StoredPendingCollection | null = null;
+      if (req.payment && instructor) {
+        const requestId = b.nextPendingCollectionId++;
+        pending = {
+          id: requestId,
+          uid: `${b.slug}-pc-${requestId}`,
+          student: toStudentRef(student),
+          instructor,
+          amount_paise: req.payment.amount_paise,
+          method: req.payment.method,
+          reference: req.payment.reference?.trim() ? req.payment.reference.trim() : null,
+          requested_at: now.toISOString(),
+          status: 'pending',
+          decided_at: null,
+          decided_by_name: null,
+          reject_reason: null,
+          payment: null,
+        };
+        b.pendingCollections.push(pending);
+      }
 
       appendBranchActivity(b, {
         actor: user,
@@ -1366,19 +1386,18 @@ export const studentRoutes: RouteEntry[] = [
         },
         client,
       });
-      if (payment) {
+      if (pending) {
         appendBranchActivity(b, {
           actor: user,
-          action: 'payment.collect',
-          entity: 'payments',
-          entity_id: payment.id,
+          action: 'payment.collect_request',
+          entity: 'pending_collection',
+          entity_id: pending.id,
           student: toStudentRef(student),
-          summary: `${actorName} collected ${payment.receipt_no} from ${student.name}`,
+          summary: `${actorName} sent ${formatINR(pending.amount_paise)} from ${student.name} for approval`,
           after: {
-            receipt_no: payment.receipt_no,
-            amount_paise: payment.amount_paise,
-            method: payment.method,
-            collected_by_staff_id: instructor?.id ?? null,
+            amount_paise: pending.amount_paise,
+            method: pending.method,
+            collected_by_staff_id: pending.instructor.id,
           },
           client,
         });
@@ -1402,12 +1421,8 @@ export const studentRoutes: RouteEntry[] = [
       return {
         student: { id: student.id, code: student.code, name: student.name, category: student.category },
         balance_paise: money.balance_paise,
-        receipt: payment
-          ? {
-              receipt_no: payment.receipt_no,
-              amount_paise: payment.amount_paise,
-              method: req.payment!.method,
-            }
+        pending_collection: pending
+          ? { uid: pending.uid, amount_paise: pending.amount_paise, method: pending.method }
           : null,
         message,
         ...placementAnswer(placed),

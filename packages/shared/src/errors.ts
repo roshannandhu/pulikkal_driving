@@ -112,6 +112,11 @@ export const ERRORS = {
     status: 409,
     message: 'An instructor still holds cash from this student. Record the hand-over first.',
   },
+  // EP-STU-22 (BR-STU-22, D-133): a collection request of this student waits for approval.
+  COLLECTION_PENDING: {
+    status: 409,
+    message: 'A collection for this student is waiting for approval. Approve or reject it first.',
+  },
   VEHICLE_LOG_EXISTS: {
     status: 409,
     message:

@@ -495,7 +495,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect((await call('POST', '/api/students/enrol', { body: {}, as: OWNER })).status).toBe(403);
   });
 
-  it('adds a student for an instructor at the standard fee with the money taken now, which stays with the instructor', async () => {
+  it('adds a student for an instructor at the standard fee; the money taken now waits for approval (D-133)', async () => {
     const res = await call('POST', '/api/students/enrol', {
       as: ARUN,
       body: {
@@ -512,11 +512,13 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     const answer = res.body as {
       student: { id: number; code: string; category: string };
       balance_paise: number;
-      receipt: { receipt_no: string; amount_paise: number; method: string } | null;
+      pending_collection: { uid: string; amount_paise: number; method: string } | null;
       message: string;
     };
-    expect(answer.balance_paise).toBe(750000);
-    expect(answer.receipt).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    // The whole fee: the payment is a request until staff approve it, and has no receipt.
+    expect(answer.balance_paise).toBe(950000);
+    expect(answer.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    expect(answer).not.toHaveProperty('receipt');
     expect(answer.message).toBe('queued');
     expect(JSON.stringify(answer)).not.toContain('total_fee_paise');
 
@@ -538,12 +540,24 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect(detail.student.money.total_fee_paise).toBe(950000);
     expect((await list({}, ARUN)).map((s) => s.id)).toContain(answer.student.id);
 
-    const cash = (await call('GET', '/api/cash-with-instructors')).body as {
-      items: Array<{ instructor: { name: string }; amount_paise: number }>;
+    const cash = (await call('GET', '/api/cash-with-instructors')).body as { items: unknown[] };
+    expect(cash.items).toHaveLength(0);
+    const waiting = (await call('GET', '/api/pending-collections')).body as {
+      items: Array<{ id: number; student: { id: number }; instructor: { name: string }; amount_paise: number }>;
     };
-    expect(cash.items.find((c) => c.instructor.name === 'Arun')?.amount_paise).toBe(200000);
-    const outbox = (await call('GET', '/api/wa/outbox')).body as { items: Array<{ template_kind: string }> };
-    expect(outbox.items.filter((i) => i.template_kind === 'welcome')).toHaveLength(1);
+    expect(waiting.items).toHaveLength(1);
+    expect(waiting.items[0]).toMatchObject({ instructor: { name: 'Arun' }, amount_paise: 200000 });
+    expect(waiting.items[0].student.id).toBe(answer.student.id);
+    const outbox = async () =>
+      ((await call('GET', '/api/wa/outbox')).body as { items: Array<{ template_kind: string }> }).items;
+    expect((await outbox()).filter((i) => i.template_kind === 'welcome')).toHaveLength(1);
+    expect((await outbox()).filter((i) => i.template_kind === 'payment_received')).toHaveLength(0);
+
+    // The approval makes the payment, the hand-over and the one payment_received message.
+    const approved = await call('POST', `/api/pending-collections/${waiting.items[0].id}/approve`, {});
+    expect(approved.status).toBe(200);
+    expect((approved.body as { money: { balance_paise: number } }).money.balance_paise).toBe(750000);
+    expect((await outbox()).filter((i) => i.template_kind === 'payment_received')).toHaveLength(1);
   });
 
   it('gives a Licence Only student no instructor, so the instructor does not see the student afterwards', async () => {
@@ -559,9 +573,9 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
       },
     });
     expect(res.status).toBe(200);
-    const answer = res.body as { student: { id: number }; balance_paise: number; receipt: unknown };
+    const answer = res.body as { student: { id: number }; balance_paise: number; pending_collection: unknown };
     expect(answer.balance_paise).toBe(350000);
-    expect(answer.receipt).toBeNull();
+    expect(answer.pending_collection).toBeNull();
     expect((await list({}, ARUN)).map((s) => s.id)).not.toContain(answer.student.id);
     expect((await call('GET', `/api/students/${answer.student.id}`, { as: ARUN })).status).toBe(403);
     expect((await call('GET', `/api/students/${answer.student.id}`)).status).toBe(200);

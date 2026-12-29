@@ -102,115 +102,104 @@ describe('mock payment and dues routes (F09-S04)', () => {
     expect((pay.body as { totals: { count: number } }).totals.count).toBe(0);
   });
 
-  it('EP-PAY-09 to EP-PAY-12: instructor collect, cash with instructors, hand-over, and isolation (D-073)', async () => {
+  it('EP-PAY-09 to EP-PAY-15: a collection is a request, the approval hands the cash over, and isolation (D-073, D-133)', async () => {
     const instHeaders = { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' };
     const staffHeaders = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
+    const post = (path: string, headers: Record<string, string>, body?: unknown) =>
+      handle({ method: 'POST', path, query: {}, headers, body });
+    const get = (path: string, headers: Record<string, string>, query: Record<string, string> = {}) =>
+      handle({ method: 'GET', path, query, headers });
 
     // A07 belongs to Suresh (staff_id 2) -> Arun gets 403
-    const forbidden = await handle({
-      method: 'POST',
-      path: '/api/students/7/collect',
-      query: {},
-      headers: instHeaders,
-      body: { amount_paise: 50000, method: 'cash' },
-    });
-    expect(forbidden.status).toBe(403);
+    expect((await post('/api/students/7/collect', instHeaders, { amount_paise: 50000, method: 'cash' })).status).toBe(403);
 
-    // Arun collects ₹2,000 cash from A02 (balance 5,000 -> 3,000)
-    const cashCollect = await handle({
-      method: 'POST',
-      path: '/api/students/2/collect',
-      query: {},
-      headers: instHeaders,
-      body: { amount_paise: 200000, method: 'cash' },
-    });
+    // Arun sends ₹2,000 in cash from A02 for approval: the balance stays 5,000 (D-133).
+    const cashCollect = await post('/api/students/2/collect', instHeaders, { amount_paise: 200000, method: 'cash' });
     expect(cashCollect.status).toBe(200);
     const ccBody = cashCollect.body as {
-      receipt_no: string;
-      amount_paise: number;
+      request: { uid: string; amount_paise: number };
+      pending_collection_paise: number;
       balance_paise: number;
-      message: string;
     };
-    expect(ccBody.amount_paise).toBe(200000);
-    expect(ccBody.balance_paise).toBe(300000);
-    expect(ccBody.message).toBe('queued');
+    expect(ccBody.request.amount_paise).toBe(200000);
+    expect(ccBody.pending_collection_paise).toBe(200000);
+    expect(ccBody.balance_paise).toBe(500000);
+    expect(ccBody).not.toHaveProperty('receipt_no');
 
-    // UPI collection never shows in cash-with-instructors
-    const upiCollect = await handle({
-      method: 'POST',
-      path: '/api/students/4/collect',
-      query: {},
-      headers: instHeaders,
-      body: { amount_paise: 50000, method: 'upi', reference: 'UPI-TEST-1' },
+    const upiCollect = await post('/api/students/4/collect', instHeaders, {
+      amount_paise: 50000,
+      method: 'upi',
+      reference: 'UPI-TEST-1',
     });
     expect(upiCollect.status).toBe(200);
 
-    // EP-PAY-10 lists Arun with ₹2,000 and 1 receipt
-    const cashList = await handle({
-      method: 'GET',
-      path: '/api/cash-with-instructors',
-      query: {},
-      headers: staffHeaders,
-    });
-    expect(cashList.status).toBe(200);
-    const clBody = cashList.body as {
-      items: { instructor: { id: number; name: string }; amount_paise: number; count: number; payments: { id: number }[] }[];
-      total_paise: number;
+    // A request is no payment, so nothing is "with the instructor" and no payment names Arun.
+    expect(((await get('/api/cash-with-instructors', staffHeaders)).body as { items: unknown[] }).items).toHaveLength(0);
+    expect(
+      ((await get('/api/payments', staffHeaders, { collected_by_staff_id: '1' })).body as { items: unknown[] }).items,
+    ).toHaveLength(0);
+
+    const waiting = (await get('/api/pending-collections', staffHeaders)).body as {
+      items: { id: number; method: string }[];
+      totals: { count: number; amount_paise: number };
     };
-    expect(clBody.total_paise).toBe(200000);
-    expect(clBody.items).toHaveLength(1);
-    expect(clBody.items[0].instructor.name).toBe('Arun');
-    expect(clBody.items[0].count).toBe(1);
-    const cashPaymentId = clBody.items[0].payments[0].id;
+    expect(waiting.totals).toEqual({ count: 2, amount_paise: 250000 });
+    const cashId = waiting.items.find((c) => c.method === 'cash')!.id;
+    const upiId = waiting.items.find((c) => c.method === 'upi')!.id;
 
-    // EP-PAY-11 marks received and empties EP-PAY-10
-    const handover = await handle({
-      method: 'POST',
-      path: '/api/cash-handovers',
-      query: {},
-      headers: staffHeaders,
-      body: { instructor_staff_id: 1, payment_ids: [cashPaymentId], note: 'Received evening' },
-    });
-    expect(handover.status).toBe(200);
-    const afterList = await handle({
-      method: 'GET',
-      path: '/api/cash-with-instructors',
-      query: {},
-      headers: staffHeaders,
-    });
-    expect((afterList.body as { items: unknown[]; total_paise: number }).items).toHaveLength(0);
+    // The approval of cash makes the payment and its hand-over in one step; UPI has no hand-over.
+    const approvedCash = await post(`/api/pending-collections/${cashId}/approve`, staffHeaders);
+    expect(approvedCash.status).toBe(200);
+    expect((approvedCash.body as { handover: { amount_paise: number } | null }).handover?.amount_paise).toBe(200000);
+    const approvedUpi = await post(`/api/pending-collections/${upiId}/approve`, staffHeaders);
+    expect((approvedUpi.body as { handover: unknown }).handover).toBeNull();
 
-    const handovers = await handle({
-      method: 'GET',
-      path: '/api/cash-handovers',
-      query: { instructor_staff_id: '1' },
-      headers: staffHeaders,
-    });
-    expect(handovers.status).toBe(200);
+    expect(((await get('/api/cash-with-instructors', staffHeaders)).body as { items: unknown[] }).items).toHaveLength(0);
+    const handovers = await get('/api/cash-handovers', staffHeaders, { instructor_staff_id: '1' });
     expect((handovers.body as { items: { amount_paise: number }[] }).items[0].amount_paise).toBe(200000);
 
-    // Instructor cannot call EP-PAY-10, 11, 12
+    // An instructor reaches none of the office's lists or decisions.
     for (const req of [
       { method: 'GET', path: '/api/cash-with-instructors' },
-      { method: 'POST', path: '/api/cash-handovers', body: { instructor_staff_id: 1, payment_ids: [cashPaymentId] } },
+      { method: 'POST', path: '/api/cash-handovers', body: { instructor_staff_id: 1, payment_ids: [1] } },
       { method: 'GET', path: '/api/cash-handovers' },
+      { method: 'GET', path: '/api/pending-collections' },
+      { method: 'POST', path: `/api/pending-collections/${cashId}/approve` },
+      { method: 'POST', path: `/api/pending-collections/${cashId}/reject`, body: { reason: 'Not mine' } },
     ]) {
       const r = await handle({ ...req, query: {}, headers: instHeaders });
       expect(r.status).toBe(403);
     }
 
-    // EP-PAY-01 collected_by_staff_id filter returns both Arun collections
-    const byCollector = await handle({
-      method: 'GET',
-      path: '/api/payments',
-      query: { collected_by_staff_id: '1' },
+    // EP-PAY-01 collected_by_staff_id filter returns both approved collections
+    const byCollector = await get('/api/payments', staffHeaders, { collected_by_staff_id: '1' });
+    const rows = (byCollector.body as { items: { handed_over_on: string | null; method: string }[] }).items;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((p) => p.method === 'cash')?.handed_over_on).toBe('2026-12-20');
+    expect(rows.find((p) => p.method === 'upi')?.handed_over_on).toBeNull();
+  });
+
+  it('EP-PAY-10 and EP-PAY-11 still hand over the cash collected before D-133 (demo data)', async () => {
+    controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
+    controls.reset();
+    const staffHeaders = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
+    const list = (await handle({ method: 'GET', path: '/api/cash-with-instructors', query: {}, headers: staffHeaders }))
+      .body as { items: { instructor: { id: number }; payments: { id: number }[] }[]; total_paise: number };
+    expect(list.total_paise).toBe(100000);
+    const handover = await handle({
+      method: 'POST',
+      path: '/api/cash-handovers',
+      query: {},
       headers: staffHeaders,
+      body: {
+        instructor_staff_id: list.items[0].instructor.id,
+        payment_ids: [list.items[0].payments[0].id],
+        note: 'Received evening',
+      },
     });
-    expect(byCollector.status).toBe(200);
-    expect((byCollector.body as { items: { handed_over_on: string | null; method: string }[] }).items).toHaveLength(2);
-    const cashRow = (byCollector.body as { items: { handed_over_on: string | null; method: string }[] }).items.find(
-      (p) => p.method === 'cash',
-    );
-    expect(cashRow?.handed_over_on).toBe('2026-12-20');
+    expect(handover.status).toBe(200);
+    const after = (await handle({ method: 'GET', path: '/api/cash-with-instructors', query: {}, headers: staffHeaders }))
+      .body as { items: unknown[] };
+    expect(after.items).toHaveLength(0);
   });
 });

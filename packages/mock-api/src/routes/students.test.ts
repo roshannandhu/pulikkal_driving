@@ -154,7 +154,8 @@ describe('F08-S05 & F08-S06 student routes', () => {
     // D-073: the only money fields an instructor's student carries are balance_paise and extra_class_fee_paise.
     const json = JSON.stringify(instList.body)
       .replaceAll('balance_paise', '')
-      .replaceAll('extra_class_fee_paise', '');
+      .replaceAll('extra_class_fee_paise', '')
+        .replaceAll('pending_collection_paise', '');
     expect(json).not.toContain('_paise');
 
     // A07 belongs to Suresh (id 2) -> FORBIDDEN for Arun (staff_id 1)
@@ -177,7 +178,8 @@ describe('F08-S05 & F08-S06 student routes', () => {
     expect(
       JSON.stringify(own.body)
         .replaceAll('balance_paise', '')
-        .replaceAll('extra_class_fee_paise', ''),
+        .replaceAll('extra_class_fee_paise', '')
+        .replaceAll('pending_collection_paise', ''),
     ).not.toContain('_paise');
   });
 

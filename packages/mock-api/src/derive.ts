@@ -481,7 +481,15 @@ export function toStudentLite(branch: BranchStore, s: Student): StudentLite {
     },
     balance_paise: s.money.balance_paise,
     extra_class_fee_paise: extraClassFee,
+    pending_collection_paise: pendingCollectionPaise(branch, s.id),
   };
+}
+
+/** D-133: the total of a student's collection requests that wait for approval. */
+export function pendingCollectionPaise(branch: BranchStore, studentId: number): number {
+  return branch.pendingCollections
+    .filter((c) => c.student.id === studentId && c.status === 'pending')
+    .reduce((sum, c) => sum + c.amount_paise, 0);
 }
 
 export function nextStudentCode(branch: BranchStore): string {

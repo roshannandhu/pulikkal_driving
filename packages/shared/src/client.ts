@@ -72,6 +72,9 @@ import {
   epPay10ResponseSchema,
   epPay11ResponseSchema,
   epPay12ResponseSchema,
+  epPay13ResponseSchema,
+  epPay14ResponseSchema,
+  epPay15ResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
   recordPaymentResponseSchema,
@@ -194,6 +197,11 @@ import type {
   EpPay11Response,
   EpPay12Query,
   EpPay12Response,
+  EpPay13Query,
+  EpPay13Response,
+  EpPay14Response,
+  EpPay15Request,
+  EpPay15Response,
   EpDash01Query,
   EpDash01Response,
   EpDash02Response,
@@ -1156,7 +1164,7 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
-    // EP-PAY-09: an instructor records a fee taken from an own student (docs/05 §10, BR-FEE-15). Idem.
+    // EP-PAY-09: an instructor sends a fee taken from an own student for approval (BR-FEE-15, D-133). Idem.
     epPay09(
       id: number,
       body: EpPay09Request,
@@ -1196,6 +1204,39 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/cash-handovers',
         query,
         schema: epPay12ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-13: the collections of instructors that wait for approval (BR-FEE-19, D-133).
+    epPay13(query?: EpPay13Query, requestOptions?: RequestOptions): Promise<EpPay13Response> {
+      return request({
+        method: 'GET',
+        path: '/api/pending-collections',
+        query,
+        schema: epPay13ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-14: approve one: the payment, its message and, for cash, the hand-over. Idem, no body.
+    epPay14(id: number, requestOptions?: RequestOptions): Promise<EpPay14Response> {
+      return request({
+        method: 'POST',
+        path: `/api/pending-collections/${id}/approve`,
+        schema: epPay14ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-PAY-15: reject one with a reason. Idem.
+    epPay15(
+      id: number,
+      body: EpPay15Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpPay15Response> {
+      return request({
+        method: 'POST',
+        path: `/api/pending-collections/${id}/reject`,
+        body,
+        schema: epPay15ResponseSchema,
         requestOptions,
       });
     },

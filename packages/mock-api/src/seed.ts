@@ -23,6 +23,7 @@ import {
   type OutboxItem,
   type Payment,
   type PaymentStatus,
+  type PendingCollection,
   type Ref,
   type Reminder,
   type Role,
@@ -151,6 +152,8 @@ export interface BranchSeed {
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
   cashHandovers: CashHandover[];
+  // D-133: the collections of instructors that wait for approval, and the decided ones.
+  pendingCollections: StoredPendingCollection[];
   categories: Category[];
   transactions: Transaction[];
   // D-110, D-108. The money of both is in `transactions`, as linked rows.
@@ -175,12 +178,16 @@ export interface BranchSeed {
   nextSafetyClassId: number;
   nextPaymentId: number;
   nextHandoverId: number;
+  nextPendingCollectionId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
   nextActivityId: number;
   nextOutboxId: number;
 }
+
+/** A collection request as the mock keeps it; `balance_paise` is worked out when it is read. */
+export type StoredPendingCollection = Omit<PendingCollection, 'balance_paise'>;
 
 export interface MockSeedData {
   branches: AdminBranch[];
@@ -2021,14 +2028,18 @@ export function buildSeedData(
     staff: Staff[],
     ledger: ReturnType<typeof buildLedgerSeeds>,
     outbox: StoredOutboxItem[],
-  ): { cashHandovers: CashHandover[]; nextHandoverId: number } {
+  ): {
+    cashHandovers: CashHandover[];
+    nextHandoverId: number;
+    pendingCollections: StoredPendingCollection[];
+  } {
     if (dataset !== 'demo' || students.length < 4 || staff.length < 1) {
-      return { cashHandovers: [], nextHandoverId: 1 };
+      return { cashHandovers: [], nextHandoverId: 1, pendingCollections: [] };
     }
     const inst = staff.find((s) => s.is_instructor) ?? staff[0];
     const a02 = students.find((s) => s.id === 2);
     const a04 = students.find((s) => s.id === 4);
-    if (!a02 || !a04) return { cashHandovers: [], nextHandoverId: 1 };
+    if (!a02 || !a04) return { cashHandovers: [], nextHandoverId: 1, pendingCollections: [] };
 
     const addColl = (
       student: Student,
@@ -2117,7 +2128,51 @@ export function buildSeedData(
         deleted_paise: 0,
       },
     ];
-    return { cashHandovers, nextHandoverId: 2 };
+    // docs/17 §2.5 (D-133): in `pulikkal` two requests of the instructor wait, for two own students whose
+    // balance holds them: ₹1,000 in cash asked yesterday and ₹500 by UPI asked today. `branch2` has none.
+    const pendingCollections: StoredPendingCollection[] = [];
+    if (prefix === 'PLK') {
+      const paidBy = (id: number) =>
+        ledger.payments
+          .filter((p) => p.student.id === id && p.voided_at === null)
+          .reduce((sum, p) => sum + (p.kind === 'payment' ? p.amount_paise : -p.amount_paise), 0);
+      const waiting: [number, 'cash' | 'upi', string, string | null][] = [
+        [100000, 'cash', `${addDays(today, -1)}T10:30:00Z`, null],
+        [50000, 'upi', `${today}T04:00:00Z`, 'UPI-DEMO-02'],
+      ];
+      const own = students.filter(
+        (s) =>
+          s.instructor?.id === inst.id &&
+          s.status === 'active' &&
+          !s.past &&
+          categoryHasClasses(s.category),
+      );
+      for (const [amount_paise, method, requested_at, reference] of waiting) {
+        const student = own.find(
+          (s) =>
+            !pendingCollections.some((c) => c.student.id === s.id) &&
+            s.money.total_fee_paise - paidBy(s.id) >= amount_paise,
+        );
+        if (!student) continue;
+        const id = pendingCollections.length + 1;
+        pendingCollections.push({
+          id,
+          uid: `${prefix.toLowerCase()}-pc-${id}`,
+          student: { id: student.id, code: student.code, name: student.name, whatsapp: student.whatsapp },
+          instructor: { id: inst.id, name: inst.name },
+          amount_paise,
+          method,
+          reference,
+          requested_at,
+          status: 'pending',
+          decided_at: null,
+          decided_by_name: null,
+          reject_reason: null,
+          payment: null,
+        });
+      }
+    }
+    return { cashHandovers, nextHandoverId: 2, pendingCollections };
   }
 
   const pulikkalOutbox = makeDemoOutbox('PLK', 'Pulikkal Motor Driving School', pulikkalStudents);
@@ -2192,6 +2247,7 @@ export function buildSeedData(
         lastRemindedOn: new Map(),
         payments: pulikkalLedger.payments,
         cashHandovers: pulikkalHandovers.cashHandovers,
+        pendingCollections: pulikkalHandovers.pendingCollections,
         categories: pulikkalCategories,
         transactions: pulikkalTransactions,
         vehicleLogs: pulikkalRegister.vehicleLogs,
@@ -2215,6 +2271,7 @@ export function buildSeedData(
         nextSafetyClassId: pulikkalSafetyClasses.length + 1,
         nextPaymentId: pulikkalLedger.nextPaymentId,
         nextHandoverId: pulikkalHandovers.nextHandoverId,
+        nextPendingCollectionId: pulikkalHandovers.pendingCollections.length + 1,
         nextCategoryId: pulikkalCategories.length + 1,
         nextTransactionId: pulikkalTransactions.length + 1,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
@@ -2235,6 +2292,7 @@ export function buildSeedData(
         lastRemindedOn: new Map(),
         payments: branch2Ledger.payments,
         cashHandovers: branch2Handovers.cashHandovers,
+        pendingCollections: branch2Handovers.pendingCollections,
         categories: branch2Categories,
         transactions: branch2Transactions,
         vehicleLogs: [],
@@ -2258,6 +2316,7 @@ export function buildSeedData(
         nextSafetyClassId: 1,
         nextPaymentId: branch2Ledger.nextPaymentId,
         nextHandoverId: branch2Handovers.nextHandoverId,
+        nextPendingCollectionId: branch2Handovers.pendingCollections.length + 1,
         nextCategoryId: branch2Categories.length + 1,
         nextTransactionId: branch2Transactions.length + 1,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
@@ -2289,6 +2348,7 @@ export function createEmptyBranchStore(branch: {
     lastRemindedOn: new Map(),
     payments: [],
     cashHandovers: [],
+    pendingCollections: [],
     categories,
     transactions: [],
     vehicleLogs: [],
@@ -2319,6 +2379,7 @@ export function createEmptyBranchStore(branch: {
     nextSafetyClassId: 1,
     nextPaymentId: 1,
     nextHandoverId: 1,
+    nextPendingCollectionId: 1,
     nextCategoryId: categories.length + 1,
     nextTransactionId: 1,
     nextClassEntryId: 1,

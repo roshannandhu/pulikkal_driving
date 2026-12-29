@@ -8,6 +8,7 @@ import {
   positiveIntIdSchema,
   queuedSchema,
   refSchema,
+  studentRefSchema,
 } from './common';
 import {
   messageResultSchema,
@@ -198,7 +199,7 @@ export const epPay08ResponseSchema = queuedSchema;
 export const collectFeeMethodSchema = z.enum(['cash', 'upi']);
 
 // EP-PAY-09: POST /api/students/:id/collect (Idem; instructors, own students). No paid_on and no
-// note: a fee taken by an instructor is dated today and has no note.
+// note. Since D-133 it sends a request that waits for approval and makes no payment (BR-FEE-15).
 export const epPay09RequestSchema = z
   .object({
     amount_paise: z.number().int().positive().max(100_000_000),
@@ -209,14 +210,81 @@ export const epPay09RequestSchema = z
 
 export const epPay09ResponseSchema = z
   .object({
-    receipt_no: z.string().min(1),
-    amount_paise: z.number().int().positive(),
-    method: collectFeeMethodSchema,
-    paid_on: isoDateSchema,
+    request: z
+      .object({
+        uid: z.string().min(1),
+        amount_paise: z.number().int().positive(),
+        method: collectFeeMethodSchema,
+        requested_at: z.string().min(1),
+      })
+      .strict(),
+    // The total waiting for this student, this request included; the balance does not yet include it.
+    pending_collection_paise: z.number().int().min(0),
     balance_paise: z.number().int().min(0),
-    message: messageResultSchema,
   })
   .strict();
+
+// A collection that waits for approval (BR-FEE-19, D-133). Staff and the Super Admin only: an
+// instructor never receives this type.
+export const pendingCollectionStatusSchema = z.enum(['pending', 'approved', 'rejected']);
+
+export const pendingCollectionSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    uid: z.string().min(1),
+    student: studentRefSchema,
+    instructor: refSchema,
+    amount_paise: z.number().int().positive(),
+    method: collectFeeMethodSchema,
+    reference: z.string().nullable(),
+    requested_at: z.string().min(1),
+    status: pendingCollectionStatusSchema,
+    decided_at: z.string().nullable(),
+    decided_by_name: z.string().nullable(),
+    reject_reason: z.string().nullable(),
+    // Set when approved.
+    payment: z.object({ id: positiveIntIdSchema, receipt_no: z.string().min(1) }).strict().nullable(),
+    // The student's balance now, so a request that has gone stale is visible.
+    balance_paise: z.number().int().min(0),
+  })
+  .strict();
+
+// EP-PAY-13: GET /api/pending-collections, a list (docs/05 §1). `totals` counts the waiting ones,
+// whatever the filter.
+export const epPay13QuerySchema = z
+  .object({
+    status: z.enum(['pending', 'approved', 'rejected', 'all']).optional(),
+    instructor_staff_id: z.string().regex(/^[1-9]\d*$/).optional(),
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .refine((v) => {
+        const n = Number(v);
+        return n >= 1 && n <= 200;
+      }, 'Limit must be between 1 and 200')
+      .optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const epPay13ResponseSchema = z
+  .object({
+    items: z.array(pendingCollectionSchema),
+    next_cursor: z.string().nullable(),
+    totals: z
+      .object({ count: z.number().int().min(0), amount_paise: z.number().int().min(0) })
+      .strict(),
+  })
+  .strict();
+
+// EP-PAY-15: POST /api/pending-collections/:id/reject (Idem)
+export const epPay15RequestSchema = z
+  .object({
+    reason: z.string().trim().min(5, 'Give a reason of at least 5 characters.').max(200),
+  })
+  .strict();
+
+export const epPay15ResponseSchema = z.object({ collection: pendingCollectionSchema }).strict();
 
 export const cashHandoverSchema = z
   .object({
@@ -283,3 +351,15 @@ export const epPay12QuerySchema = z
   .strict();
 
 export const epPay12ResponseSchema = createListResponseSchema(cashHandoverSchema);
+
+// EP-PAY-14: POST /api/pending-collections/:id/approve (Idem; no body). One batch makes the payment,
+// its message and, for cash, the hand-over (BR-FEE-19).
+export const epPay14ResponseSchema = z
+  .object({
+    collection: pendingCollectionSchema,
+    payment: paymentSchema,
+    money: studentMoneySchema,
+    handover: cashHandoverSchema.nullable(),
+    message: messageResultSchema,
+  })
+  .strict();

@@ -140,6 +140,12 @@ import type {
   epPay11ResponseSchema,
   epPay12QuerySchema,
   epPay12ResponseSchema,
+  epPay13QuerySchema,
+  epPay13ResponseSchema,
+  epPay14ResponseSchema,
+  epPay15RequestSchema,
+  epPay15ResponseSchema,
+  pendingCollectionSchema,
   cashHandoverSchema,
   cashWithInstructorSchema,
   collectFeeMethodSchema,
@@ -275,6 +281,12 @@ export type EpPay11Request = z.infer<typeof epPay11RequestSchema>;
 export type EpPay11Response = z.infer<typeof epPay11ResponseSchema>;
 export type EpPay12Query = z.infer<typeof epPay12QuerySchema>;
 export type EpPay12Response = z.infer<typeof epPay12ResponseSchema>;
+export type PendingCollection = z.infer<typeof pendingCollectionSchema>;
+export type EpPay13Query = z.infer<typeof epPay13QuerySchema>;
+export type EpPay13Response = z.infer<typeof epPay13ResponseSchema>;
+export type EpPay14Response = z.infer<typeof epPay14ResponseSchema>;
+export type EpPay15Request = z.infer<typeof epPay15RequestSchema>;
+export type EpPay15Response = z.infer<typeof epPay15ResponseSchema>;
 
 export type ClassEntryKind = z.infer<typeof classEntryKindSchema>;
 export type ClassAction = z.infer<typeof classActionSchema>;

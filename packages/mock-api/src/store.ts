@@ -23,6 +23,7 @@ import {
   type StoredGroupMember,
   type StoredJob,
   type StoredOutboxItem,
+  type StoredPendingCollection,
   type StoredSafetyClass,
   type StoredSender,
   type StoredUser,
@@ -55,6 +56,7 @@ export interface BranchStore {
   lastRemindedOn: Map<number, string>;
   payments: Payment[];
   cashHandovers: CashHandover[];
+  pendingCollections: StoredPendingCollection[];
   categories: Category[];
   transactions: Transaction[];
   vehicleLogs: VehicleLog[];
@@ -78,6 +80,7 @@ export interface BranchStore {
   nextSafetyClassId: number;
   nextPaymentId: number;
   nextHandoverId: number;
+  nextPendingCollectionId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
@@ -107,6 +110,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     lastRemindedOn: new Map(b.lastRemindedOn),
     payments: structuredClone(b.payments),
     cashHandovers: structuredClone(b.cashHandovers),
+    pendingCollections: structuredClone(b.pendingCollections),
     categories: structuredClone(b.categories),
     transactions: structuredClone(b.transactions),
     vehicleLogs: structuredClone(b.vehicleLogs),
@@ -129,6 +133,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextSafetyClassId: b.nextSafetyClassId,
     nextPaymentId: b.nextPaymentId,
     nextHandoverId: b.nextHandoverId,
+    nextPendingCollectionId: b.nextPendingCollectionId,
     nextCategoryId: b.nextCategoryId,
     nextTransactionId: b.nextTransactionId,
     nextClassEntryId: b.nextClassEntryId,
