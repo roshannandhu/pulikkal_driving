@@ -474,7 +474,7 @@ eas build:configure
   "build": {
     "development": { "developmentClient": true, "distribution": "internal", "channel": "development",
                      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<staging address>/api" } },
-    "preview":     { "distribution": "internal", "channel": "preview", "android": { "buildType": "apk" },
+    "preview":     { "distribution": "internal", "channel": "preview", "autoIncrement": true, "android": { "buildType": "apk" },
                      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<staging address>/api" } },
     "production":  { "channel": "production", "autoIncrement": true,
                      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://<APP_DOMAIN>/api" } }
@@ -532,7 +532,7 @@ A real push is proved only on a real phone with a Play or preview build (V-29): 
 4. "Testers" tab: make a list with the Gmail addresses of the people who test, and send them the opt-in link shown there. They install the app from Google Play through that link.
 5. Now read the App signing SHA-1 (section 3, step 4, second row) and make its Android OAuth client. Then check on a tester's phone that the Google button signs in (V-27).
 
-Later native changes: a new `eas build --profile production`, a new release in the same place. `autoIncrement` raises the version code.
+Later native changes: a new `eas build --profile production`, a new release in the same place. `autoIncrement` raises the version code. The `preview` profile has it too (2026-12-29): a second test build used to get the same version code as the first, so two different test APKs looked identical on a phone. The name shown in More (`version` in `app.config.ts`) is raised by hand for each test APK.
 
 **A screen update** (no new build):
 
