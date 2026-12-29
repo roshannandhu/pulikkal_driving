@@ -24,7 +24,7 @@
                          pulikkal               branch2
            ▲
            │ HTTPS, outbound only, shared secret
-   WhatsApp gateway (Node 22 + Baileys) on a small VPS
+   WhatsApp gateway (Node 22 + Baileys) on a small VPS or a free Render service (D-128)
    one WhatsApp session per linked number
 ```
 
@@ -45,6 +45,7 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Android | Expo (React Native) WebView shell (`react-native-webview` `14.0.1`, D-127) loading the live web app with native bridges for Google Sign-In, `expo-secure-store`, `expo-updates` (D-118), `expo-notifications` (D-119), `expo-file-system`, `expo-sharing`, `expo-print`, safe-area framing, and hardware Back (D-122) | 100% UI and feature parity with `apps/web` while keeping all native Android capabilities |
 | Push | Expo's push service, called with plain `fetch` (`POST https://exp.host/--/api/v2/push/send`); no SDK | Free, and no server of ours (D-119). No new dependency in the API |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
+| Gateway host | A small VPS (systemd), or a free Render web service kept awake by an UptimeRobot monitor (D-128). On Render the health port uses `node:http` and the encryption of the mirrored login keys uses `node:crypto`; the operator scripts in `ops/render/` use plain `fetch` | The owner's choice of a free host. No new dependency |
 | Email | Resend, called with plain `fetch` (`POST https://api.resend.com/emails`); no SDK. Secret `RESEND_API_KEY`, variable `MAIL_FROM` | One kind of email, the password reset link (D-115). No new dependency |
 | Password hashing | PBKDF2-SHA-256 through Web Crypto, which the Workers runtime has built in | No new dependency (D-115) |
 | Tests | Vitest with the Workers pool (API), Vitest + Testing Library + `axe-core` (web, D-067), Vitest for the pure modules of `apps/mobile/src/lib` (D-079), Playwright (end to end) | See `13` |
@@ -67,7 +68,7 @@ The complete dependency list of each app is in its own document: web in `07` and
 ├── .claude/agents/             Claude Code agent wrappers
 ├── driving-school-demo/        old static demo, reference only, never deployed
 ├── e2e/                        Playwright end-to-end tests
-├── ops/                        systemd unit, backup workflow helpers, go-live migration files
+├── ops/                        systemd unit, backup workflow helpers, go-live migration files, Render scripts (ops/render/, D-128)
 ├── package.json  pnpm-workspace.yaml  tsconfig.base.json  .gitignore  .editorconfig
 ├── packages/
 │   ├── mock-api/               stand-in for the API: frontend-first track and web component tests (17)
@@ -122,7 +123,8 @@ The complete dependency list of each app is in its own document: web in `07` and
 │   │   ├── app.config.ts  eas.json  index.js  App.tsx   Expo WebView shell (10, D-127)
 │   │   └── src/lib/            origin guard, bridge protocol, push, updates, file share, Google sign-in
 │   └── wa-gateway/
-│       └── src/                index.ts, puller.ts, sessions.ts, provider.ts, baileys-provider.ts, journal.ts
+│       └── src/                index.ts, puller.ts, sessions.ts, provider.ts, baileys-provider.ts, fake-provider.ts,
+│                               journal.ts, logger.ts, remote-state.ts (login-key mirror), health.ts (health port; both D-128)
 ```
 
 Workspace package names are `@pulikkal/<folder>`: `@pulikkal/shared`, `@pulikkal/mock-api`, `@pulikkal/api`, `@pulikkal/web`, `@pulikkal/mobile`, `@pulikkal/desktop`, `@pulikkal/wa-gateway`. Commands such as `pnpm --filter web …` give the folder name only (V-20).
@@ -338,7 +340,7 @@ sequenceDiagram
   participant U as Staff (web)
   participant A as API
   participant D as Branch DB
-  participant GW as Gateway (VPS)
+  participant GW as Gateway (VPS or Render)
   participant WA as WhatsApp
   U->>A: POST /api/students/42/payments  (Idempotency-Key)
   A->>D: batch: counter+1, insert payment (trigger updates students.paid_paise),<br/>insert audit_log, insert wa_outbox(payment_received)
@@ -407,7 +409,7 @@ When D1's daily limit is exceeded, queries fail until 00:00 UTC. The web app sho
 |---|---|---|
 | D1 Time Travel | Point-in-time restore of any database, built in | 7 days (free) |
 | Weekly export | A scheduled GitHub Action runs `wrangler d1 export` on all three databases and uploads the SQL files to the private R2 bucket `pulikkal-backups` | 12 weeks |
-| Gateway sessions | The gateway's SQLite auth files are copied nightly to a second folder on the VPS | 7 days |
+| Gateway sessions | On a VPS: the gateway's SQLite auth files are copied nightly to a second folder on the VPS. On Render (D-128): the durable copy is the encrypted table `gateway_auth_state` in the central database, covered by the two rows above; without `GATEWAY_STATE_KEY` it cannot be read | VPS: 7 days. Render: as the central database |
 
 A restore overwrites the database in place, so the runbook (`15`, section 9) restores into a scratch database first and compares counts.
 
@@ -419,7 +421,7 @@ A restore overwrites the database in place, so the runbook (`15`, section 9) res
 - The `.exe` needs no release for normal changes because it loads the live site. A change of the shell itself (the Rust code, the loader, the icons, the installer) is released by pushing a tag `desktop-v<version>`: the GitHub Actions workflow `desktop-release` builds the installer on a Windows runner and uploads it, its signature and `latest.json` to a GitHub Release. Installed copies find it on their next start and update themselves (`tauri-plugin-updater`, D-118; `11`, section 10).
 - The Android app loads the live web app directly from Cloudflare Workers (D-127), so screen and feature updates appear immediately on deploy. Shell-level JavaScript changes go out through EAS Update (`expo-updates`, D-118): `eas update --channel production`, downloaded in the background and applied at the next cold start without self-reloading; the runtime version follows the `fingerprint` policy so updates reach only matching native builds (V-28).
 - A change of native code in the Android app (a new native library, a new Expo SDK, a changed permission or plugin) needs a new build, which goes out through Google Play. `expo-updates` and `expo-notifications` are such changes: the first build that holds them is a Play build.
-- The gateway is deployed to the VPS as a systemd service (`15`, section 7).
+- The gateway is deployed to the VPS as a systemd service (`15`, section 7), or to a free Render web service by the script `ops/render/deploy.mjs` (`15`, section 7A; D-128).
 
 ## 13. Risks and their controls
 
@@ -429,5 +431,6 @@ A restore overwrites the database in place, so the runbook (`15`, section 9) res
 | WhatsApp number banned or logged out | Safety limits, one message at enrolment, personalised text, pause switch, manual "Open in WhatsApp" fallback, provider interface |
 | Staff take cash and cancel the payment | Student is told on WhatsApp; cancellations report for the Super Admin; audit log |
 | Lost session files on the VPS | Nightly copy; relinking by QR takes one minute |
+| Render wipes the gateway's disk at every restart (D-128) | The login keys are mirrored, encrypted, to `gateway_auth_state` and rebuilt at start, so no rescan is needed. If `GATEWAY_STATE_KEY` is lost, relinking by QR takes one minute. The sent journal is not mirrored: a message can go out twice only if the process dies in the seconds between a send and its ack (`06`, section 11) |
 | Free-plan limits | Section 10 |
 | Google sign-in fails in the `.exe` | Hand-off code can be pasted by hand (V-6) |

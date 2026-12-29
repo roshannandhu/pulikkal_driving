@@ -101,3 +101,38 @@ export const epGw02ResponseSchema = z
     ok: z.literal(true),
   })
   .strict();
+
+// D-128: the gateway's WhatsApp login keys mirrored to the central database. `value` is
+// ciphertext made in the gateway (AES-256-GCM); the API never holds the key.
+export const GATEWAY_STATE_MAX_ROWS = 50;
+
+const gatewayStateKeySchema = z
+  .object({
+    type: z.string().min(1).max(40),
+    id: z.string().min(1).max(200),
+  })
+  .strict();
+
+export const gatewayStateRowSchema = gatewayStateKeySchema
+  .extend({ value: z.string().min(1).max(500_000) })
+  .strict();
+
+// EP-GW-03: GET /api/gateway/state
+export const epGw03ResponseSchema = z
+  .object({
+    senders: z.array(
+      z.object({ sender_id: positiveIntIdSchema, rows: z.array(gatewayStateRowSchema) }).strict(),
+    ),
+  })
+  .strict();
+
+// EP-GW-04: PUT /api/gateway/state/:sender_id. `clear` runs first, then `delete`, then `set`.
+export const epGw04RequestSchema = z
+  .object({
+    clear: z.boolean().optional(),
+    set: z.array(gatewayStateRowSchema).max(GATEWAY_STATE_MAX_ROWS),
+    delete: z.array(gatewayStateKeySchema).max(GATEWAY_STATE_MAX_ROWS),
+  })
+  .strict();
+
+export const epGw04ResponseSchema = epGw02ResponseSchema;

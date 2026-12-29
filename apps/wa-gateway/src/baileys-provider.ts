@@ -53,6 +53,8 @@ export interface BaileysProviderOptions {
   logger: GatewayLogger;
   fetchVersion?: () => Promise<{ version: WAVersion }>;
   openAuthState?: (dbPath: string) => Promise<AuthStateHandle>;
+  /** Called after a sender's key files are deleted (logout, or WhatsApp answered 401). D-128. */
+  onAuthRemoved?: (senderId: number) => void;
   createSocket?: (opts: {
     auth: AuthenticationState;
     version: WAVersion;
@@ -140,6 +142,7 @@ export class BaileysWaProvider implements WaProvider {
   private readonly logger: GatewayLogger;
   private readonly fetchVersion: () => Promise<{ version: WAVersion }>;
   private readonly openAuthState: (dbPath: string) => Promise<AuthStateHandle>;
+  private readonly onAuthRemoved: (senderId: number) => void;
   private readonly createSocket: (opts: {
     auth: AuthenticationState;
     version: WAVersion;
@@ -161,6 +164,7 @@ export class BaileysWaProvider implements WaProvider {
     this.openAuthState =
       options.openAuthState ??
       ((dbPath) => useSqliteAuthState({ dbPath, driver: 'node:sqlite' }));
+    this.onAuthRemoved = options.onAuthRemoved ?? (() => {});
     this.createSocket =
       options.createSocket ??
       ((opts) =>
@@ -388,6 +392,7 @@ export class BaileysWaProvider implements WaProvider {
     if (code === DisconnectReason.loggedOut) {
       this.clearReconnectTimer(runtime);
       removeAuthFiles(this.authDbPath(runtime.senderId));
+      this.onAuthRemoved(runtime.senderId);
       runtime.linkMode = null;
       runtime.pairingCodeRequested = false;
       runtime.state = { state: 'logged_out' };
@@ -654,6 +659,7 @@ export class BaileysWaProvider implements WaProvider {
     }
     this.closeSocketResources(runtime);
     removeAuthFiles(this.authDbPath(senderId));
+    this.onAuthRemoved(senderId);
     runtime.linkMode = null;
     runtime.pairingCodeRequested = false;
     runtime.state = { state: 'idle' };

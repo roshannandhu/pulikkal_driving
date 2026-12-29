@@ -1,6 +1,6 @@
 # 06 · WhatsApp automation
 
-How messages are created, queued, limited, sent and logged. Tables are in `03` (`wa_senders`, `wa_send_counts`, `wa_templates`, `wa_outbox`). Endpoints are in `05` (`EP-ADM-10..17`, `EP-GW-01..02`, `EP-WA-01..11`).
+How messages are created, queued, limited, sent and logged. Tables are in `03` (`wa_senders`, `wa_send_counts`, `wa_templates`, `wa_outbox`, `gateway_auth_state`). Endpoints are in `05` (`EP-ADM-10..17`, `EP-GW-01..04`, `EP-WA-01..11`).
 
 **What this is.** Unofficial automation: a real WhatsApp number is linked to our gateway the same way WhatsApp Web is linked, using the open-source `baileys` library. WhatsApp does not approve this. A number can be logged out or banned. The design lowers that risk and keeps the school working when it happens; it cannot remove the risk.
 
@@ -13,7 +13,7 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Limits | `apps/api/src/wa/limits.ts` | Decide how many messages a sender may send now; estimate how long a send will take |
 | Scheduler | `apps/api/src/wa/scheduler.ts` | Every 5 minutes: queue due reminders, tidy leases and expiries |
 | Gateway routes | `apps/api/src/wa/gateway.routes.ts` | Hand jobs to the gateway and record results |
-| Gateway | `apps/wa-gateway` on the VPS | Holds WhatsApp sessions, sends, reports. Makes outbound HTTPS calls only; no port is open on the VPS |
+| Gateway | `apps/wa-gateway` on a VPS, or on a free Render web service (D-128) | Holds WhatsApp sessions, sends, reports. Work arrives only by its own outbound HTTPS calls. On a VPS no port is open. On Render one port answers `GET /healthz` and nothing else (4.3) |
 
 ## 2. Senders and linking
 
@@ -108,16 +108,19 @@ One call per job, straight after the send attempt. The API finds the row by `bra
 | Topic | Behaviour |
 |---|---|
 | Sessions | One Baileys socket per sender. Keys are stored with Baileys' SQLite auth state in `DATA_DIR/sender-{id}.sqlite` (needs Node 22.13 or later). `useMultiFileAuthState` is not used. When the gateway starts it restores the saved session of every `sender-{id}.sqlite` file it finds in `DATA_DIR`, not only of the IDs named in `SENDER_IDS`, so that a second branch's number is not reported as unlinked after a restart (T-GW-13) |
+| Login keys kept in the central database (D-128) | Only when `STATE_STORE=api` (Render, whose disk is wiped at every restart). The default `disk` changes nothing above. The gateway mirrors each sender's auth state, the creds row (`type` and `id` both `creds`) and every signal-key row, to the central table `gateway_auth_state`; `DATA_DIR/sender-{id}.sqlite` stays the working store. **At start**, before it looks for saved sessions, it reads all rows (`EP-GW-03`), decrypts them, rebuilds the `sender-{id}.sqlite` files and then restores the sessions as the row above says, so a restart needs no new link (T-GW-14). **While running**, every changed or deleted row is sent with `EP-GW-04` within about 5 seconds (debounced, at most 50 rows a request) and once more at shutdown (`SIGTERM`). A failed upload is logged and retried, and never delays a send (T-GW-15). When a sender is logged out (BR-WA-06) or WhatsApp answers 401, the gateway clears that sender's rows (`clear: true`). **Encryption:** every value is encrypted in the gateway with AES-256-GCM and the key `GATEWAY_STATE_KEY` (32 random bytes, base64) before it leaves; the additional authenticated data is `{sender_id}:{type}:{id}`, so a row cannot be moved to another sender or key. The API and the database hold ciphertext only. A row that does not decrypt (wrong key, altered row) is treated as no saved session for that sender; with `STATE_STORE=api` and no valid key the gateway refuses to start (T-GW-16). If the key is lost, the numbers are linked again by QR; nothing else is lost |
+| Health port (D-128) | Only when `PORT` is set (Render sets it): the gateway listens on it and answers `GET /healthz` with `200 {"ok":true}`, and `404` for every other path. A `HEAD` request, which some monitors send, gets the same status with no body. The answer holds no state and no secret. With `PORT` unset (the VPS) no port is opened (T-GW-17). An UptimeRobot monitor calls the address every 5 minutes so that the free Render service does not sleep (`15`, section 7A) |
+| Shutdown | On `SIGTERM` the gateway finishes the job in hand and its ack, sends the waiting login-key rows when `STATE_STORE=api`, and exits |
 | Send loop | Per sender, one job at a time. After each send attempt wait a random whole number of seconds from `gap_min_s` to `gap_max_s` |
 | Before sending | If `expires_at` has passed, ack `failed` with `EXPIRED` and do not send |
 | Number check | Before the first message to a number, ask WhatsApp whether it exists (`onWhatsApp`). A "no" is acked as `NOT_ON_WHATSAPP`. Positive answers are remembered for 30 days in the journal |
-| Journal | `DATA_DIR/journal.sqlite`, table `sent(uid PRIMARY KEY, branch, wa_message_id, at)`. Written right after a successful send and before the ack. If a leased `uid` is already in the journal the gateway acks `sent` again and does not send. Rows older than 7 days are deleted |
+| Journal | `DATA_DIR/journal.sqlite`, table `sent(uid PRIMARY KEY, branch, wa_message_id, at)`. Written right after a successful send and before the ack. If a leased `uid` is already in the journal the gateway acks `sent` again and does not send. Rows older than 7 days are deleted. The journal is never mirrored to the central database (D-128): on Render a restart empties it, together with the 30-day number cache, which only repeats number checks. The risk that remains is in section 11 |
 | Group sends | `cachedGroupMetadata` is implemented so a group message does not fetch the member list each time |
 | Adding to a group | One student for each `add_member` job, never a list. The gateway first asks whether the number is on WhatsApp (as for a message), finds the group (from its JID, or from the invite code of a pasted link, remembered afterwards), and checks in the cached group data that the sender is an admin. Only then does it ask WhatsApp to add the student. It never retries an add that WhatsApp refused |
 | Disconnects | By Baileys status code: 401 logged out → delete keys, report `logged_out`. 440 replaced by another connection → stop, report `disconnected`, do not reconnect by itself. 403 or 411 → stop and report `disconnected` with the code. 408, 428, 500, 503 → reconnect with back-off 5, 15, 45, 120 seconds. 515 → reconnect at once |
 | API unreachable | Keep sessions alive, retry the pull with back-off from 5 to 60 seconds |
 | Logs | JSON lines. Never a message body. Phone numbers masked to the last 4 digits |
-| Secrets | `GATEWAY_SECRET` and session files never leave the VPS and are never committed |
+| Secrets | `GATEWAY_SECRET` and session files never leave the VPS and are never committed. On Render (D-128) `GATEWAY_SECRET` and `GATEWAY_STATE_KEY` exist only in the service's environment, and the session data leaves the service only as ciphertext, to `gateway_auth_state` |
 
 ### 4.4 Provider interface
 
@@ -141,7 +144,7 @@ interface WaProvider {
 }
 ```
 
-Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-provider.ts` (tests), `puller.ts`, `sessions.ts`, `journal.ts`, `index.ts`.
+Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-provider.ts` (tests), `puller.ts`, `sessions.ts`, `journal.ts`, `logger.ts`, `remote-state.ts` (the login-key mirror and its encryption, D-128), `health.ts` (the health port, D-128), `index.ts`.
 
 ## 5. Templates
 
@@ -437,13 +440,16 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 
 | Situation | What the system does | What staff see |
 |---|---|---|
-| VPS or gateway is down | Messages wait as `pending`. Business actions are unaffected | Alert `WA_GATEWAY_OFFLINE` after 3 minutes |
+| The gateway or its host (the VPS, or the Render service) is down | Messages wait as `pending`. Business actions are unaffected | Alert `WA_GATEWAY_OFFLINE` after 3 minutes |
 | Phone lost internet for long, or WhatsApp logged the device out | Gateway reports `logged_out`; sender is paused | Alert `WA_DISCONNECTED`; Super Admin links again by QR |
 | Number banned by WhatsApp | Sends fail; automatic pause after 5 failures | Alert `WA_PAUSED` (failures). Link a different number, assign it to the branch; waiting messages go out from the new number |
 | Daily limit reached | Remaining messages wait for tomorrow 8 am | Queue count on the WhatsApp page; estimate shown before big sends |
 | A reminder could not go before the class | Row becomes `expired` | Alert `WA_EXPIRED`; the class page lists those students so staff can call |
 | Student's number is not on WhatsApp | Row `failed`; `wa_invalid` set | Warning badge on the student; fix the number |
 | Gateway crashed between sending and reporting | After the lease returns, the journal shows it was sent; the gateway reports `sent` without sending again | Nothing |
+| On Render, the process dies in the seconds between a WhatsApp send and its accepted ack (D-128) | The journal was on the wiped disk, so after the 10-minute lease returns that one message is sent a second time. Accepted risk. An orderly `SIGTERM` (a deploy, a restart from the dashboard) does not cause it: the gateway finishes the job in hand and its ack before it exits | The student gets one message twice |
+| Render restarted the service (D-128) | The login keys are read back from `gateway_auth_state` and every session is restored; no rescan. Messages wait as `pending` meanwhile | Nothing, or `WA_GATEWAY_OFFLINE` if it takes more than 3 minutes |
+| `GATEWAY_STATE_KEY` was lost or changed (D-128) | The stored rows no longer decrypt and count as no saved session | The sender shows as not linked; link again by QR |
 | Staff need to send right now while disconnected | — | "Open in WhatsApp" on the message, then "Mark as sent" |
 
 ## 12. Gateway configuration
@@ -456,6 +462,10 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | `LOG_LEVEL` | `info` by default |
 | `MAX_JOBS` | Jobs requested per sender per pull, default 5 |
 | `WA_PROVIDER` | `baileys` (default) or `fake` for local runs and tests |
-| `CRASH_AFTER_SEND` | Test only. When `1`, the process exits after a successful send and before the ack, to prove the journal prevents a second send. Never set on the VPS |
+| `SENDER_IDS` | Comma list of the sender IDs the gateway tracks from its start, default `1`. A sender with a saved session file is restored whether or not it is named here (4.3) |
+| `PORT` | Optional (D-128). When set, the health port of 4.3 is opened on it. Render sets it by itself; never set on the VPS |
+| `STATE_STORE` | `disk` (default) or `api` (D-128). `api` mirrors the login keys to the central database (4.3); used on Render |
+| `GATEWAY_STATE_KEY` | Required with `STATE_STORE=api`: 32 random bytes in base64, the encryption key of the mirrored login keys. Only in the Render environment; never in the Worker, the repository or a message |
+| `CRASH_AFTER_SEND` | Test only. When `1`, the process exits after a successful send and before the ack, to prove the journal prevents a second send. Never set on the VPS or on Render |
 
-Runs as a systemd service under its own user (`15`, section 7). Library: `baileys` version 7.2.2 or later (earlier 7.x versions have a published vulnerability).
+Runs as a systemd service under its own user on a VPS (`15`, section 7), or as a free Render web service (`15`, section 7A; D-128). Library: `baileys` version 7.2.2 or later (earlier 7.x versions have a published vulnerability).

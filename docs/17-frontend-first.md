@@ -57,7 +57,7 @@ Each endpoint the web or Android app calls has one entry:
 | `response` | The shared response schema |
 | `run(context)` | Returns the answer body. `context` gives the validated request, the signed-in user, the branch's data set and the current time |
 
-Gateway endpoints (`EP-GW-01`, `EP-GW-02`) have no entry: no app calls them.
+Gateway endpoints (`EP-GW-01` to `EP-GW-04`; the last two since D-128) have no entry: no app calls them.
 
 ### 2.2 What `handle` does for every request, in order
 

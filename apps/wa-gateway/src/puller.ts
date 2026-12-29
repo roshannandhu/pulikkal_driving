@@ -49,6 +49,8 @@ export class GatewayPuller {
 
   private apiFailureBackoffMs = API_BACKOFF_MIN_MS;
   private running = false;
+  private stopping = false;
+  private currentTick: Promise<unknown> = Promise.resolve();
 
   constructor(
     config: PullerConfig,
@@ -175,6 +177,8 @@ export class GatewayPuller {
       for (let i = 0; i < cmd.jobs.length; i += 1) {
         const job = cmd.jobs[i]!;
         await this.executeOneJob(cmd.sender_id, job);
+        // Shutting down: the job in hand is acked; the rest return to the queue with their lease.
+        if (this.stopping) break;
         if (i + 1 < cmd.jobs.length) {
           const gapSec = this.pickGapSeconds(cmd.gap_min_s, cmd.gap_max_s);
           await this.sleepFn(gapSec * 1000);
@@ -478,7 +482,9 @@ export class GatewayPuller {
   async startLoop(): Promise<void> {
     this.running = true;
     while (this.running) {
-      const res = await this.tick();
+      const tick = this.tick();
+      this.currentTick = tick.catch(() => undefined);
+      const res = await tick;
       if (!this.running) break;
       await this.sleepFn(res.pollAfterMs);
     }
@@ -486,5 +492,11 @@ export class GatewayPuller {
 
   stop(): void {
     this.running = false;
+    this.stopping = true;
+  }
+
+  /** Resolves when the pull in progress (its job in hand and that job's ack) has finished. */
+  whenIdle(): Promise<void> {
+    return this.currentTick.then(() => undefined);
   }
 }

@@ -183,7 +183,10 @@ Goal: a number is linked, a welcome and every payment message reach a real phone
 | [x] 2026-12-24 | P4-T21 | The `extra_classes` message (BR-WA-62, D-073): seeded body, queued by EP-CLS-03, the owner's reading of the Malayalam text | `whatsapp-automation`, `content-writer` (wording) | `06` §5, §6, BR-WA-62 | `apps/api/src/wa/`, `packages/shared/src/template-defaults.ts` | T-WA-30 | P4-T05, P3-T20 |
 | [x] 2026-12-24 | P4-T22 | Branch staff link their branch's number: `EP-WA-13`, `EP-WA-14` (creates the sender for a branch that has none, refuses while connected) | `whatsapp-automation`, `auth-security-builder` (the role rows) | `06` BR-WA-07 · `05` §16 · `12` §2 | `apps/api/src/wa/` | T-WA-31, T-WA-32 | P4-T03 |
 | [x] 2026-12-24 | P4-T23 | "Connect WhatsApp" on SCR-WA-LOG for branch staff, with the link dialog reused | `web-builder` | `09` SCR-WA-LOG, SCR-ADMIN-WA | `apps/web/src/features/whatsapp/`, `features/admin/components/` | The connect step of T-E2E-11 as staff | P2-T17, P4-T15 |
-| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T23 |
+| [ ] | P4-T24 | The gateway's login keys in the central database (D-128), API side: the shapes of `EP-GW-03` and `EP-GW-04` and their two rows in `permissions.ts`; central migration `0005_gateway_auth_state.sql` and its Drizzle table; the two routes behind the gateway secret; their tests | `contracts-builder`, `database-builder`, `whatsapp-automation`, `qa-tester` | `05` §6, §18 · `03` §2, §7 · `06` §4.3 · `12` §5 (S9, S10) · D-128 | `packages/shared/src/schemas/gateway.ts`, `permissions.ts`, `packages/mock-api/src/mock-api.test.ts` (the two IDs join the permanent exceptions), `apps/api/migrations/central/0005_gateway_auth_state.sql`, `apps/api/src/db/central.schema.ts`, `apps/api/src/wa/gateway.routes.ts`, `apps/api/test/` | T-GW-18 · T-OPS-01 with the new table · T-ROLE-02 and T-MOCK-02 with 136 IDs · the two tests of `packages/shared` that read `05` pass with 136 IDs | P4-T08 |
+| [ ] | P4-T25 | The gateway on a host with no lasting disk (D-128): the health port when `PORT` is set; the login-key mirror when `STATE_STORE=api` (read and rebuild at start, debounced upload, clear at logout and on a 401); AES-256-GCM with `GATEWAY_STATE_KEY`; the orderly `SIGTERM`. `node:http` and `node:crypto` only | `gateway-builder` | `06` §4.3, §11, §12 · `05` §6 · D-128 | `apps/wa-gateway/src/remote-state.ts`, `health.ts`, `index.ts`, `baileys-provider.ts`, tests beside them | T-GW-14 to T-GW-17; T-GW-03 and T-GW-13 still pass with `STATE_STORE` unset | P4-T24, P4-T09 |
+| [ ] | P4-T26 | Render as the gateway's host (D-128; settles V-34): the operator scripts `ops/render/deploy.mjs` and `ops/render/uptimerobot.mjs` (plain `fetch`, keys from the root `.env`), the UptimeRobot monitor on `/healthz` every 5 minutes, and `.data/` in `.gitignore` | `devops-release` | `15` §7A, §13 · `12` §9 · `00` §7 (V-34) · D-128 | `ops/render/`, `.gitignore` | T-OPS-19 on staging; no secret is in a script | P4-T25 |
+| [ ] | P4-GATE | Gate | `qa-tester`, `isolation-and-money-reviewer`, `code-reviewer`, `responsive-checker` | `12` §12 | `docs/reports/phase-4-*.md` | No open `must fix` | P4-T01 to P4-T26 |
 
 ## 8. Phase 5 · Groups, Road Safety Class, reminders
 
@@ -378,6 +381,7 @@ Tasks with different owners and no dependency between them may run in parallel i
 | V-27 Google sign-in on the Play build and on a fresh PC | P7-T23, P8-T15 | `architect` |
 | V-28 the `fingerprint` runtime version and a screen update arriving | P7-T24 | `architect` |
 | V-29 a real push arriving and opening the right screen | P6-T28, P7-T25 | `architect` |
+| V-34 the limits of Render's and UptimeRobot's free plans, and the method of the monitor's request (D-128) | P4-T26 | `architect`; written in `15` §7A |
 | V-30 the `.exe` updater compiles and updates · V-31 the installer's keys and look · V-32 the user agent of the `.exe` (settled, D-124) · V-33 sharing the receipt PDF on real devices (D-125) | P8-T15, P8-T16, P3-T13a | `architect`; V-32 also to the owner |
 
 ## 14. What the owner must supply
@@ -388,7 +392,7 @@ The full list with reasons is in `15` section 1. By phase:
 |---|---|
 | Phase 1 | Cloudflare account; Google Cloud project; a private GitHub repository; the web address (own domain or the free `workers.dev` one); the second branch's name; the owner's own Google email |
 | Phase 2 ends | Default fee for each licence class and each student type (Learning + Licence, Learning, Licence Only); each branch's address and phone as they should print |
-| Phase 4 | The VPS; the WhatsApp SIM or SIMs; a spare number and two test phones for the real-phone tests |
+| Phase 4 | The VPS, or a free Render account and a free UptimeRobot account (D-128); the WhatsApp SIM or SIMs; a spare number and two test phones for the real-phone tests |
 | Phase 5 | A staff phone number per branch to be the first member of new groups; the usual place and time of the Road Safety Class; the reminder days before a test; the spare number and the two test phones again, one phone set so that only its contacts can add it to groups (T-WA-DEV-17) |
 | Phase 6 | The staff list with monthly salaries; the expense categories actually used; the vehicles of each branch (number, name, petrol or diesel); the kinds of paperwork with the fee of each; the Gmail address of the Vehicle In-charge (D-108 to D-110) |
 | Phase 7 | One small and one large Android phone for the tests |
@@ -405,12 +409,12 @@ The full list with reasons is in `15` section 1. By phase:
 | 1 Foundations | 28 |
 | 2 Students | 24 |
 | 3 Classes and fees | 24 |
-| 4 WhatsApp core | 23 |
+| 4 WhatsApp core | 26 |
 | 5 Groups, Road Safety Class, reminders | 26 |
 | 6 Money, staff, dashboards, reports | 30 |
 | 7 Android app | 30 |
 | 8 Windows app, polish, go-live | 16 |
-| **Total** | **214 tasks and 9 gates** (213 before D-127 added P7-T30; 207 before D-121 and D-122 added P1-T26 to P1-T28 and P7-T27 to P7-T29; 203 before D-120 added P2-T23, P2-T24, P6-T30 and P7-T26; 194 before D-117 to D-119 added P1-T24, P1-T25, P6-T28, P6-T29, P7-T23 to P7-T25, P8-T15 and P8-T16; 191 before D-116 added P2-T22, P6-T27 and P7-T22; 188 before D-115 added P1-T22, P1-T23 and P7-T21; 184 before D-113 added P5-T24 to P5-T26 and P7-T20; 143 before D-073 added P3-T17 to P3-T22 and P4-T21; 150 before D-090 to D-098 added P2-T15 to P2-T18, P3-T23, P3-T24, P4-T22, P4-T23, P5-T17, P5-T18 and P7-T16; 161 before D-103 added P5-T19 to P5-T21 and P7-T17; 165 before D-105 to D-107 added P2-T19 to P2-T21, P5-T22, P5-T23, P6-T16 and P7-T18; 172 before D-108 to D-110 added P1-T21, P6-T17 to P6-T23 and P7-T19); 181 before D-111 added P6-T24 to P6-T26) |
+| **Total** | **217 tasks and 9 gates** (214 before D-128 added P4-T24 to P4-T26; 213 before D-127 added P7-T30; 207 before D-121 and D-122 added P1-T26 to P1-T28 and P7-T27 to P7-T29; 203 before D-120 added P2-T23, P2-T24, P6-T30 and P7-T26; 194 before D-117 to D-119 added P1-T24, P1-T25, P6-T28, P6-T29, P7-T23 to P7-T25, P8-T15 and P8-T16; 191 before D-116 added P2-T22, P6-T27 and P7-T22; 188 before D-115 added P1-T22, P1-T23 and P7-T21; 184 before D-113 added P5-T24 to P5-T26 and P7-T20; 143 before D-073 added P3-T17 to P3-T22 and P4-T21; 150 before D-090 to D-098 added P2-T15 to P2-T18, P3-T23, P3-T24, P4-T22, P4-T23, P5-T17, P5-T18 and P7-T16; 161 before D-103 added P5-T19 to P5-T21 and P7-T17; 165 before D-105 to D-107 added P2-T19 to P2-T21, P5-T22, P5-T23, P6-T16 and P7-T18; 172 before D-108 to D-110 added P1-T21, P6-T17 to P6-T23 and P7-T19); 181 before D-111 added P6-T24 to P6-T26) |
 
 ## 16. Frontend-first track
 

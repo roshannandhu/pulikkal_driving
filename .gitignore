@@ -32,3 +32,6 @@ client_secret*.json
 # Firebase files (D-119): kept in EAS, never in the repository
 google-services.json
 *firebase-adminsdk*.json
+
+# Local WhatsApp gateway keys and journal (default DATA_DIR of apps/wa-gateway)
+.data/

@@ -3,6 +3,9 @@ import {
   epGw01ResponseSchema,
   epGw02RequestSchema,
   epGw02ResponseSchema,
+  epGw03ResponseSchema,
+  epGw04RequestSchema,
+  epGw04ResponseSchema,
   gatewayJobSchema,
 } from '@pulikkal/shared/schemas/gateway';
 import { z } from 'zod';
@@ -16,7 +19,7 @@ import { branches, waSenders } from '../db/central.schema';
 import { createBranchDb, createCentralDb } from '../db/client';
 import type { AppEnv, Env } from '../env';
 import { AppError, parseWithSchema } from '../lib/errors';
-import { readJsonBody } from '../lib/http';
+import { parsePositiveId, readJsonBody } from '../lib/http';
 import { uid } from '../lib/ids';
 import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
@@ -980,4 +983,64 @@ gatewayRoutes.post('/api/gateway/ack', gatewayAuthMiddleware, async (c) => {
 
   await handleSenderFailureCount(env, branch.wa_sender_id, true);
   return c.json(epGw02ResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-GW-03: GET /api/gateway/state (D-128). Every stored row of every sender, as ciphertext.
+registerRouteMetadata('EP-GW-03', 'GET', '/api/gateway/state', false);
+gatewayRoutes.get('/api/gateway/state', gatewayAuthMiddleware, async (c) => {
+  const { results } = await c.env.DB_CENTRAL.prepare(
+    'SELECT sender_id, type, id, value FROM gateway_auth_state ORDER BY sender_id',
+  ).all<{ sender_id: number; type: string; id: string; value: string }>();
+
+  const bySender = new Map<number, Array<{ type: string; id: string; value: string }>>();
+  for (const row of results) {
+    const rows = bySender.get(row.sender_id) ?? [];
+    rows.push({ type: row.type, id: row.id, value: row.value });
+    bySender.set(row.sender_id, rows);
+  }
+  return c.json(
+    epGw03ResponseSchema.parse({
+      senders: Array.from(bySender, ([sender_id, rows]) => ({ sender_id, rows })),
+    }),
+    200,
+  );
+});
+
+// EP-GW-04: PUT /api/gateway/state/:sender_id (D-128). clear, then delete, then set, in one batch.
+registerRouteMetadata('EP-GW-04', 'PUT', '/api/gateway/state/:sender_id', false);
+gatewayRoutes.put('/api/gateway/state/:sender_id', gatewayAuthMiddleware, async (c) => {
+  const senderId = parsePositiveId(c.req.param('sender_id'), 'sender_id');
+  const req = parseWithSchema(epGw04RequestSchema, await readJsonBody(c));
+  const d1 = c.env.DB_CENTRAL;
+  const ok = () => c.json(epGw04ResponseSchema.parse({ ok: true }), 200);
+
+  // An unknown sender stores nothing and still answers 200, as EP-GW-02 does for a missing row.
+  const sender = await d1.prepare('SELECT id FROM wa_senders WHERE id = ?1').bind(senderId).first();
+  if (!sender) return ok();
+
+  const at = now().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  if (req.clear) {
+    statements.push(d1.prepare('DELETE FROM gateway_auth_state WHERE sender_id = ?1').bind(senderId));
+  }
+  for (const key of req.delete) {
+    statements.push(
+      d1
+        .prepare('DELETE FROM gateway_auth_state WHERE sender_id = ?1 AND type = ?2 AND id = ?3')
+        .bind(senderId, key.type, key.id),
+    );
+  }
+  for (const row of req.set) {
+    statements.push(
+      d1
+        .prepare(
+          `INSERT INTO gateway_auth_state (sender_id, type, id, value, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(sender_id, type, id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        )
+        .bind(senderId, row.type, row.id, row.value, at),
+    );
+  }
+  if (statements.length > 0) await d1.batch(statements);
+  return ok();
 });

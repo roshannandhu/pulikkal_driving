@@ -102,6 +102,19 @@ export const waSendCounts = sqliteTable(
   (table) => [primaryKey({ columns: [table.sender_id, table.day, table.hour] })],
 );
 
+// D-128: ciphertext rows of each sender's Baileys auth state (EP-GW-03, EP-GW-04).
+export const gatewayAuthState = sqliteTable(
+  'gateway_auth_state',
+  {
+    sender_id: integer('sender_id').notNull(),
+    type: text('type').notNull(),
+    id: text('id').notNull(),
+    value: text('value').notNull(),
+    updated_at: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sender_id, table.type, table.id] })],
+);
+
 export const adminAuditLog = sqliteTable('admin_audit_log', {
   id: integer('id').primaryKey(),
   at: text('at').notNull(),

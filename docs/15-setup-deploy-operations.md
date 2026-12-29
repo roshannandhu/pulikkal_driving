@@ -14,7 +14,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 4 | Name of the second branch | Replaces the placeholder `branch2` | Before Phase 1 |
 | 5 | Gmail address of the owner, and of each staff member, instructor and Vehicle In-charge (D-109) | Logins | Owner: Phase 1. Others: before go-live |
 | 6 | Default fees per licence class | `settings.licence_classes` | Before Phase 2 ends |
-| 7 | A VPS: 1 GB RAM, 1 vCPU, 20 GB disk, Ubuntu 24.04 | WhatsApp gateway | Before Phase 4 |
+| 7 | A VPS: 1 GB RAM, 1 vCPU, 20 GB disk, Ubuntu 24.04 (section 7); **or** a free Render account and a free UptimeRobot account (section 7A, D-128) | WhatsApp gateway | Before Phase 4 |
 | 8 | WhatsApp SIM(s): one for both branches or one per branch, ideally numbers already used on WhatsApp for some time | Sending messages | Before Phase 4 |
 | 9 | Removed (D-113): no first member is needed, because the software no longer creates groups | | |
 | 10 | The existing student sheet (Excel) with fee paid and classes done | Opening import | Before go-live |
@@ -37,7 +37,8 @@ Estimates; prices are checked on the day of purchase.
 | Item | Cost | Note |
 |---|---|---|
 | Cloudflare Workers, D1, R2 | ₹0 | Free plan; limits in `02`, section 10 |
-| VPS for WhatsApp | About ₹400 to ₹600 a month | The only fixed monthly cost |
+| VPS for WhatsApp | About ₹400 to ₹600 a month | The only fixed monthly cost. Not needed when the gateway runs on Render (next row) |
+| Render (free web service) and UptimeRobot (free monitor), instead of the VPS | ₹0 | D-128. The limits of both free plans are checked at setup (section 13, point 15; V-34) |
 | Domain name | About ₹800 to ₹1,200 a year | Not needed if the `workers.dev` address is used |
 | Google sign-in | ₹0 | |
 | Resend (reset email) | ₹0 | Free plan; verify the current allowance at build time |
@@ -289,7 +290,7 @@ MAX_JOBS=5
 WA_PROVIDER=fake
 ```
 
-`pnpm --filter wa-gateway dev` then runs the gateway with `fake-provider.ts`: it reports every sender as connected, "sends" by writing a log line, and acks. `WA_PROVIDER` is `baileys` when unset. The fake provider is never used on the VPS.
+`pnpm --filter wa-gateway dev` then runs the gateway with `fake-provider.ts`: it reports every sender as connected, "sends" by writing a log line, and acks. `WA_PROVIDER` is `baileys` when unset. The fake provider is never used on the VPS or on Render. The local folder `.data/` is in `.gitignore` (D-128).
 
 ## 6. Deploying
 
@@ -308,14 +309,15 @@ Rules:
 - A migration must work with the Worker that is already live, because that Worker keeps serving between steps 2 and 4. Add columns and tables first; remove things only in a later release (`03`, section 7).
 - **Rollback:** `npx wrangler rollback` returns the Worker and its web app to the previous version (check with `npx wrangler rollback --help`). Migrations are forward-only and are not rolled back; this is why they must stay compatible with the previous version.
 - The `.exe` needs no release for a change of the site (`11`, section 10). A change of the shell is released with a tag (section 8.5) and installs itself (D-118). Android screen changes go out with EAS Update, and native changes with a Google Play build (section 8.4).
-- Stage B12a (D-121) adds the column `users.must_change_password`. It is part of the central migration `0003_password_signin.sql` as long as no server has applied `0003`; had one applied it, the column would come as `0005_d121_must_change_password.sql` (`03`, section 2). Apply the central migrations before the Worker of stage B12a is deployed: it reads the column on every `/api/me`. No secret and no variable is added.
+- Stage B12a (D-121) adds the column `users.must_change_password`. It is part of the central migration `0003_password_signin.sql` as long as no server has applied `0003`; had one applied it, the column would come as `0005_d121_must_change_password.sql` (`03`, section 2; that fallback was not needed, and the number `0005` now belongs to `0005_gateway_auth_state.sql`, D-128). Apply the central migrations before the Worker of stage B12a is deployed: it reads the column on every `/api/me`. No secret and no variable is added.
 - Stage B14 adds the central migration `0004_push_tokens.sql` (D-119): run it before the Worker that sends pushes is deployed (section 4.5). No secret is added for push: Expo's push service is called without a key.
 - Stage B15 adds the branch migration `0007_d120_delete_student.sql` (D-120): apply it to **both** branch databases before the Worker with `EP-STU-22` is deployed (section 4.5). It adds one column and makes three triggers again; the Worker that is already live works with it unchanged, because those triggers refuse every delete until that column is set. No secret and no variable is added.
-- The gateway is updated separately (section 7.7), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
+- D-128 adds the central migration `0005_gateway_auth_state.sql`: apply it before a gateway with `STATE_STORE=api` is started (section 7A). The Worker that is already live works with it unchanged. No Worker secret and no Worker variable is added: `GATEWAY_STATE_KEY` belongs to the gateway only.
+- The gateway is updated separately (section 7.7; on Render, section 7A.5), only when `apps/wa-gateway` or the pull and ack contract changed. Deploy the API first.
 
 ## 7. VPS for the WhatsApp gateway
 
-Ubuntu 24.04, 1 GB RAM. The gateway makes outbound HTTPS calls only; no port is opened for it.
+Ubuntu 24.04, 1 GB RAM. The gateway makes outbound HTTPS calls only; no port is opened for it. The other supported host is a free Render web service (section 7A, D-128); this section is unchanged by it.
 
 ### 7.1 First login and users
 
@@ -377,7 +379,10 @@ GATEWAY_SECRET=<the value from section 4.4>
 DATA_DIR=/var/lib/wa-gateway
 LOG_LEVEL=info
 MAX_JOBS=5
+SENDER_IDS=1
 ```
+
+`SENDER_IDS` is a comma list of sender IDs, `1` when the line is left out; a sender with a saved session file is restored whether or not it is named (`06`, section 4.3 and section 12). `PORT`, `STATE_STORE` and `GATEWAY_STATE_KEY` are not set on the VPS: no port is opened and the login keys stay on its disk.
 
 ```bash
 sudo chown root:root /etc/wa-gateway.env && sudo chmod 600 /etc/wa-gateway.env
@@ -454,6 +459,83 @@ echo '20 21 * * * wagw /usr/local/bin/wa-gateway-backup.sh' | sudo tee /etc/cron
 ```
 
 Seven days are kept, on the VPS only. These files are the keys to the WhatsApp account and never leave the server. If the VPS is lost, the numbers are linked again by QR (one minute each).
+
+## 7A. Render for the WhatsApp gateway
+
+The second supported host (D-128): one free Render web service runs the same `apps/wa-gateway` program for all senders, and a free UptimeRobot monitor keeps it awake. Use it **instead of** section 7, not beside it: two gateways that hold the same number replace each other's connection (code 440, `06` section 4.3). Behaviour: `06`, section 4.3. The limits of the two free plans are not promised by anyone and are checked at setup (section 13, point 15; V-34 in `00` section 7); the fallback is the VPS of section 7.
+
+What differs from the VPS:
+
+- Render wipes the service's disk at every restart and deploy. The WhatsApp login keys are therefore mirrored, encrypted, to the central table `gateway_auth_state` (`STATE_STORE=api`), and read back at every start. **A restart needs no rescan.**
+- Render needs a listening port, so the gateway answers `GET /healthz` on the port Render gives it in `PORT`. Nothing else can be asked of it.
+- A free service sleeps when nobody calls it for some minutes. The UptimeRobot monitor calls `/healthz` every 5 minutes so that it does not.
+- The sent journal is on the wiped disk. One risk is accepted: a message can go out twice if the process dies in the seconds between a send and its ack (`06`, section 11).
+
+### 7A.1 Accounts and keys (once)
+
+1. Make a free account at `render.com` and one at `uptimerobot.com`, with the owner's Gmail.
+2. Connect the GitHub repository to Render: Render dashboard → "New" → "Web Service" → connect GitHub and allow the repository (for a private repository, Render's GitHub app must be given access to it). Stop there; the service itself is made by the script of 7A.3, which holds its settings; there is no blueprint file.
+3. Make the two operator keys: Render → "Account settings" → "API keys"; UptimeRobot → "Integrations & API" → the main API key. Menu names may differ.
+4. Put them in the file `.env` in the repository root on the operator's PC. This file is in `.gitignore` and is never committed, pasted into a message or written in a document:
+   ```
+   RENDER_API_KEY=<the Render key>
+   UPTIMEROBOT_API_KEY=<the UptimeRobot key>
+   ```
+5. Apply the central migration `0005_gateway_auth_state.sql` (section 4.5) and deploy the API (section 6) before the first start.
+
+### 7A.2 Environment variables of the service
+
+| Variable | Value | Note |
+|---|---|---|
+| `API_BASE_URL` | `https://<APP_DOMAIN>/api` (staging: the staging address) | Ends in `/api` |
+| `GATEWAY_SECRET` | The same value as the Worker secret (section 4.4) | Secret. The script of 7A.3 makes it and sets both sides |
+| `GATEWAY_STATE_KEY` | 32 random bytes in base64 | Secret. Encrypts the mirrored login keys. Only here: never in the Worker, the repository or a message |
+| `STATE_STORE` | `api` | Switches the mirror on |
+| `WA_PROVIDER` | `baileys` | |
+| `DATA_DIR` | `/tmp/wa-gateway` | The working files; wiped at a restart and rebuilt from the mirror |
+| `LOG_LEVEL` | `info` | |
+| `MAX_JOBS` | `5` | |
+| `NODE_VERSION` | `22` | Render then installs Node 22; it must be 22.13 or later (check `node -v` in the build log) |
+| `SENDER_IDS` | Not set | Default `1`; every sender with stored rows is restored anyway |
+| `PORT` | Not set by hand | Render sets it; the health port opens on it |
+
+To make a `GATEWAY_STATE_KEY` by hand (when the service is made from the blueprint, not by the script): `openssl rand -base64 32`, pasted straight into the Render dashboard and kept nowhere else. If it is lost or changed, the stored rows can no longer be read and the numbers are linked again by QR (one minute each); nothing else is lost.
+
+### 7A.3 Create and deploy
+
+From the repository root, with the Cloudflare sign-in of section 4.1 in place:
+
+```
+node ops/render/deploy.mjs                                                   # staging: create the service, or deploy it again
+node ops/render/deploy.mjs --env production --api-base-url https://<APP_DOMAIN>/api
+```
+
+The first run for an environment makes a new `GATEWAY_SECRET` and a new `GATEWAY_STATE_KEY`, sets the secret in the Worker (`wrangler secret put`, as in section 4.4) and both in the Render environment, and keeps neither on the PC. It creates the service `pulikkal-wa-gateway-staging` (production: `pulikkal-wa-gateway`) on the free plan from the current Git branch (`--branch <name>` for another), with automatic deploys off, waits until the deploy is live and checks that `/healthz` answers `200`. A later run deploys the same service again and changes no secret.
+
+### 7A.4 The UptimeRobot monitor
+
+```
+node ops/render/uptimerobot.mjs                    # staging
+node ops/render/uptimerobot.mjs --env production
+```
+
+It makes one HTTP monitor on `https://<the service's address>/healthz` with an interval of 5 minutes, or shows the one that exists. Without it the free service sleeps, the gateway stops pulling and `WA_GATEWAY_OFFLINE` appears.
+
+### 7A.5 Logs, restart, update
+
+| Task | How |
+|---|---|
+| State of the service | `node ops/render/deploy.mjs --status`, or the Render dashboard |
+| Read the log | `node ops/render/deploy.mjs --logs` (the last 100 lines), or Render dashboard → the service → "Logs" |
+| Restart | `node ops/render/deploy.mjs --restart`, or Render dashboard → "Manual Deploy" → "Restart service" |
+| Update to new code | Push the branch, then `node ops/render/deploy.mjs` again |
+| New `GATEWAY_SECRET` | `node ops/render/deploy.mjs --rotate-secret` (section 11.8) |
+
+Add `--env production` for the production service. Menu names of the dashboard may differ. A restart is safe: Render sends `SIGTERM`, the gateway finishes the job in hand and its ack, sends the waiting login-key rows and exits; at the next start the sessions come back from `gateway_auth_state` with no rescan. Logs never contain message text; phone numbers show only the last 4 digits.
+
+### 7A.6 Link the numbers
+
+As on a VPS: Admin → WhatsApp → Link (section 11.1, BR-WA-02). Link once; the keys are then kept in the encrypted table. Check with T-OPS-19 (`13`): restart the service and see that the number is still linked.
 
 ## 8. Android builds, updates and push; the Windows release
 
@@ -602,7 +684,8 @@ Not yet proved (V-30, V-31): nothing of the Windows work was compiled or run, be
 |---|---|---|
 | D1 Time Travel (built in) | Each database, any minute | 7 days on the free plan |
 | Weekly export (below) | All three production databases as SQL files in `pulikkal-backups` | 12 weeks |
-| Gateway session copy (7.8) | WhatsApp link files | 7 days |
+| Gateway session copy (7.8), on a VPS | WhatsApp link files | 7 days |
+| On Render (7A): the encrypted table `gateway_auth_state` in the central database | The WhatsApp login keys, as ciphertext. It is the durable copy; it is covered by D1 Time Travel and is in the weekly export, and it cannot be read without `GATEWAY_STATE_KEY`, which is in no backup | As the central database |
 
 Files in R2 (bill photos, the UPI QR pictures) are **not** exported. Reasons: R2 already stores objects durably, the photos are supporting copies of paper the school keeps, and exporting several GB every week would be slow. This is an accepted risk; a copy job can be added later.
 
@@ -688,6 +771,7 @@ The command prints a bookmark that undoes the restore. Time Travel cannot restor
 | Weekly | R2 size (10 GB) | Cloudflare → R2 | Above 6 GB |
 | Weekly | Latest folder in `pulikkal-backups` is from last Sunday; the Action is green | R2, GitHub Actions | Missing |
 | Weekly | VPS disk and service | `df -h`, `systemctl status wa-gateway` | Disk above 80%, service not active |
+| Weekly, when the gateway is on Render | The service is live on the free plan; the UptimeRobot monitor is "up" and not paused | `node ops/render/deploy.mjs --status`, `node ops/render/uptimerobot.mjs`, or the two dashboards | Suspended, a failed deploy, or the monitor down or paused |
 | Monthly | Cancelled payments report; audit log sample | Reports → `voids`; Audit | Anything unexplained |
 
 The first full check against the free limits is task `P8-T06`.
@@ -697,7 +781,7 @@ The first full check against the free limits is task `P8-T06`.
 ### 11.1 WhatsApp disconnected (`WA_DISCONNECTED`)
 1. Check the phone with that SIM: it has internet and WhatsApp opens.
 2. Admin → WhatsApp: read the sender's status.
-3. `disconnected`: wait 2 minutes; the gateway reconnects by itself. If not, restart it (11.3, step 3).
+3. `disconnected`: wait 2 minutes; the gateway reconnects by itself. If not, restart it (11.3, step 3; on Render, `node ops/render/deploy.mjs --restart`).
 4. `logged_out`: press **Link**, scan the QR with the phone (BR-WA-02), then un-pause the sender.
 5. Waiting messages go out by themselves inside the limits. For anything urgent meanwhile, use "Open in WhatsApp" on the message (BR-WA-18).
 
@@ -715,6 +799,12 @@ The first full check against the free limits is task `P8-T06`.
 3. `sudo systemctl restart wa-gateway`.
 4. Common causes in the log: 401 from the API (wrong `GATEWAY_SECRET`, see 11.8), disk full (`df -h`), API address wrong.
 5. Confirm "last pull" on Admin → WhatsApp is under a minute old.
+
+**When the gateway is on Render (section 7A)**, in place of steps 1 to 3:
+1. `node ops/render/deploy.mjs --status`, or the Render dashboard: the service must be live and not suspended. Open `https://<the service's address>/healthz`: it must show `{"ok":true}`.
+2. `node ops/render/deploy.mjs --logs`, or "Logs" in the dashboard.
+3. `node ops/render/deploy.mjs --restart`. No rescan is needed afterwards.
+4. Further causes there: the UptimeRobot monitor is paused or deleted, so the service fell asleep (`node ops/render/uptimerobot.mjs` shows it or makes it again); the free plan's hours are used up; "refuses to start" in the log means `GATEWAY_STATE_KEY` is missing or not valid (section 7A.2).
 
 ### 11.4 Daily limit reached
 1. Nothing is lost: the rest goes out tomorrow from the start of sending hours.
@@ -744,6 +834,8 @@ The first full check against the free limits is task `P8-T06`.
 2. `npx wrangler secret put GATEWAY_SECRET` (in `apps/api`).
 3. On the VPS: edit `/etc/wa-gateway.env`, then `sudo systemctl restart wa-gateway`.
 4. Between steps 2 and 3 the gateway is refused and messages wait. Confirm "last pull" is fresh.
+
+**When the gateway is on Render (section 7A):** `node ops/render/deploy.mjs --rotate-secret` (add `--env production` for production) does steps 1 to 3 in one go: it makes a new value, sets it in the Worker and in the Render environment, and deploys the service again. By hand: step 2, then Render dashboard → the service → "Environment" → `GATEWAY_SECRET` → save and deploy. `GATEWAY_STATE_KEY` is not rotated with it: changing that key makes the stored login keys unreadable, and every number must be linked again by QR.
 
 ### 11.9 Adding a third branch
 1. Create its database and bucket (4.2); add both bindings to `wrangler.jsonc` for production and staging.
@@ -787,7 +879,7 @@ The first full check against the free limits is task `P8-T06`.
 3. Production deploy and smoke check (section 6).
 4. Super Admin sets each branch's profile (name, short name, address, phone), licence classes and fees, class defaults; adds staff records and their logins, with a starting password for each person who will sign in with a password (D-121; section 11.13).
 5. `data-migration` imports the existing students in opening mode for each branch (BR-IMP-07) and compares totals with the school's sheet.
-6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
+6. Gateway running against production, on the VPS (section 7) or on Render with its UptimeRobot monitor (section 7A; a service of its own, with its own `GATEWAY_SECRET` and `GATEWAY_STATE_KEY`). Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
 7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.
 8. Weekly backup has run once; the restore drill is done (9.4).
 9. The `.exe` is installed on office PCs and the Android app on staff phones; each person signs in. The `.exe` and the APK already given out for the test server are moved to the live server by "Go-live of the `.exe` and the APK" in section 8.5 (D-123). On the phone each person answers the alerts question once ("Turn on" or "Not now", D-119).
@@ -812,3 +904,4 @@ The first full check against the free limits is task `P8-T06`.
 | 12 | `eas env:create`, `eas env:pull`, `eas update:rollback` and `eas credentials` menu names for FCM V1, in the installed EAS CLI (section 8.2 to 8.4) |
 | 13 | Names of the Play Console and Firebase console menus (sections 3, 8.3, 8.4) |
 | 14 | `tauri signer generate` output, and the form in which the release workflow wants `WINDOWS_CERTIFICATE` (section 8.5; the workflow file is the exact text) |
+| 15 | Render and UptimeRobot (section 7A, D-128; V-34 in `00` section 7): the free web service's monthly hours and memory, after how many idle minutes it sleeps, how often it is restarted, that Node 22.13 or later is installed for `NODE_VERSION` 22, that a 5-minute interval is allowed on UptimeRobot's free plan, and the names of both dashboards' menus and of the two APIs' fields used by `ops/render/` |

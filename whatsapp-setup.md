@@ -32,7 +32,7 @@ Written on 2026-12-25. It describes the code as it is in this repository on that
 - The gateway only makes **outgoing** calls. No port is opened to the internet for it.
 - A payment or a class is always saved even when WhatsApp is down. Messages wait in the queue.
 
-Why the gateway cannot run on Cloudflare Workers, Vercel or a sleeping free host: it must stay connected all day and keep its WhatsApp login on disk. It needs a real, always-on machine. Oracle Cloud's "Always Free" server is one.
+Why the gateway cannot run on Cloudflare Workers or Vercel: it must stay connected all day and keep its WhatsApp login. It needs a machine that is always on. Oracle Cloud's "Always Free" server is one, and this file describes it. Since 2026-12-29 (D-128) a free Render web service is the second supported host: an UptimeRobot monitor keeps it awake, and because Render wipes its disk at every restart, the login keys are kept encrypted in the Cloudflare database (section 12). On Render the gateway answers one address, `/healthz`, which carries nothing; work still arrives only by its own outgoing calls.
 
 ## 2. What exists in the repository
 
@@ -230,6 +230,6 @@ Also:
 
 ## 12. If there is no server at all
 
-Two fallbacks, both free, neither built yet:
-- **An always-on office PC.** The same gateway program runs on Windows with Node 22.13 or later. It needs a start-at-login script and a backup script for Windows, and a decision recorded in `docs/16`.
-- **A free Render web service kept awake by a Cloudflare timer.** It needs three code changes first: store the WhatsApp login and the "sent" journal in the Cloudflare database instead of local files (Render wipes its disk on restart), add a small health address, and add the timer. Unproven; test with a spare number.
+Two other hosts, both free:
+- **A free Render web service kept awake by UptimeRobot** (D-128, decided on 2026-12-29). Supported: follow `docs/15-setup-deploy-operations.md` section 7A in place of sections 4 and 5 of this file. Sections 7 to 9 of this file apply unchanged; section 6 is done by `node ops/render/deploy.mjs`, and section 10 becomes `docs/15` section 7A.5. Not yet run against real WhatsApp either: test with a spare number first (`T-OPS-19` in `docs/13`).
+- **An always-on office PC.** Not built. The same gateway program runs on Windows with Node 22.13 or later. It needs a start-at-login script and a backup script for Windows, and a decision recorded in `docs/16`.

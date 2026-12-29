@@ -365,9 +365,9 @@ type NowFigures = { students_active: number; students_learning_licence: number; 
                     classes_this_month: number; salary_pending_paise: number }
 ```
 
-## 6. Gateway (VPS only)
+## 6. Gateway (the gateway service only)
 
-Authenticated by the gateway secret. Not reachable with a user session: a user session on these routes, or the gateway secret on any other route, answers `401 UNAUTHENTICATED`. Semantics: `06`, sections 3 and 4.
+Called only by the gateway service, on a VPS or on Render (D-128). Authenticated by the gateway secret. Not reachable with a user session: a user session on these routes, or the gateway secret on any other route, answers `401 UNAUTHENTICATED`. Semantics: `06`, sections 3 and 4. `EP-GW-03` and `EP-GW-04` keep the gateway's login keys for a host with no lasting disk; a gateway with `STATE_STORE=disk` never calls them.
 
 ### EP-GW-01 · `POST /api/gateway/pull`
 **Body**
@@ -391,6 +391,13 @@ The response lists every sender in the central database, including ones the gate
 ### EP-GW-02 · `POST /api/gateway/ack`
 **Body** `{ uid, branch, lease_token, result: "sent" | "failed", wa_message_id?, error_code?: "NOT_ON_WHATSAPP" | "DISCONNECTED" | "TIMEOUT" | "REJECTED" | "EXPIRED" | "UNKNOWN" | "ADD_REFUSED" | "NOT_GROUP_ADMIN", error?, add?: "added" | "already_member", members?: string[] }`
 **200** `{ ok: true }`. An ack whose `lease_token` no longer matches is ignored and still answers 200; so is an ack for a row that no longer exists because its student was deleted (D-120). `add`, `ADD_REFUSED` and `NOT_GROUP_ADMIN` belong to an `add_member` job (BR-WA-54); `members`, the 10-digit phone numbers in the group, belongs to a `check_members` job (BR-WA-55), which can also end `NOT_GROUP_ADMIN`.
+
+### EP-GW-03 · `GET /api/gateway/state`
+**200** `{ senders: { sender_id: number, rows: { type: string, id: string, value: string }[] }[] }`. Every stored row of every sender in `gateway_auth_state` (`03`, section 2; D-128). A sender with no rows is left out. `value` is ciphertext; the API cannot read it.
+
+### EP-GW-04 · `PUT /api/gateway/state/:sender_id`
+**Body** `{ clear?: boolean, set: { type: string, id: string, value: string }[], delete: { type: string, id: string }[] }`. `set` and `delete` hold at most 50 items each; `type` is 1 to 40 characters, `id` 1 to 200 characters, `value` 1 to 500,000 characters of ciphertext. Anything else answers `400 VALIDATION`.
+**200** `{ ok: true }`. In one batch: `clear: true` first deletes all rows of the sender, then the rows of `delete` are removed, then the rows of `set` are written (insert, or replace the row with the same `type` and `id`), with `updated_at` = now. An unknown `sender_id` answers `200 { ok: true }` and stores nothing, as `EP-GW-02` does for a missing row. No audit row: it is machine data, like `wa_send_counts`.
 
 ## 7. Settings, dashboard, search (branch)
 
@@ -651,6 +658,6 @@ The four kinds added by D-111 have the roles of the table above (SA ST); a Vehic
 
 ## 18. Endpoint count and checks
 
-- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 2 gateway, 7 settings and dashboard, 18 students (EP-STU-01 to 10, 14 to 19, 21 and 22), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **134 endpoints** (D-121 added none: a field each on EP-ADM-05 and EP-ADM-06, two on `User` and one on the answer of EP-AUTH-04, and no error code; 133 before D-120 added EP-STU-22; 131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
+- 11 sign-in and public (EP-AUTH-07 to 11 since D-115), 2 push token (EP-PUSH-01 and 02, D-119), 16 central admin, 4 gateway (EP-GW-03 and 04 since D-128), 7 settings and dashboard, 18 students (EP-STU-01 to 10, 14 to 19, 21 and 22), 3 classes, 12 payments, 10 groups (EP-GRP-01 to 06 and 08 to 11; EP-GRP-07 is removed), 10 Road Safety, 8 money, 4 vehicle log, 6 paperwork jobs, 8 staff, 1 reports (15 kinds since D-111, which added no endpoint), 13 WhatsApp, 3 files and audit: **136 endpoints** (134 before D-128 added EP-GW-03 and 04; D-121 added none: a field each on EP-ADM-05 and EP-ADM-06, two on `User` and one on the answer of EP-AUTH-04, and no error code; 133 before D-120 added EP-STU-22; 131 before D-119 added EP-PUSH-01 and 02; D-117 and D-118 added none; D-116 added none: the next-step buttons, Undo and "Go back one step" use EP-STU-04, 07, 08, 18 and 21 as they are; 126 before D-115 added EP-AUTH-07 to 11; 127 before D-113 removed EP-STU-20 and EP-GRP-07 and added EP-GRP-11; 104 before D-073 added EP-SET-03, EP-CLS-03 and EP-PAY-09 to 12; 110 before D-091 to D-097 added EP-STU-16 to 19, EP-GRP-09, EP-WA-13 and EP-WA-14; 117 before D-101 removed EP-STU-11 to 13, the student documents, whose IDs are not used again; 114 before D-103 added EP-STU-20 and EP-GRP-10; 116 before D-106 added EP-STU-21; 117 before D-110 and D-108 added EP-VEH-01 to 04 and EP-JOB-01 to 06).
 - Every branch endpoint has an isolation test (`T-ISO`) and a role test (`T-ROLE`) generated from `permissions.ts` (`13`). The role test runs with all four roles; `T-ROLE-18` proves that a Vehicle In-charge reaches exactly nine endpoints (D-109, D-115, D-119).
 - Adding or changing an endpoint follows the `add-endpoint` skill: schema in `packages/shared`, this file, `permissions.ts`, route, tests.

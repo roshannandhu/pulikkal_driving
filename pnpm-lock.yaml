@@ -137,6 +137,9 @@ importers:
       baileys:
         specifier: 7.3.0
         version: 7.3.0(sharp@0.34.5)
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
 
   apps/web:
     dependencies:

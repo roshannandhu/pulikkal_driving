@@ -7,7 +7,7 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * All 134 endpoints in PERMISSIONS are implemented; any unmapped route or unimplemented EP fails T-ROLE-02.
+ * All 136 endpoints in PERMISSIONS are implemented; any unmapped route or unimplemented EP fails T-ROLE-02.
  */
 const LATER_STAGE_ENDPOINTS = new Set<EndpointId>();
 
@@ -162,28 +162,34 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
 
   it('T-ROLE-12 refuses gateway routes without valid GATEWAY_SECRET (including signed-in user sessions)', async () => {
     const owner = await signInAs('owner@test', 'web');
-    for (const path of ['/api/gateway/pull', '/api/gateway/ack']) {
+    for (const [method, path] of [
+      ['POST', '/api/gateway/pull'],
+      ['POST', '/api/gateway/ack'],
+      ['GET', '/api/gateway/state'],
+      ['PUT', '/api/gateway/state/1'],
+    ] as const) {
+      const body = method === 'GET' ? undefined : JSON.stringify({});
       const noAuth = await SELF.fetch(`http://example.com${path}`, {
-        method: 'POST',
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body,
       });
       expect(noAuth.status, `${path} no auth`).toBe(401);
 
       const userSession = await SELF.fetch(`http://example.com${path}`, {
-        method: 'POST',
+        method,
         headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({}),
+        body,
       });
       expect(userSession.status, `${path} user session`).toBe(401);
 
       const badSecret = await SELF.fetch(`http://example.com${path}`, {
-        method: 'POST',
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer wrong-gateway-secret',
         },
-        body: JSON.stringify({}),
+        body,
       });
       expect(badSecret.status, `${path} wrong secret`).toBe(401);
     }

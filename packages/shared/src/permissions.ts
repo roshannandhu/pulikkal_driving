@@ -52,9 +52,11 @@ export const PERMISSIONS = {
   'EP-ADM-16': SA,
   'EP-ADM-17': SA,
 
-  // Section 6: Gateway (2 endpoints)
+  // Section 6: Gateway (4 endpoints; EP-GW-03 and 04 are the login-key mirror of D-128)
   'EP-GW-01': 'gateway',
   'EP-GW-02': 'gateway',
+  'EP-GW-03': 'gateway',
+  'EP-GW-04': 'gateway',
 
   // Section 7: Settings, dashboard, search (7 endpoints)
   'EP-SET-01': SA_ST_IN,

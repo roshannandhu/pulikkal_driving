@@ -116,8 +116,8 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | S6 | Guessing record IDs | IDs are scoped to the branch database; instructor reach check | `T-ROLE-*` |
 | S7 | Staff take cash and cancel the payment, or record a false refund | Student is told on WhatsApp (BR-WA-42, 43); cancellations report; audit log; rows immutable | `T-FEE-*` |
 | S8 | Staff quietly change a fee, a class total or an expense | Reason required and audited with before and after | `T-STU-*`, `T-TXN-*` |
-| S9 | Gateway secret leaks | It can only pull and ack; it cannot read students or money. Rotate by changing the Worker secret and the VPS variable | `T-GW-*` |
-| S10 | WhatsApp session files stolen from the VPS | Dedicated user, directory mode 700, key-only SSH, firewall with no inbound ports except SSH, unlink from the phone if suspected | Runbook `15` |
+| S9 | Gateway secret leaks | It can only pull and ack; it cannot read students or money. Since D-128 it can also read and overwrite the stored login-key rows (`EP-GW-03`, `EP-GW-04`), which are ciphertext: it cannot read the WhatsApp keys, but it can force a relink by wiping or corrupting them. Rotate by changing the Worker secret and the gateway's variable (the VPS file, or the Render environment; `15` section 11.8) | `T-GW-*`, `T-GW-18` |
+| S10 | WhatsApp session files stolen from the VPS, or the login keys read from the central database (Render, D-128) | VPS: dedicated user, directory mode 700, key-only SSH, firewall with no inbound ports except SSH, unlink from the phone if suspected. Render: the keys at rest in D1 (`gateway_auth_state`), in Time Travel and in the weekly export are AES-256-GCM ciphertext and useless without `GATEWAY_STATE_KEY`, which exists only in the Render environment and never in the Worker; each row is bound to its sender and key by the authenticated data, and a wrong key or an altered row fails closed; the health route tells nothing; unlink from the phone if suspected | Runbook `15` · `T-GW-16`, `T-GW-17` |
 | S11 | Malicious upload | Type and size checked from the bytes, random key, private bucket, served with `Content-Disposition` and `X-Content-Type-Options: nosniff` | `T-FILE-*` |
 | S12 | Message sent twice or to the wrong student | Unique `dedupe_key`; lease token; gateway journal; target taken from the student row at queue time | `T-WA-*` |
 | S13 | Runaway sending gets the number banned | Safety limits, automatic pause, pause-all switch | `T-WA-LIM-*` |
@@ -207,7 +207,9 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 | Name | Where | Notes |
 |---|---|---|
-| `GATEWAY_SECRET` | Worker secret and VPS environment | 32 random bytes. Rotate together |
+| `GATEWAY_SECRET` | Worker secret, and the gateway's environment (the VPS file `/etc/wa-gateway.env`, or the Render service) | 32 random bytes. Rotate together |
+| `GATEWAY_STATE_KEY` | Render environment only (D-128) | 32 random bytes in base64, made with `openssl rand -base64 32`. Encrypts the login keys mirrored to `gateway_auth_state`. Never in the Worker, the repository or a message. If it is lost, the numbers are linked again by QR |
+| `RENDER_API_KEY`, `UPTIMEROBOT_API_KEY` | The root `.env` on the operator's PC, which is in `.gitignore` | Operator keys for `ops/render/deploy.mjs` and `ops/render/uptimerobot.mjs` (D-128). Never in the repository, the Worker, the Render service or a message |
 | `GOOGLE_WEB_CLIENT_ID` | Worker variable, web build variable, Android config | Not secret, but must match everywhere |
 | `RESEND_API_KEY` | Worker secret (`wrangler secret put`); `.dev.vars` locally | The key of the Resend account that sends the reset email (D-115). Never in the repository, a client bundle or a log. Without it no email is sent and the request still succeeds |
 | `MAIL_FROM` | Worker variable | The sender of the reset email. Resend's test sender until a domain is verified (`15`, section 4) |
@@ -222,7 +224,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Updater public key | `plugins.updater.pubkey` in `tauri.conf.json` | Not secret. Already written in `tauri.conf.json` |
 | Windows code-signing certificate | GitHub Actions secrets, when bought | Not bought (D-117). The release workflow signs the installer only when the secrets exist. It is a different thing from the updater key |
 
-`.env` files, `.dev.vars`, `data/` on the VPS and any key file are in `.gitignore`. A pre-commit check refuses a commit that contains a string matching the gateway secret format. `apps/api/.dev.vars.example` is committed and holds the names only.
+`.env` files, `.dev.vars`, `data/` on the VPS, the local gateway folder `.data/` (the local `DATA_DIR`, D-128) and any key file are in `.gitignore`. A pre-commit check refuses a commit that contains a string matching the gateway secret format. `apps/api/.dev.vars.example` is committed and holds the names only.
 
 ## 10. Response headers
 
