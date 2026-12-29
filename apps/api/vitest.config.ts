@@ -23,6 +23,9 @@ export default defineWorkersConfig(async () => {
               CENTRAL_MIGRATIONS: centralMigrations,
               BRANCH_MIGRATIONS: branchMigrations,
               ENV: 'local',
+              // The tests read this value (GW_SECRET in the test files; the placeholder allowed by ops/check-secrets.mjs). It used to come
+              // only from the developer's ignored .dev.vars, so every gateway call was refused (401) on GitHub.
+              GATEWAY_SECRET: 'local-dev-secret',
               APP_ORIGIN: 'http://localhost:5173',
               GOOGLE_WEB_CLIENT_ID: 'test-google-client-id.apps.googleusercontent.com',
             },
