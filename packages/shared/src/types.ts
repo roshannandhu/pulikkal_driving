@@ -21,6 +21,8 @@ import type {
   authGoogleRequestSchema,
   authGoogleResponseSchema,
   authGoogleWebResponseSchema,
+  authCodeRequestSchema,
+  authCodeVerifyRequestSchema,
   authForgotRequestSchema,
   authOkResponseSchema,
   authPasswordRequestSchema,
@@ -77,6 +79,8 @@ export type TestSessionResponse = z.infer<typeof testSessionResponseSchema>;
 export type MeResponse = z.infer<typeof meResponseSchema>;
 export type AuthPasswordRequest = z.input<typeof authPasswordRequestSchema>;
 export type AuthForgotRequest = z.input<typeof authForgotRequestSchema>;
+export type AuthCodeRequest = z.input<typeof authCodeRequestSchema>;
+export type AuthCodeVerifyRequest = z.input<typeof authCodeVerifyRequestSchema>;
 export type AuthResetRequest = z.infer<typeof authResetRequestSchema>;
 export type AuthOkResponse = z.infer<typeof authOkResponseSchema>;
 export type MePasswordRequest = z.infer<typeof mePasswordRequestSchema>;

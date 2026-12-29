@@ -26,7 +26,7 @@ Exact permissions: `12-security-and-permissions.md`.
 
 | # | Module | Summary |
 |---|---|---|
-| M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password, with "Forgot password" by email (D-115). The Super Admin may give a new person a starting password and reset a password; the person is then asked to choose their own, and changes it when they like (D-121); a login page per branch; Super Admin switches between branches |
+| M1 | Sign-in and branches | Google sign-in button, and beside it sign-in with a Gmail address or a user ID and a password, with "Forgot password" by email (D-115), or with a 6-digit code emailed to the Gmail address (D-131). The Super Admin may give a new person a starting password and reset a password; the person is then asked to choose their own, and changes it when they like (D-121); a login page per branch; Super Admin switches between branches |
 | M2 | Students | Three types (Learning + Licence, Learning, Licence Only; D-090); single and bulk add; profile; date of birth taken at joining and the application number before the tests (D-105); licence stages; learner's test date (D-106); learner's test passed; test date; licence number; past students kept by instructor (D-091); archive; delete with all records, after the student's code and a reason are typed (D-120) |
 | M3 | Classes | 25 classes × 4 hours for Learning students; +1, −1 with reason; extra classes at a fee per licence class; full history |
 | M4 | Fees | Part payments, receipts, cancel with reason, refunds, balance, dues list, reminders; discounts given by staff (D-095); fees taken by instructors, with the cash they hold until the office receives it; the branch UPI QR |

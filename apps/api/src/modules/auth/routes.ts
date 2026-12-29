@@ -1,4 +1,6 @@
 import {
+  authCodeRequestSchema,
+  authCodeVerifyRequestSchema,
   authForgotRequestSchema,
   authGoogleAndroidResponseSchema,
   authGoogleDesktopResponseSchema,
@@ -19,10 +21,11 @@ import {
   testSessionWebResponseSchema,
 } from '@pulikkal/shared/schemas/auth';
 import type { ClientKind, InstructorPermissions, Role, StudentCategory, User } from '@pulikkal/shared/types';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono, type Context } from 'hono';
 import { staff } from '../../db/branch.schema';
-import { branches, desktopHandoffs, pushTokens, sessions, users } from '../../db/central.schema';
+import { branches, desktopHandoffs, loginCodes, pushTokens, sessions, users } from '../../db/central.schema';
 import { createCentralDb } from '../../db/client';
 import type { AppEnv } from '../../env';
 import { insertAdminAuditQuery } from '../../lib/audit';
@@ -30,6 +33,17 @@ import { AppError, parseWithSchema } from '../../lib/errors';
 import { verifyGoogleIdToken } from '../../lib/google';
 import { readJsonBody } from '../../lib/http';
 import { uid } from '../../lib/ids';
+import {
+  generateLoginCode,
+  hashLoginCode,
+  LOGIN_CODE_MAX_PER_WINDOW,
+  LOGIN_CODE_MAX_TRIES,
+  LOGIN_CODE_RESEND_MS,
+  LOGIN_CODE_TTL_MS,
+  LOGIN_CODE_WINDOW_MS,
+  newLoginCodeSalt,
+  sameHash,
+} from '../../lib/login-code';
 import { sendMail } from '../../lib/mail';
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from '../../lib/password';
 import {
@@ -54,6 +68,7 @@ const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
 const MAX_WRONG_PASSWORDS = 5;
 const MAX_RESET_EMAILS_PER_HOUR = 3;
 const PASSWORD_RESET_SUBJECT = 'Reset your password - Pulikkal Motor Driving School';
+const LOGIN_CODE_SUBJECT = 'Your sign-in code - Pulikkal Motor Driving School';
 
 interface UserWithBranchRow {
   id: number;
@@ -144,7 +159,7 @@ async function findUserWithBranchByLogin(
 
 async function writeRefusalAndMaybeResetLock(
   centralDb: ReturnType<typeof createCentralDb>,
-  method: 'google' | 'password',
+  method: 'google' | 'password' | 'code',
   row: UserWithBranchRow,
   auditStmt: ReturnType<typeof insertAdminAuditQuery>,
 ): Promise<void> {
@@ -167,10 +182,12 @@ async function completeSignIn(args: {
   row: UserWithBranchRow;
   req: { login_slug: string; client: ClientKind; state?: string };
   currentNow: Date;
-  method: 'google' | 'password';
+  method: 'google' | 'password' | 'code';
   verifiedPicture?: string | null;
+  /** Written in the same batch as the sign-in and only when it succeeds (D-131: marks the code used). */
+  extra?: BatchItem<'sqlite'>[];
 }): Promise<Response> {
-  const { c, centralDb, row, req, currentNow, method, verifiedPicture } = args;
+  const { c, centralDb, row, req, currentNow, method, verifiedPicture, extra = [] } = args;
   const loginAt = currentNow.toISOString();
 
   if (row.active !== 1) {
@@ -299,13 +316,15 @@ async function completeSignIn(args: {
   const loginAuditStmt = insertAdminAuditQuery(centralDb, {
     actorId: row.id,
     actorName: row.name,
-    action: method === 'password' ? 'auth.password_login' : 'auth.login',
+    action: method === 'password' ? 'auth.password_login' : method === 'code' ? 'auth.code_login' : 'auth.login',
     entity: 'user',
     entityId: row.id,
     summary:
       method === 'password'
         ? `${row.name} signed in with password (${req.client})`
-        : `${row.name} signed in via Google (${req.client})`,
+        : method === 'code'
+          ? `${row.name} signed in with an emailed code (${req.client})`
+          : `${row.name} signed in via Google (${req.client})`,
     after: { login_slug: req.login_slug, client: req.client },
     at: loginAt,
   });
@@ -327,6 +346,7 @@ async function completeSignIn(args: {
         used_at: null,
       }),
       loginAuditStmt,
+      ...extra,
     ]);
 
     return c.json(authGoogleDesktopResponseSchema.parse({ handoff_code: handoffCode }), 200);
@@ -340,7 +360,7 @@ async function completeSignIn(args: {
     nowDate: currentNow,
   });
 
-  await centralDb.batch([updateUserStmt, preparedSession.statement, loginAuditStmt]);
+  await centralDb.batch([updateUserStmt, preparedSession.statement, loginAuditStmt, ...extra]);
 
   const user: User = {
     id: row.id,
@@ -603,6 +623,150 @@ authRoutes.post('/api/auth/forgot', requireRole('EP-AUTH-08'), async (c) => {
   }
 
   return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-AUTH-12: POST /api/auth/code (D-131)
+registerRouteMetadata('EP-AUTH-12', 'POST', '/api/auth/code', false);
+authRoutes.post('/api/auth/code', requireRole('EP-AUTH-12'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await readJsonBody(c);
+  const req = parseWithSchema(authCodeRequestSchema, rawBody);
+  const currentNow = now();
+  const currentIso = currentNow.toISOString();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const row = await findUserWithBranchByEmail(centralDb, req.email);
+  if (row && row.active === 1) {
+    const code = generateLoginCode();
+    const salt = newLoginCodeSalt();
+    const codeHash = await hashLoginCode(salt, code);
+    const expiresAt = new Date(currentNow.getTime() + LOGIN_CODE_TTL_MS).toISOString();
+    const sinceResend = new Date(currentNow.getTime() - LOGIN_CODE_RESEND_MS).toISOString();
+    const sinceWindow = new Date(currentNow.getTime() - LOGIN_CODE_WINDOW_MS).toISOString();
+    // Both statements run only when no code was made in the last 30 seconds and fewer than 5 in the last hour.
+    const results = await c.env.DB_CENTRAL.batch([
+      // The older codes die first, in the same batch and under the same condition as the new one.
+      c.env.DB_CENTRAL.prepare(
+        `UPDATE login_codes SET used_at = ?5 WHERE user_id = ?1 AND used_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM login_codes WHERE user_id = ?1 AND created_at > ?2)
+           AND (SELECT COUNT(*) FROM login_codes WHERE user_id = ?1 AND created_at > ?3) < ?4`,
+      ).bind(row.id, sinceResend, sinceWindow, LOGIN_CODE_MAX_PER_WINDOW, currentIso),
+      c.env.DB_CENTRAL.prepare(
+        `INSERT INTO login_codes (user_id, salt, code_hash, created_at, expires_at, tries, used_at)
+         SELECT ?1, ?5, ?6, ?7, ?8, 0, NULL
+         WHERE NOT EXISTS (SELECT 1 FROM login_codes WHERE user_id = ?1 AND created_at > ?2)
+           AND (SELECT COUNT(*) FROM login_codes WHERE user_id = ?1 AND created_at > ?3) < ?4`,
+      ).bind(
+        row.id,
+        sinceResend,
+        sinceWindow,
+        LOGIN_CODE_MAX_PER_WINDOW,
+        salt,
+        codeHash,
+        currentIso,
+        expiresAt,
+      ),
+      c.env.DB_CENTRAL.prepare(
+        `INSERT INTO admin_audit_log (at, actor_id, actor_name, action, entity, entity_id, summary, before_json, after_json)
+         SELECT ?, ?, ?, 'auth.code_requested', 'user', ?, ?, NULL, ?
+         WHERE changes() = 1`,
+      ).bind(
+        currentIso,
+        row.id,
+        row.name,
+        row.id,
+        `${row.name} asked for a sign-in code`,
+        JSON.stringify({ client: c.req.header('X-Client') ?? null }),
+      ),
+    ]);
+
+    if ((results[1]?.meta?.changes ?? 0) === 1) {
+      const text = [
+        `Hello ${row.name},`,
+        '',
+        'Your sign-in code for Pulikkal Motor Driving School is:',
+        '',
+        code,
+        '',
+        'It works once and for 10 minutes.',
+        'If you did not ask for it, ignore this email.',
+      ].join('\n');
+
+      await sendMail(c.env, {
+        to: row.email,
+        subject: LOGIN_CODE_SUBJECT,
+        text,
+        requestId: uid(),
+      });
+    }
+  }
+
+  return c.json(authOkResponseSchema.parse({ ok: true }), 200);
+});
+
+// EP-AUTH-13: POST /api/auth/code/verify (D-131)
+registerRouteMetadata('EP-AUTH-13', 'POST', '/api/auth/code/verify', false);
+authRoutes.post('/api/auth/code/verify', requireRole('EP-AUTH-13'), async (c) => {
+  await enforceAuthRateLimit(c);
+
+  const rawBody = await readJsonBody(c);
+  const req = parseWithSchema(authCodeVerifyRequestSchema, rawBody);
+  const currentNow = now();
+  const loginAt = currentNow.toISOString();
+  const centralDb = createCentralDb(c.env.DB_CENTRAL);
+
+  const row = await findUserWithBranchByEmail(centralDb, req.email);
+  const codeRow = row
+    ? await c.env.DB_CENTRAL.prepare(
+        `SELECT id, salt, code_hash FROM login_codes
+         WHERE user_id = ? AND used_at IS NULL AND expires_at > ? AND tries < ?
+         ORDER BY id DESC LIMIT 1`,
+      )
+        .bind(row.id, loginAt, LOGIN_CODE_MAX_TRIES)
+        .first<{ id: number; salt: string; code_hash: string }>()
+    : null;
+
+  // A wrong code, no code, a used, expired or dead code, an unknown address: one answer for all of them.
+  const right = codeRow ? sameHash(await hashLoginCode(codeRow.salt, req.code), codeRow.code_hash) : false;
+  if (!row || !codeRow || !right) {
+    const refuse = [
+      insertAdminAuditQuery(centralDb, {
+        actorId: row?.id ?? null,
+        actorName: row?.name ?? 'Unknown',
+        action: 'auth.login_refused',
+        entity: 'user',
+        entityId: row?.id ?? null,
+        summary: row ? `Refused code sign-in for ${row.email}` : 'Refused code sign-in for unknown address',
+        after: { reason: 'CODE_INVALID', login_slug: req.login_slug, client: req.client },
+        at: loginAt,
+      }),
+    ] as const;
+    if (codeRow) {
+      await centralDb.batch([
+        centralDb
+          .update(loginCodes)
+          .set({ tries: sql`${loginCodes.tries} + 1` })
+          .where(eq(loginCodes.id, codeRow.id)),
+        ...refuse,
+      ]);
+    } else {
+      await refuse[0];
+    }
+    throw new AppError('CODE_INVALID');
+  }
+
+  // ponytail: two requests with the same right code at the same instant can both sign in; the code is
+  // marked used in the sign-in batch. Claim it first with a conditional update if that ever matters.
+  return completeSignIn({
+    c,
+    centralDb,
+    row,
+    req,
+    currentNow,
+    method: 'code',
+    extra: [centralDb.update(loginCodes).set({ used_at: loginAt }).where(eq(loginCodes.id, codeRow.id))],
+  });
 });
 
 // EP-AUTH-09: POST /api/auth/reset

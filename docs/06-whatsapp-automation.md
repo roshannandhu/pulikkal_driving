@@ -435,7 +435,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | ID | Rule |
 |---|---|
 | BR-WA-60 | Runs every 5 minutes for each active branch, in this order: return stale leases (BR-WA-13); expire old rows (BR-WA-17); queue balance reminders (BR-WA-44); queue Road Safety Class reminders (BR-WA-47); queue test reminders (BR-WA-63); queue the daily group check (BR-WA-64, D-129; only when `settings.groups.auto_check` is on). Every step uses `INSERT OR IGNORE` or a guarded `UPDATE`, so running twice changes nothing |
-| BR-WA-61 | Once a day at 03:00 IST: delete `idempotency_keys` older than 48 hours and `wa_send_counts` older than 60 days; run the cache check (BR-DSH-06) |
+| BR-WA-61 | Once a day at 03:00 IST: delete `idempotency_keys` older than 48 hours, `wa_send_counts` older than 60 days and expired `login_codes` (D-131); run the cache check (BR-DSH-06) |
 
 ## 11. What happens when things go wrong
 

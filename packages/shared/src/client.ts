@@ -147,6 +147,8 @@ import type {
   AdminUsersQuery,
   ArchiveStudentRequest,
   DeleteStudentRequest,
+  AuthCodeRequest,
+  AuthCodeVerifyRequest,
   AuthForgotRequest,
   AuthGoogleRequest,
   AuthGoogleResponse,
@@ -608,6 +610,29 @@ export function createApiClient(options: ApiClientOptions) {
           path: '/api/auth/reset',
           body,
           schema: authOkResponseSchema,
+          requestOptions,
+        }),
+      );
+    },
+    // D-131: sign in with a code emailed to the person.
+    epAuth12(body: AuthCodeRequest, requestOptions?: RequestOptions): Promise<AuthOkResponse> {
+      return passwordCall(
+        request({
+          method: 'POST',
+          path: '/api/auth/code',
+          body,
+          schema: authOkResponseSchema,
+          requestOptions,
+        }),
+      );
+    },
+    epAuth13(body: AuthCodeVerifyRequest, requestOptions?: RequestOptions): Promise<AuthGoogleResponse> {
+      return passwordCall(
+        request({
+          method: 'POST',
+          path: '/api/auth/code/verify',
+          body,
+          schema: authGoogleResponseSchema,
           requestOptions,
         }),
       );

@@ -1,4 +1,6 @@
 import {
+  authCodeRequestSchema,
+  authCodeVerifyRequestSchema,
   authForgotRequestSchema,
   authGoogleRequestSchema,
   authGoogleResponseSchema,
@@ -41,6 +43,10 @@ import { MockHttpError, type RouteEntry } from './types';
 const MAX_WRONG_PASSWORDS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 const RESET_LINK_MS = 30 * 60 * 1000;
+const LOGIN_CODE_MS = 10 * 60 * 1000;
+const MAX_WRONG_CODES = 5;
+/** The mock sends no email and its code never changes, so the screen can be clicked through (docs/17 §2.3 rule 15). */
+export const MOCK_LOGIN_CODE = '123456';
 
 function fail(code: ErrorCode): never {
   throw new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
@@ -73,7 +79,7 @@ function finishSignIn(
 
   appendAdminAudit({
     actor: user,
-    action: how === 'password' ? 'auth.password_login' : 'auth.login',
+    action: how === 'password' ? 'auth.password_login' : how === 'code' ? 'auth.code_login' : 'auth.login',
     entity: 'users',
     entity_id: user.id,
     summary: `${user.name} signed in (mock)`,
@@ -131,6 +137,48 @@ export const authRoutes: RouteEntry[] = [
       }
       // The same answer whether the account exists or not.
       return { ok: true };
+    },
+  },
+  {
+    ep: 'EP-AUTH-12',
+    method: 'POST',
+    path: '/api/auth/code',
+    public: true,
+    request: authCodeRequestSchema,
+    response: authOkResponseSchema,
+    run({ body, now }) {
+      const user = findUserByEmail((body as { email: string }).email);
+      if (user?.active) {
+        user.login_code_expires = now.getTime() + LOGIN_CODE_MS;
+        user.login_code_tries = 0;
+        // The mock sends no email: the code is printed so the flow can be clicked through.
+        console.info(`[mock mail] to ${user.email}: sign-in code ${MOCK_LOGIN_CODE}`);
+      }
+      // The same answer whether the address is listed or not.
+      return { ok: true };
+    },
+  },
+  {
+    ep: 'EP-AUTH-13',
+    method: 'POST',
+    path: '/api/auth/code/verify',
+    public: true,
+    request: authCodeVerifyRequestSchema,
+    response: authGoogleResponseSchema,
+    run({ body, now }) {
+      const req = body as { email: string; code: string; login_slug: string; client: string };
+      const user = findUserByEmail(req.email);
+      const live =
+        user && (user.login_code_expires ?? 0) > now.getTime() && (user.login_code_tries ?? 0) < MAX_WRONG_CODES;
+      if (!user || !live) fail('CODE_INVALID');
+      if (req.code !== MOCK_LOGIN_CODE) {
+        user.login_code_tries = (user.login_code_tries ?? 0) + 1;
+        fail('CODE_INVALID');
+      }
+      const answer = finishSignIn(user, req, now, 'code');
+      // Used up only when the sign-in itself was allowed (a refusal throws before this line).
+      user.login_code_expires = null;
+      return answer;
     },
   },
   {

@@ -1,5 +1,6 @@
 import {
   ApiError,
+  type AuthCodeVerifyRequest,
   type AuthGoogleRequest,
   type AuthPasswordRequest,
   type AuthResetRequest,
@@ -64,6 +65,19 @@ export function useGoogleLogin() {
 export function usePasswordLogin() {
   return useMutation({
     mutationFn: (body: AuthPasswordRequest) => api.epAuth07(body),
+  });
+}
+
+// D-131: sign-in with a code emailed to the person (EP-AUTH-12, EP-AUTH-13).
+export function useRequestLoginCode() {
+  return useMutation({
+    mutationFn: (email: string) => api.epAuth12({ email }),
+  });
+}
+
+export function useVerifyLoginCode() {
+  return useMutation({
+    mutationFn: (body: AuthCodeVerifyRequest) => api.epAuth13(body),
   });
 }
 

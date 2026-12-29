@@ -271,7 +271,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 ### SCR-LOGIN · `/admin/login`, `/b/:slug/login`, `/desktop-login`, `/app/login`
 
-- **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115, D-127). Four variants share one page component.
+- **Purpose** Sign in with Google, with a Gmail address or user ID and a password (D-115, D-127), or with a code emailed to the Gmail address (D-131). Four variants share one page component.
 - **Roles** Public.
 - **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
 - **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Use the password the office gave you, or sign in with Google." (D-121)
@@ -284,6 +284,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
   - Inside the `.exe` (`window.__TAURI__` exists) the admin and branch variants replace Google's button with a CMP-Button primary "Sign in with Google" that asks the shell to open `/desktop-login` in the system browser, and a link "Enter a code instead" that reveals a CMP-Input and a "Continue" button (`11`).
   - Password form (D-115): shown in every variant, under the Google button or what stands in its place. The admin and branch variants send `client: "web"`, also inside the `.exe`: a password needs no system browser, so the session starts in the app window itself. Inside the `.exe` the form stands under the shell's "Sign in with Google" button and the "Enter a code instead" link, after the divider "or" (D-117). The desktop variant sends `client: "desktop"` with `state` and shows the same hand-off panel as the Google button.
   - App (`/app/login`, Android WebView APK, D-127): `login_slug` = `"app"`, `client` = `"android"`. Never loads the Google GSI web script; renders a native "Sign in with Google" button bridged to `@react-native-google-signin/google-signin` (`EP-AUTH-01`) and the password form (`EP-AUTH-07`), storing the returned 30-day Bearer token in native `expo-secure-store` via the bridge and routing automatically to `res.home`. Inside the Android APK, `/admin/login` and `/b/:slug/login` redirect here; in normal browsers outside dev/mock, `/app/login` redirects to `/admin/login`.
+  - Email code (D-131): shown in every variant but the desktop one, under the password form after a divider "or", as a link-style CMP-Button "Email me a code". It opens two steps in the same card, with no page change and no full-page spinner. Step 1: CMP-Input "Gmail address" (`autocomplete="email"`), the line "We email a 6-digit code to the Gmail address the owner registered.", primary "Send code". Step 2 (after the answer, whatever it said): the line "If this address is listed, a code was sent. Check your Gmail.", one CMP-Input "6-digit code" (`inputmode="numeric"`, `autocomplete="one-time-code"`, `maxlength` 6, digits only, large letter-spaced type; it signs in by itself when the sixth digit is typed), primary "Sign in", a secondary link "Resend code" that is disabled for 30 seconds with the text "Resend code in {n} s" counting down and then sends again and restarts the count, and a link "Use a different address" that returns to step 1. The admin and branch variants send `client: "web"` (also inside the `.exe`, as the password of D-117); the app variant sends `client: "android"` with `login_slug` `"app"`. The desktop variant (`/desktop-login`) has no code form.
   - Local sign-in: in development and in mock mode the page also shows the local sign-in panel of `17`, section 3. In mock mode it takes the place of Google's button.
 - **Actions**
 
@@ -293,6 +294,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | Google button (desktop) | Google's | Posts `{ credential, login_slug, client: "desktop", state }` | EP-AUTH-01 | Show the hand-off panel: "Returning to the desktop app…", the `handoff_code` in a copy box, a 120 s countdown, and the link "Open the app". After 1.5 s navigate to `http://127.0.0.1:<port>/?code=<handoff_code>&state=<state>` | Same error texts |
 | "Sign in" (admin, branch) | primary | Posts `{ login, password, login_slug, client: "web" }` | EP-AUTH-07 | As the Google button | Text from the table below in the error area; the password field is emptied |
 | "Sign in" (desktop) | primary | Posts `{ login, password, login_slug, client: "desktop", state }` | EP-AUTH-07 | The hand-off panel, as the Google button (desktop) | Same error texts |
+| "Send code" / "Resend code" | primary / link | Posts `{ email }` | EP-AUTH-12 | Step 2; the 30-second count starts | `VALIDATION`: the text of the table below under the field; `RATE_LIMITED`: "Too many tries. Wait a minute." |
+| "Sign in" (code) | primary | Posts `{ email, code, login_slug, client }` | EP-AUTH-13 | As the Google button | `CODE_INVALID`: "That code is wrong or has expired. Ask for a new one." under the field, and the field is emptied; the other errors as the table below |
 | "Continue" with a pasted code (`.exe`) | primary | Navigates the window to `/api/auth/desktop/finish?code=…&state=…` | EP-AUTH-02 | The API redirects into the app | The login page reopens with `?error=HANDOFF_INVALID` |
 
 - **States** Loading: skeleton in place of the branch name; the Google button appears when Google's script has loaded; if it has not loaded after 8 s show "Google sign-in could not load. Check the internet and reload." with a "Reload" button. Hand-off countdown at 0: "Code expired. Sign in again." with a "Start again" button that reloads the page. The password form does not wait for Google's script. While "Sign in" is being sent the button shows its loading state and the fields are disabled.
@@ -302,6 +305,8 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 |---|---|
 | "Gmail or user ID" empty | Enter your Gmail address or user ID. |
 | "Password" empty | Enter your password. |
+| "Gmail address" (code) empty or without `@` | Enter your Gmail address. |
+| "6-digit code" not 6 digits | Enter the 6 digits from the email. |
 | `BAD_CREDENTIALS` | The server's message: "The Gmail address, user ID or password is wrong." |
 | `NOT_FOUND` from `EP-AUTH-07`, `EP-AUTH-08` or `EP-AUTH-09` | "Password sign-in is not switched on yet. Sign in with the Google button." These three never answer `NOT_FOUND`; a server from before backend stage B12 has no such routes and does. The typed client of `packages/shared` turns it into this text (`PASSWORD_OFF_TEXT`), on the web and on Android, so the screens never say "This record no longer exists." for it |
 | `ACCOUNT_LOCKED` | The server's message: "Too many wrong passwords. Wait 15 minutes, or sign in with Google." |
@@ -1579,6 +1584,7 @@ Every endpoint of `05` sections 4, 5 and 7 to 17 (129 endpoints; the two gateway
 | EP-AUTH-06 | SCR-ERROR |
 | EP-AUTH-07 | SCR-LOGIN |
 | EP-AUTH-08 | SCR-FORGOT-PASSWORD |
+| EP-AUTH-12, EP-AUTH-13 | SCR-LOGIN |
 | EP-AUTH-09 | SCR-RESET-PASSWORD |
 | EP-AUTH-10 | SCR-SHELL (profile menu, "Password"; the "Choose your own password" dialog, D-121) |
 | EP-AUTH-11 | SCR-SHELL (profile menu, "User ID") |

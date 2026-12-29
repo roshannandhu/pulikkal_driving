@@ -194,7 +194,7 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 
 ### 6.1 Identity
 
-- There are three ways to sign in (D-115): the Google button; a Gmail address and a password; a user ID and a password. All three lead to the same account and the same kind of session. The password ways are in section 6.7.
+- There are four ways to sign in (D-115, D-131): the Google button; a Gmail address and a password; a user ID and a password; a code emailed to the Gmail address (section 6.8). All three lead to the same account and the same kind of session. The password ways are in section 6.7.
 - The Super Admin adds a person's Google email, role (one of four: Super Admin, Branch Staff, Instructor, Vehicle In-charge; D-109) and branch in the central `users` table. An email that is not listed, or is inactive, is refused. Nobody registers themselves, and a Gmail address is compulsory for every account. The Super Admin may give the new person a starting password, and may later reset a person's password (D-121, section 6.7).
 - The first Super Admin is inserted by a seed command (`15`, section 4).
 - A password is never stored: only its hash is (section 6.7).
@@ -332,6 +332,16 @@ sequenceDiagram
 **Hashing.** A password has 8 to 72 characters. It is stored as PBKDF2-SHA-256 through Web Crypto: 100,000 iterations (the most the Workers runtime allows; V-25), a 16-byte random salt, written as `pbkdf2$100000${salt_b64}${hash_b64}` in `users.password_hash`. The check compares in constant time. The code is `apps/api/src/lib/password.ts`.
 
 **Email.** `apps/api/src/lib/mail.ts` calls Resend with `fetch`. A failed send is logged and never fails the request. No domain is verified in Resend, so with Resend's test sender the email reaches only the Resend account's own Gmail, which is the Super Admin's (`15`, section 4.4; V-26). Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu. The screens say so. Since D-121 the Super Admin can also give that person a new starting password ("Reset password" on the Users page), which needs no email.
+
+### 6.8 Sign in with an emailed code (D-131)
+
+The person types their Gmail address (`EP-AUTH-12`) and is emailed a 6-digit code; they type it (`EP-AUTH-13`) and the answer is the sign-in answer of `EP-AUTH-07`, for the web (cookie), Android (token) and `.exe` (the app's own window, `client: "web"`, as the password of D-117).
+
+- Only a listed, active user is sent a code, and `EP-AUTH-12` answers `{ ok: true }` whoever is asked about, so it tells nothing about who is listed. The code goes to `users.email`, never to a typed address.
+- 6 digits from `crypto.getRandomValues`, stored as the SHA-256 of a random salt and the digits (`login_codes`, `03`). It works once and for 10 minutes; the fifth wrong try kills it; a new code kills the older ones of that person.
+- A new code can be asked for 30 seconds after the last, and 5 times an hour for one person; beyond that nothing is sent and the answer is the same. Both endpoints are under the per-address rate limit of `EP-AUTH-07`.
+- A right code runs the same checks and makes the same session as a right password (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`). It does not change the password, the failed-password count, the lock or `must_change_password`; a wrong code never locks any way of signing in.
+- **Email.** As section 6.7: with Resend's test sender the email reaches only the Resend account's own Gmail (V-26), so until a sending domain is verified only that person receives a code; the screen never says the code was sent, only "If this address is listed, a code was sent."
 
 ## 7. Data flow for a payment
 

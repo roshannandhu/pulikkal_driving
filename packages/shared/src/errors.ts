@@ -28,6 +28,10 @@ export const ERRORS = {
     status: 401,
     message: 'The Gmail address, user ID or password is wrong.',
   },
+  CODE_INVALID: {
+    status: 401,
+    message: 'That code is wrong or has expired. Ask for a new one.',
+  },
   WRONG_PASSWORD: {
     status: 403,
     message: 'The current password is wrong.',

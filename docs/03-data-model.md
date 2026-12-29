@@ -107,6 +107,18 @@ CREATE TABLE password_resets (                           -- D-115: one row for e
 );
 CREATE INDEX password_resets_user ON password_resets(user_id, created_at);
 
+CREATE TABLE login_codes (                               -- D-131: one row for each emailed sign-in code
+  id         INTEGER PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  salt       TEXT    NOT NULL,                           -- random, hex
+  code_hash  TEXT    NOT NULL,                           -- SHA-256 hex of salt + the 6 digits; the digits are never stored
+  created_at TEXT    NOT NULL,
+  expires_at TEXT    NOT NULL,                           -- created_at + 10 minutes
+  tries      INTEGER NOT NULL DEFAULT 0,                 -- wrong tries; at 5 the code is dead
+  used_at    TEXT                                        -- set when used, and when a newer code replaces it
+);
+CREATE INDEX login_codes_user ON login_codes(user_id, created_at);
+
 CREATE TABLE sessions (
   id           INTEGER PRIMARY KEY,
   user_id      INTEGER NOT NULL REFERENCES users(id),
@@ -186,6 +198,8 @@ Seed rows (central):
 |---|---|
 | `branches` | `(1,'pulikkal','Pulikkal Motor Driving School','PLK','DB_BRANCH_PULIKKAL','FILES_PULIKKAL',NULL,1,…)` and `(2,'branch2','Pulikkal Motor Driving School, Branch 2','PM2','DB_BRANCH_BRANCH2','FILES_BRANCH2',NULL,1,…)` |
 | `users` | The first Super Admin, inserted by the seed command with the owner's Google email |
+
+**Emailed sign-in code (D-131).** The table `login_codes` is added by `central/0006_login_codes.sql`. It is not a permanent table: rows are deleted by the nightly cleanup when `expires_at` is in the past (`06` BR-WA-61).
 
 **Password sign-in (D-115).** The five password columns of `users` (`username`, `password_hash`, `password_set_at`, `failed_logins`, `locked_until`) and the table `password_resets` are added by `central/0003_password_signin.sql`. SQLite cannot add a `UNIQUE` column with `ALTER TABLE`, so that file adds `username` as a plain column and makes it unique with `CREATE UNIQUE INDEX users_username ON users(username)`. `users.email` stays compulsory. A password is never stored, only `password_hash`; a reset token is never stored, only `token_hash` (`02`, section 6.7). The index of `password_resets` serves the count of "at most 3 emails in an hour for one account". The first Super Admin of the seed command has no user ID and no password: the owner signs in with Google once and sets them. The local test seed gives its sample users the sample password and a user ID (`13`, section 2).
 

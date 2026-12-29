@@ -19,6 +19,7 @@ export interface ReconcileRunSummary {
   day_ist: string;
   deleted_sessions: number;
   deleted_desktop_handoffs: number;
+  deleted_login_codes: number;
   deleted_wa_send_counts: number;
   branches: ReconcileBranchResult[];
 }
@@ -41,6 +42,7 @@ interface ClassMismatchRow {
  * Deletes stale central cleanup rows (`BR-WA-61`, `P6-T07`):
  * - expired `sessions` (`expires_at < at`)
  * - expired `desktop_handoffs` (`expires_at < at`)
+ * - expired `login_codes` (`expires_at < at`, D-131)
  * - `wa_send_counts` older than 60 IST days
  */
 export async function runCentralDailyCleanup(
@@ -49,20 +51,23 @@ export async function runCentralDailyCleanup(
 ): Promise<{
   deleted_sessions: number;
   deleted_desktop_handoffs: number;
+  deleted_login_codes: number;
   deleted_wa_send_counts: number;
 }> {
   const at = currentNow.toISOString();
   const cutoffCountsDay = addDays(todayIST(currentNow), -60);
 
-  const [sessionsRes, handoffsRes, countsRes] = await env.DB_CENTRAL.batch([
+  const [sessionsRes, handoffsRes, codesRes, countsRes] = await env.DB_CENTRAL.batch([
     env.DB_CENTRAL.prepare('DELETE FROM sessions WHERE expires_at < ?1').bind(at),
     env.DB_CENTRAL.prepare('DELETE FROM desktop_handoffs WHERE expires_at < ?1').bind(at),
+    env.DB_CENTRAL.prepare('DELETE FROM login_codes WHERE expires_at < ?1').bind(at),
     env.DB_CENTRAL.prepare('DELETE FROM wa_send_counts WHERE day < ?1').bind(cutoffCountsDay),
   ]);
 
   return {
     deleted_sessions: Number(sessionsRes.meta?.changes ?? 0),
     deleted_desktop_handoffs: Number(handoffsRes.meta?.changes ?? 0),
+    deleted_login_codes: Number(codesRes.meta?.changes ?? 0),
     deleted_wa_send_counts: Number(countsRes.meta?.changes ?? 0),
   };
 }

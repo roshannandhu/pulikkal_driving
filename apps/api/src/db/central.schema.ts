@@ -69,6 +69,17 @@ export const passwordResets = sqliteTable('password_resets', {
   used_at: text('used_at'),
 });
 
+export const loginCodes = sqliteTable('login_codes', {
+  id: integer('id').primaryKey(),
+  user_id: integer('user_id').notNull(),
+  salt: text('salt').notNull(),
+  code_hash: text('code_hash').notNull(),
+  created_at: text('created_at').notNull(),
+  expires_at: text('expires_at').notNull(),
+  tries: integer('tries').notNull().default(0),
+  used_at: text('used_at'),
+});
+
 export const sessions = sqliteTable('sessions', {
   id: integer('id').primaryKey(),
   user_id: integer('user_id').notNull(),
@@ -153,6 +164,7 @@ export const CENTRAL_TABLES = {
   branches,
   users,
   passwordResets,
+  loginCodes,
   sessions,
   desktopHandoffs,
   waSendCounts,

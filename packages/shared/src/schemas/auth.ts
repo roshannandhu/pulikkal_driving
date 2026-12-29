@@ -76,6 +76,39 @@ export const authPasswordRequestSchema = z
 export const authForgotRequestSchema = z.object({ login: loginIdSchema }).strict();
 export const authOkResponseSchema = z.object({ ok: z.literal(true) }).strict();
 
+// EP-AUTH-12: POST /api/auth/code (D-131). The answer is the same whether the address is listed or not.
+export const authCodeRequestSchema = z.object({ email: emailSchema.toLowerCase() }).strict();
+
+// EP-AUTH-13: POST /api/auth/code/verify (D-131). The answer has the shapes of EP-AUTH-01.
+export const authCodeVerifyRequestSchema = z
+  .object({
+    email: emailSchema.toLowerCase(),
+    code: z
+      .string()
+      .transform((v) => v.replace(/\s+/g, ''))
+      .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6 digits from the email.')),
+    login_slug: z.string().min(1),
+    client: clientKindSchema,
+    state: z.string().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.client === 'desktop' && (!data.state || data.state.length < 43)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['state'],
+        message: 'State must be at least 43 characters for desktop sign-in',
+      });
+    }
+    if (data.login_slug === 'app' && data.client !== 'android') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['login_slug'],
+        message: 'login_slug "app" is only accepted for the Android client',
+      });
+    }
+  });
+
 // EP-AUTH-09: POST /api/auth/reset. `token` comes from the emailed link.
 export const authResetRequestSchema = z
   .object({ token: z.string().min(20).max(200), new_password: newPasswordSchema })

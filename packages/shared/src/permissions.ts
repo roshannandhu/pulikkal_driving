@@ -29,6 +29,8 @@ export const PERMISSIONS = {
   'EP-AUTH-07': 'public',
   'EP-AUTH-08': 'public',
   'EP-AUTH-09': 'public',
+  'EP-AUTH-12': 'public',
+  'EP-AUTH-13': 'public',
   'EP-AUTH-10': ANY_SIGNED_IN,
   'EP-AUTH-11': ANY_SIGNED_IN,
   'EP-PUSH-01': ANY_SIGNED_IN,

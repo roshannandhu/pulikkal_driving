@@ -7,7 +7,7 @@ import { getRegisteredRoutes } from '../../src/middleware/role';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 /**
- * All 138 endpoints in PERMISSIONS are implemented; any unmapped route or unimplemented EP fails T-ROLE-02.
+ * All 140 endpoints in PERMISSIONS are implemented; any unmapped route or unimplemented EP fails T-ROLE-02.
  */
 const LATER_STAGE_ENDPOINTS = new Set<EndpointId>();
 
@@ -48,9 +48,9 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
     }
 
     const implementedIds = new Set(registered.map((r) => r.ep).filter((x): x is EndpointId => x !== null));
-    // D-129: 138 endpoint IDs, EP-GRP-12 and EP-GRP-13 included, and each of those two has a route and two roles.
-    expect(Object.keys(PERMISSIONS)).toHaveLength(138);
-    expect(implementedIds.size).toBe(138);
+    // D-131: 140 endpoint IDs, EP-GRP-12 and EP-GRP-13 included, and each of those two has a route and two roles.
+    expect(Object.keys(PERMISSIONS)).toHaveLength(140);
+    expect(implementedIds.size).toBe(140);
     expect(PERMISSIONS['EP-GRP-12']).toEqual(['super_admin', 'staff']);
     expect(PERMISSIONS['EP-GRP-13']).toEqual(['super_admin', 'staff']);
     for (const ep of Object.keys(PERMISSIONS) as EndpointId[]) {

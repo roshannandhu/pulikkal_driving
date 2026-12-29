@@ -65,6 +65,9 @@ export interface StoredUser {
   // The one open reset link of this user (single use, 30 minutes).
   reset_token?: string | null;
   reset_expires?: number | null;
+  // D-131: the one open emailed sign-in code of this user (the mock's is always MOCK_LOGIN_CODE).
+  login_code_expires?: number | null;
+  login_code_tries?: number;
 }
 
 // Every sample user signs in with this password and the part of the email before "@" as user ID.

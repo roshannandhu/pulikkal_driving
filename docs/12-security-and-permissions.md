@@ -165,7 +165,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 
 ### 6.2 Actions (central `admin_audit_log`)
 
-`auth.login` `auth.login_refused` `auth.password_login` `auth.password_set` `auth.password_reset_requested` `auth.username_set` `branch.forbidden_attempt` `user.create` `user.update` `user.deactivate` `user.password_set` `branch.create` `branch.update` `sender.create` `sender.update` `sender.link` `sender.logout` `sender.pause` `sender.pause_all` `sender.delete`
+`auth.login` `auth.login_refused` `auth.password_login` `auth.password_set` `auth.password_reset_requested` `auth.code_requested` `auth.code_login` `auth.username_set` `branch.forbidden_attempt` `user.create` `user.update` `user.deactivate` `user.password_set` `branch.create` `branch.update` `sender.create` `sender.update` `sender.link` `sender.logout` `sender.pause` `sender.pause_all` `sender.delete`
 
 ### 6.3 Visible activity (dashboard "Recent activity", BR-DSH-03)
 
