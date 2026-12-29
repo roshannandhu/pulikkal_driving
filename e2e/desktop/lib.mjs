@@ -46,12 +46,21 @@ export function finish() {
 
 // ---- the test server (wrangler) -------------------------------------------------------------------
 export function sql(database, statement) {
-  const out = execFileSync(
-    process.execPath,
-    [wranglerJs, 'd1', 'execute', database, '--env', 'staging', '--remote', '--json', '--command', statement],
-    { cwd: path.join(ROOT, 'apps/api'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  return JSON.parse(out.slice(out.indexOf('[')))[0].results ?? [];
+  // wrangler sometimes dies on Windows with a libuv assertion ("UV_HANDLE_CLOSING") before it prints anything; a retry works.
+  let last;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const out = execFileSync(
+        process.execPath,
+        [wranglerJs, 'd1', 'execute', database, '--env', 'staging', '--remote', '--json', '--command', statement],
+        { cwd: path.join(ROOT, 'apps/api'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      return JSON.parse(out.slice(out.indexOf('[')))[0].results ?? [];
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
 }
 export const central = (s) => sql('pulikkal-central-staging', s);
 export const branch = (s) => sql('pulikkal-branch-pulikkal-staging', s);
