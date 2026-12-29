@@ -157,11 +157,11 @@ Nothing in this section has been run on a phone, an emulator or a Windows PC. Th
 - [ ] More → "Notifications" reads On / Off correctly, and opens the Android settings when notifications are blocked.
 
 **Windows**
-- [ ] The workflow `desktop-release` ran green once for a tag `desktop-v1.0.0` (this is the first time the Rust code is compiled and its unit tests run, V-30); the `Cargo.lock` it produced is committed.
+- [x] The workflow `desktop-release` ran green once for a tag `desktop-v1.0.0` (this is the first time the Rust code is compiled and its unit tests run, V-30); the `Cargo.lock` it produced is committed.
 - [ ] The **installer on a clean PC**: the school's pictures and icon, no administrator password, no language question, Start-menu folder "Pulikkal Motor", desktop shortcut, "Launch Pulikkal Motor" ticked. Write down what SmartScreen showed (V-31, `T-OPS-17`).
 - [ ] **Google sign-in on a fresh PC** through the browser hand-off, and the paste-code fallback (V-6, V-27).
-- [ ] The **password form inside the app** signs in and no browser opens.
-- [ ] A **second release updates the first**: with 1.0.0 installed, tag `desktop-v1.0.1`; at the next start the app shows "Installing update…", restarts as 1.0.1, and you are still signed in (`T-OPS-16`).
+- [x] The **password form inside the app** signs in and no browser opens. *(Seen 2026-12-29 by script on 1.0.1 and 1.0.2 with a fresh profile: `docs/reports/desktop-release-1.0.2.md`.)*
+- [x] A **second release updates the first** *(seen 2026-12-29 with 1.0.1 → 1.0.2: the app updated itself, restarted and stayed signed in)*: with 1.0.0 installed, tag `desktop-v1.0.1`; at the next start the app shows "Installing update…", restarts as 1.0.1, and you are still signed in (`T-OPS-16`).
 - [ ] The local "(Staging)" copy never updates itself (a released test-server build does update itself, D-123).
 - [ ] All 18 lines of `docs/11-desktop-app.md` section 12.
 
