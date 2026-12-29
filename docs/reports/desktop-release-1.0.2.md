@@ -18,6 +18,7 @@ Verified live:    Seen on this PC (Windows 11, WebView2) against the test server
                   - a second start does not make a second app (line 9)
                   - closing and reopening keeps the person signed in and the window at the same size and place (line 10)
                   - **auto-update (line 16, T-OPS-16, V-30):** with 1.0.1 installed and signed in, release 1.0.2 was published; at the next start the app updated itself, Windows lists 1.0.2, the app started again by itself, reports `PulikkalDesktop/1.0.2`, and the person was still signed in with a working session.
+                  - **Past students "Download Excel" (D-126, P3-T13b):** with a temporary past student on the test server, the button saved `pulikkal-past-students-<date>.xlsx` to Downloads and the file holds the student and its licence number (`desktop-check.mjs`, now 26 checks, all passed).
                   - the user agent is exactly `PulikkalDesktop/1.0.1` and `/1.0.2`; nothing on the server reads it (it is stored as a label in `sessions`).
 Checker findings: none run for this stage (no application code changed; the changes are a version, a workflow step, documents and scripts).
 Decisions:        D-123, D-124 (new, this stage)

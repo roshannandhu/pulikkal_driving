@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   ADMIN, BASE, EXE, SHOTS, api, check, closeApp, connect, fail, finish, freshProfile, makeAdmin, note,
-  otherBrowserWindows, removeProfile, removeTempStudents, running, signInInApp, sleep, startApp, tidyUsers, windowRect,
+  otherBrowserWindows, ps, removeProfile, removeTempStudents, running, signInInApp, sleep, startApp, tidyUsers, windowRect,
 } from './lib.mjs';
 
 const KEEP = process.argv.includes('--keep');
@@ -207,6 +207,35 @@ try {
       }
     } else {
       check(pdfName, false, 'there is no Download PDF button on the receipt (the site on the test server has no D-125 yet)');
+    }
+  }
+
+  // ---- D-126: "Download Excel" on Past students saves every student the filters match ---------------
+  const pastName = '"Download Excel" on Past students saves pulikkal-past-students-<date>.xlsx in Downloads';
+  if (student?.id) {
+    const made = await api('PATCH', `/api/students/${student.id}`, {
+      write: true,
+      body: { stage: 'licence_issued', licence_app_no: 'ZZAPP-1', licence_no: 'ZZDESK-1', licence_issued_on: today },
+    });
+    if (made.status !== 200) note(`the temporary student could not be made a past student: ${made.status} ${made.code}`);
+    await page.goto(`${BASE}/b/pulikkal/past-students`);
+    const pastExcel = page.getByRole('button', { name: 'Download Excel' });
+    await pastExcel.first().waitFor({ timeout: 20000 }).catch(() => {});
+    if ((await pastExcel.count()) > 0) {
+      check('the Past students screen lists the temporary student', (await page.getByText('ZZDESK-1').count()) > 0);
+      const beforePast = downloadsNow();
+      await pastExcel.first().click();
+      const file = await waitForNewFile(beforePast, /^pulikkal-past-students-\d{4}-\d{2}-\d{2}\.xlsx$/, 40000);
+      check(pastName, Boolean(file), `no new pulikkal-past-students-*.xlsx appeared (the page asked for: ${asked.join(', ') || 'nothing'})`);
+      if (file) {
+        const full = path.join(DOWNLOADS, file);
+        createdFiles.push(full);
+        check('that file is not empty', statSync(full).size > 1000);
+        const inside = ps(`Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead('${full.replace(/'/g, "''")}'); $t=($z.Entries | ForEach-Object { $r=New-Object IO.StreamReader($_.Open()); $r.ReadToEnd() }) -join ' '; $z.Dispose(); ($t.Contains('ZZ Desk Check') -and $t.Contains('ZZDESK-1'))`);
+        check('the file holds the temporary student and its licence number', inside === 'True', inside);
+      }
+    } else {
+      check(pastName, false, 'there is no Download Excel button on Past students (the test server has no D-126 yet, or the student is not a past student)');
     }
   }
 

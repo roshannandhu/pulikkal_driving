@@ -154,8 +154,14 @@ export const freshProfile = () => {
 export const removeProfile = () => rmSync(PROFILE, { recursive: true, force: true });
 
 const WINDOW_RECT = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);public struct R{public int L,T,Rt,B;}}';
-$p = Get-Process -Name 'pulikkal-motor-desktop' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1;
-$r = New-Object W+R; [void][W]::GetWindowRect($p.MainWindowHandle, [ref]$r); "$($r.L),$($r.T),$($r.Rt),$($r.B)"`;
+$best = ''; $area = -1;
+# A second copy that is still closing can have a tiny window of its own, so the biggest window is the app's.
+Get-Process -Name 'pulikkal-motor-desktop' | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+  $r = New-Object W+R; [void][W]::GetWindowRect($_.MainWindowHandle, [ref]$r);
+  $a = ($r.Rt - $r.L) * ($r.B - $r.T);
+  if ($a -gt $area) { $area = $a; $best = "$($r.L),$($r.T),$($r.Rt),$($r.B)" }
+};
+$best`;
 export const windowRect = () => ps(WINDOW_RECT);
 
 export async function connect(seconds = 30) {
