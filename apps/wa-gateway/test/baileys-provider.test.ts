@@ -61,7 +61,14 @@ class MockBaileysSocket implements BaileysSocketLike {
     return { key: { id: `baileys-msg-${this.sendCalls.length}` } };
   }
 
+  inviteCodes: string[] = [];
+
   async groupGetInviteInfo(code: string): Promise<GroupMetadata> {
+    this.inviteCodes.push(code);
+    // WhatsApp answers bad-request (400) when anything but the bare code is sent.
+    if (/[?#/]/.test(code)) {
+      throw Object.assign(new Error('bad-request'), { output: { statusCode: 400 } });
+    }
     if (code === 'BADLINK') {
       throw Object.assign(new Error('item-not-found'), { output: { statusCode: 404 } });
     }
@@ -292,5 +299,46 @@ describe('BaileysWaProvider (T-GW-06)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('invite link as WhatsApp copies it', () => {
+  it('asks WhatsApp for the bare code when the pasted link ends with ?mode=...', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-baileys-link-'));
+    const sockets: MockBaileysSocket[] = [];
+    const provider = new BaileysWaProvider({
+      dataDir: tmpDir,
+      logger: createLogger('silent'),
+      fetchVersion: async () => ({ version: [2, 3000, 1] }),
+      createSocket: () => {
+        const sock = new MockBaileysSocket();
+        sockets.push(sock);
+        return sock;
+      },
+    });
+    provider.link(1, { method: 'qr' });
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    const sock = sockets[0]!;
+    sock.emit('connection.update', { connection: 'open' });
+    await flushMicrotasks();
+
+    const jid = '120363000000000002@g.us';
+    sock.groupStore.set(jid, {
+      id: jid,
+      subject: 'Pulikkal Boys Dec 2026',
+      participants: [
+        { id: '919847000000@s.whatsapp.net', admin: 'superadmin' },
+        { id: '919847000009@s.whatsapp.net', admin: null },
+      ],
+    } as unknown as GroupMetadata);
+
+    const dirty = 'https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv?mode=ems_copy_t';
+    expect(await provider.addToGroup(1, { inviteLink: dirty }, '9847000002')).toBe('added');
+    expect((await provider.groupMembers(1, { inviteLink: `${dirty}#x/` })).sort()).toEqual([
+      '9847000000',
+      '9847000009',
+    ]);
+    expect(new Set(sock.inviteCodes)).toEqual(new Set(['AbCdEfGhIjKlMnOpQrStUv']));
+    provider.close();
   });
 });

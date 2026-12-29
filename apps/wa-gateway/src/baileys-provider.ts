@@ -104,9 +104,10 @@ function extractPhoneDigits(jid: string | undefined): string {
 }
 
 function extractInviteCode(inviteLink: string): string {
-  const trimmed = inviteLink.trim().replace(/\/+$/, '');
-  const parts = trimmed.split('/');
-  return parts[parts.length - 1] ?? trimmed;
+  // WhatsApp's "Copy link" ends the link with "?mode=..."; sent along with the code it answers bad-request.
+  const withoutQuery = (inviteLink.trim().split(/[?#]/)[0] ?? '').replace(/\/+$/, '');
+  const parts = withoutQuery.split('/');
+  return parts[parts.length - 1] ?? withoutQuery;
 }
 
 function extractStatusCode(error: unknown): number | undefined {
