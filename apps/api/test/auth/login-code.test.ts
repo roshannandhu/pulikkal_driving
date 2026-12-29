@@ -218,6 +218,15 @@ describe('Sign in with an emailed code (D-131, T-AUTH-32 to T-AUTH-37)', () => {
     expect(sent).toHaveLength(6);
   });
 
+  it('T-AUTH-37b lets only one of two simultaneous requests with the same right code sign in', async () => {
+    await ask('staff.a@test');
+    const real = lastCode();
+    const answers = await Promise.all([verify('staff.a@test', real), verify('staff.a@test', real)]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 401]);
+    const rows = await countRows('SELECT COUNT(*) AS n FROM sessions');
+    expect(rows).toBeGreaterThan(0);
+  });
+
   it('T-AUTH-35 kills a code after five wrong tries, and refuses expired, unknown and malformed ones', async () => {
     await ask('staff.a@test');
     const real = lastCode();

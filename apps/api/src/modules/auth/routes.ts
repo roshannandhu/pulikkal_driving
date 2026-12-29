@@ -756,17 +756,30 @@ authRoutes.post('/api/auth/code/verify', requireRole('EP-AUTH-13'), async (c) =>
     throw new AppError('CODE_INVALID');
   }
 
-  // ponytail: two requests with the same right code at the same instant can both sign in; the code is
-  // marked used in the sign-in batch. Claim it first with a conditional update if that ever matters.
-  return completeSignIn({
-    c,
-    centralDb,
-    row,
-    req,
-    currentNow,
-    method: 'code',
-    extra: [centralDb.update(loginCodes).set({ used_at: loginAt }).where(eq(loginCodes.id, codeRow.id))],
-  });
+  // The code is claimed first, by one conditional update: of two requests with the same right code at the
+  // same instant only one changes a row, the other is refused like a wrong code.
+  const claim = await c.env.DB_CENTRAL.prepare(
+    'UPDATE login_codes SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL',
+  )
+    .bind(loginAt, codeRow.id)
+    .run();
+  if ((claim.meta?.changes ?? 0) !== 1) throw new AppError('CODE_INVALID');
+
+  try {
+    return await completeSignIn({
+      c,
+      centralDb,
+      row,
+      req,
+      currentNow,
+      method: 'code',
+      extra: [centralDb.update(loginCodes).set({ used_at: loginAt }).where(eq(loginCodes.id, codeRow.id))],
+    });
+  } catch (err) {
+    // The login-page rules refused a right code (wrong page or branch): the code stays usable, as for a password.
+    await c.env.DB_CENTRAL.prepare('UPDATE login_codes SET used_at = NULL WHERE id = ?1').bind(codeRow.id).run();
+    throw err;
+  }
 });
 
 // EP-AUTH-09: POST /api/auth/reset
