@@ -90,28 +90,45 @@
           autoTimer = window.setTimeout(checkHealth, 10000);
         }
 
-        function checkHealth() {
-          clearTimeout(autoTimer);
-          statusEl.textContent = 'Opening Pulikkal Motor…';
-          retryBtn.classList.remove('visible');
+        // Asks the server once. The answer is true when anything came back within 6 seconds.
+        function askServer() {
           var controller = new AbortController();
           var timeoutId = window.setTimeout(function () {
             controller.abort();
           }, 6000);
-
-          fetch(appOrigin + '/api/health', {
+          return fetch(appOrigin + '/api/health', {
             mode: 'no-cors',
             cache: 'no-store',
             signal: controller.signal,
           })
-            .then(function () {
+            .then(
+              function () {
+                return true;
+              },
+              function () {
+                return false;
+              },
+            )
+            .then(function (ok) {
               window.clearTimeout(timeoutId);
-              window.location.replace(appOrigin + '/');
-            })
-            .catch(function () {
-              window.clearTimeout(timeoutId);
-              setOffline();
+              return ok;
             });
+        }
+
+        // D-130: the first ask starts at once, beside the update check, so its answer is usually
+        // there when the check ends. Before, the server was asked only after the update check.
+        var headStart = askServer();
+
+        function checkHealth() {
+          clearTimeout(autoTimer);
+          statusEl.textContent = 'Opening Pulikkal Motor…';
+          retryBtn.classList.remove('visible');
+          var asked = headStart || askServer();
+          headStart = null;
+          asked.then(function (ok) {
+            if (ok) window.location.replace(appOrigin + '/');
+            else setOffline();
+          });
         }
 
         retryBtn.addEventListener('click', checkHealth);

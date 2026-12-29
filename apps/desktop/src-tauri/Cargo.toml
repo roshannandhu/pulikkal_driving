@@ -1,6 +1,6 @@
 [package]
 name = "pulikkal-motor-desktop"
-version = "1.0.2"
+version = "1.0.3"
 description = "Pulikkal Motor Driving School ERP desktop shell"
 edition = "2021"
 

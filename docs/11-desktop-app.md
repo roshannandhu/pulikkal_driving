@@ -55,7 +55,7 @@ apps/desktop/
 `loader/index.html` is the only page shipped inside the installer. It is plain HTML, CSS and a few lines of script; it uses the brand tokens (black background, the roundel, white text) and no framework.
 
 1. Shows the school's real logo (D-117; not a drawn "PM" circle) and "Checking for updates…" while the shell looks for an update of itself (section 10). During an install the text is "Installing update…". When the shell reports that there is nothing to install, or 15 seconds pass with no word from the shell (never during an install), the page goes on with "Opening Pulikkal Motor…".
-2. Calls `EP-AUTH-06` (`GET https://<APP_DOMAIN>/api/health`) with `fetch(url, { mode: "no-cors" })` and a 6-second timeout. Any answer means the network works.
+2. Calls `EP-AUTH-06` (`GET https://<APP_DOMAIN>/api/health`) with `fetch(url, { mode: "no-cors" })` and a 6-second timeout. Any answer means the network works. The first call is started when the page opens, beside the update check of step 1, so that its answer is usually there when the check ends (D-130); the page still goes on only when step 1 has ended. A retry makes a new call.
 3. On an answer: `window.location.replace("https://<APP_DOMAIN>/")`. The web app then shows the login page or the user's home.
 4. On failure: shows "No internet connection" with a **Retry** button, and retries by itself every 10 seconds.
 

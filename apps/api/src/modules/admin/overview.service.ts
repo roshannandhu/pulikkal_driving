@@ -21,17 +21,59 @@ function previousMonth(month: string): string {
   return `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
+type BranchRow = Awaited<ReturnType<typeof listBranches>>[number];
+
+/** Everything the overview reads from one branch, asked for in one go. */
+async function loadBranchFigures(env: Env, b: BranchRow, month: string, prevMonth: string) {
+  const branchD1 = openBranchD1ByBinding(env, b.db_binding);
+  if (!branchD1) return null;
+
+  const [feeByMonth, txnByMonth, nowStats, alerts, activeFeeSums, voidsRow] = await Promise.all([
+    listFeeIncomeByMonth(branchD1, [prevMonth, month]),
+    listTransactionsByMonth(branchD1, [prevMonth, month]),
+    getBranchNowStats(branchD1, month),
+    computeBranchAlerts(env.DB_CENTRAL, branchD1, {
+      id: b.id,
+      slug: b.slug,
+      name: b.name,
+      wa_sender_id: b.wa_sender_id ?? null,
+    }, 'super_admin'),
+    branchD1
+      .prepare(
+        `SELECT COALESCE(SUM(total_fee_paise), 0) AS fees, COALESCE(SUM(paid_paise), 0) AS paid
+           FROM students
+          WHERE status = 'active'`,
+      )
+      .first<{ fees: number; paid: number }>(),
+    branchD1
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_paise), 0) AS amt
+           FROM payments
+          WHERE voided_at IS NOT NULL
+            AND substr(paid_on, 1, 7) = ?1`,
+      )
+      .bind(month)
+      .first<{ cnt: number; amt: number }>(),
+  ]);
+  return { b, feeByMonth, txnByMonth, nowStats, alerts, activeFeeSums, voidsRow };
+}
+
 export async function getSuperAdminOverview(env: Env, query: EpAdm07Query) {
   const centralDb = createCentralDb(env.DB_CENTRAL);
   const month = query.month ?? monthOf(todayBusinessDate());
   const prevMonth = previousMonth(month);
 
-  const [allBranches, sendersRes] = await Promise.all([
-    listBranches(centralDb),
+  // D-130: the branches are read side by side, and beside the sender list. One after the other,
+  // every branch added its own wait for the database to the first screen of the Super Admin.
+  const [loadedBranches, sendersRes] = await Promise.all([
+    listBranches(centralDb).then((all) =>
+      Promise.all(
+        all.filter((b) => b.active === 1).map((b) => loadBranchFigures(env, b, month, prevMonth)),
+      ),
+    ),
     listSendersForAdmin(env),
   ]);
 
-  const activeBranches = allBranches.filter((b) => b.active === 1);
   const branches: AdminOverviewBranch[] = [];
 
   const combinedMonth = {
@@ -63,37 +105,9 @@ export async function getSuperAdminOverview(env: Env, query: EpAdm07Query) {
   let voidCount = 0;
   let voidAmount = 0;
 
-  for (const b of activeBranches) {
-    const branchD1 = openBranchD1ByBinding(env, b.db_binding);
-    if (!branchD1) continue;
-
-    const [feeByMonth, txnByMonth, nowStats, alerts, activeFeeSums, voidsRow] = await Promise.all([
-      listFeeIncomeByMonth(branchD1, [prevMonth, month]),
-      listTransactionsByMonth(branchD1, [prevMonth, month]),
-      getBranchNowStats(branchD1, month),
-      computeBranchAlerts(env.DB_CENTRAL, branchD1, {
-        id: b.id,
-        slug: b.slug,
-        name: b.name,
-        wa_sender_id: b.wa_sender_id ?? null,
-      }, 'super_admin'),
-      branchD1
-        .prepare(
-          `SELECT COALESCE(SUM(total_fee_paise), 0) AS fees, COALESCE(SUM(paid_paise), 0) AS paid
-             FROM students
-            WHERE status = 'active'`,
-        )
-        .first<{ fees: number; paid: number }>(),
-      branchD1
-        .prepare(
-          `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_paise), 0) AS amt
-             FROM payments
-            WHERE voided_at IS NOT NULL
-              AND substr(paid_on, 1, 7) = ?1`,
-        )
-        .bind(month)
-        .first<{ cnt: number; amt: number }>(),
-    ]);
+  for (const loaded of loadedBranches) {
+    if (!loaded) continue;
+    const { b, feeByMonth, txnByMonth, nowStats, alerts, activeFeeSums, voidsRow } = loaded;
 
     const feeIncome = feeByMonth.get(month) ?? 0;
     const otherIncome = txnByMonth.get(month)?.income ?? 0;

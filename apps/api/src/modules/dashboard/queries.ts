@@ -124,58 +124,59 @@ export async function getExpenseBreakdownForMonth(
 }
 
 export async function getBranchNowStats(d1: D1Database, month: string) {
-  const row = await d1
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN NOT ((category IN ('learning_licence','licence_only') AND stage = 'licence_issued')
-                                      OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes))
-                           THEN 1 ELSE 0 END), 0) AS students_active,
-         COALESCE(SUM(CASE WHEN category = 'learning_licence' AND stage <> 'licence_issued' THEN 1 ELSE 0 END), 0) AS students_learning_licence,
-         COALESCE(SUM(CASE WHEN category = 'learning' AND NOT (total_classes > 0 AND completed_classes >= total_classes) THEN 1 ELSE 0 END), 0) AS students_learning,
-         COALESCE(SUM(CASE WHEN category = 'licence_only' AND stage <> 'licence_issued' THEN 1 ELSE 0 END), 0) AS students_licence_only,
-         COALESCE(SUM(MAX(0, total_fee_paise - paid_paise)), 0) AS outstanding_paise,
-         COALESCE(SUM(total_fee_paise), 0) AS total_fees_paise,
-         COALESCE(SUM(paid_paise), 0) AS total_paid_paise
-       FROM students
-       WHERE status = 'active'`,
-    )
-    .first<{
-      students_active: number;
-      students_learning_licence: number;
-      students_learning: number;
-      students_licence_only: number;
-      outstanding_paise: number;
-      total_fees_paise: number;
-      total_paid_paise: number;
-    }>();
-
-  const classesRow = await d1
-    .prepare(
-      `SELECT COALESCE(SUM(delta), 0) AS total
-         FROM class_log
-        WHERE substr(class_date, 1, 7) = ?1`,
-    )
-    .bind(month)
-    .first<{ total: number }>();
-
-  const salaryRow = await d1
-    .prepare(
-      `SELECT COALESCE(SUM(MAX(0, COALESCE(sm.payable_paise, s.monthly_salary_paise) - COALESCE(p.paid, 0))), 0) AS pending
-         FROM staff s
-         LEFT JOIN salary_months sm ON sm.staff_id = s.id AND sm.month = ?1
-         LEFT JOIN (
-           SELECT staff_id, SUM(amount_paise) AS paid
-             FROM transactions
-            WHERE voided_at IS NULL
-              AND salary_month = ?1
-              AND salary_kind IN ('salary', 'advance')
-            GROUP BY staff_id
-         ) p ON p.staff_id = s.id
-        WHERE s.active = 1
-          AND (s.join_date IS NULL OR substr(s.join_date, 1, 7) <= ?1)`,
-    )
-    .bind(month)
-    .first<{ pending: number }>();
+  // D-130: the three queries go out together; one after the other tripled the wait for the database.
+  const [row, classesRow, salaryRow] = await Promise.all([
+    d1
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN NOT ((category IN ('learning_licence','licence_only') AND stage = 'licence_issued')
+                                        OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes))
+                             THEN 1 ELSE 0 END), 0) AS students_active,
+           COALESCE(SUM(CASE WHEN category = 'learning_licence' AND stage <> 'licence_issued' THEN 1 ELSE 0 END), 0) AS students_learning_licence,
+           COALESCE(SUM(CASE WHEN category = 'learning' AND NOT (total_classes > 0 AND completed_classes >= total_classes) THEN 1 ELSE 0 END), 0) AS students_learning,
+           COALESCE(SUM(CASE WHEN category = 'licence_only' AND stage <> 'licence_issued' THEN 1 ELSE 0 END), 0) AS students_licence_only,
+           COALESCE(SUM(MAX(0, total_fee_paise - paid_paise)), 0) AS outstanding_paise,
+           COALESCE(SUM(total_fee_paise), 0) AS total_fees_paise,
+           COALESCE(SUM(paid_paise), 0) AS total_paid_paise
+         FROM students
+         WHERE status = 'active'`,
+      )
+      .first<{
+        students_active: number;
+        students_learning_licence: number;
+        students_learning: number;
+        students_licence_only: number;
+        outstanding_paise: number;
+        total_fees_paise: number;
+        total_paid_paise: number;
+      }>(),
+    d1
+      .prepare(
+        `SELECT COALESCE(SUM(delta), 0) AS total
+           FROM class_log
+          WHERE substr(class_date, 1, 7) = ?1`,
+      )
+      .bind(month)
+      .first<{ total: number }>(),
+    d1
+      .prepare(
+        `SELECT COALESCE(SUM(MAX(0, COALESCE(sm.payable_paise, s.monthly_salary_paise) - COALESCE(p.paid, 0))), 0) AS pending
+           FROM staff s
+           LEFT JOIN salary_months sm ON sm.staff_id = s.id AND sm.month = ?1
+           LEFT JOIN (
+             SELECT staff_id, SUM(amount_paise) AS paid
+               FROM transactions
+              WHERE voided_at IS NULL
+                AND salary_month = ?1
+                AND salary_kind IN ('salary', 'advance')
+              GROUP BY staff_id
+           ) p ON p.staff_id = s.id
+          WHERE s.active = 1
+            AND (s.join_date IS NULL OR substr(s.join_date, 1, 7) <= ?1)`,
+      )
+      .bind(month)
+      .first<{ pending: number }>(),
+  ]);
 
   const totalFees = Number(row?.total_fees_paise ?? 0);
   const totalPaid = Number(row?.total_paid_paise ?? 0);
@@ -250,50 +251,51 @@ export async function listUpcomingTestsForDashboard(
 ): Promise<{ learners: StudentRow[]; driving: StudentRow[] }> {
   const weekEnd = addDays(today, 7);
 
-  const learnersRes = await d1
-    .prepare(
-      `SELECT s.id, s.uid, s.code, s.category, s.name, s.whatsapp, s.alt_phone, s.gender, s.dob, s.address,
-              s.licence_class, s.licence_app_no, s.stage, s.enrol_date,
-              s.learners_test_date, s.learners_passed_on, s.test_date,
-              s.licence_no, s.licence_issued_on, s.instructor_staff_id,
-              s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
-              s.total_classes, s.hours_per_class, s.completed_classes,
-              s.wa_blocked, s.wa_invalid, s.notes, s.status,
-              s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
-              st.name AS instructor_name
-         FROM students s
-         LEFT JOIN staff st ON st.id = s.instructor_staff_id
-        WHERE s.status = 'active'
-          AND s.learners_passed_on IS NULL
-          AND s.learners_test_date IS NOT NULL
-          AND s.learners_test_date >= ?1
-          AND s.learners_test_date <= ?2
-        ORDER BY s.learners_test_date ASC, s.name COLLATE NOCASE ASC`,
-    )
-    .bind(today, weekEnd)
-    .all<DashboardStudentRowRaw>();
-
-  const drivingRes = await d1
-    .prepare(
-      `SELECT s.id, s.uid, s.code, s.category, s.name, s.whatsapp, s.alt_phone, s.gender, s.dob, s.address,
-              s.licence_class, s.licence_app_no, s.stage, s.enrol_date,
-              s.learners_test_date, s.learners_passed_on, s.test_date,
-              s.licence_no, s.licence_issued_on, s.instructor_staff_id,
-              s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
-              s.total_classes, s.hours_per_class, s.completed_classes,
-              s.wa_blocked, s.wa_invalid, s.notes, s.status,
-              s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
-              st.name AS instructor_name
-         FROM students s
-         LEFT JOIN staff st ON st.id = s.instructor_staff_id
-        WHERE s.status = 'active'
-          AND s.test_date IS NOT NULL
-          AND s.test_date >= ?1
-          AND s.test_date <= ?2
-        ORDER BY s.test_date ASC, s.name COLLATE NOCASE ASC`,
-    )
-    .bind(today, weekEnd)
-    .all<DashboardStudentRowRaw>();
+  const [learnersRes, drivingRes] = await Promise.all([
+    d1
+      .prepare(
+        `SELECT s.id, s.uid, s.code, s.category, s.name, s.whatsapp, s.alt_phone, s.gender, s.dob, s.address,
+                s.licence_class, s.licence_app_no, s.stage, s.enrol_date,
+                s.learners_test_date, s.learners_passed_on, s.test_date,
+                s.licence_no, s.licence_issued_on, s.instructor_staff_id,
+                s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
+                s.total_classes, s.hours_per_class, s.completed_classes,
+                s.wa_blocked, s.wa_invalid, s.notes, s.status,
+                s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
+                st.name AS instructor_name
+           FROM students s
+           LEFT JOIN staff st ON st.id = s.instructor_staff_id
+          WHERE s.status = 'active'
+            AND s.learners_passed_on IS NULL
+            AND s.learners_test_date IS NOT NULL
+            AND s.learners_test_date >= ?1
+            AND s.learners_test_date <= ?2
+          ORDER BY s.learners_test_date ASC, s.name COLLATE NOCASE ASC`,
+      )
+      .bind(today, weekEnd)
+      .all<DashboardStudentRowRaw>(),
+    d1
+      .prepare(
+        `SELECT s.id, s.uid, s.code, s.category, s.name, s.whatsapp, s.alt_phone, s.gender, s.dob, s.address,
+                s.licence_class, s.licence_app_no, s.stage, s.enrol_date,
+                s.learners_test_date, s.learners_passed_on, s.test_date,
+                s.licence_no, s.licence_issued_on, s.instructor_staff_id,
+                s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
+                s.total_classes, s.hours_per_class, s.completed_classes,
+                s.wa_blocked, s.wa_invalid, s.notes, s.status,
+                s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
+                st.name AS instructor_name
+           FROM students s
+           LEFT JOIN staff st ON st.id = s.instructor_staff_id
+          WHERE s.status = 'active'
+            AND s.test_date IS NOT NULL
+            AND s.test_date >= ?1
+            AND s.test_date <= ?2
+          ORDER BY s.test_date ASC, s.name COLLATE NOCASE ASC`,
+      )
+      .bind(today, weekEnd)
+      .all<DashboardStudentRowRaw>(),
+  ]);
 
   return {
     learners: (learnersRes.results ?? []).map(mapRawToStudentRow),
