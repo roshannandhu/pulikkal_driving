@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-03-10",
   "observability": { "enabled": true },
+  "placement": { "mode": "smart" },
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
@@ -54,6 +55,7 @@
   "env": {
     "staging": {
       "name": "pulikkal-erp-staging",
+      "placement": { "mode": "smart" },
       "assets": {
         "directory": "../web/dist",
         "not_found_handling": "single-page-application",

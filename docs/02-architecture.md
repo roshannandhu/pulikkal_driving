@@ -416,7 +416,7 @@ A restore overwrites the database in place, so the runbook (`15`, section 9) res
 
 ## 12. Deployment
 
-- `pnpm --filter web build` produces `apps/web/dist`; the Worker serves it as static assets with `not_found_handling: "single-page-application"` and `run_worker_first: ["/api/*"]`.
+- `pnpm --filter web build` produces `apps/web/dist`; the Worker serves it as static assets with `not_found_handling: "single-page-application"` and `run_worker_first: ["/api/*"]`. Hashed files under `/assets/` are cached for a year (`apps/web/public/_headers`) and the Worker uses `placement.mode: "smart"` so that it can run near the Osaka databases (D-130).
 - `wrangler deploy` publishes the Worker and assets together, so the web app and API can never be out of step.
 - Migrations run before deploy: central first, then each branch database, with the same branch migration files.
 - The `.exe` needs no release for normal changes because it loads the live site. A change of the shell itself (the Rust code, the loader, the icons, the installer) is released by pushing a tag `desktop-v<version>`: the GitHub Actions workflow `desktop-release` builds the installer on a Windows runner and uploads it, its signature and `latest.json` to a GitHub Release. Installed copies find it on their next start and update themselves (`tauri-plugin-updater`, D-118; `11`, section 10).

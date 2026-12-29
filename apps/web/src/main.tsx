@@ -11,6 +11,9 @@ import './styles/globals.css';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { registerUnauthenticatedRedirect, router } from './app/router';
 import { hydrateAndroidBridge, isAndroidApp } from './lib/android';
+import { reloadOnStaleChunk } from './lib/reload-on-stale-chunk';
+
+reloadOnStaleChunk();
 
 const MOCK_USER_STORAGE_KEY = 'pm.mock.user';
 
