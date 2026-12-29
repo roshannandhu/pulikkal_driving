@@ -34,10 +34,9 @@ jobs:
       - name: Build web bundle
         run: pnpm --filter web build
 
-      # GitHub's runner is slower than a developer PC: a test that waits 30 s locally can time out there,
-      # and one timeout breaks the Workers pool's storage isolation for the rest of that file.
+      # The timeout for CI is set in apps/api/vitest.config.ts (a command-line flag does not override it).
       - name: Run all unit and Workers-pool tests
-        run: pnpm test -- --maxWorkers=1 --testTimeout=120000 --hookTimeout=120000
+        run: pnpm test -- --maxWorkers=1
 
       - name: Verify web bundle (T-MOCK-03 and T-OPS-10)
         run: node ops/check-web-build.mjs

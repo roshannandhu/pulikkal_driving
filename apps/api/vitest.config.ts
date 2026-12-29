@@ -11,7 +11,10 @@ export default defineWorkersConfig(async () => {
   return {
     test: {
       name: 'api',
-      testTimeout: 30000,
+      // GitHub's runner is slower than a developer PC. A 30 s test that times out there breaks the Workers
+      // pool's storage isolation for the rest of its file, so CI gets more time (CI=true is set by GitHub).
+      testTimeout: process.env.CI ? 120000 : 30000,
+      hookTimeout: process.env.CI ? 120000 : 10000,
       poolOptions: {
         workers: {
           wrangler: { configPath: './wrangler.jsonc' },
