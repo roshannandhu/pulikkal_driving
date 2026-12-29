@@ -23,7 +23,7 @@ Commands are written for a terminal in the repository root unless a folder is na
 | 13 | A spare WhatsApp number and two test phones | The tests on real phones (`13` section 7). Direct adding to groups is proved on the spare number for seven days before any number of the school uses it (V-22); one test phone is set so that only its contacts can add it to groups | Before Phase 4, and again in Phase 5 |
 | 14 | The vehicles of each branch: number, name and fuel (petrol or diesel) | `settings.vehicles`, typed on the Settings screen; the list is empty until then (D-110) | Before Phase 6 ends |
 | 15 | The kinds of paperwork the school does, with the fee of each | `settings.paperwork_kinds`; the seeded fees are placeholders (D-108) | Before Phase 6 ends |
-| 16 | A Resend account (free plan), made with the owner's Gmail, and its API key | The "Forgot password" email (D-115). No domain is needed to start (section 4.4) | Before password sign-in is used in production |
+| 16 | The owner's Gmail address `pulikkalmotors@gmail.com`, a refresh token for it with the scope `gmail.send`, and the client secret of the Google Web client (section 3, step 6) | The "Forgot password" email (D-115) and the sign-in code (D-131), sent through the Gmail API (D-132). No domain is needed | Before password sign-in is used in production |
 | 17 | An Expo account (free), made by the owner | Screen updates and push of the Android app (D-118, D-119; section 8.2) | Before the first Play build |
 | 18 | A Firebase project (free) for the Android package `in.pulikkalmotor.erp` | Push on Android (D-119; section 8.3) | Before the first Play build |
 | 19 | The updater key of the `.exe`, made once with `tauri signer generate`, and a GitHub repository for the released files | The `.exe` updating itself (D-118; section 8.5) | Before the first `.exe` release |
@@ -41,7 +41,7 @@ Estimates; prices are checked on the day of purchase.
 | Render (free web service) and UptimeRobot (free monitor), instead of the VPS | ₹0 | D-128. The limits of both free plans are checked at setup (section 13, point 15; V-34) |
 | Domain name | About ₹800 to ₹1,200 a year | Not needed if the `workers.dev` address is used |
 | Google sign-in | ₹0 | |
-| Resend (reset email) | ₹0 | Free plan; verify the current allowance at build time |
+| Gmail API (reset and sign-in emails) | ₹0 | About 500 mails a day for a free Gmail account (V-26); verify the current allowance at build time |
 | GitHub private repository and Actions | ₹0 | Free allowance is far above one weekly job |
 | Expo EAS builds and updates | ₹0 | Free plan has a monthly build allowance; verify the current number at build time |
 | Google Play developer account | US$25 once | Only for a Play Store release |
@@ -53,7 +53,7 @@ Estimates; prices are checked on the day of purchase.
 Done once in the Google Cloud console by the owner or `devops-release`. Menu names change from time to time; the items to create do not.
 
 1. Create a project, for example "Pulikkal Motor ERP".
-2. Configure the **OAuth consent screen**: user type External; app name "Pulikkal Motor"; support email; no extra scopes (only `openid`, `email`, `profile`). Publish it (status "In production") so any listed staff Gmail can sign in. Only users in the `users` table get past the API, whatever Google allows.
+2. Configure the **OAuth consent screen**: user type External; app name "Pulikkal Motor"; support email; scopes `openid`, `email`, `profile` and, for the emails of D-132, `https://www.googleapis.com/auth/gmail.send`. Publish it (status "In production"; under "Testing" the Gmail refresh token dies in 7 days and mail stops) so any listed staff Gmail can sign in. Only users in the `users` table get past the API, whatever Google allows.
 3. Create an OAuth client of type **Web application**. Authorised JavaScript origins:
    - `https://<APP_DOMAIN>`, the live site. **It must be in this list**, exactly as people open it (with `https://`, no path, no slash at the end): without it the Google button fails on the live site and in the `.exe`, whose Google sign-in happens on the live site in the browser (D-117)
    - the staging address
@@ -69,6 +69,13 @@ Done once in the Google Cloud console by the owner or `devops-release`. Menu nam
 
    For each: Google Cloud console → "APIs & Services" → "Credentials" → "Create credentials" → "OAuth client ID" → type "Android" → the package name and the SHA-1 → "Create". Nothing is copied back into the app, and no new build is needed: Google only has to know the key. A change may take a few minutes to work. These clients only tell Google the app is allowed; the tokens the app sends still carry the **web** client ID (`02`, section 6.5). Whether the Play build signs in is checked on a real phone (V-27).
 5. **No "Desktop app" client.** The `.exe` signs in on the web page in the system browser (`11`, section 5). The password form of the `.exe` needs nothing from Google (D-117).
+6. **Email through the Gmail API (D-132).** Done once, signed in to Google as `pulikkalmotors@gmail.com`, in the same project:
+   1. "APIs & Services" → "Library" → "Gmail API" → "Enable".
+   2. Check that the consent screen of step 2 has the scope `gmail.send` and stays "In production". The page may warn that the app is unverified: that warning appears only to the person who mints the token in step 6.5. `gmail.send` is a sensitive scope; a school's own mailbox sending its own mail does not need Google's verification to keep working.
+   3. On the **Web application** client of step 3 add the authorised redirect URI `https://developers.google.com/oauthplayground`.
+   4. Copy the client's **Client secret** (the Client ID is `GOOGLE_WEB_CLIENT_ID`).
+   5. Open Google OAuth 2.0 Playground → the gear icon → tick "Use your own OAuth credentials" → paste the client ID and secret → in the list choose "Gmail API v1" → `https://www.googleapis.com/auth/gmail.send` → "Authorize APIs" → sign in as `pulikkalmotors@gmail.com` and allow → "Exchange authorization code for tokens" → copy the **Refresh token**.
+   6. The client secret and the refresh token go to the Worker as secrets (section 4.4); they are never written in a file of the repository or a message. A refresh token stops working if the account password is changed with the "remove access" option, if the access is removed at `myaccount.google.com/permissions`, or after 6 months without use; then mint a new one (steps 5 and 6).
 
 ## 4. Cloudflare setup
 
@@ -115,7 +122,7 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
   "vars": {
     "APP_ORIGIN": "https://<APP_DOMAIN>",
     "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
-    "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
+    "MAIL_FROM": "Pulikkal Motor Driving School <pulikkalmotors@gmail.com>",
     "SESSION_COOKIE_NAME": "sid"
   },
   "d1_databases": [
@@ -139,7 +146,7 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
       "vars": {
         "APP_ORIGIN": "https://<staging address>",
         "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
-        "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
+        "MAIL_FROM": "Pulikkal Motor Driving School <pulikkalmotors@gmail.com>",
         "SESSION_COOKIE_NAME": "sid"
       },
       "d1_databases": [
@@ -168,16 +175,19 @@ npx wrangler secret put GATEWAY_SECRET
 npx wrangler secret put GATEWAY_SECRET --env staging      # a different value
 ```
 
-The reset email of password sign-in (D-115) needs a second secret, the API key of the Resend account:
+The emails of password sign-in (D-115, D-131) are sent through the Gmail API (D-132) and need two more secrets, made in section 3, step 6:
 
 ```
-npx wrangler secret put RESEND_API_KEY
-npx wrangler secret put RESEND_API_KEY --env staging
+npx wrangler secret put GMAIL_CLIENT_SECRET
+npx wrangler secret put GMAIL_REFRESH_TOKEN
+npx wrangler secret put GMAIL_CLIENT_SECRET --env staging
+npx wrangler secret put GMAIL_REFRESH_TOKEN --env staging
+npx wrangler secret delete RESEND_API_KEY            # once, if it was ever set; also with --env staging
 ```
 
-`GATEWAY_SECRET` and `RESEND_API_KEY` are the only Worker secrets. They are never written into `wrangler.jsonc`, a document, a commit or a chat message. The sender of the email is the variable `MAIL_FROM` (4.3).
+`GATEWAY_SECRET`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN` are the only Worker secrets. They are never written into `wrangler.jsonc`, a document, a commit or a chat message. The sender of the email is the variable `MAIL_FROM` (4.3), which is the Gmail address that owns the refresh token.
 
-**No domain is verified in Resend.** `MAIL_FROM` is therefore Resend's test sender (`onboarding@resend.dev`), and with it Resend delivers only to the Resend account's own Gmail, which is the owner's. So "Forgot password" reaches the Super Admin only. Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu; the screens say so (`02`, section 6.7). Since D-121 the Super Admin can also reset that person's password on the Users page, which needs no email (section 11.13). To send to everyone later: verify a domain in Resend (DNS records), set `MAIL_FROM` to an address of that domain and deploy. No code changes. Without `RESEND_API_KEY` the Worker sends no email, logs it, and every request still succeeds.
+**Email reaches everyone (D-132).** Resend was used first (D-115), but with no verified domain it delivers only to its own account, so only the Super Admin received mail (V-26). The Gmail API sends from the owner's Gmail to any address. The limits: about 500 mails a day; the sender shown is `pulikkalmotors@gmail.com`, and a mail may land in spam until people mark it as not spam. Without `GMAIL_CLIENT_SECRET` or `GMAIL_REFRESH_TOKEN`, or with a dead token, the Worker sends no email, logs it (never the secret), and every request still succeeds; people then sign in with the Google button, and the Super Admin can reset a password on the Users page (section 11.13). To change the sender later: verify a domain with a mail service and replace `lib/mail.ts`; that is a new decision.
 
 ### 4.5 Migrations
 
@@ -260,11 +270,13 @@ pnpm --filter api test                        # API only, runs in the Workers ru
 ```
 GATEWAY_SECRET=local-dev-secret
 APP_ORIGIN=http://localhost:5173
-RESEND_API_KEY=<the key of the Resend account; leave the line out to send no email>
-MAIL_FROM=Pulikkal Motor Driving School <onboarding@resend.dev>
+GOOGLE_WEB_CLIENT_ID=<the Web client ID>
+GMAIL_CLIENT_SECRET=<the client secret; leave this line or the next out to send no email>
+GMAIL_REFRESH_TOKEN=<the refresh token of pulikkalmotors@gmail.com>
+MAIL_FROM=Pulikkal Motor Driving School <pulikkalmotors@gmail.com>
 ```
 
-`apps/api/.dev.vars.example` is committed and lists these four names with no real value. Without a verified Resend domain a reset email reaches only the Resend account's own Gmail (section 4.4), so locally the reset flow can be tried end to end only for that address; the tests use a fake Resend (`T-AUTH-20`). The sample users of the local test seed have the password `pulikkal123` and a user ID (`13`, section 2).
+`apps/api/.dev.vars.example` is committed and lists these names with no real value. Locally the emails can be tried end to end only with real Gmail secrets, which a developer should not need; the tests use a fake Gmail (`T-AUTH-20`). The sample users of the local test seed have the password `pulikkal123` and a user ID (`13`, section 2).
 
 Google sign-in works on `http://localhost:5173` because that origin is listed in section 3. Use Chrome or Edge locally; they accept the `Secure` cookie on `localhost`.
 
@@ -854,7 +866,7 @@ The first full check against the free limits is task `P8-T06`.
 1. The Super Admin gives them a new starting password: Users → "Reset password" (section 11.13). It needs no email and works for everyone but the Super Admin's own account.
 2. Meanwhile they can press the Google button on the login page and sign in as before. The Google button is never locked.
 3. A person who has never set a password: profile menu (web) or More (Android) → "Password" → type a new one.
-4. "Forgot password?" on the login page sends a link to the account's Gmail. Until a domain is verified in Resend (section 4.4) this email reaches only the owner's own account.
+4. "Forgot password?" on the login page sends a link to the account's Gmail. It is sent from the owner's Gmail (section 4.4); if it does not arrive, look in spam, then use step 1.
 5. "Too many wrong passwords": wait 15 minutes, or use the Google button, or have the Super Admin reset the password, which unlocks the account at once.
 
 ### 11.12 A student was deleted by mistake (D-120)

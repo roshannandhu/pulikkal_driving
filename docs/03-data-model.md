@@ -432,15 +432,18 @@ A past student (BR-STU-15, D-091) is not a stored state. The condition is writte
 **Deleting a student (D-120, BR-STU-22).** `EP-STU-22` removes a student and every row that points at them in one `db.batch()`, in this order. The rows that refer to others go first, because foreign keys are enforced:
 
 ```sql
--- 1  open the three delete triggers for this student, and only when no instructor still holds cash from them
+-- 1  open the four delete triggers for this student, and only when no instructor still holds cash from them
 UPDATE students SET deleting = 1
  WHERE id = ?1
    AND NOT EXISTS (SELECT 1 FROM payments p
                     WHERE p.student_id = ?1 AND p.kind = 'payment' AND p.method = 'cash'
                       AND p.collected_by_staff_id IS NOT NULL AND p.voided_at IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM cash_handover_items i WHERE i.payment_id = p.id));
+                      AND NOT EXISTS (SELECT 1 FROM cash_handover_items i WHERE i.payment_id = p.id))
+   AND NOT EXISTS (SELECT 1 FROM pending_collections c WHERE c.student_id = ?1 AND c.status = 'pending');   -- D-133
 -- 2  the student's lines in cash hand-overs; the cash_handovers rows stay, with their amount (3.4)
 DELETE FROM cash_handover_items WHERE payment_id IN (SELECT id FROM payments WHERE student_id = ?1);
+-- 2a  D-133: the student's decided collection requests (they point at payments, so before step 3); a waiting one blocks the delete
+DELETE FROM pending_collections WHERE student_id = ?1;
 -- 3  payments and refunds, cancelled ones too
 DELETE FROM payments WHERE student_id = ?1;
 -- 4
@@ -457,8 +460,8 @@ DELETE FROM students WHERE id = ?1 AND deleting = 1;
 ```
 
 1. `deleting` is 1 only inside this batch. A batch commits whole or not at all, so the row with `deleting` = 1 is either gone or was never changed: no stored student ever has `deleting` = 1. Nothing else in `apps/api` sets the column.
-2. The service checks the cash block before the batch and answers `CASH_NOT_HANDED_OVER`. Statement 1 repeats the condition, so a collection saved between the check and the batch cannot be deleted: `deleting` stays 0, statement 2 or 3 is refused by its trigger and everything rolls back. The service then answers `CASH_NOT_HANDED_OVER` as well.
-3. The three triggers `payments_no_delete`, `cash_handover_items_no_delete` (3.4) and `class_log_no_delete` (3.5) let a delete through only for a row whose student has `deleting` = 1. Every other delete is refused as before, also a delete of another student's row inside the same batch.
+2. The service checks the cash block and the waiting-request block before the batch and answers `CASH_NOT_HANDED_OVER` or `COLLECTION_PENDING` (D-133). Statement 1 repeats both conditions, so a collection or a request saved between the check and the batch cannot be deleted: `deleting` stays 0, statement 2, 2a or 3 is refused by its trigger and everything rolls back. The service then answers the same error code.
+3. The four triggers `payments_no_delete`, `cash_handover_items_no_delete`, `pending_collections_no_delete` (3.4) and `class_log_no_delete` (3.5) let a delete through only for a row whose student has `deleting` = 1. Every other delete is refused as before, also a delete of another student's row inside the same batch.
 4. `audit_log.student_id` has no foreign key: the old audit rows and the new one keep the `id` of a student that no longer exists. `audit_log`, `cash_handovers`, `transactions`, `vehicle_logs` and `paperwork_jobs` rows are never deleted, and their triggers do not change.
 5. The counters are not touched, so the student code and the receipt numbers are not used again (section 5). Nothing is deleted from the file bucket.
 
@@ -554,7 +557,53 @@ END;
 
 The only update a payment row ever receives is the one that sets the four `void…` columns once. The only delete is the one of 3.3, "Deleting a student": no trigger moves `paid_paise` then, because the student row goes in the same batch.
 
-Cash hand-overs (BR-FEE-17, D-073). A cash payment with `collected_by_staff_id` set, not cancelled, and with no `cash_handover_items` row is "with the instructor". A hand-over is a new row; the payment rows are never touched:
+Collections waiting for approval (BR-FEE-15, BR-FEE-19, D-133). An instructor's collection is first one row here; a `payments` row is written only when staff or the Super Admin approve it. Branch migration `0008_pending_collections.sql`:
+
+```sql
+CREATE TABLE pending_collections (
+  id                  INTEGER PRIMARY KEY,
+  uid                 TEXT    NOT NULL UNIQUE,
+  student_id          INTEGER NOT NULL REFERENCES students(id),
+  instructor_staff_id INTEGER NOT NULL REFERENCES staff(id),     -- the instructor who took the money
+  amount_paise        INTEGER NOT NULL CHECK (amount_paise >= 100),
+  method              TEXT    NOT NULL CHECK (method IN ('cash','upi')),
+  reference           TEXT    CHECK (reference IS NULL OR length(reference) <= 60),
+  requested_at        TEXT    NOT NULL,
+  status              TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  decided_at          TEXT,
+  decided_by_name     TEXT,
+  reject_reason       TEXT,
+  payment_id          INTEGER REFERENCES payments(id),             -- the payment made by the approval
+  CHECK ((status = 'pending'  AND decided_at IS NULL AND decided_by_name IS NULL AND reject_reason IS NULL AND payment_id IS NULL)
+      OR (status = 'approved' AND decided_at IS NOT NULL AND decided_by_name IS NOT NULL AND reject_reason IS NULL AND payment_id IS NOT NULL)
+      OR (status = 'rejected' AND decided_at IS NOT NULL AND decided_by_name IS NOT NULL AND reject_reason IS NOT NULL AND payment_id IS NULL))
+);
+CREATE INDEX pending_collections_status  ON pending_collections(status, id);
+CREATE INDEX pending_collections_student ON pending_collections(student_id, status);
+
+-- a row changes once: pending -> approved or rejected, and only its decision columns
+CREATE TRIGGER pending_collections_guard BEFORE UPDATE ON pending_collections
+BEGIN
+  SELECT RAISE(ABORT, 'COLLECTION_IMMUTABLE')
+   WHERE OLD.status <> 'pending' OR NEW.status NOT IN ('approved','rejected')
+      OR NEW.id IS NOT OLD.id OR NEW.uid IS NOT OLD.uid OR NEW.student_id IS NOT OLD.student_id
+      OR NEW.instructor_staff_id IS NOT OLD.instructor_staff_id OR NEW.amount_paise IS NOT OLD.amount_paise
+      OR NEW.method IS NOT OLD.method OR NEW.reference IS NOT OLD.reference OR NEW.requested_at IS NOT OLD.requested_at;
+END;
+-- never deleted, except with the whole student (D-120, 3.3)
+CREATE TRIGGER pending_collections_no_delete BEFORE DELETE ON pending_collections
+BEGIN
+  SELECT RAISE(ABORT, 'COLLECTION_IMMUTABLE')
+   WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+END;
+```
+
+- **Request** (`EP-PAY-09`, and the first payment of `EP-STU-19`): one batch inserts the row with `status` = `pending` and the audit row `payment.collect_request` (`entity` `pending_collection`). It writes no `payments` row, does not touch `counters`, and inserts no `wa_outbox` row. The service first checks `amount_paise` <= `total_fee_paise` − `paid_paise` − the sum of the student's other `pending` rows.
+- **Approval** (`EP-PAY-14`): one `db.batch()`, in this order, every statement guarded by `WHERE status = 'pending'` of the row, so a second approval changes nothing: (1) the receipt counter, as `EP-PAY-02`; (2) the `payments` row (`kind` `payment`, `method` and `reference` of the request, `paid_on` = the business date of the approval, `created_by` the approver, `collected_by_staff_id` = `instructor_staff_id`); the existing triggers move `paid_paise`; (3) for cash, a `cash_handovers` row (`instructor_staff_id`, `amount_paise`, `received_on` = the approval date, `created_by` the approver) and its `cash_handover_items` row, so the cash is never "with the instructor" (BR-FEE-17); (4) the audit row `payment.collect`; (5) the `payment_received` message through `enqueue()` (BR-WA-41); (6) the update to `approved` with `decided_at`, `decided_by_name` and `payment_id`; (7) the `idempotency_keys` row. The balance is checked again before the batch and by statement (2) (`AMOUNT_EXCEEDS_BALANCE`).
+- **Rejection** (`EP-PAY-15`): one batch updates the row to `rejected` with `decided_at`, `decided_by_name` and `reject_reason`, and inserts the audit row `payment.collect_reject` and the idempotency row. Nothing else is written, and nothing is sent to the student.
+- A row with a payment (`approved`) is never touched again; cancelling that payment later is the ordinary `EP-PAY-05` and does not change this row.
+
+Cash hand-overs (BR-FEE-17, D-073). Since D-133 an approval writes the hand-over itself (above); the "with the instructor" state below exists only for collections recorded before D-133. A cash payment with `collected_by_staff_id` set, not cancelled, and with no `cash_handover_items` row is "with the instructor". A hand-over is a new row; the payment rows are never touched:
 
 ```sql
 CREATE TABLE cash_handovers (
@@ -874,6 +923,8 @@ CREATE TABLE wa_outbox (
   dedupe_key      TEXT    NOT NULL UNIQUE,
   related_type    TEXT    CHECK (related_type IN ('payment','student','group','safety_class')),
   related_id      INTEGER,
+  attachment_kind TEXT    CHECK (attachment_kind IN ('receipt')),   -- D-134, migration 0009; NULL = text only
+  payment_uid     TEXT,                                 -- D-134: the payments.uid whose receipt PDF is attached; set exactly when attachment_kind is set
   created_at      TEXT    NOT NULL,
   created_by      INTEGER,                              -- NULL when queued by the scheduler
   created_by_name TEXT
@@ -884,6 +935,8 @@ CREATE INDEX wa_outbox_created ON wa_outbox(created_at);
 ```
 
 Status meanings and the allowed moves between them: `06`, BR-WA-12.
+
+**Attachment (D-134).** `attachment_kind` and `payment_uid` are two nullable columns added by branch migration `0009_wa_outbox_attachment.sql` (`ALTER TABLE ADD COLUMN`; no row changes). Only `payment_received` rows set them: `attachment_kind` = `receipt` and `payment_uid` = the `uid` of the payment, written by `enqueue()` in the payment's own batch (`06`, BR-WA-65). `SQLite` cannot check two columns together in an added column, so "both or neither" is kept by `prepareEnqueue` and proved by `T-WA-37`. The PDF is not stored: it is drawn from the payment, the student and the branch when the gateway pulls the row (`05`, `EP-GW-05`). A row whose payment no longer exists (the student was deleted, D-120) goes with the student's other outbox rows.
 
 ### 3.10 Audit log
 
@@ -1073,7 +1126,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes).
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 

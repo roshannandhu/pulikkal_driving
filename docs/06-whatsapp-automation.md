@@ -12,7 +12,7 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Templates | `packages/shared/src/templates.ts`, `wa_templates` | Turn a template and values into the final text |
 | Limits | `apps/api/src/wa/limits.ts` | Decide how many messages a sender may send now; estimate how long a send will take |
 | Scheduler | `apps/api/src/wa/scheduler.ts` | Every 5 minutes: queue due reminders, tidy leases and expiries |
-| Gateway routes | `apps/api/src/wa/gateway.routes.ts` | Hand jobs to the gateway and record results |
+| Gateway routes | `apps/api/src/wa/gateway.routes.ts` | Hand jobs to the gateway, draw the receipt PDF of a leased job on request (`EP-GW-05`, D-134) and record results |
 | Gateway | `apps/wa-gateway` on a VPS, or on a free Render web service (D-128) | Holds WhatsApp sessions, sends, reports. Work arrives only by its own outbound HTTPS calls. On a VPS no port is open. On Render one port answers `GET /healthz` and nothing else (4.3) |
 
 ## 2. Senders and linking
@@ -47,7 +47,7 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Message | `dedupe_key` |
 |---|---|
 | Welcome at enrolment | `welcome:{student_uid}` |
-| Payment received | `pay:{payment_uid}` |
+| Payment received | `pay:{payment_uid}` (also for an approved collection, D-133: the payment, and so the key, exists only from the approval) |
 | Payment cancelled | `void:{payment_uid}` |
 | Refund issued | `refund:{payment_uid}` |
 | Extra classes added | `extra:{change_uid}` (a UUID made for the change and stored in its `student.extra_classes` audit row) |
@@ -95,9 +95,11 @@ The gateway calls it every `poll_after_s` seconds (15 normally; 2 while any send
    - `allowed` = BR-WA-31..34, 36 (0 when paused, outside hours or at a cap);
    - `n` = min(`max_jobs`, `allowed`);
    - take the branches whose `wa_sender_id` is this sender; from their outboxes select `pending` rows with `send_after` ≤ now, ordered by `priority`, `send_after`, `id` across the branches, applying BR-WA-16 and BR-WA-17;
-   - lease the first `n` and return them, each with its branch slug and `lease_token`.
+   - lease the first `n` and return them, each with its branch slug and `lease_token`. A `payment_received` row with `attachment_kind` gets `attachment` in its job (`EP-GW-01`, D-134); the PDF is not made here.
 
 The gateway asks for at most 5 jobs per sender per pull.
+
+**Media (`EP-GW-05`, D-134).** A job whose `attachment` is not null is completed by one more call, `GET attachment.url`, made by the gateway just before it sends that job (4.3, BR-WA-65). It is not part of the pull: a slow or failed PDF never delays the other jobs' leases, and a job whose PDF cannot be fetched is sent as text.
 
 ### 4.2 Ack (`EP-GW-02`)
 
@@ -113,6 +115,7 @@ One call per job, straight after the send attempt. The API finds the row by `bra
 | Shutdown | On `SIGTERM` the gateway finishes the job in hand and its ack, sends the waiting login-key rows when `STATE_STORE=api`, and exits |
 | Send loop | Per sender, one job at a time. After each send attempt wait a random whole number of seconds from `gap_min_s` to `gap_max_s` |
 | Before sending | If `expires_at` has passed, ack `failed` with `EXPIRED` and do not send |
+| Attachment (D-134, BR-WA-65) | A job with `attachment` is a text message with a document. The gateway fetches `attachment.url` with `Authorization: Bearer <GATEWAY_SECRET>`, 15-second time-out, at most 2 MB, the body must start with `%PDF-`. On success it calls `sendDocument` with the job's `body` as the caption; on any failure it logs one JSON line (the `uid` and the reason, no body) and calls `sendText` with the same `body`. The number check, the journal, the gap, the caps and the ack are as for text. The fetched bytes are held in memory for that send only and written nowhere |
 | Number check | Before the first message to a number, ask WhatsApp whether it exists (`onWhatsApp`). A "no" is acked as `NOT_ON_WHATSAPP`. Positive answers are remembered for 30 days in the journal |
 | Journal | `DATA_DIR/journal.sqlite`, table `sent(uid PRIMARY KEY, branch, wa_message_id, at)`. Written right after a successful send and before the ack. If a leased `uid` is already in the journal the gateway acks `sent` again and does not send. Rows older than 7 days are deleted. The journal is never mirrored to the central database (D-128): on Render a restart empties it, together with the 30-day number cache, which only repeats number checks. The risk that remains is in section 11 |
 | Group sends | `cachedGroupMetadata` is implemented so a group message does not fetch the member list each time |
@@ -136,6 +139,9 @@ interface WaProvider {
   state(senderId: number): SenderState
   numberExists(senderId: number, phone: string): Promise<boolean>
   sendText(senderId: number, target: { type: 'phone' | 'group'; value: string }, body: string): Promise<{ messageId: string }>
+  // D-134, BR-WA-65. A document with a caption to a phone. The Baileys implementation sends { document: bytes, fileName, mimetype, caption }.
+  sendDocument(senderId: number, target: { type: 'phone'; value: string },
+               doc: { bytes: Uint8Array; fileName: string; mimetype: 'application/pdf'; caption: string }): Promise<{ messageId: string }>
   // BR-WA-55. The phone numbers (10 digits) of the group's members. Rejects with NOT_GROUP_ADMIN when the group cannot be read.
   groupMembers(senderId: number, group: { jid: string } | { inviteLink: string }): Promise<string[]>
   // BR-WA-54. Rejects with ADD_REFUSED, NOT_GROUP_ADMIN or NOT_ON_WHATSAPP when that is WhatsApp's answer.
@@ -163,7 +169,7 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `kind` | Sent when | Priority | Lifetime (`expires_at`) |
 |---|---|---|---|
 | `welcome` | A student is enrolled (BR-WA-40) | 2 | 48 hours |
-| `payment_received` | A payment is recorded (BR-WA-41) | 1 | 48 hours |
+| `payment_received` | A payment is recorded, or an instructor's collection is approved (BR-WA-41); carries the receipt PDF (BR-WA-65) | 1 | 48 hours |
 | `payment_cancelled` | A payment is cancelled (BR-WA-42) | 1 | 48 hours |
 | `refund_issued` | A refund is recorded (BR-WA-43) | 1 | 48 hours |
 | `fee_reminder` | Before the test date, or by hand (BR-WA-44, 45) | 4 | 36 hours |
@@ -405,8 +411,8 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 
 | ID | Rule |
 |---|---|
-| BR-WA-40 | **Welcome.** Queued when a student is created by single add, and by a normal-mode import when "send welcome" is ticked, if `settings.welcome.send_on_enrol` is true and the template is on. It carries the fee summary and `{mock_test_link}`. One message at enrolment: when the creation request includes an initial payment, the welcome reports it and no `payment_received` is queued. If the welcome is not queued (switched off), the initial payment gets its own `payment_received` |
-| BR-WA-41 | **Payment received.** Queued for every payment except opening rows and the initial payment covered by BR-WA-40 |
+| BR-WA-40 | **Welcome.** Queued when a student is created by single add, and by a normal-mode import when "send welcome" is ticked, if `settings.welcome.send_on_enrol` is true and the template is on. It carries the fee summary and `{mock_test_link}`. One message at enrolment: when the creation request includes an initial payment recorded by staff, the welcome reports it and no `payment_received` is queued. **A student added by an instructor (D-094, D-133)** has no payment yet: the welcome reports the whole fee as unpaid, and the instructor's first payment is a waiting request; its `payment_received` is queued by the approval (BR-WA-41). If the welcome is not queued (switched off), the initial payment gets its own `payment_received` |
+| BR-WA-41 | **Payment received.** Queued for every payment except opening rows and the initial payment covered by BR-WA-40. **Timing (D-133):** for a payment collected by an instructor it is queued by the approval (`EP-PAY-14`), in the approval's own batch, and at no earlier moment: a request (`EP-PAY-09`) and a rejection (`EP-PAY-15`) queue nothing. The key is `pay:{payment_uid}` of the payment the approval makes; the usual checks of BR-WA-10 apply, and a refusal (`blocked`, `invalid_number`, `off`, `no_sender`) is returned in `message` of the approval and never stops the approval |
 | BR-WA-42 | **Payment cancelled.** Queued when a payment is cancelled, unless its own `payment_received` row was still `pending` (then that row is cancelled and nothing is sent) or the payment was an opening row |
 | BR-WA-43 | **Refund issued.** Queued for every refund |
 | BR-WA-44 | **Automatic balance reminder.** The scheduler, once the IST time has reached `settings.fee_reminder.send_time`, selects active students with `test_date` = today + d for each d in `days_before`, a balance above 0, `stage` not `test_passed` or `licence_issued`, not blocked or invalid, and queues `fee_reminder` for each. Off when `enabled` is false |
@@ -418,6 +424,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-62 | **Extra classes added** (D-073). Queued when extra classes are added (BR-CLS-11), by staff, the Super Admin or the student's instructor, with the count, the fee added and the new totals. The usual checks apply (BR-WA-10): nothing is queued for a student marked "Do not message" or with a number not on WhatsApp |
 | BR-WA-63 | **Test reminders** (D-107). The scheduler, once the IST time has reached `settings.test_reminder.send_time`, queues `learners_test_reminder` for each active student whose `learners_test_date` is tomorrow and who has no `learners_passed_on`, and `driving_test_reminder` for each active student whose `test_date` is tomorrow and whose `stage` is `test_scheduled`. The keys are `ltest:{student_id}:{date}` and `dtest:{student_id}:{date}`, where the date is the test date: a student gets each reminder once for a date, and a test moved to another day gets a new reminder for the new date. `related_type` = `student`. Priority 3. The message expires at 09:00 IST on the test date. Off when `enabled` is false; each of the two templates also has its own switch (BR-WA-24). The messages go through the outbox like every other message (BR-WA-10, BR-WA-16), so a student marked "Do not message" or whose number is not on WhatsApp gets none, and the sending hours, the gap, the caps and a pause all apply (section 7). A balance is not needed. A student with a balance may so get the balance reminder (BR-WA-44, 10:00 by default) and the test reminder (18:00 by default) on the same day; the one-a-day rule of BR-FEE-13 counts balance reminders only |
 | BR-WA-64 | **Daily check of who joined** (D-129). Off unless `settings.groups.auto_check` is true (default false; only the Super Admin changes it). When it is true, at the first run of an IST day that is at or after 09:00 and before 21:00, for a branch that has a sender, the scheduler queues one `check_members` job (BR-WA-55: key `grpcheck:{group_id}:{YYYY-MM-DD-HH}`, `created_by` null, actor "Scheduler") for every group that is not archived and has an `invite_link`, and writes the business date under `groups.auto_check.{slug}` in `system_kv`; a later run of that day does nothing. So at most one job for each group a day, and a check that staff pressed in the same hour is not repeated (the key). The answers are applied by BR-GRP-14, which is unchanged: a member marked added by hand stays so until a later check disagrees. Nothing is sent to any student. The jobs are paced like every job (sending hours, gap, caps, a pause; section 7) and expire after an hour (BR-WA-55), so when the number is not connected they end unanswered and the next try is the next day. A branch with no sender queues nothing and writes no marker; with `auto_check` false nothing runs and nothing is written. The 09:00 time is chosen so that most answers are in before the 10:00 push of BR-PSH-02, which is not delayed when an answer is late. The setting is switched on only after V-21 is proved on a real number. The cron `*/5 * * * *` (`02` section 8) is enough: the first run at or after 09:00 is at most 5 minutes late |
+| BR-WA-65 | **Receipt PDF on `payment_received`** (D-134). `enqueue()` sets `attachment_kind` = `receipt` and `payment_uid` on every `payment_received` row, in the payment's own batch (`03`, 3.9). Nothing else carries an attachment: `payment_cancelled`, `refund_issued`, reminders and announcements stay text. **At pull time** the API puts `attachment: { url, filename, mime }` in the job (`EP-GW-01`); the PDF is drawn only when the gateway fetches `EP-GW-05` for that leased row (A5, English, "Rs.", the built-in Latin font, a character it cannot draw printed as `?`; the content of the printed receipt of D-125 point 1, with the logo left out). Nothing is stored. **The gateway** (4.3) fetches it with `GATEWAY_SECRET` and sends it with `sendDocument`, the Malayalam text of the row as the caption, as one message of the usual caps and gap (BR-WA-31 to 36). If the fetch or the drawing fails (any status but 200, a time-out, a wrong size or type) the gateway sends the text alone with `sendText` and acks as for any text: **a receipt is never lost or delayed for its PDF**. A failure of `sendDocument` itself is an ordinary failed send (BR-WA-15). The journal, the lease, the ack and the dedupe key are the same as for text. The manual fallback of BR-WA-18 has no file: staff open the receipt page and send its PDF by hand if they wish |
 
 ## 9. WhatsApp groups: creating them and adding students
 

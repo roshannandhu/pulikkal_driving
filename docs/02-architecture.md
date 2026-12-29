@@ -46,13 +46,14 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Push | Expo's push service, called with plain `fetch` (`POST https://exp.host/--/api/v2/push/send`); no SDK | Free, and no server of ours (D-119). No new dependency in the API |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
 | Gateway host | A small VPS (systemd), or a free Render web service kept awake by an UptimeRobot monitor (D-128). On Render the health port uses `node:http` and the encryption of the mirrored login keys uses `node:crypto`; the operator scripts in `ops/render/` use plain `fetch` | The owner's choice of a free host. No new dependency |
-| Email | Resend, called with plain `fetch` (`POST https://api.resend.com/emails`); no SDK. Secret `RESEND_API_KEY`, variable `MAIL_FROM` | One kind of email, the password reset link (D-115). No new dependency |
+| Email | The Gmail API, called with plain `fetch` from the owner's Gmail address: `POST https://oauth2.googleapis.com/token` (refresh token to access token), then `POST https://gmail.googleapis.com/gmail/v1/users/me/messages/send`; no SDK, no library. Secrets `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN`, variables `GOOGLE_WEB_CLIENT_ID` and `MAIL_FROM` | Two kinds of email: the password reset link (D-115) and the sign-in code (D-131). Replaces Resend, which without a verified domain delivers only to its own account (D-132). No new dependency |
+| Receipt PDF | `pdf-lib` `1.17.1` (pure JavaScript, no native code, runs on Workers), in `apps/api` only, used by the receipt route of `EP-GW-05` (D-134). One A5 page, English text with "Rs.", the built-in Helvetica font (WinAnsi); a character that font cannot draw, such as a Malayalam letter, is printed as `?`. **Malayalam limit:** the library does no text shaping and the built-in fonts have no Malayalam, so a Malayalam name or line cannot be written by the server. If Malayalam is wanted later, the fallback is the PDF the browser makes (D-125), uploaded by staff and attached from storage, which needs its own decision | The one approved server-side PDF dependency (D-134). Verify the version at build time (`V-35`) |
 | Password hashing | PBKDF2-SHA-256 through Web Crypto, which the Workers runtime has built in | No new dependency (D-115) |
 | Tests | Vitest with the Workers pool (API), Vitest + Testing Library + `axe-core` (web, D-067), Vitest for the pure modules of `apps/mobile/src/lib` (D-079), Playwright (end to end) | See `13` |
 | Package manager | pnpm workspaces | One repository, shared code |
 | Dev tooling | ESLint 9 (`eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`), Prettier, `@types/node` | Workspace lint, custom rules (`T-ISO-06`, S5), formatting, and Node/Vitest types (D-065) |
 
-Libraries deliberately not used: GSAP, three.js, any WebGL background, a server-side PDF or Excel generator (the `.xlsx` files of D-111 are written in the browser, never on the server), a date library, a global state library, an ORM migration generator that hides SQL.
+Libraries deliberately not used: GSAP, three.js, any WebGL background, a server-side Excel generator (the `.xlsx` files of D-111 are written in the browser, never on the server), any server-side PDF writer other than `pdf-lib` and for the receipt only (D-134), a date library, a global state library, an ORM migration generator that hides SQL.
 
 The complete dependency list of each app is in its own document: web in `07` and `08`, Android in `10` section 2, Windows in `11`, gateway in `06` section 12. A package named in none of them needs the `architect`'s approval and a row in `16`.
 
@@ -308,12 +309,12 @@ sequenceDiagram
   participant B as Browser or app
   participant A as API
   participant C as Central DB
-  participant R as Resend
+  participant R as Gmail API
   participant M as The account's Gmail
   B->>A: POST /api/auth/forgot {login}
   A->>C: find active user; count reset rows of the last hour
   A->>C: insert password_resets (token hash, expires in 30 min) + audit row
-  A->>R: POST /emails (link with the token)
+  A->>R: POST messages/send (link with the token)
   A-->>B: {ok:true}  (always, account or not)
   R-->>M: "Reset your password - Pulikkal Motor Driving School"
   M->>B: person opens {APP_ORIGIN}/reset-password?token=…
@@ -331,7 +332,7 @@ sequenceDiagram
 
 **Hashing.** A password has 8 to 72 characters. It is stored as PBKDF2-SHA-256 through Web Crypto: 100,000 iterations (the most the Workers runtime allows; V-25), a 16-byte random salt, written as `pbkdf2$100000${salt_b64}${hash_b64}` in `users.password_hash`. The check compares in constant time. The code is `apps/api/src/lib/password.ts`.
 
-**Email.** `apps/api/src/lib/mail.ts` calls Resend with `fetch`. A failed send is logged and never fails the request. No domain is verified in Resend, so with Resend's test sender the email reaches only the Resend account's own Gmail, which is the Super Admin's (`15`, section 4.4; V-26). Everyone else who forgets a password signs in with the Google button and sets a new password from the profile menu. The screens say so. Since D-121 the Super Admin can also give that person a new starting password ("Reset password" on the Users page), which needs no email.
+**Email** (D-132). `apps/api/src/lib/mail.ts` sends through the Gmail API with `fetch`, from the owner's Gmail address (`MAIL_FROM`, which is `Pulikkal Motor Driving School <pulikkalmotors@gmail.com>`). Two calls: the refresh token (`GMAIL_REFRESH_TOKEN`, with `GOOGLE_WEB_CLIENT_ID` and `GMAIL_CLIENT_SECRET`) is exchanged at `https://oauth2.googleapis.com/token` for an access token, which is kept in the Worker's memory until 60 seconds before it expires; then a plain-text RFC 2822 message (UTF-8; the subject encoded as RFC 2047 when it is not ASCII), base64url, is posted to `https://gmail.googleapis.com/gmail/v1/users/me/messages/send` with the scope `gmail.send`. A failed send (either call) is logged with the request ID, never with a secret, a token or a code, and never fails the request. It reaches any address, so everyone who forgets a password gets the link. Limit: about 500 mails a day for a free Gmail account (V-26); the sender is the Gmail address. Even so, a person who cannot get mail signs in with the Google button, or has the Super Admin give a new starting password ("Reset password" on the Users page, D-121), which needs no email.
 
 ### 6.8 Sign in with an emailed code (D-131)
 
@@ -341,7 +342,7 @@ The person types their Gmail address (`EP-AUTH-12`) and is emailed a 6-digit cod
 - 6 digits from `crypto.getRandomValues`, stored as the SHA-256 of a random salt and the digits (`login_codes`, `03`). It works once and for 10 minutes; the fifth wrong try kills it; a new code kills the older ones of that person.
 - A new code can be asked for 30 seconds after the last, and 5 times an hour for one person; beyond that nothing is sent and the answer is the same. Both endpoints are under the per-address rate limit of `EP-AUTH-07`.
 - A right code runs the same checks and makes the same session as a right password (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`). It does not change the password, the failed-password count, the lock or `must_change_password`; a wrong code never locks any way of signing in.
-- **Email.** As section 6.7: with Resend's test sender the email reaches only the Resend account's own Gmail (V-26), so until a sending domain is verified only that person receives a code; the screen never says the code was sent, only "If this address is listed, a code was sent."
+- **Email.** As section 6.7 (the Gmail API, D-132): the email reaches any listed address. The screen never says the code was sent, only "If this address is listed, a code was sent."
 
 ## 7. Data flow for a payment
 
@@ -353,21 +354,27 @@ sequenceDiagram
   participant GW as Gateway (VPS or Render)
   participant WA as WhatsApp
   U->>A: POST /api/students/42/payments  (Idempotency-Key)
-  A->>D: batch: counter+1, insert payment (trigger updates students.paid_paise),<br/>insert audit_log, insert wa_outbox(payment_received)
+  A->>D: batch: counter+1, insert payment (trigger updates students.paid_paise),<br/>insert audit_log, insert wa_outbox(payment_received, attachment_kind=receipt)
   D-->>A: committed
   A-->>U: 200 {payment, student}
   loop every 15 s
     GW->>A: POST /api/gateway/pull
     A->>A: limits check (hour, day, hours, paused)
     A->>D: lease pending rows by priority
-    A-->>GW: jobs
-    GW->>WA: send, wait random gap
+    A-->>GW: jobs (a receipt job carries attachment.url)
+    opt job has an attachment
+      GW->>A: GET /api/gateway/media/uid (draws the PDF now)
+      A-->>GW: the receipt PDF, or 404 and the text goes alone
+    end
+    GW->>WA: send (PDF with the text as caption, or text), wait random gap
     GW->>A: POST /api/gateway/ack {uid, sent}
     A->>D: mark sent
   end
 ```
 
-If the gateway is offline the payment is already saved; the message waits in the outbox.
+If the gateway is offline the payment is already saved; the message waits in the outbox. The PDF is not made with the payment: it is drawn when the gateway asks for it, so a payment never waits for a PDF, and a PDF that cannot be made never stops the text (D-134, BR-WA-65).
+
+**A collection by an instructor (D-133)** does not follow this flow at first. `EP-PAY-09` writes one `pending_collections` row and an audit row in a batch, and nothing else: no payment, no receipt number, no message. When staff or the Super Admin approve (`EP-PAY-14`), one batch writes what the box above shows (counter, payment, audit row, outbox row) plus, for cash, the hand-over, and marks the request approved. The flow above then continues unchanged. A rejection (`EP-PAY-15`) writes the status and an audit row only.
 
 ## 8. Scheduled work
 

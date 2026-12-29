@@ -15,7 +15,7 @@ Pulikkal Motor Driving School (since 2011) runs two branches. Today student reco
 |---|---|---|---|
 | Super Admin (`super_admin`) | Owner | Web, `.exe`, Android | Everything in both branches; users; WhatsApp numbers, templates, limits |
 | Branch Staff (`staff`) | Office staff of one branch | Web, `.exe`, Android | Everything inside their own branch, including money, discounts (D-095) and linking the branch's WhatsApp number (D-097) |
-| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; update a student's stage (D-092). When the owner has switched each one on for that instructor (D-093): record a fee taken in cash or by UPI, add extra classes at the set fee, add a student (D-073, D-094). No other money, no other students, no past students |
+| Instructor (`instructor`) | Driving instructors | Android (mainly), web | See their own assigned students; add or reduce a class; update a student's stage (D-092). When the owner has switched each one on for that instructor (D-093): record a fee taken in cash or by UPI, add extra classes at the set fee, add a student (D-073, D-094). A fee they take is a request that staff or the Super Admin approve before it counts (D-133). No other money, no other students, no past students |
 | Vehicle In-charge (`vehicle_incharge`) | The person who looks after the vehicles of one branch | Android (mainly), web | Enter the day's vehicle log: start and end km, fuel and other expenses, for today or yesterday. See own entries. Nothing else: no students, no fees, no other money, no search, no alerts (D-109, D-110) |
 
 Students do not log in. They only receive WhatsApp messages.
@@ -76,7 +76,8 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S11 | I see this month's income, expenses and net for my branch | `BR-DSH-01..06`, `SCR-DASH` |
 | US-S12 | I print a receipt, download it as a PDF, or share it | `SCR-RECEIPT`, D-125 |
 | US-S13 | When a student wants more classes, at joining or after the last class, I add them and their fee is added at the set fee per class, which I can change for that student; the student is told | `BR-CLS-11`, `SCR-STUDENT-PROFILE` |
-| US-S14 | I see the cash each instructor has taken and not yet handed in, and I mark it received when they give it to me | `BR-FEE-17`, `SCR-PAYMENTS` |
+| US-S14 | I see the cash each instructor has taken and not yet handed in, and I mark it received when they give it to me (only cash from before D-133; a newer collection is handed over when I approve it) | `BR-FEE-17`, `SCR-PAYMENTS` |
+| US-S26 | I see the fees that instructors have taken and sent for approval, and I approve each one (it then counts, the student gets the receipt with its PDF on WhatsApp, and cash is marked received) or reject it with a reason | `BR-FEE-19`, `SCR-PAYMENTS`, D-133, D-134 |
 | US-S15 | I upload our UPI QR picture once, and it is shown whenever someone takes a fee by UPI | `BR-FEE-16`, `SCR-SETTINGS` |
 | US-S16 | I give a student a discount with a reason, and it is recorded who gave it | `BR-FEE-18`, `SCR-STUDENT-FORM`, `SCR-STUDENT-PROFILE` |
 | US-S17 | Years later I find a past student by licence number, joining date or instructor and see the whole record | `BR-STU-15..16`, `SCR-PAST-STUDENTS` |
@@ -96,7 +97,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-I1 | I see only my students with their class count | `BR-STU-13`, `MOB-MY-STUDENTS` |
 | US-I2 | After a class I tap +1 once and it is saved with my name and the time | `BR-CLS-02`, `MOB-CLASS-TAP` |
 | US-I3 | If I tapped by mistake I reduce by one and give a reason | `BR-CLS-04` |
-| US-I4 | When a student pays me in cash or by UPI, I record it and the student gets the WhatsApp receipt (if the owner has switched this on for me) | `BR-FEE-15`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
+| US-I4 | When a student pays me in cash or by UPI, I send it for approval, and the office is told; after approval the student gets the WhatsApp receipt (if the owner has switched this on for me) | `BR-FEE-15`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I5 | When a student asks for an extra class, I add it and its fee is added to the student's fee (if the owner has switched this on for me) | `BR-CLS-11`, `BR-STU-18`, `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I6 | I move a student's licence forward myself with one button for the next step (learner's test applied, learner's test passed, driving test date, test passed or failed, licence issued), and I undo a wrong tap (D-116) | `BR-STU-17`, `04` section 1 "The next step on the screens", `MOB-CLASS-TAP`, `SCR-MY-STUDENTS` |
 | US-I7 | I add a new student and record the money I take, for the types the owner allows me | `BR-STU-19`, `MOB-ENROL`, `SCR-MY-STUDENTS` |

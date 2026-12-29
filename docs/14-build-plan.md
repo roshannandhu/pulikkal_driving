@@ -385,7 +385,7 @@ Tasks with different owners and no dependency between them may run in parallel i
 | V-21 whether the gateway can read who is in a group | P5-T17 | `architect` |
 | V-22 whether adding students directly is safe for a number | P5-T19 (a refused add is told apart), P5-T21 (the seven days) | `architect` |
 | V-23 adding to a group whose link was pasted | P5-T19 | `architect` |
-| V-25 whether the password hash fits the Worker's CPU time · V-26 what Resend's test sender delivers | P1-T22 | `architect` |
+| V-25 whether the password hash fits the Worker's CPU time · V-26 the Gmail API limits and the token's life (D-132) | P1-T22 | `architect` |
 | V-27 Google sign-in on the Play build and on a fresh PC | P7-T23, P8-T15 | `architect` |
 | V-28 the `fingerprint` runtime version and a screen update arriving | P7-T24 | `architect` |
 | V-29 a real push arriving and opening the right screen | P6-T28, P7-T25 | `architect` |
@@ -404,7 +404,7 @@ The full list with reasons is in `15` section 1. By phase:
 | Phase 5 | A staff phone number per branch to be the first member of new groups; the usual place and time of the Road Safety Class; the reminder days before a test; the spare number and the two test phones again, one phone set so that only its contacts can add it to groups (T-WA-DEV-17) |
 | Phase 6 | The staff list with monthly salaries; the expense categories actually used; the vehicles of each branch (number, name, petrol or diesel); the kinds of paperwork with the fee of each; the Gmail address of the Vehicle In-charge (D-108 to D-110) |
 | Phase 7 | One small and one large Android phone for the tests |
-| Password sign-in in production (D-115) | A Resend account made with the owner's Gmail, and its API key, typed by the owner into `wrangler secret put RESEND_API_KEY` and never sent in a message or written in a file of the repository |
+| Password sign-in in production (D-115) | The client secret and a Gmail refresh token for `pulikkalmotors@gmail.com` (D-132, `15` section 3 step 6), typed by the owner into `wrangler secret put GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN` and never sent in a message or written in a file of the repository |
 | Google sign-in, updates and push on real devices (D-117 to D-119) | A free Expo account and `eas init`; a free Firebase project for `in.pulikkalmotor.erp`, its `google-services.json` and FCM V1 key given to EAS by the owner and never written in the repository or a message; one Android OAuth client for each signing key; the first upload to Google Play internal testing; the updater key from `tauri signer generate` in two GitHub secrets, and a repository for the released `.exe` files; later, if wanted, a Windows code-signing certificate, a 1024 px logo and a 96 px notification icon (`15` §3, §8.2 to §8.5) |
 | The Android bug fixes and the device walk (`P7-T27` to `P7-T29`) | A phone with USB debugging, or an Android emulator, that the PC can reach; for the part against the test server, the owner signs in on the phone. Nobody is asked for a password in a conversation |
 | Phase 8 | A Windows office PC for the installer test; the existing student sheets with fee paid and classes done; the Google email of every staff member and instructor; a go-live date; time to read every Malayalam message |
