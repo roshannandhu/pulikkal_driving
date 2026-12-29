@@ -10,6 +10,7 @@ import { RouterProvider } from 'react-router';
 import './styles/globals.css';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { registerUnauthenticatedRedirect, router } from './app/router';
+import { preloadRoutesWhenIdle } from './lib/preload-routes';
 import { persistQueries } from './lib/query-persist';
 import { androidNotifyReady, hydrateAndroidBridge, isAndroidApp } from './lib/android';
 import { reloadOnStaleChunk } from './lib/reload-on-stale-chunk';
@@ -65,6 +66,9 @@ async function bootstrap() {
       </AppProviders>
     </StrictMode>,
   );
+
+  // D-135: the other pages' scripts are fetched in the background, so opening a page never waits for its file.
+  preloadRoutesWhenIdle(router.routes);
 
   // Two frames later the first screen is on the glass: the Android shell may take its start-up cover away.
   if (isAndroidApp()) {
