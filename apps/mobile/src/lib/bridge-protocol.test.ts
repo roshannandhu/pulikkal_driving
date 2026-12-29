@@ -164,4 +164,8 @@ describe('bridge-protocol (D-122, D-127)', () => {
     expect(extractBridgeRequestId('not json')).toBeNull();
     expect(extractBridgeRequestId(JSON.stringify({ type: 'back_result' }))).toBeNull();
   });
+
+  it('accepts web_ready (D-130) with no id and no payload', () => {
+    expect(parseBridgeMessage(JSON.stringify({ type: 'web_ready' }))).toEqual({ type: 'web_ready' });
+  });
 });

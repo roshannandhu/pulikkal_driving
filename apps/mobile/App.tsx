@@ -50,6 +50,13 @@ import {
 } from './src/lib/push-native';
 import { resolvePushTapToWebPath } from './src/lib/push-web-path';
 import {
+  nextCover,
+  SLOW_START_TEXT,
+  START_WATCHDOG_MS,
+  type CoverEvent,
+  type CoverState,
+} from './src/lib/start-cover';
+import {
   classifyNavigationRequest,
   isAllowedBridgeOrigin,
   isApiSubresourceUrl,
@@ -57,7 +64,7 @@ import {
 } from './src/lib/web-origin';
 
 const SESSION_TOKEN_KEY = 'pm.token';
-const APP_VERSION = Constants.expoConfig?.version ?? '0.2.0';
+const APP_VERSION = Constants.expoConfig?.version ?? '0.2.1';
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 const BACK_FALLBACK_TIMEOUT_MS = 1500;
 
@@ -70,8 +77,6 @@ const APP_ORIGIN = resolveAppOrigin({
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const SCHOOL_LOGO = require('./assets/logo.png') as number;
-
-type LoadPhase = 'booting' | 'loading' | 'ready' | 'error';
 
 function showExitToast(): void {
   if (Platform.OS === 'android') {
@@ -98,9 +103,13 @@ function WebViewShell() {
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView<object> | null>(null);
 
-  const [phase, setPhase] = useState<LoadPhase>('booting');
-  const phaseRef = useRef<LoadPhase>('booting');
+  // D-130: the start-up cover. Its rules are in src/lib/start-cover.ts.
+  const [cover, setCover] = useState<CoverState>({ phase: 'booting', error: null });
+  const phase = cover.phase;
+  const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const coverEvent = useCallback((event: CoverEvent) => setCover((c) => nextCover(c, event)), []);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [errorText, setErrorText] = useState<string>(
     'No internet connection. Check your connection and try again.',
   );
@@ -163,10 +172,9 @@ function WebViewShell() {
     }
   }, [emitWebEvent]);
 
-  // Boot: purge stale shared files and read stored session token once.
+  // Boot: read the stored session token once. Nothing else runs before the WebView is mounted (D-130).
   useEffect(() => {
     let cancelled = false;
-    void purgeShareCache();
     void SecureStore.getItemAsync(SESSION_TOKEN_KEY)
       .catch(() => null)
       .then((token) => {
@@ -186,21 +194,35 @@ function WebViewShell() {
         } else {
           setInitialUrl(`${APP_ORIGIN}/`);
         }
-        setPhase('loading');
+        coverEvent('token_read');
       });
     return () => {
       cancelled = true;
     };
-  }, [flushPendingPushTap]);
+  }, [flushPendingPushTap, coverEvent]);
 
-  // Listen for EAS OTA update state changes & run initial hourly check.
+  // Watchdog (D-130): a load that neither says web_ready nor ends in START_WATCHDOG_MS gets the error cover.
+  useEffect(() => {
+    if (phase !== 'loading') return;
+    const timer = setTimeout(() => coverEvent('timeout'), START_WATCHDOG_MS);
+    return () => clearTimeout(timer);
+  }, [phase, webViewKey, coverEvent]);
+
+  // Work that is not needed for the first screen waits until it is on the glass (D-130).
+  const deferredRan = useRef(false);
+  useEffect(() => {
+    if (phase !== 'ready' || deferredRan.current) return;
+    deferredRan.current = true;
+    void purgeShareCache();
+    if (UPDATES_ON) void updateChecker.check(false);
+  }, [phase]);
+
+  // Listen for EAS OTA update state changes (the first check runs once the first screen is shown).
   useEffect(() => {
     if (!UPDATES_ON) return;
-    const unsub = updateChecker.subscribe(() => {
+    return updateChecker.subscribe(() => {
       emitWebEvent('update_state', { state: updateChecker.getState() });
     });
-    void updateChecker.check(false);
-    return unsub;
   }, [emitWebEvent]);
 
   // Refresh active web queries and check for updates when the app returns to foreground.
@@ -221,10 +243,13 @@ function WebViewShell() {
 
   // Relay Android keyboard visibility so BottomNav hides cleanly under softwareKeyboardLayoutMode="resize".
   useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      // Edge-to-edge (Android 16): the window is not resized, so the keyboard's height is taken from the page.
+      setKeyboardHeight(e.endCoordinates.height);
       emitWebEvent('keyboard_visibility', { open: true });
     });
     const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
       emitWebEvent('keyboard_visibility', { open: false });
     });
     return () => {
@@ -286,9 +311,9 @@ function WebViewShell() {
 
   const handleRetry = useCallback(() => {
     setInitialUrl(latestTokenRef.current ? `${APP_ORIGIN}/` : `${APP_ORIGIN}/app/login`);
-    setPhase('loading');
+    coverEvent('retry');
     setWebViewKey((k) => k + 1);
-  }, []);
+  }, [coverEvent]);
 
   const enforceOriginFailsafe = useCallback(
     (url: string | undefined) => {
@@ -323,6 +348,11 @@ function WebViewShell() {
         if (rejectedId) {
           replyToWeb(rejectedId, false, undefined, 'Unsupported file type or payload.');
         }
+        return;
+      }
+
+      if (msg.type === 'web_ready') {
+        coverEvent('web_ready');
         return;
       }
 
@@ -503,7 +533,7 @@ function WebViewShell() {
         replyToWeb(msg.id, false, undefined, message);
       }
     },
-    [emitWebEvent, flushPendingPushTap, handleExitPress, replyToWeb],
+    [emitWebEvent, flushPendingPushTap, handleExitPress, replyToWeb, coverEvent],
   );
 
   return (
@@ -531,12 +561,10 @@ function WebViewShell() {
             onMessage={(e: WebViewMessageEvent) => {
               void handleMessage(e);
             }}
-            onLoadEnd={() => {
-              setPhase((curr) => (curr === 'error' ? 'error' : 'ready'));
-            }}
+            onLoadEnd={() => coverEvent('load_end')}
             onError={() => {
               setErrorText('No internet connection. Check your connection and try again.');
-              setPhase('error');
+              coverEvent('load_failed');
             }}
             onHttpError={(syntheticEvent: { nativeEvent: { statusCode: number; url: string } }) => {
               const { statusCode, url } = syntheticEvent.nativeEvent;
@@ -549,7 +577,7 @@ function WebViewShell() {
                 !isApiSubresourceUrl(url, APP_ORIGIN)
               ) {
                 setErrorText('The server could not be reached right now. Try again in a moment.');
-                setPhase('error');
+                coverEvent('load_failed');
               }
             }}
             onRenderProcessGone={() => {
@@ -567,6 +595,9 @@ function WebViewShell() {
             allowsBackForwardNavigationGestures={false}
             overScrollMode="never"
             textZoom={100}
+            androidLayerType="hardware"
+            setBuiltInZoomControls={false}
+            setDisplayZoomControls={false}
             applicationNameForUserAgent={`PulikkalAndroid/${APP_VERSION}`}
           />
         )}
@@ -584,7 +615,7 @@ function WebViewShell() {
           <View style={styles.overlayDark}>
             <Image source={SCHOOL_LOGO} style={styles.logo} resizeMode="cover" />
             <Text style={styles.brandTitle}>PULIKKAL MOTOR</Text>
-            <Text style={styles.errorBody}>{errorText}</Text>
+            <Text style={styles.errorBody}>{cover.error === 'timeout' ? SLOW_START_TEXT : errorText}</Text>
             <Pressable
               accessibilityRole="button"
               onPress={handleRetry}
@@ -600,7 +631,8 @@ function WebViewShell() {
       {/* Bottom safe-area inset matching BottomNav surface so Android system navbar never covers tabs */}
       <View
         style={{
-          height: insets.bottom,
+          // With the keyboard open this space is the keyboard, so the page's visible part ends above it (W4).
+          height: Math.max(insets.bottom, keyboardHeight),
           backgroundColor: phase === 'ready' ? '#FFFFFF' : '#111318',
         }}
       />

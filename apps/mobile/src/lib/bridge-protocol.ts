@@ -100,6 +100,7 @@ export type BridgeInboundMessage =
   | { id: string; type: 'print_pdf'; payload: { fileName: string; base64: string } }
   | { id: string; type: 'print_html'; payload: { html: string } }
   | { type: 'back_result'; payload: { result: 'handled' | 'confirm_exit' } }
+  | { type: 'web_ready' }
   | {
       type: 'session_state';
       payload: {
@@ -160,6 +161,9 @@ export function parseBridgeMessage(raw: string): BridgeInboundMessage | null {
 
   const type = parsed.type;
   const payload = isRecord(parsed.payload) ? parsed.payload : undefined;
+
+  // D-130: the website's first screen is drawn. No id, no payload; the shell takes its start-up cover away.
+  if (type === 'web_ready') return { type: 'web_ready' };
 
   if (type === 'back_result') {
     const result = payload?.result;

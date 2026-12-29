@@ -59,15 +59,10 @@ export async function shareBase64File(input: ShareBase64FileInput): Promise<void
 
 export async function printBase64Pdf(input: { fileName: string; base64: string }): Promise<void> {
   const target = await writeCacheFile(input.fileName, input.base64);
-  try {
-    await Print.printAsync({ uri: target.uri });
-  } finally {
-    try {
-      if (target.exists) target.delete();
-    } catch {
-      // Ignore cleanup error
-    }
-  }
+  // The file is NOT deleted here: printAsync resolves before Android's print adapter has read it, and deleting it
+  // crashed the app (FileNotFoundException, W1 of the 0.2.0 walk). purgeShareCache removes it at the next start
+  // and at sign-out.
+  await Print.printAsync({ uri: target.uri });
 }
 
 export async function printHtmlDocument(html: string): Promise<void> {
