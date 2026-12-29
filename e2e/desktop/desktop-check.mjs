@@ -11,7 +11,7 @@
 // Not checked here (a person must do these): Google sign-in, the paste-code fallback, printing,
 // "Open in WhatsApp", Wi-Fi off, and a fresh PC. They are in docs/reports/owner-checklist.md.
 import { spawn } from 'node:child_process';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -160,6 +160,54 @@ try {
     }
   } else {
     check(excelName, false, 'no Download Excel button on Money');
+  }
+
+  // ---- line 5 and D-125: "Download PDF" of the receipt saves Receipt-<no>.pdf in Downloads --------
+  const pdfName = '"Download PDF" of the receipt saves Receipt-….pdf in Downloads';
+  if (paymentId) {
+    await page.goto(`${BASE}/b/pulikkal/payments/${paymentId}/receipt`);
+    const pdfButton = page.getByRole('button', { name: 'Download PDF' });
+    await pdfButton.first().waitFor({ timeout: 20000 }).catch(() => {});
+    if ((await pdfButton.count()) > 0) {
+      const beforePdf = downloadsNow();
+      await pdfButton.first().click();
+      const file = await waitForNewFile(beforePdf, /^Receipt-.*\.pdf$/i, 40000);
+      check(pdfName, Boolean(file), `no new Receipt-*.pdf appeared (the page asked for: ${asked.join(', ') || 'nothing'})`);
+      if (file) {
+        const full = path.join(DOWNLOADS, file);
+        createdFiles.push(full);
+        const bytes = readFileSync(full);
+        check('that PDF starts with %PDF- and ends with %%EOF', bytes.subarray(0, 5).toString('latin1') === '%PDF-' && bytes.subarray(-8).toString('latin1').includes('%%EOF'));
+        // Keep the picture inside the PDF, to be looked at.
+        const start = bytes.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+        const end = bytes.lastIndexOf(Buffer.from([0xff, 0xd9]));
+        if (start >= 0 && end > start) writeFileSync(path.join(SHOTS, 'receipt-pdf.jpg'), bytes.subarray(start, end + 2));
+        // A blank white page is just as large as a receipt, so read the picture back and count its ink.
+        if (start >= 0 && end > start) {
+          const jpeg = bytes.subarray(start, end + 2).toString('base64');
+          const picture = await page.evaluate(async (b64) => {
+            const img = new Image();
+            img.src = `data:image/jpeg;base64,${b64}`;
+            await img.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const c2d = canvas.getContext('2d');
+            c2d.drawImage(img, 0, 0);
+            const top = c2d.getImageData(0, 0, canvas.width, Math.round(canvas.height * 0.25)).data;
+            let ink = 0;
+            for (let i = 0; i < top.length; i += 4) if (top[i] < 200 || top[i + 1] < 200 || top[i + 2] < 200) ink += 1;
+            return { w: img.width, h: img.height, ink };
+          }, jpeg).catch((err) => ({ w: 0, h: 0, ink: 0, err: String(err).slice(0, 100) }));
+          check('the picture inside that PDF is 1748 x 2480 px and has ink in its header', picture.w === 1748 && picture.h === 2480 && picture.ink > 20000, JSON.stringify(picture));
+        } else {
+          check('the picture inside that PDF can be read', false, 'no JPEG found in the file');
+        }
+        note(`the PDF is ${file}, ${bytes.length} bytes`);
+      }
+    } else {
+      check(pdfName, false, 'there is no Download PDF button on the receipt (the site on the test server has no D-125 yet)');
+    }
   }
 
   // ---- line 11: another website never loads inside the window ------------------------------------

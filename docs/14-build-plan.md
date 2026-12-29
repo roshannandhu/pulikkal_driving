@@ -138,6 +138,7 @@ Goal: instructors count classes; staff take payments, cancel, refund and print r
 | [x] 2026-12-24 | P3-T11 | Payment form: SCR-PAYMENT-FORM for payment, refund and cancel with a reason | `web-builder` | `09` SCR-PAYMENT-FORM · `04` §3 | `apps/web/src/features/payments/` | The payment part of T-E2E-03 · T-E2E-04 | P3-T05, P3-T06, P3-T08 | 2026-12-21 |
 | [x] 2026-12-24 | P3-T12 | Payments list and the profile Payments tab: SCR-PAYMENTS | `web-builder` | `09` SCR-PAYMENTS | `apps/web/src/features/payments/` | Component tests for filters, totals and the cancelled row (amount struck through) | P3-T04 | 2026-12-21 |
 | [x] 2026-12-24 | P3-T13 | Receipt page: SCR-RECEIPT, printable | `web-builder` | `09` SCR-RECEIPT · `07` (print rules) | `apps/web/src/features/payments/` | The receipt part of T-E2E-03; the print view of a cancelled receipt shows CANCELLED | P3-T04 | 2026-12-21 |
+| [m] 2026-12-29 | P3-T13a | Receipt as a PDF file (D-125): "Download PDF" and Share of the PDF, made in the browser, no library; the IST date of a cancellation | `web-builder` | `09` SCR-RECEIPT · `16` D-125 | `apps/web/src/features/payments/receipt-pdf.ts`, `pages/receipt.page.tsx` | T-E2E-32 at 360, 768 and 1280 px; unit tests of the PDF writer and the toolbar; T-OPS-18 (a real phone, the `.exe`, Safari) is still to do | P3-T13 | 2 |
 | [x] 2026-12-24 | P3-T14 | Dues list: SCR-DUES without the remind actions (added in `P5-T13`) | `web-builder` | `09` SCR-DUES | `apps/web/src/features/payments/` | The order and flags of T-FEE-14 appear on the screen | P3-T04 | 2026-12-21 |
 | [x] 2026-12-24 | P3-T15 | Dashboard screen, first version: SCR-DASH with fee and student cards, tests soon (replaced by the two test lists in `P2-T20`, D-107), recent activity | `web-builder` | `09` SCR-DASH | `apps/web/src/features/dashboard/` | Figures equal `EP-DASH-01`; numbers count up once per load and not on refetch | P3-T07 | 2026-12-21 |
 | [x] 2026-12-24 | P3-T16 | Phase 3 suites | `qa-tester` | `13` §5.2, §5.3, §10 | `apps/api/test/classes/`, `test/payments/`, `e2e/fees.spec.ts`, `e2e/classes.spec.ts` | All Phase 3 cases pass; T-E2E-03 to 05 and T-E2E-15 at three widths | P3-T02 to P3-T15, P3-T17 to P3-T22 |
@@ -374,7 +375,7 @@ Tasks with different owners and no dependency between them may run in parallel i
 | V-27 Google sign-in on the Play build and on a fresh PC | P7-T23, P8-T15 | `architect` |
 | V-28 the `fingerprint` runtime version and a screen update arriving | P7-T24 | `architect` |
 | V-29 a real push arriving and opening the right screen | P6-T28, P7-T25 | `architect` |
-| V-30 the `.exe` updater compiles and updates · V-31 the installer's keys and look · V-32 the user agent of the `.exe` (settled, D-124) | P8-T15, P8-T16 | `architect`; V-32 also to the owner |
+| V-30 the `.exe` updater compiles and updates · V-31 the installer's keys and look · V-32 the user agent of the `.exe` (settled, D-124) · V-33 sharing the receipt PDF on real devices (D-125) | P8-T15, P8-T16, P3-T13a | `architect`; V-32 also to the owner |
 
 ## 14. What the owner must supply
 

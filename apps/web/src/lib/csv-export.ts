@@ -82,7 +82,12 @@ export function reportCsvFilename(
   return `${slug}-${kind}-${effectiveFrom}-to-${effectiveTo}.csv`;
 }
 
-/** Saves a blob under a file name through a temporary link. */
+const REVOKE_AFTER_MS = 30_000;
+
+/**
+ * Saves a blob under a file name through a temporary link. The address is released after a delay,
+ * because a browser (or the Windows app's window) may start reading the file after the click returns.
+ */
 export function downloadBlob(fileName: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -92,7 +97,7 @@ export function downloadBlob(fileName: string, blob: Blob): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
 
 function downloadText(fileName: string, text: string, type: string): void {

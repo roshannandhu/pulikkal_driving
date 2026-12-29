@@ -74,7 +74,7 @@ Each story lists the rules (`BR-…`, file 04 or 06) and screens (`SCR-…`, fil
 | US-S9 | I enter an expense or a petrol bill with a photo | `BR-TXN-01..07`, `SCR-MONEY` |
 | US-S10 | I pay a salary or an advance and see what is still pending for each staff member | `BR-SAL-01..06`, `SCR-STAFF` |
 | US-S11 | I see this month's income, expenses and net for my branch | `BR-DSH-01..06`, `SCR-DASH` |
-| US-S12 | I print or share a receipt | `SCR-RECEIPT` |
+| US-S12 | I print a receipt, download it as a PDF, or share it | `SCR-RECEIPT`, D-125 |
 | US-S13 | When a student wants more classes, at joining or after the last class, I add them and their fee is added at the set fee per class, which I can change for that student; the student is told | `BR-CLS-11`, `SCR-STUDENT-PROFILE` |
 | US-S14 | I see the cash each instructor has taken and not yet handed in, and I mark it received when they give it to me | `BR-FEE-17`, `SCR-PAYMENTS` |
 | US-S15 | I upload our UPI QR picture once, and it is shown whenever someone takes a fee by UPI | `BR-FEE-16`, `SCR-SETTINGS` |

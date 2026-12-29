@@ -155,6 +155,7 @@ A capability file names its windows, the remote addresses it applies to, and its
 | Other websites | The app window may only show the bundled loader and `https://<APP_DOMAIN>`. A navigation guard in `main.rs` refuses any other address and opens it in the system browser instead |
 | Links that must leave the app | "Open in WhatsApp" (`https://wa.me/…`), the MVD LEADS link, phone numbers: the web app calls `open_external` when `window.__TAURI__` is present |
 | Printing a receipt | The web page's `window.print()` opens the WebView2 print dialog, including "Save as PDF" |
+| Receipt PDF and Share (D-125) | "Download PDF" makes `Receipt-<receipt_no>.pdf` in the web page and saves it as a normal download, like the CSV and Excel files below: the file lands in the user's Downloads folder. "Share" cannot send the file from the `.exe`, because WebView2 cannot share files (V-33): it falls back to the text share: the WhatsApp text link `https://wa.me/…` opened outside the app (the row "Links that must leave the app"), or the Windows share sheet with the text only if WebView2 offers `navigator.share` |
 | CSV export and Excel export (D-111) | The web app's normal file download; the file lands in the user's Downloads folder |
 | Bill photos | The web app's file field opens the Windows file picker |
 
@@ -281,7 +282,7 @@ Each line is checked on a Windows PC that never had the development tools, and r
 2. Google sign-in completes through the system browser and the app shows the user's home.
 3. The paste-code fallback signs in when the browser is prevented from reaching `127.0.0.1`.
 4. One payment is recorded for a test student.
-5. Its receipt prints, and "Save as PDF" produces a file.
+5. Its receipt prints, and "Save as PDF" produces a file. "Download PDF" saves `Receipt-<receipt_no>.pdf` in the Downloads folder and the file opens in a PDF viewer; "Share" sends no file: it opens the WhatsApp text link outside the app, or the Windows share sheet with the text only (D-125, V-33).
 6. A CSV export and an Excel export (Money, Download Excel, Whole year) are saved to Downloads, and the Excel file opens in Excel.
 7. "Open in WhatsApp" opens outside the app.
 8. With the network cable pulled or Wi-Fi off, starting the app shows "No internet connection"; reconnecting and pressing Retry opens the app.
@@ -309,7 +310,7 @@ Lines 12 to 18 are not verified at the time of D-117 and D-118: nothing of the d
 | 5 | `tauri-plugin-oauth` function names, and that the handler receives the full redirect address | Write the 20-line loopback listener in `main.rs` |
 | 6 | Navigating the app window from Rust, and the navigation guard hook | Use the window's script evaluation to set `location` |
 | 7 | `window.print()` and "Save as PDF" in WebView2 | Open the receipt in the system browser with `open_external` |
-| 8 | File downloads from a page-made file in WebView2 | Add the dialog and file-system plugins for a "Save as" command (a fourth command, needing a decision) |
+| 8 | File downloads from a page-made file in WebView2 (the CSV and Excel files, and the receipt PDF of D-125) | Add the dialog and file-system plugins for a "Save as" command (a fourth command, needing a decision) |
 | 9 | The `no-cors` connection check from the loader page | Do the check in Rust |
 | 10 | SmartScreen warning on unsigned installers | Section 9 |
 | 11 | If `<APP_DOMAIN>` changes, every installed app points to the old address | Keep the old address redirecting; publish a new release, which the apps install by themselves (section 10) |

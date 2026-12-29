@@ -121,7 +121,8 @@ describe('SCR-REPORTS detail (F12-S13)', () => {
         fireEvent.click(exportBtn);
         expect(createUrlMock).toHaveBeenCalledTimes(1);
         expect(clickSpy).toHaveBeenCalledTimes(1);
-        expect(revokeUrlMock).toHaveBeenCalledWith('blob:mock-csv');
+        // The address is released 30 s later (downloadBlob, lib/csv-export.test.ts).
+        expect(revokeUrlMock).not.toHaveBeenCalled();
         expect(repSpy).toHaveBeenCalledTimes(0);
         expect(fetchSpy).toHaveBeenCalledTimes(0);
         expect(await screen.findByText('File saved.')).toBeInTheDocument();

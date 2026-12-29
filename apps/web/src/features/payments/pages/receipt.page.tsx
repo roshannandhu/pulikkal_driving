@@ -1,12 +1,15 @@
 import { ApiError, formatDate, formatINR, studentCategoryLabel } from '@pulikkal/shared';
-import { ArrowLeft, Printer, Share2 } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Printer, Share2 } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { IconButton } from '../../../components/ui/IconButton';
 import { LaneDivider } from '../../../components/ui/LaneDivider';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useGoBack } from '../../../lib/back-navigation';
+import { downloadBlob } from '../../../lib/csv-export';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { useSettings } from '../../settings/api';
 import { licenceClassLabel } from '../../students/labels';
@@ -17,6 +20,26 @@ function formatDDMMYYYY(iso: string): string {
   const [y, m, d] = iso.split('-');
   if (!y || !m || !d) return iso;
   return `${d}-${m}-${y}`;
+}
+
+function errorName(error: unknown): string | undefined {
+  return (error as { name?: string } | null)?.name;
+}
+
+/** Can this browser hand a PDF file to the system share sheet? (Not Firefox, nor the .exe window.) */
+function canShareFiles(): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+  const probe = new File([''], 'receipt.pdf', { type: 'application/pdf' });
+  return typeof navigator.canShare === 'function' && navigator.canShare({ files: [probe] });
+}
+
+/** While the PDF is being made, a phone icon button turns into a spinner. */
+function SpinWhile({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return busy ? (
+    <Loader2 className="ui-spinner h-5 w-5" data-spinner="true" aria-hidden="true" />
+  ) : (
+    children
+  );
 }
 
 /**
@@ -30,6 +53,11 @@ export function ReceiptPage() {
 
   const receiptQuery = useReceipt(slug, paymentId);
   const settingsQuery = useSettings(slug);
+  // `busy` is set only while a PDF is being made. The last PDF is kept, so the next tap on Share can
+  // hand the file over at once, inside the tap (Safari refuses a share that comes after a wait).
+  const [busy, setBusy] = useState<'download' | 'share' | null>(null);
+  const lastPdf = useRef<{ key: string; made: { file: File; blob: Blob } } | null>(null);
+  const textSharing = useRef(false);
 
   if (paymentId === null) {
     return <NotFoundPage />;
@@ -68,17 +96,92 @@ export function ReceiptPage() {
   const shareText = `Receipt ${payment.receipt_no} · ${formatINR(payment.amount_paise)} received on ${formatDDMMYYYY(payment.paid_on)} · Balance ${formatINR(money.balance_paise)} · ${branch.name}`;
   const waHref = `https://wa.me/91${student.whatsapp}?text=${encodeURIComponent(shareText)}`;
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const shareFiles = canShareFiles();
 
-  function handleShare() {
-    if (canNativeShare) {
-      void navigator.share({ text: shareText });
+  // The PDF is made in the browser (D-039); its code loads only when a button is pressed.
+  // A kept PDF is used again only for the same receipt in the same state (cancelled or not) and
+  // with the same licence class names.
+  const pdfKey = `${payment.id}:${payment.voided_at ?? ''}:${settingsQuery.data ? 'classes' : ''}`;
+  const keptPdf = () => (lastPdf.current?.key === pdfKey ? lastPdf.current.made : null);
+  const makePdf = async () => {
+    const kept = keptPdf();
+    if (kept) return kept;
+    const { makeReceiptPdf } = await import('../receipt-pdf');
+    const made = await makeReceiptPdf(data, settingsQuery.data?.licence_classes);
+    lastPdf.current = { key: pdfKey, made };
+    return made;
+  };
+
+  const handleDownload = async () => {
+    if (busy !== null) return;
+    setBusy('download');
+    try {
+      const { file, blob } = await makePdf();
+      downloadBlob(file.name, blob);
+      toast.success(`Saved ${file.name}.`);
+    } catch {
+      toast.error('Could not make the PDF. Try again.');
+    } finally {
+      setBusy(null);
     }
-  }
+  };
+
+  const reportShareError = (error: unknown) => {
+    // Closing the share sheet is not an error.
+    if (errorName(error) !== 'AbortError') toast.error('Could not share the receipt. Try again.');
+  };
+
+  const shareTextOnly = () => navigator.share({ text: shareText });
+
+  const sharePdf = (file: File) =>
+    navigator
+      .share({ files: [file], title: `Receipt ${payment.receipt_no}`, text: shareText })
+      .catch((error: unknown) => {
+        // The browser would not take the file (for example, the tap was too long ago). The PDF is
+        // kept, so the next tap shares it at once; the text goes now.
+        if (errorName(error) === 'NotAllowedError') return shareTextOnly().catch(reportShareError);
+        reportShareError(error);
+      });
+
+  const handleShare = async () => {
+    if (busy !== null || textSharing.current) return;
+    if (!shareFiles) {
+      textSharing.current = true; // a second tap while the share sheet is open would be refused
+      try {
+        await shareTextOnly().catch(reportShareError);
+      } finally {
+        textSharing.current = false;
+      }
+      return;
+    }
+    setBusy('share');
+    try {
+      // A kept PDF is shared with no wait before `share`, so it still counts as the person's tap.
+      const kept = keptPdf();
+      const file = kept
+        ? kept.file
+        : await makePdf().then(
+            (made) => made.file,
+            () => null,
+          );
+      if (!file) {
+        toast.error('Could not make the PDF. Try again.');
+        return;
+      }
+      await sharePdf(file);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
       {/* Toolbar (hidden in print) */}
       <div className="no-print mx-auto flex w-full max-w-[148mm] items-center justify-between gap-2">
+        {/* Tells a screen reader what the spinner means; the text goes when the PDF is made. */}
+        <span role="status" aria-live="polite" className="sr-only">
+          {busy !== null ? 'Making the PDF…' : ''}
+        </span>
         {isPhone ? (
           <>
             <IconButton
@@ -90,14 +193,34 @@ export function ReceiptPage() {
               onClick={goBack}
             />
             <div className="flex items-center gap-2">
+              <IconButton
+                variant="ghost"
+                size="md"
+                aria-label="Download PDF"
+                title="Download PDF"
+                aria-busy={busy === 'download' || undefined}
+                disabled={busy === 'share'}
+                icon={
+                  <SpinWhile busy={busy === 'download'}>
+                    <Download className="h-5 w-5" />
+                  </SpinWhile>
+                }
+                onClick={() => void handleDownload()}
+              />
               {canNativeShare ? (
                 <IconButton
                   variant="ghost"
                   size="md"
                   aria-label="Share"
                   title="Share"
-                  icon={<Share2 className="h-5 w-5" />}
-                  onClick={handleShare}
+                  aria-busy={busy === 'share' || undefined}
+                  disabled={busy === 'download'}
+                  icon={
+                    <SpinWhile busy={busy === 'share'}>
+                      <Share2 className="h-5 w-5" />
+                    </SpinWhile>
+                  }
+                  onClick={() => void handleShare()}
                 />
               ) : (
                 <a
@@ -131,11 +254,22 @@ export function ReceiptPage() {
               Back
             </Button>
             <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                icon={<Download className="h-4 w-4" />}
+                loading={busy === 'download'}
+                disabled={busy === 'share'}
+                onClick={() => void handleDownload()}
+              >
+                Download PDF
+              </Button>
               {canNativeShare ? (
                 <Button
                   variant="secondary"
                   icon={<Share2 className="h-4 w-4" />}
-                  onClick={handleShare}
+                  loading={busy === 'share'}
+                  disabled={busy === 'download'}
+                  onClick={() => void handleShare()}
                 >
                   Share
                 </Button>
@@ -288,7 +422,7 @@ export function ReceiptPage() {
 
           {isCancelled && (
             <div className="rounded-sm border border-red-border bg-red-soft px-3.5 py-2.5 text-[13px] font-medium text-danger-text">
-              Cancelled on {formatDate((payment.voided_at ?? payment.paid_on).slice(0, 10))} by{' '}
+              Cancelled on {formatDate(payment.voided_at ?? payment.paid_on)} by{' '}
               {payment.voided_by_name ?? 'Staff'}: {payment.void_reason}
             </div>
           )}

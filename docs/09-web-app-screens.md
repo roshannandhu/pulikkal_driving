@@ -904,22 +904,24 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 
 ### SCR-RECEIPT · `/b/:slug/payments/:id/receipt`
 
-- **Purpose** A printable receipt for one payment or refund.
+- **Purpose** A printable receipt for one payment or refund, which can also be downloaded as a PDF and shared (D-125).
 - **Roles** SA ST.
 - **Data** EP-PAY-04.
-- **Desktop layout** A toolbar (Back, "Print", "Share") above an A5 sheet (148 × 210 mm) centred on a grey background. The sheet: logo 56 px, branch name, address, phone; CMP-LaneDivider; the title "RECEIPT" or "REFUND RECEIPT"; receipt no. and date; student name, code, category and licence class; one line with the description ("Fee payment" or "Refund"), method with reference, and amount; then Total fee, Paid to date, Balance; "Received by {created_by_name}"; the footer "This is a computer-generated receipt." A cancelled entry carries the word CANCELLED diagonally across the sheet in red at 20% opacity and the line "Cancelled on {date} by {name}: {reason}".
-- **Phone layout** The sheet is scaled to the screen width. The toolbar buttons are CMP-IconButton (`dark` for Print, `ghost` for the others).
+- **Desktop layout** A toolbar (Back, "Download PDF", "Share", "Print") above an A5 sheet (148 × 210 mm) centred on a grey background. The sheet: logo 56 px, branch name, address, phone; CMP-LaneDivider; the title "RECEIPT" or "REFUND RECEIPT"; receipt no. and date; student name, code, category and licence class; one line with the description ("Fee payment" or "Refund"), method with reference, and amount; then Total fee, Paid to date, Balance; "Received by {created_by_name}"; the footer "This is a computer-generated receipt." A cancelled entry carries the word CANCELLED diagonally across the sheet in red at 20% opacity and the line "Cancelled on {date} by {name}: {reason}". `{date}` is the IST date of `voided_at`, not its UTC date: a cancellation at 01:00 IST shows that day, not the day before. The same rule holds in the PDF.
+- **Phone layout** The sheet is scaled to the screen width. The toolbar buttons are CMP-IconButton, at least 44 px (`dark` for Print, `ghost` for the others).
 - **Print** `print.css`: `@page { size: A5; margin: 10mm }`; the shell, the toolbar and the grey background are hidden; colours print as shown.
+- **PDF** (D-125) Made in the browser, never on the server (D-039). The sheet is drawn on a canvas at 300 dpi (1748 × 2480 px) and written into a one-page A5 portrait PDF as a JPEG picture by `features/payments/receipt-pdf.ts`; no library is added. The page has the content of the printed sheet, a cancelled receipt included (the red CANCELLED word and the "Cancelled on …" box). Any script renders, a Malayalam name and the ₹ sign included. The text is part of the picture, so it cannot be selected. A long note is cut after 4 lines and a long cancel reason after 3 lines, each ending in "…", so the sheet always stays on one page. The logo and the fonts are given up to 6 seconds; after that the sheet is drawn without the logo or with the system font rather than waiting for ever. The last PDF made is kept for the next tap on Share (the same receipt, not cancelled in between), because some browsers allow "Share" only straight after a tap. The file name is `Receipt-{receipt_no}.pdf`, keeping only `A-Za-z0-9._-`; any other character becomes `-` (example `Receipt-PLK-R-000123.pdf`).
 - **Components** CMP-Button, CMP-IconButton, CMP-LaneDivider, CMP-Skeleton.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
 | Page load | — | Reads the receipt | EP-PAY-04 | Sheet shown | SCR-NOT-FOUND for an unknown ID |
+| Download PDF | secondary | Makes `Receipt-{receipt_no}.pdf` (see **PDF**) and saves it with a normal download. In the Windows `.exe` it lands in the Downloads folder (`11` section 7) | — | The file is saved; toast "Saved {file name}." | Toast "Could not make the PDF. Try again." |
+| Share | secondary | Where the browser can share files (`navigator.canShare({ files })`, for example Android Chrome): makes the same PDF and calls `navigator.share` with the file, the title "Receipt {receipt_no}" and the text "Receipt {receipt_no} · {amount} received on {DD-MM-YYYY} · Balance {balance} · {branch name}". Where it cannot (the Windows `.exe`, Firefox, older browsers): `navigator.share` with the text only; where that does not exist, opens `https://wa.me/91{whatsapp}?text=…` with the same text | — | The share sheet. If the person closes it, no message is shown | Toast "Could not make the PDF. Try again." when the PDF fails; toast "Could not share the receipt. Try again." for any other error |
 | Print | primary | `window.print()` | — | The browser's print dialog (which can save as PDF) | — |
-| Share | secondary | `navigator.share` with the text "Receipt {receipt_no} · {amount} received on {DD-MM-YYYY} · Balance {balance} · {branch name}"; where sharing is not available, opens `https://wa.me/91{whatsapp}?text=…` with the same text | — | — | — |
 
-- **States** Loading: a sheet-shaped skeleton.
+- **States** Loading: a sheet-shaped skeleton. While a PDF is being made, the button that was pressed (Download PDF, or Share when it shares the file) is disabled and shows a spinner.
 - **Validation messages** None.
 - **Motion** None on the sheet. M-page on arrival.
 
