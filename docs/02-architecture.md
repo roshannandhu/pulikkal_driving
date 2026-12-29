@@ -185,7 +185,7 @@ request /api/...
   7 route handler   validates input with the shared Zod schema → calls the service
   8 service         business rules; builds one db.batch([...]) so all writes commit together,
                     including the audit row and any outbox row
-  9 response        mapped to the role's data shape (instructors receive no money fields except own students' balance and extra class fee, D-073;
+  9 response        mapped to the role's data shape (instructors receive no money fields except the balance and extra class fee of the branch's current students, D-073, D-136;
                     a Vehicle In-charge receives only the vehicle log, D-109)
 ```
 

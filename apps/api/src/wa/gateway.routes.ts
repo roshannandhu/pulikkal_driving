@@ -28,6 +28,7 @@ import { registerRouteMetadata } from '../middleware/role';
 import { getBranchSettings } from '../modules/settings/service';
 import { prepareEnqueue } from './enqueue';
 import { canSendNow, getAllSenderCounts, istDayHourMin } from './limits';
+import { buildReceiptPdf, receiptFileName } from './receipt-pdf';
 
 export const gatewayRoutes = new Hono<AppEnv>();
 
@@ -48,6 +49,9 @@ interface CandidateOutboxRow {
   student_status: string | null;
   wa_blocked: number | null;
   wa_invalid: number | null;
+  attachment_kind: string | null;
+  payment_uid: string | null;
+  receipt_no: string | null;
 }
 
 function mapGatewayStateToDbStatus(
@@ -76,6 +80,8 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
   const at = currentNow.toISOString();
   const linkExpiresAt = new Date(currentNow.getTime() + LINK_QR_TTL_MS).toISOString();
   const centralDb = createCentralDb(env.DB_CENTRAL);
+  // D-134: the receipt address is on the host the gateway reached with its secret, so the secret goes nowhere new.
+  const apiOrigin = new URL(c.req.url).origin;
 
   await Promise.all([
     upsertSystemKv(env.DB_CENTRAL, 'gateway.last_pull_at', at, at),
@@ -289,9 +295,11 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
               `SELECT
                  o.id, o.uid, o.job, o.target_type, o.target, o.student_id, o.body,
                  o.priority, o.send_after, o.expires_at,
-                 s.status AS student_status, s.wa_blocked, s.wa_invalid
+                 s.status AS student_status, s.wa_blocked, s.wa_invalid,
+                 o.attachment_kind, o.payment_uid, p.receipt_no
                FROM wa_outbox o
                LEFT JOIN students s ON s.id = o.student_id
+               LEFT JOIN payments p ON p.uid = o.payment_uid
                WHERE o.status = 'pending'
                  AND o.job IN ('message', 'add_member', 'check_members')
                  AND o.send_after <= ?1
@@ -381,6 +389,18 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
               target: cand.row.target,
               body: cand.row.body,
               expires_at: cand.row.expires_at,
+              // D-134, BR-WA-65: the receipt PDF is drawn only when the gateway fetches this address.
+              attachment:
+                cand.row.attachment_kind === 'receipt' && cand.row.payment_uid && cand.row.receipt_no
+                  ? {
+                      url: `${apiOrigin}/api/gateway/media/${encodeURIComponent(cand.row.uid)}?${new URLSearchParams({
+                        branch: cand.slug,
+                        lease_token: leaseToken,
+                      })}`,
+                      filename: receiptFileName(cand.row.receipt_no),
+                      mime: 'application/pdf',
+                    }
+                  : null,
             });
           }
         }
@@ -1045,10 +1065,38 @@ gatewayRoutes.put('/api/gateway/state/:sender_id', gatewayAuthMiddleware, async 
   return ok();
 });
 
-// EP-GW-05: GET /api/gateway/media/:uid (D-134). The receipt PDF of a leased message. The drawing, the
-// outbox columns of migration 0009 and the `attachment` of the pull answer are the next task: until then
-// no job carries an attachment, so nothing asks for this address, and it answers as for a row without one.
+// EP-GW-05: GET /api/gateway/media/:uid (D-134, BR-WA-65, S32). The receipt PDF of a message the gateway holds a
+// lease for, in the branch named by the row. Drawn now, stored nowhere. Every refusal is 404, so the gateway
+// sends the text alone.
 registerRouteMetadata('EP-GW-05', 'GET', '/api/gateway/media/:uid', false);
-gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, () => {
-  throw new AppError('NOT_FOUND', { entity: 'media' });
+gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, async (c) => {
+  const notFound = () => new AppError('NOT_FOUND', { entity: 'media' });
+  const slug = c.req.query('branch') ?? '';
+  const leaseToken = c.req.query('lease_token') ?? '';
+  if (!slug || !leaseToken) throw notFound();
+
+  const branch = (
+    await createCentralDb(c.env.DB_CENTRAL).select().from(branches).where(eq(branches.slug, slug)).limit(1)
+  )[0];
+  const branchD1 = branch ? openBranchD1ByBinding(c.env, branch.db_binding) : null;
+  if (!branchD1) throw notFound();
+
+  const row = await branchD1
+    .prepare('SELECT status, lease_token, attachment_kind, payment_uid FROM wa_outbox WHERE uid = ?1')
+    .bind(c.req.param('uid'))
+    .first<{ status: string; lease_token: string | null; attachment_kind: string | null; payment_uid: string | null }>();
+  if (!row || row.status !== 'leased' || row.lease_token !== leaseToken || row.attachment_kind !== 'receipt' || !row.payment_uid) {
+    throw notFound();
+  }
+
+  const pdf = await buildReceiptPdf(branchD1, row.payment_uid);
+  if (!pdf) throw notFound();
+  return new Response(pdf.bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.fileName}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 });

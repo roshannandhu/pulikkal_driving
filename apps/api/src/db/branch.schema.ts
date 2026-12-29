@@ -320,6 +320,8 @@ export const waOutbox = sqliteTable('wa_outbox', {
   dedupe_key: text('dedupe_key').notNull(),
   related_type: text('related_type'),
   related_id: integer('related_id'),
+  attachment_kind: text('attachment_kind'), // D-134, migration 0009: 'receipt' or NULL
+  payment_uid: text('payment_uid'), // D-134: the payment whose receipt PDF goes with the message
   created_at: text('created_at').notNull(),
   created_by: integer('created_by'),
   created_by_name: text('created_by_name'),

@@ -14,7 +14,7 @@ Owners: `api-builder` (modules, lib, index), `auth-security-builder` (middleware
 4. **Permanent rows.** Never update or delete `payments`, `class_log` or `audit_log`, except the single void update on a payment, and the `payments`, `class_log` and `cash_handover_items` rows of a student who is deleted whole through `EP-STU-22` (D-120). Never write `students.paid_paise` or `students.completed_classes`.
 5. **Money and dates.** Integer paise only. Business dates through `todayIST()`. No floating-point money, no UTC date slicing.
 6. **Messages.** Only `wa/enqueue.ts` inserts into `wa_outbox`. A business action never waits for WhatsApp.
-7. **Roles.** Instructors get the `StudentLite` shape from its own mapper, for their own students only. Anything else is `403 FORBIDDEN`.
+7. **Roles.** Instructors get the `StudentLite` shape from its own mapper, for the current students of their branch only (D-136). A past or archived student is `403 FORBIDDEN`.
 8. **Soft rules** answer `409 CONFIRM_REQUIRED` and proceed only when `confirm` lists the codes.
 9. **Lists** use a cursor and an index. At most 20 database queries per request.
 10. **Tests.** Each rule ID implemented has a test named after it that checks stored state. Run `T-ISO` and `T-ROLE` for every new endpoint.

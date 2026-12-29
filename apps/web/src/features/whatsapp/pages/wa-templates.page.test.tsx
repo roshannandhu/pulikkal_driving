@@ -64,6 +64,18 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('says on Payment received, and only there, that a PDF receipt is attached (D-134)', async () => {
+    renderAt('/b/pulikkal/whatsapp/templates', 'owner@test');
+    const textarea = (await screen.findByLabelText('Message text')) as HTMLTextAreaElement;
+    expect(screen.queryByText('A PDF receipt is attached to this message.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Payment received/ }));
+    await waitFor(() => expect(textarea.value).toBe(TEMPLATE_DEFAULTS.payment_received));
+    expect(screen.getByText('A PDF receipt is attached to this message.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Refund/ }));
+    await waitFor(() => expect(textarea.value).toBe(TEMPLATE_DEFAULTS.refund_issued));
+    expect(screen.queryByText('A PDF receipt is attached to this message.')).not.toBeInTheDocument();
+  });
+
   it('shows read-only view with no Save button for staff', async () => {
     renderAt('/b/pulikkal/whatsapp/templates', 'staff.a@test');
     expect(

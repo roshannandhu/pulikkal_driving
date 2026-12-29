@@ -33,6 +33,12 @@ export interface WaProvider {
     target: { type: 'phone' | 'group'; value: string },
     body: string,
   ): Promise<{ messageId: string }>;
+  /** D-134, BR-WA-65: a document with a caption, to a phone only (the receipt PDF of a payment). */
+  sendDocument(
+    senderId: number,
+    target: { type: 'phone'; value: string },
+    doc: { bytes: Uint8Array; fileName: string; mimetype: 'application/pdf'; caption: string },
+  ): Promise<{ messageId: string }>;
   groupMembers(
     senderId: number,
     group: { jid: string } | { inviteLink: string },

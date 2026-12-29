@@ -27,7 +27,7 @@ class MockBaileysSocket implements BaileysSocketLike {
   groupMetadataCalls = 0;
   groupStore = new Map<string, GroupMetadata>();
   participantUpdateStatus = '200';
-  sendCalls: Array<{ jid: string; body: string }> = [];
+  sendCalls: Array<{ jid: string; body: string; content: Parameters<BaileysSocketLike['sendMessage']>[1] }> = [];
   logoutCalls = 0;
   endCalls = 0;
 
@@ -56,8 +56,8 @@ class MockBaileysSocket implements BaileysSocketLike {
     }));
   }
 
-  async sendMessage(jid: string, content: { text: string }) {
-    this.sendCalls.push({ jid, body: content.text });
+  async sendMessage(jid: string, content: Parameters<BaileysSocketLike['sendMessage']>[1]) {
+    this.sendCalls.push({ jid, body: 'text' in content ? content.text : content.caption, content });
     return { key: { id: `baileys-msg-${this.sendCalls.length}` } };
   }
 
@@ -177,6 +177,25 @@ describe('BaileysWaProvider (T-GW-06)', () => {
     );
     expect(sentGroup.messageId).toBe('baileys-msg-2');
     expect(sock.sendCalls[1]?.jid).toBe(groupJid);
+
+    // D-134, BR-WA-65: the receipt PDF goes as { document, fileName, mimetype, caption } to the phone.
+    const pdf = Uint8Array.from([37, 80, 68, 70, 45, 49]);
+    const sentDoc = await provider.sendDocument(
+      1,
+      { type: 'phone', value: '9847000001' },
+      { bytes: pdf, fileName: 'Receipt-PLK-R-000001.pdf', mimetype: 'application/pdf', caption: 'രസീത് PLK-R-000001' },
+    );
+    expect(sentDoc.messageId).toBe('baileys-msg-3');
+    expect(sock.sendCalls[2]).toEqual({
+      jid: '919847000001@s.whatsapp.net',
+      body: 'രസീത് PLK-R-000001',
+      content: {
+        document: Buffer.from(pdf),
+        fileName: 'Receipt-PLK-R-000001.pdf',
+        mimetype: 'application/pdf',
+        caption: 'രസീത് PLK-R-000001',
+      },
+    });
 
     // groupCache was warmed by groupMembers -> addToGroup uses cachedGroupMetadata without re-fetching.
     const beforeCalls = sock.groupMetadataCalls;

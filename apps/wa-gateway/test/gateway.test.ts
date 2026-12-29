@@ -587,6 +587,7 @@ describe('@pulikkal/wa-gateway (T-GW-03..05, 07, 08, 10, 12 · T-WA-LIM-10 · T-
       link: provider.link.bind(provider),
       logout: provider.logout.bind(provider),
       sendText: provider.sendText.bind(provider),
+      sendDocument: provider.sendDocument.bind(provider),
       groupMembers: provider.groupMembers.bind(provider),
       addToGroup: provider.addToGroup.bind(provider),
       numberExists: async () => {

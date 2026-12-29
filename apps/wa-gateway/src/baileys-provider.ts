@@ -30,7 +30,10 @@ export interface BaileysSocketLike {
   };
   requestPairingCode(phoneNumber: string): Promise<string>;
   onWhatsApp(...jids: string[]): Promise<Array<{ exists?: boolean; jid: string }> | undefined>;
-  sendMessage(jid: string, content: { text: string }): Promise<{ key?: { id?: string | null } } | undefined>;
+  sendMessage(
+    jid: string,
+    content: { text: string } | { document: Buffer; fileName: string; mimetype: string; caption: string },
+  ): Promise<{ key?: { id?: string | null } } | undefined>;
   groupGetInviteInfo(code: string): Promise<GroupMetadata>;
   groupMetadata(jid: string): Promise<GroupMetadata>;
   groupParticipantsUpdate(
@@ -500,6 +503,31 @@ export class BaileysWaProvider implements WaProvider {
         jid = toUserJid(target.value);
       }
       const res = await sock.sendMessage(jid, { text: body });
+      const messageId = res?.key?.id;
+      if (!messageId) {
+        throw new ProviderError('UNKNOWN', 'WhatsApp returned no message id');
+      }
+      return { messageId };
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      throw this.mapOperationError(err);
+    }
+  }
+
+  // D-134, BR-WA-65: the receipt PDF as a WhatsApp document, its Malayalam text as the caption.
+  async sendDocument(
+    senderId: number,
+    target: { type: 'phone'; value: string },
+    doc: { bytes: Uint8Array; fileName: string; mimetype: 'application/pdf'; caption: string },
+  ): Promise<{ messageId: string }> {
+    const sock = this.requireConnectedSocket(senderId);
+    try {
+      const res = await sock.sendMessage(toUserJid(target.value), {
+        document: Buffer.from(doc.bytes),
+        fileName: doc.fileName,
+        mimetype: doc.mimetype,
+        caption: doc.caption,
+      });
       const messageId = res?.key?.id;
       if (!messageId) {
         throw new ProviderError('UNKNOWN', 'WhatsApp returned no message id');

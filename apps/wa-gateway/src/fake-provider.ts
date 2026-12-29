@@ -7,6 +7,16 @@ export interface FakeSentMessage {
   messageId: string;
 }
 
+export interface FakeSentDocument {
+  senderId: number;
+  target: { type: 'phone'; value: string };
+  bytes: Uint8Array;
+  fileName: string;
+  mimetype: string;
+  caption: string;
+  messageId: string;
+}
+
 export interface FakeGroupAddRecord {
   senderId: number;
   group: { jid: string } | { inviteLink: string };
@@ -33,6 +43,7 @@ export class FakeWaProvider implements WaProvider {
   private msgSeq = 0;
 
   readonly sentMessages: FakeSentMessage[] = [];
+  readonly sentDocuments: FakeSentDocument[] = [];
   readonly numberChecks: Array<{ senderId: number; phone: string }> = [];
   readonly addGroupCalls: FakeGroupAddRecord[] = [];
   readonly checkGroupCalls: Array<{
@@ -143,11 +154,20 @@ export class FakeWaProvider implements WaProvider {
     return !this.missingPhones.has(digits);
   }
 
-  async sendText(
+  async sendDocument(
     senderId: number,
-    target: { type: 'phone' | 'group'; value: string },
-    body: string,
+    target: { type: 'phone'; value: string },
+    doc: { bytes: Uint8Array; fileName: string; mimetype: 'application/pdf'; caption: string },
   ): Promise<{ messageId: string }> {
+    this.failIfCannotSend(senderId, target.value);
+    this.msgSeq += 1;
+    const messageId = `fake-msg-${this.msgSeq}`;
+    this.sentDocuments.push({ senderId, target, ...doc, messageId });
+    return { messageId };
+  }
+
+  /** The simulated refusals shared by every send (a sender that is not connected, a set failure). */
+  private failIfCannotSend(senderId: number, targetValue: string): void {
     const current = this.state(senderId);
     if (current.state !== 'connected') {
       throw new ProviderError('DISCONNECTED', `Sender ${senderId} is ${current.state}`);
@@ -157,11 +177,18 @@ export class FakeWaProvider implements WaProvider {
       this.nextSendError = null;
       throw new ProviderError(errCode, `Simulated ${errCode}`);
     }
-    const targetFail = this.sendFailures.get(target.value);
+    const targetFail = this.sendFailures.get(targetValue);
     if (targetFail) {
-      throw new ProviderError(targetFail, `Simulated ${targetFail} for ${target.value}`);
+      throw new ProviderError(targetFail, `Simulated ${targetFail} for ${targetValue}`);
     }
+  }
 
+  async sendText(
+    senderId: number,
+    target: { type: 'phone' | 'group'; value: string },
+    body: string,
+  ): Promise<{ messageId: string }> {
+    this.failIfCannotSend(senderId, target.value);
     this.msgSeq += 1;
     const messageId = `fake-msg-${this.msgSeq}`;
     this.sentMessages.push({

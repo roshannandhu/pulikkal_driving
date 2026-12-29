@@ -78,6 +78,14 @@ export interface EnqueuePrepared {
  * supporting in-batch SQL replacement of `§CODE§` and `§RECEIPT§` tokens.
  */
 export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepared> {
+  // D-134, BR-WA-65: every `payment_received` row carries its receipt PDF, which the gateway fetches through
+  // EP-GW-05 when it sends the row. Both columns are set together or not at all (docs/03 §3.9), so a
+  // payment message without its payment is refused. Removing this one line is the documented fallback.
+  const attachReceipt = opts.kind === 'payment_received';
+  if (attachReceipt && !opts.paymentUid) {
+    throw new Error('A payment_received message needs the paymentUid of its receipt (BR-WA-65).');
+  }
+
   if (opts.waSenderId === null) {
     return { result: 'no_sender', outboxUid: null, statement: null };
   }
@@ -138,7 +146,7 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
       `INSERT OR IGNORE INTO wa_outbox (
         uid, job, template_kind, target_type, target, student_id, body, priority,
         send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
-        created_at, created_by, created_by_name
+        created_at, created_by, created_by_name, attachment_kind, payment_uid
       ) VALUES (
         ?1, 'message', ?2, 'phone', ?3,
         COALESCE(?4, (SELECT id FROM students WHERE uid = ?14)),
@@ -168,7 +176,7 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
             ELSE NULL
           END
         ),
-        ?12, ?13, ?16
+        ?12, ?13, ?16, ?24, ?25
       )`,
     )
     .bind(
@@ -195,6 +203,8 @@ export async function prepareEnqueue(opts: EnqueueOptions): Promise<EnqueuePrepa
       opts.relatedUid ?? null, // 21
       usesGroupIdToken ? 1 : 0, // 22
       GROUP_ID_TOKEN, // 23
+      attachReceipt ? 'receipt' : null, // 24
+      attachReceipt ? opts.paymentUid! : null, // 25
     );
 
   return {

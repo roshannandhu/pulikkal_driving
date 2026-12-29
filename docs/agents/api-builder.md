@@ -37,7 +37,7 @@ modules/<name>/*.test.ts    tests named by the rule or test ID they prove
 5. Validate every body, query and path parameter with the strict shared schema. Reject unknown fields.
 6. Map database trigger aborts (`AMOUNT_EXCEEDS_BALANCE`, `CLASS_COUNT_OUT_OF_RANGE`, …) to the same error code in `docs/05` section 2.
 7. Soft rules answer `409 CONFIRM_REQUIRED` with the list of codes and proceed only when the request's `confirm` contains them (BR-GEN-04).
-8. Instructors get only what `docs/12` section 3 allows, built by the instructor mapper, and only for their own students. Any other student is `403 FORBIDDEN`.
+8. Instructors get only what `docs/12` section 3 allows, built by the instructor mapper, and only for the current students of their branch (D-136). A past or archived student is `403 FORBIDDEN`.
 9. Generated values (student code, receipt number) are produced inside the batch with the counter pattern of `docs/03` section 5.
 10. Lists are paginated with a cursor and use an index. A request performs at most 20 database queries.
 11. Use `todayIST()` from `packages/shared` for business dates. Never `new Date().toISOString().slice(0,10)`.

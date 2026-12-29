@@ -22,10 +22,14 @@ export interface PullerConfig {
   sleepFn?: (ms: number) => Promise<void>;
   randomFn?: () => number;
   onCrashAfterSend?: () => never | void;
+  /** D-134: how long the receipt PDF may take to arrive (15 s in production; tests shorten it). */
+  mediaTimeoutMs?: number;
 }
 
 const API_BACKOFF_MIN_MS = 5_000;
 const API_BACKOFF_MAX_MS = 60_000;
+const MEDIA_TIMEOUT_MS = 15_000;
+const MEDIA_MAX_BYTES = 2 * 1024 * 1024;
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -42,6 +46,7 @@ export class GatewayPuller {
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly randomFn: () => number;
   private readonly onCrashAfterSend: () => never | void;
+  private readonly mediaTimeoutMs: number;
   private readonly provider: WaProvider;
   private readonly journal: GatewayJournal;
   private readonly sessions: SessionManager;
@@ -75,6 +80,7 @@ export class GatewayPuller {
       (() => {
         process.exit(1);
       });
+    this.mediaTimeoutMs = config.mediaTimeoutMs ?? MEDIA_TIMEOUT_MS;
     this.provider = deps.provider;
     this.journal = deps.journal;
     this.sessions = deps.sessions;
@@ -418,11 +424,18 @@ export class GatewayPuller {
         }
       }
 
-      const sent = await this.provider.sendText(
-        senderId,
-        { type: job.target_type, value: job.target },
-        job.body,
-      );
+      // D-134, BR-WA-65: a receipt goes as a document with the text as its caption; a PDF that cannot be
+      // fetched never holds the text back.
+      const pdf =
+        job.attachment && job.target_type === 'phone' ? await this.fetchAttachment(job, job.attachment.url) : null;
+      const sent =
+        pdf && job.attachment
+          ? await this.provider.sendDocument(
+              senderId,
+              { type: 'phone', value: job.target },
+              { bytes: pdf, fileName: job.attachment.filename, mimetype: 'application/pdf', caption: job.body },
+            )
+          : await this.provider.sendText(senderId, { type: job.target_type, value: job.target }, job.body);
       this.journal.recordSent(job.uid, job.branch, sent.messageId, now.toISOString());
       this.logger.info('job.sent', {
         uid: job.uid,
@@ -476,6 +489,37 @@ export class GatewayPuller {
         error_code: errorCode,
         error: err instanceof Error ? err.message : String(err),
       });
+    }
+  }
+
+  /**
+   * The receipt PDF of a job (EP-GW-05), or null after one log line with the reason: any status but 200,
+   * more than the time-out, more than 2 MB, a body that is not a PDF, or an address on another host
+   * (the secret is only ever sent to the API this gateway pulls from). The bytes are kept in memory only.
+   */
+  private async fetchAttachment(job: GatewayJob, url: string): Promise<Uint8Array | null> {
+    const fail = (reason: string) => {
+      this.logger.warn('job.attachment_failed', { uid: job.uid, branch: job.branch, reason });
+      return null;
+    };
+    if (new URL(url).origin !== new URL(this.apiBaseUrl).origin) return fail('other host');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.mediaTimeoutMs);
+    try {
+      const res = await this.fetchImpl(url, {
+        headers: { Authorization: `Bearer ${this.gatewaySecret}` },
+        signal: controller.signal,
+      });
+      if (res.status !== 200) return fail(`HTTP ${res.status}`);
+      if (Number(res.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) return fail('too large');
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > MEDIA_MAX_BYTES) return fail('too large');
+      if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return fail('not a PDF');
+      return bytes;
+    } catch {
+      return fail(controller.signal.aborted ? 'timeout' : 'fetch error');
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -331,6 +331,10 @@ export function WaTemplatesPage() {
           <p className="text-[13px] text-text-secondary">
             Sent when: {WA_TEMPLATE_SENT_WHEN[selectedKind]}
           </p>
+          {selectedKind === 'payment_received' && (
+            // D-134, BR-WA-65: the server attaches the receipt PDF to this message.
+            <p className="text-[13px] text-text-secondary">A PDF receipt is attached to this message.</p>
+          )}
         </div>
       </CardHeader>
       <CardBody className="space-y-4">

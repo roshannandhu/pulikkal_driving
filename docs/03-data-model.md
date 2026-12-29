@@ -331,7 +331,7 @@ CREATE TABLE staff (
   phone                TEXT    NOT NULL,
   designation          TEXT    NOT NULL,                 -- free text: 'Instructor', 'Office staff'
   is_instructor        INTEGER NOT NULL DEFAULT 0 CHECK (is_instructor IN (0,1)),
-  -- Instructor permissions (BR-STU-18, D-093): set by the Super Admin only, 0 until switched on
+  -- Instructor permissions (BR-STU-18, D-093): changed by the Super Admin only; the defaults of D-136 are below
   can_collect_fees          INTEGER NOT NULL DEFAULT 0 CHECK (can_collect_fees IN (0,1)),
   can_add_extra_classes     INTEGER NOT NULL DEFAULT 0 CHECK (can_add_extra_classes IN (0,1)),
   can_add_learning_licence  INTEGER NOT NULL DEFAULT 0 CHECK (can_add_learning_licence IN (0,1)),
@@ -350,6 +350,8 @@ CREATE TABLE staff (
 );
 CREATE UNIQUE INDEX staff_user ON staff(user_id) WHERE user_id IS NOT NULL;
 ```
+
+**Switch defaults (D-136).** `can_collect_fees`, `can_add_learning_licence`, `can_add_learning` and `can_add_licence_only` are on for an instructor unless the Super Admin switches them off; `can_add_extra_classes` is off until the Super Admin switches it on. The column default stays 0, because SQLite cannot change a default without rebuilding the table: `EP-STF-02` writes the four as 1 when it creates a staff row with `is_instructor` = 1, `EP-STF-04` writes them as 1 when `is_instructor` changes from 0 to 1 and the request carries no `permissions`, and branch migration `0010` set them to 1 on every row with `is_instructor` = 1 (section 7, BR-STU-18).
 
 ### 3.3 Students
 
@@ -377,7 +379,7 @@ CREATE TABLE students (
   test_date           TEXT,
   licence_no          TEXT,                              -- driving licence number, up to 30 characters (D-091)
   licence_issued_on   TEXT,                              -- date the licence was issued
-  instructor_staff_id INTEGER REFERENCES staff(id),
+  instructor_staff_id INTEGER REFERENCES staff(id),     -- D-136: limits nothing; kept from before D-136 and set only by a bulk import (BR-IMP-03); files a past student in a folder (BR-STU-16)
   total_fee_paise     INTEGER NOT NULL CHECK (total_fee_paise >= 0),               -- the fee to pay, after the discount
   discount_paise      INTEGER NOT NULL DEFAULT 0 CHECK (discount_paise >= 0),      -- BR-FEE-18, D-095
   discount_reason     TEXT,
@@ -432,7 +434,7 @@ A past student (BR-STU-15, D-091) is not a stored state. The condition is writte
 **Deleting a student (D-120, BR-STU-22).** `EP-STU-22` removes a student and every row that points at them in one `db.batch()`, in this order. The rows that refer to others go first, because foreign keys are enforced:
 
 ```sql
--- 1  open the four delete triggers for this student, and only when no instructor still holds cash from them
+-- 1  open the five delete triggers for this student, and only when no instructor still holds cash from them
 UPDATE students SET deleting = 1
  WHERE id = ?1
    AND NOT EXISTS (SELECT 1 FROM payments p
@@ -454,6 +456,8 @@ DELETE FROM group_members WHERE student_id = ?1;
 DELETE FROM safety_class_attendance WHERE student_id = ?1;
 -- 7  messages, sent and waiting; a waiting add_member job carries student_id and goes with them (BR-WA-54)
 DELETE FROM wa_outbox WHERE student_id = ?1;
+-- 7a D-136: the approved pending_students row the student came from (it points at the student)
+DELETE FROM pending_students WHERE student_id = ?1;
 -- 8
 DELETE FROM students WHERE id = ?1 AND deleting = 1;
 -- 9  audit_log row `student.delete`, with student_id = ?1 and the snapshot of 12, section 6.4
@@ -461,9 +465,50 @@ DELETE FROM students WHERE id = ?1 AND deleting = 1;
 
 1. `deleting` is 1 only inside this batch. A batch commits whole or not at all, so the row with `deleting` = 1 is either gone or was never changed: no stored student ever has `deleting` = 1. Nothing else in `apps/api` sets the column.
 2. The service checks the cash block and the waiting-request block before the batch and answers `CASH_NOT_HANDED_OVER` or `COLLECTION_PENDING` (D-133). Statement 1 repeats both conditions, so a collection or a request saved between the check and the batch cannot be deleted: `deleting` stays 0, statement 2, 2a or 3 is refused by its trigger and everything rolls back. The service then answers the same error code.
-3. The four triggers `payments_no_delete`, `cash_handover_items_no_delete`, `pending_collections_no_delete` (3.4) and `class_log_no_delete` (3.5) let a delete through only for a row whose student has `deleting` = 1. Every other delete is refused as before, also a delete of another student's row inside the same batch.
+3. The five triggers `payments_no_delete`, `cash_handover_items_no_delete`, `pending_collections_no_delete` (3.4), `class_log_no_delete` (3.5) and `pending_students_no_delete` (below, D-136) let a delete through only for a row whose student has `deleting` = 1. Every other delete is refused as before, also a delete of another student's row inside the same batch.
 4. `audit_log.student_id` has no foreign key: the old audit rows and the new one keep the `id` of a student that no longer exists. `audit_log`, `cash_handovers`, `transactions`, `vehicle_logs` and `paperwork_jobs` rows are never deleted, and their triggers do not change.
 5. The counters are not touched, so the student code and the receipt numbers are not used again (section 5). Nothing is deleted from the file bucket.
+
+**Students added by instructors (D-136, BR-STU-19, BR-STU-23).** A student an instructor adds is not a `students` row until staff or the Super Admin approve it: until then it is one row of `pending_students`, so no query on `students` can see it, and the table `students`, its triggers and its indexes do not change. Branch migration `0010_d136_pending_students.sql`:
+
+```sql
+CREATE TABLE pending_students (
+  id                  INTEGER PRIMARY KEY,
+  uid                 TEXT    NOT NULL UNIQUE,
+  instructor_staff_id INTEGER NOT NULL REFERENCES staff(id),     -- the instructor who added the student
+  form_json           TEXT    NOT NULL,                          -- the body of EP-STU-19 as the shared schema accepted it (05 §3, InstructorEnrolForm)
+  requested_at        TEXT    NOT NULL,
+  status              TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  decided_at          TEXT,
+  decided_by_name     TEXT,
+  reject_reason       TEXT,
+  student_id          INTEGER REFERENCES students(id),           -- the student made by the approval
+  CHECK ((status = 'pending'  AND decided_at IS NULL AND decided_by_name IS NULL AND reject_reason IS NULL AND student_id IS NULL)
+      OR (status = 'approved' AND decided_at IS NOT NULL AND decided_by_name IS NOT NULL AND reject_reason IS NULL AND student_id IS NOT NULL)
+      OR (status = 'rejected' AND decided_at IS NOT NULL AND decided_by_name IS NOT NULL AND reject_reason IS NOT NULL AND student_id IS NULL))
+);
+CREATE INDEX pending_students_status ON pending_students(status, instructor_staff_id);
+
+-- a row changes once: pending -> approved or rejected, and only its decision columns
+CREATE TRIGGER pending_students_guard BEFORE UPDATE ON pending_students
+BEGIN
+  SELECT RAISE(ABORT, 'PENDING_STUDENT_IMMUTABLE')
+   WHERE OLD.status <> 'pending' OR NEW.status NOT IN ('approved','rejected')
+      OR NEW.id IS NOT OLD.id OR NEW.uid IS NOT OLD.uid OR NEW.instructor_staff_id IS NOT OLD.instructor_staff_id
+      OR NEW.form_json IS NOT OLD.form_json OR NEW.requested_at IS NOT OLD.requested_at;
+END;
+-- never deleted, except the approved row of a student who is deleted whole (D-120, above)
+CREATE TRIGGER pending_students_no_delete BEFORE DELETE ON pending_students
+BEGIN
+  SELECT RAISE(ABORT, 'PENDING_STUDENT_IMMUTABLE')
+   WHERE COALESCE((SELECT deleting FROM students WHERE id = OLD.student_id), 0) <> 1;
+END;
+```
+
+- **Request** (`EP-STU-19`): one batch inserts the row with `status` = `pending` and the audit row `student.request` (`entity` `pending_students`, no `student_id`). It touches no other table: no `students` row, no `counters`, no `group_members`, no `wa_outbox`, no `pending_collections`.
+- **Approval** (`EP-STU-24`): one `db.batch()`, from the form staff send (the instructor's form with their corrections and the discount): (1) the `student` counter and (2) the `students` row with its code, as `EP-STU-02` writes them (section 5), with `instructor_staff_id` NULL and `created_by` the approver; (3) the group placement and what BR-GRP-04 queues for it; (4) the welcome through `enqueue()` (BR-WA-40); (5) when the instructor took money, a `pending_collections` row (3.4) with this row's `instructor_staff_id` and `requested_at`, the amount, method and reference of `form_json`, and `status` `pending`, with no `payment.collect_request` audit row of its own (the approval's audit row names it); (6) this row set to `approved` with `decided_at`, `decided_by_name` and `student_id`; (7) the audit row `student.create`; (8) the `idempotency_keys` row. The service checks that the row is `pending` before the batch. When two approvals race, statement (6) of the second is refused by `pending_students_guard`, the whole second batch rolls back (no counter step, no second student), and the service answers `WRONG_STATUS`.
+- **Rejection** (`EP-STU-25`): one batch sets `rejected` with `decided_at`, `decided_by_name` and `reject_reason`, and inserts the audit row `student.reject` and the idempotency row. Nothing else is written.
+- A rejected row, and the approved row of a student who is not deleted, stay for good: with the audit rows they are the record of what the instructor sent, the money they reported taken included.
 
 ### 3.4 Payments
 
@@ -598,7 +643,7 @@ BEGIN
 END;
 ```
 
-- **Request** (`EP-PAY-09`, and the first payment of `EP-STU-19`): one batch inserts the row with `status` = `pending` and the audit row `payment.collect_request` (`entity` `pending_collection`). It writes no `payments` row, does not touch `counters`, and inserts no `wa_outbox` row. The service first checks `amount_paise` <= `total_fee_paise` − `paid_paise` − the sum of the student's other `pending` rows.
+- **Request** (`EP-PAY-09`): one batch inserts the row with `status` = `pending` and the audit row `payment.collect_request` (`entity` `pending_collection`). The money taken with a student an instructor added becomes a row here only when staff approve that student, inside the approval's batch and with no `payment.collect_request` row of its own (3.3, D-136). It writes no `payments` row, does not touch `counters`, and inserts no `wa_outbox` row. The service first checks `amount_paise` <= `total_fee_paise` − `paid_paise` − the sum of the student's other `pending` rows.
 - **Approval** (`EP-PAY-14`): one `db.batch()`, in this order, every statement guarded by `WHERE status = 'pending'` of the row, so a second approval changes nothing: (1) the receipt counter, as `EP-PAY-02`; (2) the `payments` row (`kind` `payment`, `method` and `reference` of the request, `paid_on` = the business date of the approval, `created_by` the approver, `collected_by_staff_id` = `instructor_staff_id`); the existing triggers move `paid_paise`; (3) for cash, a `cash_handovers` row (`instructor_staff_id`, `amount_paise`, `received_on` = the approval date, `created_by` the approver) and its `cash_handover_items` row, so the cash is never "with the instructor" (BR-FEE-17); (4) the audit row `payment.collect`; (5) the `payment_received` message through `enqueue()` (BR-WA-41); (6) the update to `approved` with `decided_at`, `decided_by_name` and `payment_id`; (7) the `idempotency_keys` row. The balance is checked again before the batch and by statement (2) (`AMOUNT_EXCEEDS_BALANCE`).
 - **Rejection** (`EP-PAY-15`): one batch updates the row to `rejected` with `decided_at`, `decided_by_name` and `reject_reason`, and inserts the audit row `payment.collect_reject` and the idempotency row. Nothing else is written, and nothing is sent to the student.
 - A row with a payment (`approved`) is never touched again; cancelling that payment later is the ordinary `EP-PAY-05` and does not change this row.
@@ -1070,7 +1115,7 @@ BEGIN SELECT RAISE(ABORT, 'JOB_IMMUTABLE'); END;
 | Student code | `{code_prefix}-{5 digits}` | `PLK-00042` | Counter `student` |
 | Receipt number | `{code_prefix}-R-{6 digits}` | `PLK-R-000123` | Counter `receipt`. Payments and refunds share the sequence |
 
-Numbers are never reused. A cancelled payment keeps its number. The sequence has no gaps because the counter and the row are written in the same batch.
+Numbers are never reused. A cancelled payment keeps its number. The sequence has no gaps because the counter and the row are written in the same batch. A student added by an instructor takes the next code only when staff approve them, in the approval's batch (3.3, D-136), so a rejected one uses no number.
 
 Insert pattern (one `db.batch()`, so it is atomic):
 
@@ -1126,7 +1171,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9).
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9), `branch/0010_d136_pending_students.sql` (D-136: the `pending_students` table, its index and its two triggers of 3.3, then `UPDATE staff SET can_collect_fees = 1, can_add_learning_licence = 1, can_add_learning = 1, can_add_licence_only = 1 WHERE is_instructor = 1` (3.2); no `students` row changes and no column is dropped: `students.instructor_staff_id` and its index stay).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 
