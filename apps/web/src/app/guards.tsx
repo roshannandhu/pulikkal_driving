@@ -12,7 +12,8 @@ import { getLastLoginPath } from '../lib/storage';
 import { AlertTriangle } from 'lucide-react';
 
 /**
- * App-start loader (docs/07 §9): 112 px logo with a spinner ring around it, on black.
+ * App-start loader (docs/07 §9): 112 px logo on black, the same picture as the intro of index.html.
+ * The spinner ring is drawn only when the wait passes 3 seconds (D-135; `boot-late` is in index.html).
  */
 export function AppStartLoader() {
   return (
@@ -21,7 +22,9 @@ export function AppStartLoader() {
       data-testid="app-start-loader"
     >
       <div className="relative flex h-40 w-40 items-center justify-center">
-        <ProgressRing variant="spinner" size="lg" onDark label="Checking session" />
+        <div className="boot-late">
+          <ProgressRing variant="spinner" size="lg" onDark label="Checking session" />
+        </div>
         <div className="absolute h-28 w-28 overflow-hidden rounded-full">
           <img
             src="/brand/logo-256.webp"

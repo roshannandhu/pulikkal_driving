@@ -67,6 +67,7 @@ const SESSION_TOKEN_KEY = 'pm.token';
 const APP_VERSION = Constants.expoConfig?.version ?? '0.2.2';
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 const BACK_FALLBACK_TIMEOUT_MS = 1500;
+const COVER_QUIET_MS = 3000;
 
 const APP_ORIGIN = resolveAppOrigin({
   webUrl: process.env.EXPO_PUBLIC_WEB_URL,
@@ -115,6 +116,17 @@ function WebViewShell() {
   );
   const [initialUrl, setInitialUrl] = useState<string>(`${APP_ORIGIN}/app/login`);
   const [webViewKey, setWebViewKey] = useState(0);
+  // D-135: the cover is the logo alone, the same picture as the website's intro under it. The spinner and
+  // "Loading…" are drawn only when a start passes 3 seconds.
+  const [coverSlow, setCoverSlow] = useState(false);
+  useEffect(() => {
+    if (phase !== 'booting' && phase !== 'loading') {
+      setCoverSlow(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setCoverSlow(true), COVER_QUIET_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
 
   const latestTokenRef = useRef<string | null>(null);
   const lastBackExitPressRef = useRef<number | null>(null);
@@ -604,10 +616,13 @@ function WebViewShell() {
 
         {(phase === 'booting' || phase === 'loading') && (
           <View style={styles.overlayDark}>
-            <Image source={SCHOOL_LOGO} style={styles.logo} resizeMode="cover" />
-            <ActivityIndicator size="large" color="#D91E2A" style={styles.spinner} />
-            <Text style={styles.brandTitle}>PULIKKAL MOTOR</Text>
-            <Text style={styles.brandSub}>Loading…</Text>
+            <Image source={SCHOOL_LOGO} style={[styles.logo, styles.logoAlone]} resizeMode="cover" />
+            {coverSlow && (
+              <View style={styles.coverLate}>
+                <ActivityIndicator size="large" color="#D91E2A" style={styles.spinner} />
+                <Text style={styles.brandSub}>Loading…</Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -677,6 +692,17 @@ const styles = StyleSheet.create({
     height: 112,
     borderRadius: 56,
     marginBottom: 20,
+  },
+  logoAlone: {
+    marginBottom: 0,
+  },
+  coverLate: {
+    position: 'absolute',
+    top: '50%',
+    left: 0,
+    right: 0,
+    marginTop: 84,
+    alignItems: 'center',
   },
   spinner: {
     marginBottom: 16,

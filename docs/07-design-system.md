@@ -367,7 +367,7 @@ A badge always carries its word. Colour alone never states a status.
 | Situation | What shows |
 |---|---|
 | Page or list loading | CMP-Skeleton in the shape of the content, after 150 ms. No full-page spinner |
-| App starting or session being checked | The logo (112 px) with a `spinner` ring around it, on `black` |
+| App starting or session being checked | The intro: the logo (112 px, round) alone in the middle of a `black` screen. The `spinner` ring around it is drawn only when the wait passes 3 seconds (D-135). The page `index.html` draws the same picture before the script has loaded |
 | Action in progress | The button's loading state. The rest of the screen stays usable unless it would conflict |
 | Empty list | CMP-EmptyState with the action that fills it ("No students yet", "Add student") |
 | Empty search or filter result | CMP-EmptyState with the screen's own text (`09`), for example "No students match these filters.", and "Clear filters" |

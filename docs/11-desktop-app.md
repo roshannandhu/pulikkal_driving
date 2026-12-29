@@ -54,7 +54,7 @@ apps/desktop/
 
 `loader/index.html` is the only page shipped inside the installer. It is plain HTML, CSS and a few lines of script; it uses the brand tokens (black background, the roundel, white text) and no framework.
 
-1. Shows the school's real logo (D-117; not a drawn "PM" circle) and "Checking for updates…" while the shell looks for an update of itself (section 10). During an install the text is "Installing update…". When the shell reports that there is nothing to install, or 15 seconds pass with no word from the shell (never during an install), the page goes on with "Opening Pulikkal Motor…".
+1. Shows the school's real logo (D-117; not a drawn "PM" circle), 112 px, in the middle of the window, while the shell looks for an update of itself (section 10). Its words ("Checking for updates…", then "Opening Pulikkal Motor…") are written under the logo but shown only when the start passes 3 seconds; "Installing update…" and "No internet connection" are shown at once (D-135). During an install the text is "Installing update…". When the shell reports that there is nothing to install, or 15 seconds pass with no word from the shell (never during an install), the page goes on with "Opening Pulikkal Motor…".
 2. Calls `EP-AUTH-06` (`GET https://<APP_DOMAIN>/api/health`) with `fetch(url, { mode: "no-cors" })` and a 6-second timeout. Any answer means the network works. The first call is started when the page opens, beside the update check of step 1, so that its answer is usually there when the check ends (D-130); the page still goes on only when step 1 has ended. A retry makes a new call.
 3. On an answer: `window.location.replace("https://<APP_DOMAIN>/")`. The web app then shows the login page or the user's home.
 4. On failure: shows "No internet connection" with a **Retry** button, and retries by itself every 10 seconds.
@@ -233,7 +233,7 @@ To remove the warning the owner buys a code-signing certificate and puts it into
 | Topic | Rule |
 |---|---|
 | When | Once, when the app starts, before the site loads. Never while people work: there is no check on a timer and none after the start |
-| What the person sees | The loader says "Checking for updates…". With an update: "Installing update…", the installer runs in passive mode (a progress bar, no questions), and the app starts again by itself in the new version (`AppHandle::restart`) |
+| What the person sees | The logo; the words "Checking for updates…" only when the start passes 3 seconds (D-135). With an update: "Installing update…", the installer runs in passive mode (a progress bar, no questions), and the app starts again by itself in the new version (`AppHandle::restart`) |
 | No update, or trouble | No update, a check that fails, or 8 seconds without an answer: the app opens as usual. A download may take up to 300 seconds; when it fails the app opens in the old version and tries again at the next start |
 | If the shell says nothing | The loader opens the app after 15 seconds by itself, but never during an install |
 | Where the files are | A GitHub Release: the installer, its signature (`.sig`) and `latest.json`, at `https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json`. They must download without a sign-in, so when the code repository is private a public repository that holds only the releases is used, and its newest release must always be a desktop release. Today `<RELEASES_REPO>` is `roshannandhu/pulikkal_driving`, which is public, so its own releases are used; for this reason the Android APK is published there only as a **pre-release** (D-123) |
@@ -292,7 +292,7 @@ Each line is checked on a Windows PC that never had the development tools, and r
 12. The password form inside the app signs in with a Gmail address or user ID and a password, and no browser opens (D-117).
 13. Google sign-in completes on a fresh PC that was never signed in to the system (D-117, V-27).
 14. The installer shows the school's header and sidebar pictures and icon, asks for no language and no administrator password, makes the Start-menu folder "Pulikkal Motor" and a desktop shortcut, and ends with "Launch Pulikkal Motor" ticked. What SmartScreen showed is written down (D-117, V-31).
-15. The loader shows the real logo and "Checking for updates…", and the app opens within a few seconds when there is no update, and also with the network off for GitHub only (D-118).
+15. The loader shows the real logo (and "Checking for updates…" only after 3 seconds, D-135), and the app opens within a few seconds when there is no update, and also with the network off for GitHub only (D-118).
 16. With version 1.0.0 installed, a release `desktop-v1.0.1` is published; at the next start the app shows "Installing update…", restarts by itself as 1.0.1, and the person is still signed in (D-118, V-30).
 17. The local "(Staging)" copy never offers or installs an update. A released test-server build does update itself (D-123).
 18. The release workflow has run green once, its Rust unit tests included, and `Cargo.lock` is committed.

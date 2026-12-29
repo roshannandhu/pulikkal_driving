@@ -22,30 +22,47 @@
         color: var(--fg);
         font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       }
+      /* D-135: the intro. The logo sits in the middle of the window, at the same size and place as the
+         website's own intro, so the change from this page to the site is not seen. The words under it are
+         shown only when the start passes 3 seconds, or at once when there is something to say (an update
+         being installed, no connection). */
+      .roundel {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 112px;
+        height: 112px;
+        margin: -56px 0 0 -56px;
+        border-radius: 50%;
+        object-fit: cover;
+      }
       main {
-        min-height: 100%;
+        position: fixed;
+        top: calc(50% + 84px);
+        left: 0;
+        right: 0;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 20px;
-        padding: 24px;
+        gap: 16px;
+        padding: 0 24px;
         text-align: center;
-      }
-      .roundel {
-        width: 128px;
-        height: 128px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
       }
       p {
         margin: 0;
         font-size: 14px;
         color: var(--muted);
+        opacity: 0;
+        animation: late-in 0.3s ease 3s forwards;
+      }
+      p.now {
+        opacity: 1;
+        animation: none;
+      }
+      @keyframes late-in {
+        to {
+          opacity: 1;
+        }
       }
       button {
         appearance: none;
@@ -68,9 +85,8 @@
     </style>
   </head>
   <body>
+    <img class="roundel" src="logo.png" width="112" height="112" alt="Pulikkal Motor" />
     <main>
-      <img class="roundel" src="logo.png" width="128" height="128" alt="" />
-      <h1>Pulikkal Motor</h1>
       <p id="status">Checking for updates…</p>
       <button id="retry" type="button">Retry</button>
     </main>
@@ -85,6 +101,7 @@
 
         function setOffline() {
           statusEl.textContent = 'No internet connection';
+          statusEl.classList.add('now');
           retryBtn.classList.add('visible');
           clearTimeout(autoTimer);
           autoTimer = window.setTimeout(checkHealth, 10000);
@@ -146,6 +163,7 @@
           if (phase === 1) {
             installing = true;
             statusEl.textContent = 'Installing update…';
+            statusEl.classList.add('now');
           } else if (phase === 2) {
             start();
           }
