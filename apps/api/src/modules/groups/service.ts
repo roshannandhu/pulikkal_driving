@@ -1292,8 +1292,11 @@ export async function queueDirectWaAddsForGroup(
       continue;
     }
 
-    const existingStatus = existingAddStatusByKey.get(`grpadd:${groupId}:${sid}:${today}`);
-    if (existingStatus && existingStatus !== 'cancelled') {
+    const addKey = `grpadd:${groupId}:${sid}:${today}`;
+    const existingStatus = existingAddStatusByKey.get(addKey);
+    // A job that ended (failed, expired or cancelled) does not block a new try by staff: its key is freed below.
+    const retry = existingStatus === 'failed' || existingStatus === 'expired' || existingStatus === 'cancelled';
+    if (existingStatus && !retry) {
       skipped.push({ student: ref, reason: 'already_queued' });
       continue;
     }
@@ -1320,6 +1323,18 @@ export async function queueDirectWaAddsForGroup(
     if (job.statement) {
       queued += 1;
       addsState.addedToday += 1;
+      if (retry) {
+        // Keeps the ended job as history; the new job takes the key of the day.
+        batchStmts.push(
+          d1
+            .prepare(
+              `UPDATE wa_outbox
+                  SET dedupe_key = dedupe_key || ':retry' || id
+                WHERE dedupe_key = ?1 AND status IN ('failed', 'expired', 'cancelled')`,
+            )
+            .bind(addKey),
+        );
+      }
       batchStmts.push(
         job.statement,
         d1
