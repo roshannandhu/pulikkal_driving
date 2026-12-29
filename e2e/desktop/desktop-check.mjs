@@ -260,7 +260,9 @@ try {
   startApp();
   session = await connect();
   page = session.page;
-  await sleep(4000);
+  // The app's own splash ("Checking for updates...", http://tauri.localhost) shows first; on a busy PC it lasts longer than 4 s.
+  for (let i = 0; i < 40 && !page.url().startsWith(BASE); i += 1) await sleep(500);
+  await sleep(3000);
   check('after closing and reopening, the person is still signed in', !/login/.test(page.url()) && page.url().startsWith(BASE), page.url());
   const rectAfter = windowRect();
   check('the window comes back at the same size and place', rectBefore === rectAfter, `${rectBefore} -> ${rectAfter}`);

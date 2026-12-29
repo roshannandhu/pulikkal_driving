@@ -40,13 +40,18 @@ export function finish() {
 }
 
 // ---- adb -------------------------------------------------------------------------------------------
-export function adb(args, { binary = false, timeout = 60000 } = {}) {
+export function adb(args, { binary = false, timeout = 60000, tries = 3 } = {}) {
   let out;
   try {
     out = execFileSync(ADB, ['-s', SERIAL, ...args], { encoding: binary ? 'buffer' : 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     // dumpsys can answer with a non-zero status and a huge text: keep the message short, hand back the text when there is one
     if (!binary && typeof err.stdout === 'string' && err.stdout.length > 0 && /dumpsys/.test(args.join(' '))) return err.stdout.trim();
+    // any command fails now and then while the emulator is busy (status 1 or 255, seen on `input`, `am force-stop`, `logcat -d`): ask again
+    if (tries > 1) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+      return adb(args, { binary, timeout, tries: tries - 1 });
+    }
     throw new Error(`adb ${args.join(' ').slice(0, 90)} failed (status ${err.status})`);
   }
   return binary ? out : out.trim();
@@ -60,8 +65,12 @@ export const swipe = (x1, y1, x2, y2, ms = 300) => sh(`input swipe ${x1} ${y1} $
 /** Types text. Spaces become %s; the whole string is single-quoted for the phone's shell. */
 export const type = (text) => sh(`input text '${String(text).replace(/'/g, `'\\''`).replace(/ /g, '%s')}'`);
 export const clearField = () => {
-  sh('input keycombination 113 29'); // ctrl + A
-  key(67); // delete
+  try {
+    sh('input keycombination 113 29'); // ctrl + A
+  } catch {
+    sh('input keyevent 123'); // move to the end; the Delete presses below remove what is there
+  }
+  for (let i = 0; i < 1; i += 1) key(67); // delete
 };
 export const screenSize = () => {
   const m = /(\d+)x(\d+)/.exec(sh('wm size').split('\n').pop());
