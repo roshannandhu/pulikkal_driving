@@ -105,7 +105,7 @@ Remaining items in this section:
      pnpm --filter @pulikkal/desktop tauri build --config src-tauri/tauri.staging.conf.json
      pnpm --filter @pulikkal/desktop tauri build
      ```
-   - Install `apps/desktop/src-tauri/target/release/bundle/nsis/Pulikkal Motor_1.0.0_x64-setup.exe` (first staging, then production) on an office Windows PC without dev tools (SmartScreen: **More info -> Run anyway**).
+   - Install `apps/desktop/src-tauri/target/release/bundle/nsis/Pulikkal Motor_<version>_x64-setup.exe` (first staging, then production) on an office Windows PC without dev tools (SmartScreen: **More info -> Run anyway**).
    - Verify all 11 checks of `docs/11-desktop-app.md` §12 (`T-UI-19`), including the browser hand-off (`EP-AUTH-01/02`) and manual paste-code fallback (`V-6`).
 2. **Deployed Staging Benchmark & Full-Width Responsive Check (`P8-T02..T06`):**
    - Capture/verify `360 / 768 / 1280 / 1920 px` checks against the deployed staging URL (`T-UI-01..17`) and slow-4G dashboard budget (`T-OPS-10..14`).
@@ -162,11 +162,11 @@ Nothing in this section has been run on a phone, an emulator or a Windows PC. Th
 - [ ] **Google sign-in on a fresh PC** through the browser hand-off, and the paste-code fallback (V-6, V-27).
 - [ ] The **password form inside the app** signs in and no browser opens.
 - [ ] A **second release updates the first**: with 1.0.0 installed, tag `desktop-v1.0.1`; at the next start the app shows "Installing update…", restarts as 1.0.1, and you are still signed in (`T-OPS-16`).
-- [ ] The staging app never updates itself.
+- [ ] The local "(Staging)" copy never updates itself (a released test-server build does update itself, D-123).
 - [ ] All 18 lines of `docs/11-desktop-app.md` section 12.
 
 **Open questions for you**
-- The `.exe` user agent: the document says the normal WebView2 text plus ` PulikkalDesktop/<version>`, the code sends only `PulikkalDesktop/<version>` (V-32). Not decided.
+- The `.exe` user agent (V-32): settled by D-124. The code sends `PulikkalDesktop/<version>` and the document now says the same. Nothing for you to decide, unless you want the long form.
 - Wanted from your artwork, when convenient: the logo as a square 1024 px PNG (the `.exe` icons are made from a 512 px file now) and a white-on-transparent 96 px notification icon for Android.
 - A Windows code-signing certificate is not bought; without it SmartScreen warns once on each PC.
 

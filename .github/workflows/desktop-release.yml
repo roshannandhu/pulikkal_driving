@@ -165,6 +165,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter "@pulikkal/desktop" tauri build --config "$env:RELEASE_CONFIG"
 
+      # Cargo.lock was never committed, so every build picked the newest crates (docs/11 section 12, line 18).
+      # This keeps the file the build resolved; commit it, and the next builds use exactly those crates.
+      - name: Keep Cargo.lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cargo.lock
+          path: apps/desktop/src-tauri/Cargo.lock
+          if-no-files-found: error
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN || github.token }}

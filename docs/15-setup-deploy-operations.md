@@ -488,13 +488,14 @@ Each profile's `env` also sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`10`, section
 |---|---|---|
 | Development build for test phones | `eas build --profile development --platform android` | APK with the developer menu; needed because Google sign-in does not run in Expo Go |
 | Trial build for staff, staging data | `eas build --profile preview --platform android` | APK shared by link |
-| Release build | `eas build --profile production --platform android` | App bundle for the Play Store. For a production APK before the Play Store, add a profile that copies `production` with `"android": { "buildType": "apk" }` |
+| Release build | `eas build --profile production --platform android` | App bundle for the Play Store |
+| Live APK before the Play Store | `eas build --profile production_apk --platform android` | APK for the live server. The profile `production_apk` in `apps/mobile/eas.json` copies `production` with `"android": { "buildType": "apk" }`. Not before go-live (see the note below) |
 | Signing key fingerprint | `eas credentials` | SHA-1 to enter in section 3, step 4 |
 | Screen update without a new build | `eas update --channel production --message "what changed"` | Phones receive it at next launch (check flags with `eas update --help`) |
 
 A new build is needed only when a native library is added or the Expo SDK is upgraded.
 
-**Until the live server is deployed (owner, 2026-12-28).** Only the test (staging) server exists. Every build made for testing therefore uses the staging address: on Android the `preview` profile, never `production` or a production APK. The `.exe` released so far is built for the staging address as well (section 8.5). This note goes when the production deploy of section 12 is done.
+**Until the live server is deployed (owner, 2026-12-28; D-123).** Only the test (staging) server exists. The released `.exe` and APK therefore connect to the test server, and both are ordinary releases. On Android: the `preview` profile, never `production` or `production_apk`, and the APK is published on GitHub as a **pre-release**, never as the latest release, because the updater of the `.exe` reads `releases/latest/download/latest.json` (`11`, section 10). The `.exe` is built by the release workflow with the variable `PULIKKAL_APP_ORIGIN` set to the test server (section 8.5). The steps that move both to the live server are "Go-live of the `.exe` and the APK" in section 8.5. This note goes when they are done.
 
 ### 8.2 The Expo project (once; D-118, D-119)
 
@@ -546,7 +547,7 @@ eas update --channel production --message "what changed"
 
 **Rollback** of a bad screen update: `eas update:rollback --channel production` and choose the earlier update, or publish the earlier code again with `eas update` (check with `eas update:rollback --help`). Phones take the rollback the same way they take an update.
 
-### 8.5 The Windows release (D-117, D-118)
+### 8.5 The Windows release (D-117, D-118, D-123)
 
 The `.exe` is built by GitHub, not on a PC: no Rust is needed anywhere in the school (`11`, section 11).
 
@@ -557,12 +558,12 @@ The `.exe` is built by GitHub, not on a PC: no Rust is needed anywhere in the sc
    - `TAURI_SIGNING_PRIVATE_KEY`: the private key
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password
 3. Keep a second copy of the private key and its password in the owner's password manager, and nowhere else. **If the private key is lost, installed apps can never update themselves again**: every PC would need a new installer run by hand.
-4. Give the build the public key, in one of two ways: put it in `apps/desktop/src-tauri/tauri.conf.json` in place of `REPLACE_WITH_UPDATER_PUBLIC_KEY` (it is not a secret and may be committed), or set it as the repository **variable** `TAURI_UPDATER_PUBKEY` (same page, tab "Variables").
+4. The build needs the public key. It is already written in `apps/desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`; it is not a secret and is committed). The repository **variable** `TAURI_UPDATER_PUBKEY` (same page, tab "Variables") is only an optional override of it.
 5. Decide where the released files live. They must download without a sign-in.
    - The code repository is **public**: nothing to do; its own releases are used.
    - The code repository is **private**: make a second, **public** repository that holds nothing but releases (for example `pulikkal-motor-releases`). Set the repository variable `DESKTOP_RELEASES_REPO` to its `owner/name`, and the secret `DESKTOP_RELEASES_TOKEN` to a fine-grained GitHub token that may write the contents of that one repository only. The newest release in that repository must always be a desktop release: publish nothing else there.
-6. Put the same `owner/name` into the updater address in `tauri.conf.json`, in place of `REPLACE_WITH_GITHUB_OWNER/REPLACE_WITH_RELEASES_REPO`.
-7. Optional: the variable `PULIKKAL_APP_ORIGIN` when the site's address is not the one written in the code. The same address must also be listed in `apps/desktop/src-tauri/capabilities/remote-app.json`.
+6. The updater address in `tauri.conf.json` already names `roshannandhu/pulikkal_driving`, the code repository, which is public: its own releases are used and nothing is to be set. Change that address only if the releases move to another repository (step 5).
+7. The variable `PULIKKAL_APP_ORIGIN` is the address the `.exe` opens. **Until go-live it is set to the test server, `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev` (D-123).** With no variable the build uses the live address written in the code. An address given here must also be listed in `apps/desktop/src-tauri/capabilities/remote-app.json`; the workflow stops when it is not. **Do not delete it before the live server is deployed**: see "Go-live of the `.exe` and the APK" below.
 
 **Each release.**
 
@@ -577,7 +578,17 @@ The `.exe` is built by GitHub, not on a PC: no Rust is needed anywhere in the sc
 4. Installed apps find it at their next start, install it and restart by themselves. A new PC gets the `-setup.exe` from the release page.
 5. After the **first** run only: commit the `Cargo.lock` file the run produced, so later builds use the same versions.
 
-The staging build has the updater switched off and never updates itself.
+A released test-server build is an ordinary build with the production identifier, and it **does** update itself (D-123). Only the separate local "(Staging)" copy (`build:staging`, `11` section 11) has the updater switched off and never updates.
+
+**Go-live of the `.exe` and the APK (D-123).** Do these after the live server is deployed (section 12, steps 2 and 3), in this order.
+
+1. Check that the live server answers: `https://<APP_DOMAIN>/api/health` shows `{ "ok": true, … }` (section 4.9).
+2. Delete the repository variable `PULIKKAL_APP_ORIGIN` (GitHub → "Settings" → "Secrets and variables" → "Actions" → tab "Variables"). The build then falls back to the live address written in the code. If the live address is not the one written in the code, set the variable to the live address instead, and list it in `capabilities/remote-app.json`.
+3. Raise the desktop version in the three files and tag again, as under "Each release". Every installed `.exe` moves to the live address by auto-update at its next start.
+4. Build the live APK with `eas build --profile production_apk --platform android` (section 8.1). Publish it on GitHub as a pre-release too, for the same reason as the test-server APK. The old test-server APK keeps talking to the test server.
+5. Tell everyone: the `sid` cookie belongs to the old address, so each person signs in once more, and the data they saw on the test server stays behind.
+
+**Danger.** If the variable is deleted before step 1 has passed, the next tag silently ships the address of a server that is not deployed, and every installed `.exe` updates itself onto it. Delete it only at step 2.
 
 **SmartScreen and buying a certificate later (D-117).** The installer is not signed. On each PC, the first time, Windows shows "Windows protected your PC": press "More info", then "Run anyway". To remove this, buy a code-signing certificate for Windows from a certificate seller (an "OV" or "EV" code-signing certificate in the school's name; a yearly cost), export it as the seller describes, and put it into the two repository secrets `WINDOWS_CERTIFICATE` (the `.pfx` file as base64 text, made with `certutil -encode`) and `WINDOWS_CERTIFICATE_PASSWORD`. From the next tag on the workflow signs the installer; nothing else changes. Without the secrets the signing step is skipped. This certificate is a different thing from the updater key of step 1.
 
@@ -779,7 +790,7 @@ The first full check against the free limits is task `P8-T06`.
 6. Gateway running on the VPS against production. Link the WhatsApp number or numbers with a daily limit of 30; point each branch to its sender; set each branch's first member phone. Set "Direct adds a day" to 20 only when the test on the spare number has passed (V-22 in `00` section 7); until then set it to 0, and students get the group link (D-103).
 7. Owner reads and corrects the Malayalam templates (`06`, section 6); one test message of each kind reaches the owner's phone.
 8. Weekly backup has run once; the restore drill is done (9.4).
-9. The `.exe` is installed on office PCs and the Android app on staff phones; each person signs in. On the phone each person answers the alerts question once ("Turn on" or "Not now", D-119).
+9. The `.exe` is installed on office PCs and the Android app on staff phones; each person signs in. The `.exe` and the APK already given out for the test server are moved to the live server by "Go-live of the `.exe` and the APK" in section 8.5 (D-123). On the phone each person answers the alerts question once ("Turn on" or "Not now", D-119).
 10. First day: new students and payments go into the system. At closing, the owner compares the dashboard with cash in hand.
 11. After one week: raise WhatsApp limits step by step; check usage against the free limits (`P8-T06`).
 

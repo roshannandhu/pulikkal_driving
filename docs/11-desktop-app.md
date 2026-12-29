@@ -9,6 +9,7 @@ A small Tauri 2 window that opens the live web app at `https://<APP_DOMAIN>`.
 - It has **no screens of its own**. Every screen is the web app (`09`). A change to a screen is a `web-builder` task, never a desktop task.
 - It is **always the latest version**: a deploy of the web app is visible the next time the window loads. Nothing is reinstalled. The shell itself updates on start (section 10, D-118).
 - It needs internet, like the rest of the system (NFR-6).
+- **Until the live server is deployed**, a released `.exe` opens the test server instead of `https://<APP_DOMAIN>`, and updates itself like any other release (D-123, section 10).
 - It adds four things a browser tab does not give: a desktop icon and its own window, a bundled "no internet" page, Google sign-in through the system browser, and one installer for office PCs.
 
 ## 2. Files
@@ -26,7 +27,7 @@ apps/desktop/
     │                               tauri-plugin-updater (D-118), serde_json
     ├── build.rs                    declares the three commands the hosted page may call (section 6)
     ├── tauri.conf.json             window, bundle, installer and updater settings
-    ├── tauri.staging.conf.json     overrides for a staging build (name, address, updater off)
+    ├── tauri.staging.conf.json     overrides for a separate local "(Staging)" copy (name, identifier, updater off); not used by the release workflow (D-123)
     ├── capabilities/
     │   ├── local.json              what the bundled loader page may call (nothing)
     │   └── remote-app.json         what https://<APP_DOMAIN> may call (section 6)
@@ -45,7 +46,7 @@ apps/desktop/
 | Size and position | Remembered between runs with `tauri-plugin-window-state` |
 | Single instance | `tauri-plugin-single-instance`: starting the app again brings the open window to the front |
 | First page | The bundled `loader/index.html` |
-| User agent | The normal WebView2 string plus ` PulikkalDesktop/<version>` |
+| User agent | Exactly `PulikkalDesktop/<version>`: the whole string, not the WebView2 string with a name added (D-124). Nothing reads it: the web page finds the shell by `window.__TAURI__` (section 5.1) |
 | Session | The `sid` cookie lives in the app's own WebView2 profile, so a signed-in user stays signed in between runs (7 days after last use) |
 | Menu bar, dev tools | None in release builds |
 
@@ -178,7 +179,7 @@ Key parts of `tauri.conf.json`. Every key is checked against the Tauri 2 configu
 ```json
 {
   "productName": "Pulikkal Motor",
-  "version": "1.0.0",
+  "version": "<version>",
   "identifier": "in.pulikkalmotor.erp.desktop",
   "build": { "frontendDist": "../loader" },
   "app": { "withGlobalTauri": true },
@@ -201,13 +202,15 @@ Key parts of `tauri.conf.json`. Every key is checked against the Tauri 2 configu
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "<updater public key>",
       "endpoints": ["https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }
 }
 ```
+
+Both placeholders are already filled in the repository's `tauri.conf.json`. The updater public key is written there (it is not a secret). `<RELEASES_REPO>` is `roshannandhu/pulikkal_driving`, the code repository, which is public, so its own releases download without a sign-in.
 
 The file names of the two pictures are those in `src-tauri/installer/`; the configuration file in the repository is the exact text.
 
@@ -232,10 +235,10 @@ To remove the warning the owner buys a code-signing certificate and puts it into
 | What the person sees | The loader says "Checking for updates…". With an update: "Installing update…", the installer runs in passive mode (a progress bar, no questions), and the app starts again by itself in the new version (`AppHandle::restart`) |
 | No update, or trouble | No update, a check that fails, or 8 seconds without an answer: the app opens as usual. A download may take up to 300 seconds; when it fails the app opens in the old version and tries again at the next start |
 | If the shell says nothing | The loader opens the app after 15 seconds by itself, but never during an install |
-| Where the files are | A GitHub Release: the installer, its signature (`.sig`) and `latest.json`, at `https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json`. They must download without a sign-in, so when the code repository is private a public repository that holds only the releases is used, and its newest release must always be a desktop release |
-| Signature | Every update file is signed with the updater's own key (`tauri signer generate`, free). The public key is in `tauri.conf.json` (`plugins.updater.pubkey`; `REPLACE_WITH_UPDATER_PUBLIC_KEY` until the owner makes it). The private key and its password are only in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A file with a wrong signature is not installed. **If the private key is lost, installed apps can never update themselves again** and a new installer must be run by hand on every PC |
+| Where the files are | A GitHub Release: the installer, its signature (`.sig`) and `latest.json`, at `https://github.com/<RELEASES_REPO>/releases/latest/download/latest.json`. They must download without a sign-in, so when the code repository is private a public repository that holds only the releases is used, and its newest release must always be a desktop release. Today `<RELEASES_REPO>` is `roshannandhu/pulikkal_driving`, which is public, so its own releases are used; for this reason the Android APK is published there only as a **pre-release** (D-123) |
+| Signature | Every update file is signed with the updater's own key (`tauri signer generate`, free). The public key is already written in `tauri.conf.json` (`plugins.updater.pubkey`). The private key and its password are only in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A file with a wrong signature is not installed. **If the private key is lost, installed apps can never update themselves again** and a new installer must be run by hand on every PC |
 | Configuration | `bundle.createUpdaterArtifacts: true`; `plugins.updater` with `pubkey`, `endpoints` and `windows.installMode: "passive"` |
-| Staging | The staging build has the updater off: no update files are made and the endpoint list is empty, so a staging install can never update itself to production |
+| Test-server builds (D-123) | A **released** build for the test server is a normal build: the production identifier `in.pulikkalmotor.erp.desktop` and the updater on, so installed copies update themselves, and at go-live they move to the live address the same way (`15` section 8.5). Only the separate local "(Staging)" copy, made from `tauri.staging.conf.json`, has the updater off: no update files are made and the endpoint list is empty, so it can never update itself. The release workflow does not use that file |
 | The session | Kept: the `sid` cookie lives in the WebView2 profile, which an update does not touch |
 | By hand | The owner can still download the newest installer from the release page and run it over the old one |
 
@@ -246,17 +249,24 @@ Not compiled yet (V-30): the PC this was written on has no Rust. The first run o
 | Item | Value |
 |---|---|
 | Machine | Windows 10 or 11, 64-bit, with the Rust toolchain (stable, MSVC), Microsoft C++ Build Tools, Node 22 and pnpm |
-| Development run | `pnpm --filter desktop tauri dev` |
-| Release build | `pnpm --filter desktop tauri build` |
-| Staging build | `pnpm --filter desktop tauri build --config src-tauri/tauri.staging.conf.json` (name "Pulikkal Motor (Staging)", staging address, different `identifier`) |
+| Development run | `pnpm --filter @pulikkal/desktop tauri dev` |
+| Release build | `pnpm --filter @pulikkal/desktop tauri build` (the real release is made by GitHub, below) |
+| Local "(Staging)" copy (D-123) | `pnpm --filter @pulikkal/desktop build:staging`: name "Pulikkal Motor (Staging)", identifier `in.pulikkalmotor.erp.staging`, updater off (`tauri.staging.conf.json`), and the test server address, which the script gives through the variable `PULIKKAL_APP_ORIGIN`. It installs beside the real app and never updates itself. The release workflow does not build it |
 | Output | `apps/desktop/src-tauri/target/release/bundle/nsis/` |
 | Icons | `pnpm --filter @pulikkal/desktop tauri icon <logo.png>`. The Tauri CLI is a dev dependency and this command needs no Rust |
 | Installer pictures | `apps/desktop/scripts/make-installer-images.ps1` (PowerShell; needs no Rust) |
 
+`build:staging` in `apps/desktop/package.json` is written as `PULIKKAL_APP_ORIGIN=<address> tauri build --config …`. That is POSIX shell syntax. On Windows pnpm runs scripts with `cmd.exe`, even when started from Git Bash, and `cmd.exe` stops with "'PULIKKAL_APP_ORIGIN' is not recognized" (checked on 2026-12-29 with a test script on pnpm 12.21.0). So on Windows set the variable first, then run the build by hand, in PowerShell:
+
+```powershell
+$env:PULIKKAL_APP_ORIGIN = "https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev"
+pnpm --filter @pulikkal/desktop tauri build --config src-tauri/tauri.staging.conf.json
+```
+
 **Releases are built by GitHub, not on a PC (D-118).** The workflow `.github/workflows/desktop-release.yml` (owner agent: `devops-release`) runs when a tag `desktop-v<version>` is pushed, or when it is started by hand. On a Windows runner it installs Rust and pnpm, runs `tauri build`, and uploads `Pulikkal-Motor_<version>_x64-setup.exe`, its `.sig` and `latest.json` to a GitHub Release. So **Rust is not needed on the owner's or a developer's PC** to make a release; the table above is only for someone who wants to run the shell locally.
 
 - The workflow stops early when the version in `tauri.conf.json`, in `Cargo.toml`, in `package.json` and in the tag are not the same.
-- It reads only these settings (`15`, section 8.5): the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the public key from `tauri.conf.json` or from the repository variable `TAURI_UPDATER_PUBKEY`; the variable `DESKTOP_RELEASES_REPO` with the secret `DESKTOP_RELEASES_TOKEN` when the code repository is private; the optional variable `PULIKKAL_APP_ORIGIN` (an address given there must also be listed in `capabilities/remote-app.json`); the optional secrets `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD` (section 9).
+- It reads only these settings (`15`, section 8.5): the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the public key from `tauri.conf.json` or from the repository variable `TAURI_UPDATER_PUBKEY`; the variable `DESKTOP_RELEASES_REPO` with the secret `DESKTOP_RELEASES_TOKEN` when the code repository is private; the variable `PULIKKAL_APP_ORIGIN`, the address the app opens (until go-live it holds the test server address; with no variable the build uses the live address written in the code; an address given there must also be listed in `capabilities/remote-app.json`; **delete it only at go-live**, `15` section 8.5, D-123); the optional secrets `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD` (section 9).
 - Action versions are pinned.
 - The first run writes `Cargo.lock`; it is committed afterwards so that later builds use the same versions.
 - The Rust unit tests (`T-APP-07`) run in this workflow, because no PC of the project has Rust.
@@ -283,7 +293,7 @@ Each line is checked on a Windows PC that never had the development tools, and r
 14. The installer shows the school's header and sidebar pictures and icon, asks for no language and no administrator password, makes the Start-menu folder "Pulikkal Motor" and a desktop shortcut, and ends with "Launch Pulikkal Motor" ticked. What SmartScreen showed is written down (D-117, V-31).
 15. The loader shows the real logo and "Checking for updates…", and the app opens within a few seconds when there is no update, and also with the network off for GitHub only (D-118).
 16. With version 1.0.0 installed, a release `desktop-v1.0.1` is published; at the next start the app shows "Installing update…", restarts by itself as 1.0.1, and the person is still signed in (D-118, V-30).
-17. A staging install never offers or installs an update.
+17. The local "(Staging)" copy never offers or installs an update. A released test-server build does update itself (D-123).
 18. The release workflow has run green once, its Rust unit tests included, and `Cargo.lock` is committed.
 
 Lines 12 to 18 are not verified at the time of D-117 and D-118: nothing of the desktop work was compiled or run, because the PC has no Rust. The first run of the release workflow and a clean Windows PC are the proof (`docs/reports/owner-checklist.md`).
@@ -305,4 +315,4 @@ Lines 12 to 18 are not verified at the time of D-117 and D-118: nothing of the d
 | 11 | If `<APP_DOMAIN>` changes, every installed app points to the old address | Keep the old address redirecting; publish a new release, which the apps install by themselves (section 10) |
 | 12 | V-30: the updater code was never compiled; whether `latest.json` downloads without a sign-in; whether passive install and restart work | Run the new installer by hand over the old one |
 | 13 | V-31: the NSIS keys of section 8 against the Tauri 2 schema of the installed version; the look on a clean PC | Leave out a key that does not exist; that part keeps Tauri's default look |
-| 14 | V-32: section 3 says the user agent is the normal WebView2 string plus ` PulikkalDesktop/<version>`, but the code sets the whole string to `PulikkalDesktop/<version>`. Open: not settled | Until the `architect` and the owner decide, nothing depends on it: the web page finds the shell by `window.__TAURI__` (section 5.1) |
+| 14 | V-32: settled by D-124. The code sets the whole user agent to `PulikkalDesktop/<version>`, and section 3 now says the same. The installed 1.0.1 was driven on a test PC on 2026-12-29: that exact user agent, and password sign-in worked | Nothing depends on it: the web page finds the shell by `window.__TAURI__` (section 5.1) |

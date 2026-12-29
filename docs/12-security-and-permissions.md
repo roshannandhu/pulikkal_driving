@@ -219,7 +219,7 @@ Every write in a branch adds one `audit_log` row in the same batch (BR-GEN-02). 
 | Firebase service-account key (FCM V1) | Uploaded by the owner to the Expo account (`eas credentials`) | Secret. It lets Expo's push service send to the app. Never in the repository, never in a message, never in the app (D-119) |
 | `google-services.json` | An EAS file variable, used only while building | The Firebase client file of the Android app. Never committed: it is in `.gitignore` |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | GitHub Actions secrets only | The updater's own signing key, made with `tauri signer generate` and free (D-118). It signs the update files of the `.exe`. If it is lost, installed copies can no longer be updated by themselves and a new installer must be run by hand; keep a copy outside GitHub, in the owner's password manager |
-| Updater public key | `plugins.updater.pubkey` in `tauri.conf.json` | Not secret. `REPLACE_WITH_UPDATER_PUBLIC_KEY` until the owner makes the key |
+| Updater public key | `plugins.updater.pubkey` in `tauri.conf.json` | Not secret. Already written in `tauri.conf.json` |
 | Windows code-signing certificate | GitHub Actions secrets, when bought | Not bought (D-117). The release workflow signs the installer only when the secrets exist. It is a different thing from the updater key |
 
 `.env` files, `.dev.vars`, `data/` on the VPS and any key file are in `.gitignore`. A pre-commit check refuses a commit that contains a string matching the gateway secret format. `apps/api/.dev.vars.example` is committed and holds the names only.
