@@ -10,7 +10,7 @@ import { RouterProvider } from 'react-router';
 import './styles/globals.css';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { registerUnauthenticatedRedirect, router } from './app/router';
-import { hydrateAndroidBridge, isAndroidApp } from './lib/android';
+import { androidNotifyReady, hydrateAndroidBridge, isAndroidApp } from './lib/android';
 import { reloadOnStaleChunk } from './lib/reload-on-stale-chunk';
 
 reloadOnStaleChunk();
@@ -62,6 +62,11 @@ async function bootstrap() {
       </AppProviders>
     </StrictMode>,
   );
+
+  // Two frames later the first screen is on the glass: the Android shell may take its start-up cover away.
+  if (isAndroidApp()) {
+    requestAnimationFrame(() => requestAnimationFrame(androidNotifyReady));
+  }
 }
 
 void bootstrap();

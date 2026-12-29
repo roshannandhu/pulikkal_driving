@@ -367,6 +367,15 @@ export function androidNotifySession(info: AndroidSessionInfo): void {
   postRaw({ type: 'session_state', payload: info as unknown as Record<string, unknown> });
 }
 
+/**
+ * Tells the app shell that the first screen is drawn, so that it can take its start-up cover away without
+ * waiting for every image and font (D-130). A shell that does not know the message ignores it (APK 0.2.0).
+ */
+export function androidNotifyReady(): void {
+  if (!isAndroidApp()) return;
+  postRaw({ type: 'web_ready' });
+}
+
 export async function androidGetPushStatus(): Promise<AndroidPushStatus> {
   return invokeNative<AndroidPushStatus>('push_status');
 }

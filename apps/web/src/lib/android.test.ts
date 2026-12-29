@@ -2,6 +2,7 @@ import type { BranchRef, MeResponse, User } from '@pulikkal/shared';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  androidNotifyReady,
   clearAndroidToken,
   getAndroidToken,
   hydrateAndroidBridge,
@@ -132,6 +133,14 @@ describe('android WebView bridge (D-127)', () => {
     await clearAndroidToken();
     expect(getAndroidToken()).toBeNull();
     expect(posted.some((m) => m.type === 'clear_token')).toBe(true);
+  });
+
+  it('tells the shell the first screen is drawn, with a fire-and-forget web_ready, and only inside the shell (D-130)', () => {
+    androidNotifyReady();
+    const { posted } = installFakeAndroidShell();
+    expect(posted).toEqual([]);
+    androidNotifyReady();
+    expect(posted).toEqual([{ type: 'web_ready' }]);
   });
 
   it('routes downloadBlob through native share_file when inside Android shell and infers missing MIME types', async () => {
