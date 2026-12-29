@@ -1,4 +1,6 @@
 GATEWAY_SECRET=local-dev-secret
 APP_ORIGIN=http://localhost:5173
-RESEND_API_KEY=
-MAIL_FROM=Pulikkal Motor Driving School <onboarding@resend.dev>
+GOOGLE_WEB_CLIENT_ID=
+GMAIL_CLIENT_SECRET=
+GMAIL_REFRESH_TOKEN=
+MAIL_FROM=Pulikkal Motor Driving School <pulikkalmotors@gmail.com>

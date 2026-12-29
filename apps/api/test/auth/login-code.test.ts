@@ -3,16 +3,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { app } from '../../src/index';
 import type { Env } from '../../src/env';
 import { runCentralDailyCleanup } from '../../src/db/reconcile';
+import { resetMailTokenCacheForTests } from '../../src/lib/mail';
 import { DEFAULT_TEST_CLOCK, resetTestClock, setTestClock } from '../../src/lib/time';
 import { SAMPLE_PASSWORD, seedTestDatabases } from '../seed';
-
-const RESEND_URL = 'https://api.resend.com/emails';
-
-interface SentEmail {
-  to: string[];
-  subject: string;
-  text: string;
-}
+import { answerFakeGmail, FAKE_GMAIL_ENV, newFakeGmail, type SentEmail } from './fake-gmail';
 
 function at(offsetSeconds: number): string {
   return new Date(Date.parse(DEFAULT_TEST_CLOCK) + offsetSeconds * 1000).toISOString();
@@ -21,8 +15,7 @@ function at(offsetSeconds: number): string {
 async function call(path: string, body: unknown): Promise<Response> {
   const testEnv: Env = {
     ...(env as unknown as Env),
-    RESEND_API_KEY: 'stub-resend-test-key',
-    MAIL_FROM: 'Pulikkal Motor Driving School <onboarding@resend.dev>',
+    ...FAKE_GMAIL_ENV,
     AUTH_RATE_LIMIT: undefined,
   };
   return app.fetch(
@@ -59,16 +52,14 @@ describe('Sign in with an emailed code (D-131, T-AUTH-32 to T-AUTH-37)', () => {
 
   beforeEach(() => {
     setTestClock(DEFAULT_TEST_CLOCK);
-    sent = [];
+    resetMailTokenCacheForTests();
+    const gmail = newFakeGmail();
+    sent = gmail.sent;
     const originalFetch = globalThis.fetch.bind(globalThis);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url =
         typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-      if (url === RESEND_URL) {
-        sent.push(JSON.parse(String(init?.body ?? '{}')) as SentEmail);
-        return new Response(JSON.stringify({ id: `email_${sent.length}` }), { status: 200 });
-      }
-      return originalFetch(input, init);
+      return answerFakeGmail(gmail, url, init) ?? originalFetch(input, init);
     });
   });
 

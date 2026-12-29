@@ -2,20 +2,21 @@ import { env, SELF } from 'cloudflare:test';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/index';
 import type { Env } from '../../src/env';
+import { resetMailTokenCacheForTests } from '../../src/lib/mail';
 import { sha256Hex } from '../../src/lib/session';
 import { DEFAULT_TEST_CLOCK, resetTestClock, setTestClock } from '../../src/lib/time';
 import { authHeaders, SAMPLE_PASSWORD, seedTestDatabases, signInAs } from '../seed';
+import {
+  answerFakeGmail,
+  FAKE_ACCESS_TOKEN,
+  FAKE_GMAIL_ENV,
+  newFakeGmail,
+  type FakeGmail,
+  type SentEmail,
+} from './fake-gmail';
 
 const TEST_CLIENT_ID = 'test-google-client-id.apps.googleusercontent.com';
 const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
-const RESEND_URL = 'https://api.resend.com/emails';
-
-interface SentEmail {
-  from: string;
-  to: string[];
-  subject: string;
-  text: string;
-}
 
 interface TestKeyMaterial {
   kid: string;
@@ -98,8 +99,7 @@ async function callAppWithMailEnv(
 ): Promise<Response> {
   const testEnv: Env = {
     ...(env as unknown as Env),
-    RESEND_API_KEY: 'stub-resend-test-key',
-    MAIL_FROM: 'Pulikkal Motor Driving School <onboarding@resend.dev>',
+    ...FAKE_GMAIL_ENV,
     AUTH_RATE_LIMIT: undefined,
     ...overrides,
   };
@@ -108,8 +108,9 @@ async function callAppWithMailEnv(
 
 describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () => {
   let activeKey: TestKeyMaterial;
+  let gmail: FakeGmail;
+  /** The emails the fake Gmail took: the same array as `gmail.sent`, so it is emptied, never replaced. */
   let sentEmails: SentEmail[];
-  let resendBehavior: 'ok' | '500' | 'throw';
 
   beforeAll(async () => {
     await seedTestDatabases(env);
@@ -118,8 +119,9 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
 
   beforeEach(() => {
     setTestClock(DEFAULT_TEST_CLOCK);
-    sentEmails = [];
-    resendBehavior = 'ok';
+    resetMailTokenCacheForTests();
+    gmail = newFakeGmail();
+    sentEmails = gmail.sent;
     const originalFetch = globalThis.fetch.bind(globalThis);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
@@ -129,18 +131,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' },
         });
       }
-      if (url === RESEND_URL) {
-        if (resendBehavior === 'throw') {
-          throw new Error('simulated resend network error');
-        }
-        if (resendBehavior === '500') {
-          return new Response(JSON.stringify({ message: 'server error' }), { status: 500 });
-        }
-        const parsed = JSON.parse(String(init?.body ?? '{}')) as SentEmail;
-        sentEmails.push(parsed);
-        return new Response(JSON.stringify({ id: `email_${sentEmails.length}` }), { status: 200 });
-      }
-      return originalFetch(input, init);
+      return answerFakeGmail(gmail, url, init) ?? originalFetch(input, init);
     });
   });
 
@@ -658,7 +649,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
 
     // Concurrent burst of 5 forgot requests must still obey the 3/hour atomic cap
     await env.DB_CENTRAL.prepare('DELETE FROM password_resets').run();
-    sentEmails = [];
+    sentEmails.length = 0;
     const burst = await Promise.all(
       Array.from({ length: 5 }, () =>
         callAppWithMailEnv('/api/auth/forgot', {
@@ -997,7 +988,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
     ).toBe(422);
   });
 
-  it('T-AUTH-25 returns 200 { ok: true } and keeps DB + audit rows when Resend returns 500, throws, or key is unset', async () => {
+  it('T-AUTH-25 returns 200 { ok: true } and keeps DB + audit rows when the Gmail token call or the send fails, the fetch throws, or the refresh token is unset; one access token serves two sends', async () => {
     await env.DB_CENTRAL.prepare('DELETE FROM password_resets').run();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1009,63 +1000,73 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
         ).first<{ c: number }>()
       )!.c;
 
-      // 1. Resend 500
-      resendBehavior = '500';
-      const r500 = await callAppWithMailEnv('/api/auth/forgot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login: 'staff.a' }),
-      });
-      expect(r500.status).toBe(200);
-      expect(await r500.json()).toEqual({ ok: true });
+      const forgot = async (overrides: Partial<Env> = {}) => {
+        const res = await callAppWithMailEnv(
+          '/api/auth/forgot',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ login: 'staff.a' }),
+          },
+          overrides,
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true });
+      };
 
-      // 2. Fetch throws
-      resendBehavior = 'throw';
-      const rThrow = await callAppWithMailEnv('/api/auth/forgot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login: 'staff.a' }),
-      });
-      expect(rThrow.status).toBe(200);
-      expect(await rThrow.json()).toEqual({ ok: true });
+      // 1. The token endpoint answers 500
+      gmail.behavior = 'token500';
+      await forgot();
 
-      // 3. RESEND_API_KEY unset
-      resendBehavior = 'ok';
-      const rNoKey = await callAppWithMailEnv(
-        '/api/auth/forgot',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ login: 'staff.a' }),
-        },
-        { RESEND_API_KEY: undefined },
-      );
-      expect(rNoKey.status).toBe(200);
-      expect(await rNoKey.json()).toEqual({ ok: true });
+      // 2. It answers a token, and the send answers 500
+      gmail.behavior = 'send500';
+      await forgot();
+      expect(gmail.tokenCalls).toBe(2);
+
+      // 3. The fetch throws
+      gmail.behavior = 'throw';
+      await forgot();
+
+      // 4. GMAIL_REFRESH_TOKEN unset. An account gets three emails an hour, so the clock moves on 61 minutes.
+      setTestClock(new Date(Date.parse(DEFAULT_TEST_CLOCK) + 61 * 60 * 1000).toISOString());
+      gmail.behavior = 'ok';
+      await forgot({ GMAIL_REFRESH_TOKEN: undefined });
+      expect(gmail.tokenCalls).toBe(2);
+      expect(sentEmails).toHaveLength(0);
+
+      // 5. Two good sends: the token of step 2 is over an hour old, so one new token is asked for, and reused.
+      await forgot();
+      await forgot();
+      expect(sentEmails).toHaveLength(2);
+      expect(gmail.tokenCalls).toBe(3);
 
       const rows = (
         await env.DB_CENTRAL.prepare('SELECT token_hash FROM password_resets WHERE user_id = 2').all<{
           token_hash: string;
         }>()
       ).results;
-      expect(rows).toHaveLength(3);
+      expect(rows).toHaveLength(6);
 
       const auditAfter = (
         await env.DB_CENTRAL.prepare(
           "SELECT COUNT(*) AS c FROM admin_audit_log WHERE action = 'auth.password_reset_requested' AND entity_id = 2",
         ).first<{ c: number }>()
       )!.c;
-      expect(auditAfter).toBe(auditBefore + 3);
+      expect(auditAfter).toBe(auditBefore + 6);
 
+      // Each failure is one log line that starts with the request ID.
       const allLogs = [
         ...errorSpy.mock.calls.flat().map(String),
         ...warnSpy.mock.calls.flat().map(String),
       ].join('\n');
-      expect(allLogs).toContain('Resend email failed with status 500');
-      expect(allLogs).toContain('Resend email fetch error');
-      expect(allLogs).toContain('RESEND_API_KEY is not configured');
+      expect(allLogs).toMatch(/^\[[\w-]+\] Gmail token request failed with status 500$/m);
+      expect(allLogs).toMatch(/^\[[\w-]+\] Gmail send failed with status 500$/m);
+      expect(allLogs).toMatch(/^\[[\w-]+\] Gmail fetch error: Error$/m);
+      expect(allLogs).toMatch(/^\[[\w-]+\] Mail not sent: .*GMAIL_REFRESH_TOKEN is not configured$/m);
       expect(allLogs).not.toContain('reset-password?token=');
-      expect(allLogs).not.toContain('stub-resend-test-key');
+      expect(allLogs).not.toContain(FAKE_ACCESS_TOKEN);
+      expect(allLogs).not.toContain(FAKE_GMAIL_ENV.GMAIL_REFRESH_TOKEN);
+      expect(allLogs).not.toContain(FAKE_GMAIL_ENV.GMAIL_CLIENT_SECRET);
     } finally {
       errorSpy.mockRestore();
       warnSpy.mockRestore();
@@ -1091,7 +1092,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
 
     const owner = await signInAs('owner@test', 'web');
     await env.DB_CENTRAL.prepare('DELETE FROM password_resets').run();
-    sentEmails = [];
+    sentEmails.length = 0;
     await callAppWithMailEnv('/api/auth/forgot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

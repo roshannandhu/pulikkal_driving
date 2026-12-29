@@ -15,7 +15,7 @@
     "ENV": "production",
     "APP_ORIGIN": "https://pulikkal-erp.pulikkalmotors-458.workers.dev",
     "GOOGLE_WEB_CLIENT_ID": "491710804326-9m2clfns14a9np0gbeghhi504fsghmdr.apps.googleusercontent.com",
-    "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
+    "MAIL_FROM": "Pulikkal Motor Driving School <pulikkalmotors@gmail.com>",
     "SESSION_COOKIE_NAME": "sid"
   },
   "d1_databases": [
@@ -66,7 +66,7 @@
         "ENV": "staging",
         "APP_ORIGIN": "https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev",
         "GOOGLE_WEB_CLIENT_ID": "491710804326-9m2clfns14a9np0gbeghhi504fsghmdr.apps.googleusercontent.com",
-        "MAIL_FROM": "Pulikkal Motor Driving School <onboarding@resend.dev>",
+        "MAIL_FROM": "Pulikkal Motor Driving School <pulikkalmotors@gmail.com>",
         "SESSION_COOKIE_NAME": "sid"
       },
       "d1_databases": [
