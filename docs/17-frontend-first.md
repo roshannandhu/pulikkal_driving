@@ -120,6 +120,7 @@ Rows added by `demo`, in each branch:
 | Vehicle log and paperwork (D-108, D-110) | Nothing beyond the seed: its week of entries and its six jobs are dated from the device's clock, and no vehicle has an entry for today, so the in-charge can add one. `branch2` has none |
 | Messages | For students of the seed, one message in each status of `03` section 3.9, across at least four template kinds, with Malayalam bodies rendered from `template-defaults.ts`; and one `learners_test_reminder` and one `driving_test_reminder` (D-107), because the mock has no scheduler to queue them |
 | Dashboard trend | A fixed series for the five months before the current one. The current month is always added up from the store |
+| Groups (D-129) | One girl, A13, is a member of the Boys group, link sent and not joined: the "Wrong group" student of the screens (the seed itself has none, `13` section 2) |
 | Senders (central) | A second sender, "Spare number", `unlinked`. A link request for it returns to `unlinked` after 10 seconds, so the "timed out" state can be seen |
 
 Dates written as "today + n" in `13` section 2 are worked out from the device's clock. The end-to-end tests fix the browser clock to the test clock of `13` section 1.
