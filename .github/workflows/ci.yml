@@ -30,11 +30,12 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run all unit and Workers-pool tests
-        run: pnpm test
-
+      # The Workers-pool tests read apps/web/dist, so the bundle is built first.
       - name: Build web bundle
         run: pnpm --filter web build
+
+      - name: Run all unit and Workers-pool tests
+        run: pnpm test
 
       - name: Verify web bundle (T-MOCK-03 and T-OPS-10)
         run: node ops/check-web-build.mjs
