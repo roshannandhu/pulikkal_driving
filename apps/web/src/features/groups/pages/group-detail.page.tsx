@@ -230,7 +230,7 @@ export function GroupDetailPage() {
     }
   }
 
-  function handleSaveContacts() {
+  async function handleSaveContacts() {
     if (!group) return;
     const rows = tickedToAdd.length > 0 ? tickedToAdd : toAdd;
     if (rows.length === 0) return;
@@ -238,10 +238,14 @@ export function GroupDetailPage() {
       group.name,
       rows.map((r) => ({ name: r.student.name, whatsapp: r.student.whatsapp })),
     );
-    downloadVcard(vcardFileName(group.name), text);
-    toast.success(
-      `${rows.length} contacts saved. Open the file on the school's phone, add them in WhatsApp, then press Mark as added.`,
-    );
+    try {
+      await downloadVcard(vcardFileName(group.name), text);
+      toast.success(
+        `${rows.length} contacts saved. Open the file on the school's phone, add them in WhatsApp, then press Mark as added.`,
+      );
+    } catch {
+      toast.error('Could not open the file. Try again.');
+    }
   }
 
   async function handleMark(rows: GroupMember[], added: boolean) {

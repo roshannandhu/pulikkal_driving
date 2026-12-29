@@ -8,6 +8,7 @@ import { useLogout, useMe } from '../../features/auth/api';
 import { PasswordDialog } from '../../features/auth/components/password.dialog';
 import { UsernameDialog } from '../../features/auth/components/username.dialog';
 import { ROLE_LABELS } from '../../features/auth/labels';
+import { isAndroidApp } from '../../lib/android';
 
 const isDevOrMock = import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock';
 
@@ -17,6 +18,10 @@ const ITEM_CLASS =
 const LazyDevMenuItem = isDevOrMock
   ? lazy(() => import('../../dev/dev-menu-item').then((m) => ({ default: m.DevMenuItem })))
   : null;
+
+const LazyAndroidProfileMenuItems = lazy(() =>
+  import('./AndroidProfileMenuItems').then((m) => ({ default: m.AndroidProfileMenuItems })),
+);
 
 export interface ProfileMenuProps {
   user: User;
@@ -29,8 +34,8 @@ export interface ProfileMenuProps {
 
 /**
  * Profile menu opened from TopBar avatar and Sidebar user block (docs/09 §4.3).
- * Includes Reduce animations switch, Password and User ID (D-115), dev-only Developer pages item,
- * and Sign out.
+ * Includes Reduce animations switch, Password and User ID (D-115), Android-only Notifications &
+ * Update items (D-127), dev-only Developer pages item, and Sign out.
  */
 export function ProfileMenu({
   user,
@@ -44,12 +49,14 @@ export function ProfileMenu({
   const logout = useLogout();
   const me = useMe().data;
   const [dialog, setDialog] = useState<'password' | 'username' | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const inAndroid = isAndroidApp();
 
   return (
     <>
     {/* Not modal: a modal menu locks the page's scroll, and after the page has been scrolled
         (for example after a save) the top bar moves and the menu opens above the screen (F14-FIX-04). */}
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
@@ -99,6 +106,12 @@ export function ProfileMenu({
             <AtSign className="h-4 w-4 text-text-muted" aria-hidden="true" />
             <span>User ID</span>
           </DropdownMenu.Item>
+
+          {inAndroid && menuOpen && (
+            <Suspense fallback={null}>
+              <LazyAndroidProfileMenuItems menuOpen={menuOpen} />
+            </Suspense>
+          )}
 
           {LazyDevMenuItem && (
             <Suspense fallback={null}>

@@ -3,8 +3,8 @@
 ## 1. System at a glance
 
 ```
- Web browser            Windows .exe (Tauri shell)        Android app (Expo)
- https://<APP_DOMAIN>   loads https://<APP_DOMAIN>        native screens
+ Web browser            Windows .exe (Tauri shell)        Android app (Expo WebView shell)
+ https://<APP_DOMAIN>   loads https://<APP_DOMAIN>        loads https://<APP_DOMAIN> (D-127)
         \                        |                              /
          \---- cookie session ---+------ bearer token ---------/
                                  |
@@ -42,7 +42,7 @@ One Worker serves both the web app and the API from the same origin. That remove
 | Files | Cloudflare R2, one bucket per branch | Private, cheap, isolated |
 | Web | React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui primitives (`clsx`, `tailwind-merge`, `class-variance-authority`, `@radix-ui/react-slot`, `@radix-ui/react-checkbox`, `@radix-ui/react-switch`, `@radix-ui/react-toggle-group`, `@radix-ui/react-popover`, `@radix-ui/react-avatar`, `@radix-ui/react-dialog`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-tabs`, `@radix-ui/react-dropdown-menu`, `cmdk`, `sonner`), React Router 7, TanStack Query 5, react-hook-form with `@hookform/resolvers` (its Zod resolver, D-072), Recharts, lucide icons, `motion`, `@fontsource/inter`, `@fontsource/barlow-condensed`, `@fontsource/noto-sans-malayalam`, `qrcode` (drawing the linking QR, `@types/qrcode`), `read-excel-file` (import, V-4), `write-excel-file` (writing `.xlsx` files in the browser, loaded only when a download is pressed, D-111, V-24) | See `07` and `08` (D-066, D-067, D-068, D-072) |
 | Desktop | Tauri 2 shell that loads the live web app; `tauri-plugin-updater` (v2) for the shell's own updates (D-118); `serde_json`, which `main.rs` already used and `Cargo.toml` did not name; the full list is in `11` section 2 | Always the latest version; tiny installer; the shell itself is updated on start, with no reinstall by hand |
-| Android | Expo (React Native), expo-router, Reanimated 4, TanStack Query; `expo-updates` for screen updates (EAS Update, D-118); `expo-notifications` for push (D-119) | Native app from TypeScript; iOS later from the same code |
+| Android | Expo (React Native) WebView shell (`react-native-webview` `14.0.1`, D-127) loading the live web app with native bridges for Google Sign-In, `expo-secure-store`, `expo-updates` (D-118), `expo-notifications` (D-119), `expo-file-system`, `expo-sharing`, `expo-print`, safe-area framing, and hardware Back (D-122) | 100% UI and feature parity with `apps/web` while keeping all native Android capabilities |
 | Push | Expo's push service, called with plain `fetch` (`POST https://exp.host/--/api/v2/push/send`); no SDK | Free, and no server of ours (D-119). No new dependency in the API |
 | WhatsApp | `baileys` 7.2.2 or later on Node 22.13 or later, SQLite auth store | Maintainers' production guidance |
 | Email | Resend, called with plain `fetch` (`POST https://api.resend.com/emails`); no SDK. Secret `RESEND_API_KEY`, variable `MAIL_FROM` | One kind of email, the password reset link (D-115). No new dependency |
@@ -119,8 +119,8 @@ The complete dependency list of each app is in its own document: web in `07` and
 │   │   ├── src-tauri/          tauri.conf.json, capabilities/, src/main.rs
 │   │   └── loader/             index.html (offline and loading page)
 │   ├── mobile/
-│   │   ├── app.config.ts  eas.json
-│   │   └── app/                expo-router screens (10)
+│   │   ├── app.config.ts  eas.json  index.js  App.tsx   Expo WebView shell (10, D-127)
+│   │   └── src/lib/            origin guard, bridge protocol, push, updates, file share, Google sign-in
 │   └── wa-gateway/
 │       └── src/                index.ts, puller.ts, sessions.ts, provider.ts, baileys-provider.ts, journal.ts
 ```
@@ -205,7 +205,7 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 | `/b/branch2/login` | Staff, instructors and the Vehicle In-charge of `branch2`, and Super Admins |
 | `/admin/login` | Super Admins only |
 | `/desktop-login` | Opened in the system browser by the `.exe` for the Google button only; shows the same button, then hands off. The password form of the `.exe` is on the login page inside the app's own window (section 6.7, D-117) |
-| Android app (no page; `login_slug` = `app`) | Any listed, active user. The server places them in their own branch, so the phone shows one sign-in button and no branch choice |
+| `/app/login` (`login_slug` = `app`, Android WebView shell, D-127) | Any listed, active user. The server places them in their own branch (or `/admin` for Super Admin), so the phone shows one unified sign-in screen with native Google Sign-In and password |
 
 A branch user who signs in on another branch's page gets "This account belongs to another branch" and no session.
 
@@ -417,7 +417,7 @@ A restore overwrites the database in place, so the runbook (`15`, section 9) res
 - `wrangler deploy` publishes the Worker and assets together, so the web app and API can never be out of step.
 - Migrations run before deploy: central first, then each branch database, with the same branch migration files.
 - The `.exe` needs no release for normal changes because it loads the live site. A change of the shell itself (the Rust code, the loader, the icons, the installer) is released by pushing a tag `desktop-v<version>`: the GitHub Actions workflow `desktop-release` builds the installer on a Windows runner and uploads it, its signature and `latest.json` to a GitHub Release. Installed copies find it on their next start and update themselves (`tauri-plugin-updater`, D-118; `11`, section 10).
-- The Android app receives screen changes through EAS Update (`expo-updates`, D-118): `eas update --channel production`. The app downloads the update in the background and uses it at the next cold start; it never reloads by itself. The runtime version follows the `fingerprint` policy, so an update reaches only the builds whose native code matches (V-28).
+- The Android app loads the live web app directly from Cloudflare Workers (D-127), so screen and feature updates appear immediately on deploy. Shell-level JavaScript changes go out through EAS Update (`expo-updates`, D-118): `eas update --channel production`, downloaded in the background and applied at the next cold start without self-reloading; the runtime version follows the `fingerprint` policy so updates reach only matching native builds (V-28).
 - A change of native code in the Android app (a new native library, a new Expo SDK, a changed permission or plugin) needs a new build, which goes out through Google Play. `expo-updates` and `expo-notifications` are such changes: the first build that holds them is a Play build.
 - The gateway is deployed to the VPS as a systemd service (`15`, section 7).
 

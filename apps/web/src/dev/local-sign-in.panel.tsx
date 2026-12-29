@@ -1,4 +1,4 @@
-import type { AuthGoogleWebResponse } from '@pulikkal/shared';
+import type { AuthGoogleAndroidResponse, AuthGoogleWebResponse } from '@pulikkal/shared';
 import { requestTestSession } from '@pulikkal/shared/test-session';
 import { type FormEvent, useState } from 'react';
 import { Button } from '../components/ui/Button';
@@ -39,10 +39,11 @@ const SAMPLE_USERS = [
 ] as const;
 
 export interface LocalSignInPanelProps {
-  variant: 'admin' | 'branch' | 'desktop';
+  variant: 'admin' | 'branch' | 'desktop' | 'app';
   loginSlug: string;
   desktopState?: string;
   onWebSuccess: (res: AuthGoogleWebResponse) => void;
+  onAndroidSuccess?: (res: AuthGoogleAndroidResponse) => void | Promise<void>;
   onDesktopHandoff: (handoffCode: string) => void;
   onError: (err: unknown) => void;
 }
@@ -57,6 +58,7 @@ export function LocalSignInPanel({
   loginSlug,
   desktopState,
   onWebSuccess,
+  onAndroidSuccess,
   onDesktopHandoff,
   onError,
 }: LocalSignInPanelProps) {
@@ -83,6 +85,19 @@ export function LocalSignInPanel({
         });
         if ('handoff_code' in res) {
           onDesktopHandoff(res.handoff_code);
+        }
+      } else if (variant === 'app') {
+        const res = await requestTestSession(
+          {
+            client: 'android',
+            validateResponses: import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock',
+          },
+          { email, client: 'android' },
+        );
+        if ('token' in res) {
+          await onAndroidSuccess?.(res);
+        } else {
+          onWebSuccess(res);
         }
       } else {
         const res = await requestTestSession(

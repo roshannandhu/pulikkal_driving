@@ -10,6 +10,7 @@ import {
   RootRedirect,
 } from './guards';
 import { NotFoundPage } from '../features/errors/pages/not-found.page';
+import { clearAndroidToken, isAndroidApp } from '../lib/android';
 import { appStatus } from '../lib/app-status';
 import { resetNavigationHistory } from '../lib/back-navigation';
 import { loginPathForPathname } from '../lib/branch-url';
@@ -94,6 +95,13 @@ export function buildRoutes(): RouteObject[] {
       lazy: async () => {
         const { LoginPage } = await import('../features/auth/pages/login.page');
         return { Component: () => <LoginPage variant="admin" /> };
+      },
+    },
+    {
+      path: '/app/login',
+      lazy: async () => {
+        const { LoginPage } = await import('../features/auth/pages/login.page');
+        return { Component: () => <LoginPage variant="app" /> };
       },
     },
     {
@@ -521,10 +529,14 @@ export function registerUnauthenticatedRedirect(queryClient: QueryClient): () =>
     const pathname = loc.pathname;
     if (
       pathname === '/admin/login' ||
+      pathname === '/app/login' ||
       pathname === '/desktop-login' ||
       /^\/b\/[^/]+\/login\/?$/.test(pathname)
     ) {
       return;
+    }
+    if (isAndroidApp()) {
+      void clearAndroidToken();
     }
     queryClient.clear();
     resetNavigationHistory();

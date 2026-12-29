@@ -1,127 +1,81 @@
 # 10 · Android app
 
-Native Android app in `apps/mobile`, built with Expo (React Native). Owner agent: `mobile-builder`. Endpoints are in `05`, rules in `04` and `06`, tokens in `07`, motion values in `08`. This file owns the Android screens (`MOB-…`).
+Android app in `apps/mobile`, built with Expo (React Native) as a thin **WebView shell hosting the live web app (`apps/web`)** inside `react-native-webview` `14.0.1` (**D-127**, 2026-12-29). Owner agent: `mobile-builder` (shell) with `web-builder` (lightweight web bridge). Endpoints are in `05`, rules in `04` and `06`, web screens in `09`, tokens in `07`, motion values in `08`.
 
-All sizes here are **dp**, React Native's layout unit (the Android equivalent of the web's px). Component sizes in `07` are for the web; this file gives the Android sizes. Colours, radii, spacing and motion values are the shared tokens.
+> **Decision D-127 (2026-12-29):** The earlier separate React Native screen set (`MOB-*` in section 6 below) is **superseded**. Every screen, bottom taskbar (`BottomNav`), top bar (`TopBar`), dialog, report, receipt PDF (`D-125`), and Excel export (`D-111`, `D-126`) on Android now comes directly from `apps/web`, framed cleanly inside Android safe-area insets so the website and APK are 100% identical with zero missing screens or clipped taskbars.
 
-## 1. Purpose and scope
+## 1. Purpose and scope (D-127)
 
-The app is for daily work on a phone: instructors mark classes, staff add students, take payments, enter expenses with a bill photo, mark attendance, and the Vehicle In-charge enters the day's vehicle log (D-109, D-110).
+Every feature of `09` (`SCR-*`) is available on Android for each of the four roles (Super Admin, Branch Staff, Instructor, Vehicle In-charge) — there is no longer a reduced "web-only" feature subset.
 
-| On Android | Web only (the app shows "Open the web app for this") |
+Native Android capabilities bridged cleanly over `window.__PULIKKAL_ANDROID__`:
+
+| Capability | How it works (D-127) |
 |---|---|
-| Sign in, dashboard, both-branch overview; push notifications and screen updates (D-118, D-119) | WhatsApp templates, linking a number, safety limits, pause |
-| Students: list, search, profile, add, edit basic details, archive and restore, delete with all records (D-120) | Bulk import, fee change, category change, "Do not message", clearing a test date or a learner's test date, the Messages and History tabs |
-| Classes: +1 and −1 | Class correction, changing total classes |
-| Payments: record, receipt, share, cancel; dues; reminders | Refunds |
-| Expenses, petrol and other income with photo; cancel an entry | Editing an entry, expense categories |
-| Vehicle log: the in-charge's daily entry and own entries; for staff, the month's log with totals, by vehicle and by driver, and cancelling an entry (D-110) | The list of vehicles (Settings) |
-| Paperwork jobs: list, add, status, take a payment, cancel a payment, cancel a job (D-108) | Editing a job's details and agreed fee; the kinds of paperwork and their fees (Settings) |
-| Staff salary: view, pay salary, advance, bonus | Adding or editing staff, changing a month's payable |
-| Groups: list, new batch period, members (to add and in the group), save contacts, mark as added, send link, try again for a failed group | Creating a group on WhatsApp for the first time, pasting an invite link, renaming, changing dates, archiving, adding, moving or removing members, resending to one member |
-| Road Safety Class: list, attendance | Creating, editing, cancelling, copying a class, invitees |
-| WhatsApp: status, message log, retry, "Open in WhatsApp" | Announcements, resending templates |
-| — | Reports and export (CSV and Excel files, D-111: web only), users, branches, settings, audit log |
+| **1:1 Web UI & Taskbar** | `<WebView>` loads `APP_ORIGIN` inside `<SafeAreaProvider>` with dedicated `#111318` top status-bar inset and `#FFFFFF` bottom navigation-bar inset (`softwareKeyboardLayoutMode: "resize"`), guaranteeing `TopBar` and `BottomNav` are never clipped on Android edge-to-edge. |
+| **Unified Sign-in (`/app/login`)** | Single sign-in page for all four roles: 1-tap native `@react-native-google-signin/google-signin` (`EP-AUTH-01`) + Gmail/User ID & password (`EP-AUTH-07`), both sending `{ login_slug: "app", client: "android" }` and storing the 30-day Bearer token in `expo-secure-store` (passed only to in-memory closure, never `localStorage`). |
+| **Hardware Back (D-122)** | Native `BackHandler` dispatches `hardware_back` to `apps/web`: non-dismissible `ForcedPasswordDialog` (D-121) blocks Back; open overlays/dialogs close first; in-app history navigates back (running dirty-form blockers); non-home tabs jump to branch/admin Home; Super Admin branch Home returns to `/admin`; root Home / `/admin` / `/app/login` triggers native 2-second `"Press Back again to exit"` toast. |
+| **Push Notifications (D-119)** | `expo-notifications` creates the 4 Android channels (`students`, `money`, `system`, `summary`), requests Android 13+ permission, registers/removes tokens via `EP-PUSH-01/02`, and maps notification tap payloads (`PUSH_TEXT` paths + `branch`) safely to web routes (`/b/:slug/...`, `/admin`) after role and branch validation. |
+| **Over-the-air Updates (D-118)** | `expo-updates` (`fingerprint` runtime policy) checks at most once per hour on launch/foreground return and exposes manual "Check for update" / "Restart" in `ProfileMenu`. |
+| **Android-only Settings** | **Notifications** (status + Turn on / open Android settings) and **App version / Check for update** appear inside `ProfileMenu` (reached on phones via BottomNav "More" → Sidebar drawer footer, and on tablets via the top-right avatar) ONLY inside the Android shell — reachable from every page across all 4 roles without altering browser or `.exe` UI. |
+| **File Share, Save & Print** | `downloadBlob` (Receipt PDF `D-125`, Past students & Report Excel `.xlsx`, CSV, `.vcf`), Receipt Share, and R2 bill viewing bridge base64 bytes to `expo-file-system` + `expo-sharing`. Print buttons bridge to `expo-print`. |
+| **Origin Lock & External Links** | `onShouldStartLoadWithRequest` allows ONLY `ALLOWED_APP_ORIGIN` inside WebView; `wa.me`, `chat.whatsapp.com`, `tel:`, `mailto:` and off-origin `http(s)` links open natively via `Linking.openURL`; `javascript:`, `file:`, `intent:` blocked. Every `onMessage` verifies `origin === ALLOWED_APP_ORIGIN`. |
+| **Foreground Refresh & Offline** | `AppState` `'active'` invalidates active TanStack Query queries so figures match web immediately. Offline/startup errors render a native branded loader (`#111318` + school logo + `"No internet connection"` + `"Try again"`). |
 
-iOS is out of scope for the first build (`01`, section 6). Avoid Android-only APIs where a cross-platform one exists.
-
-## 2. Stack
+## 2. Stack (D-127)
 
 | Need | Choice | Note |
 |---|---|---|
-| Framework | Expo, latest stable SDK on the day the app is started | V-3, settled in `P7-T01` |
-| Routing | `expo-router` (file-based) | Brings `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` |
+| Framework | Expo (`~58.1.4`), React Native (`0.88.2`) | Entry: `index.js` → `App.tsx` |
+| WebView engine | `react-native-webview` (`14.0.1`) | Approved by D-127; exact Expo SDK 58 bundled native module version |
+| Safe areas & StatusBar | `react-native-safe-area-context`, `expo-status-bar`, `expo-constants` | Frames WebView cleanly above gesture/3-button navbar; reads app version, device name, and EAS project ID |
 | Language | TypeScript, strict | |
-| Server data | TanStack Query 5 | Settings in section 9 |
-| API client, schemas, helpers, tokens | `packages/shared` (`client.ts`, `schemas/`, `errors.ts`, `money.ts`, `phone.ts`, `dates.ts`, `tokens.ts`) | No business rule is re-written in the app |
-| Animation | `react-native-reanimated` 4 with `react-native-worklets` | Needs the New Architecture |
-| Rings and icons | `react-native-svg` | |
-| Haptics | `expo-haptics` | |
-| Session token | `expo-secure-store` | Also holds the small "reduce motion" and "last branch" flags |
-| Google sign-in | `@react-native-google-signin/google-signin` | Native code: needs a development build, not Expo Go |
-| Camera and gallery | `expo-image-picker` | |
-| Image resize | `expo-image-manipulator` | |
-| Receipt PDF and share | `expo-print`, `expo-sharing` | |
-| Contacts file for a group | `expo-file-system` (writes the text file), then `expo-sharing` | Approved by D-098; installed with `expo install` |
-| Request IDs | `expo-crypto` (`randomUUID`) | For `Idempotency-Key` |
-| Date fields | `@react-native-community/datetimepicker` | Native Android date dialog |
-| Fonts | `expo-font` with Barlow Condensed and Inter files in `assets/fonts` | Malayalam uses the phone's system font (verify at build time on a test phone) |
-| Styling | Plain `StyleSheet` with the shared tokens | |
-| Screen updates | `expo-updates` (`~58.0.25`), EAS Update | Approved by D-118; installed with `expo install`. Native code: the first build that holds it is a new build. Section 13 |
-| Push | `expo-notifications` (`~58.1.12`), with its config plugin in `app.config.ts` | Approved by D-119; installed with `expo install`. Native code. `expo-device` is not used. Section 15 |
-
-Both libraries are loaded only when they are used, behind a lazy import as the Google sign-in library is (`app-update-native.ts`, `push-native.ts`), so mock mode, Expo Go and the tests never load a native module. The rules are pure functions in `src/lib/app-update.ts` and `src/lib/push.ts`, with tests.
-
-Not used: NativeWind, Moti, Skia, a state library, a form library (forms are small; values are checked with the shared Zod schemas), a network-status library (section 8).
+| Shared types | `packages/shared` | Role and API types only |
+| Session & push prefs | `expo-secure-store` | Encrypted Android Keystore storage (`pm.token`, `pm.pushAsked`, `pm.pushToken`) |
+| Google sign-in | `@react-native-google-signin/google-signin` | Configured with `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` |
+| File share & print | `expo-file-system`, `expo-sharing`, `expo-print`, `expo-linking` | Native Share/Save for PDF/Excel/CSV/vCard/bills; Android print dialog; external link routing |
+| Shell updates | `expo-updates` (`~58.0.25`), EAS Update | Approved by D-118 (`fingerprint` runtimeVersion) |
+| Push | `expo-notifications` (`~58.1.12`), config plugin in `app.config.ts` | Approved by D-119 |
 
 Build-time settings (in `eas.json` per profile, read through `process.env`):
 
 | Name | Example | Meaning |
 |---|---|---|
-| `EXPO_PUBLIC_API_BASE_URL` | `https://<APP_DOMAIN>/api` | API address |
+| `EXPO_PUBLIC_WEB_URL` | `http://10.0.2.2:5173` (dev only; optional) | Optional override for the web origin loaded in the WebView. When omitted, derived by stripping `/api` from `EXPO_PUBLIC_API_BASE_URL` |
+| `EXPO_PUBLIC_API_BASE_URL` | `https://<APP_DOMAIN>/api` | Staging/production API address; its origin is `ALLOWED_APP_ORIGIN` |
 | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | `<GOOGLE_WEB_CLIENT_ID>` | Same value as the Worker's `GOOGLE_WEB_CLIENT_ID` |
-| `EXPO_PUBLIC_API_MODE` | `mock`, or not set | `mock` runs the app on the mock API with no server (`17`, section 4). Never set in a build profile |
-| `EAS_PROJECT_ID` | not set (the ID `eas init` printed is fixed in `app.config.ts`) | The Expo project (D-118, D-119). `app.config.ts` holds the ID as its default, so every build and every `eas update` get the same value, and puts it in `extra.eas.projectId` and in `updates.url` (`https://u.expo.dev/<projectId>`). The variable only overrides it. **When it is set to an empty value, updates and push are fully off**: `updates.enabled` is false, no row about them shows on `MOB-MORE`, and nothing is asked. So development, mock mode and the tests are untouched |
-| `GOOGLE_SERVICES_JSON` | an EAS file variable | The Firebase client file `google-services.json`, needed for push (D-119). Never committed |
+| `EXPO_PUBLIC_API_MODE` | `mock`, or not set | Never set in a build profile; disables native push/updates in local mock runs |
+| `EAS_PROJECT_ID` | fixed default in `app.config.ts` | EAS project ID for updates and push (D-118, D-119) |
+| `GOOGLE_SERVICES_JSON` | EAS file variable | Firebase client config for FCM push (D-119). Never committed |
 
-`GOOGLE_SERVICES_JSON` must be set for **every** EAS build profile **and** in the shell that runs `eas update`; an `EAS_PROJECT_ID` override, if one is ever used, the same. They change the app's fingerprint: when a build and an update are made with different values, the update never reaches the phones (`15`, section 8).
-
-## 3. Folder structure
+## 3. Folder structure (D-127)
 
 ```
 apps/mobile/
-├── app.config.ts            name, package in.pulikkalmotor.erp, icons, plugins, portrait only
-├── eas.json                 build profiles (15, section 8)
-├── assets/fonts/            BarlowCondensed-*.ttf, Inter-*.ttf
-├── app/
-│   ├── _layout.tsx          providers, font loading, session gate
-│   ├── login.tsx                            MOB-LOGIN
-│   ├── forgot-password.tsx                  MOB-FORGOT-PASSWORD
-│   ├── (admin)/overview.tsx                 MOB-ADMIN-OVERVIEW
-│   ├── (staff)/
-│   │   ├── _layout.tsx                      guard: staff, or super_admin with a chosen branch
-│   │   ├── (tabs)/index.tsx                 MOB-HOME
-│   │   ├── (tabs)/students.tsx              MOB-STUDENTS
-│   │   ├── (tabs)/payments.tsx              MOB-DUES
-│   │   ├── (tabs)/money.tsx                 MOB-MONEY
-│   │   ├── (tabs)/more.tsx                  MOB-MORE
-│   │   ├── students/new.tsx                 MOB-STUDENT-FORM (add)
-│   │   ├── students/[id]/index.tsx          MOB-STUDENT-PROFILE
-│   │   ├── students/[id]/edit.tsx           MOB-STUDENT-FORM (edit)
-│   │   ├── students/[id]/pay.tsx            MOB-PAYMENT-FORM
-│   │   ├── students/[id]/classes.tsx        MOB-CLASS-TAP
-│   │   ├── past-students.tsx                MOB-PAST-STUDENTS
-│   │   ├── payments/[id].tsx                MOB-RECEIPT
-│   │   ├── money/new.tsx                    MOB-TXN-FORM
-│   │   ├── paperwork/index.tsx              MOB-JOBS
-│   │   ├── paperwork/new.tsx, paperwork/[id].tsx    MOB-JOB (add, and one job)
-│   │   ├── staff/index.tsx, staff/[id].tsx  MOB-STAFF
-│   │   ├── groups/index.tsx, groups/[id].tsx    MOB-GROUPS
-│   │   ├── safety/index.tsx, safety/[id].tsx    MOB-SAFETY
-│   │   └── whatsapp.tsx                     MOB-WA-STATUS
-│   ├── (instructor)/
-│   │   ├── _layout.tsx                      guard: instructor
-│   │   ├── (tabs)/index.tsx                 MOB-MY-STUDENTS
-│   │   ├── (tabs)/more.tsx                  MOB-MORE
-│   │   ├── students/[id].tsx                MOB-CLASS-TAP
-│   │   └── students/new.tsx                 MOB-ENROL
-│   └── (vehicle)/
-│       ├── _layout.tsx                      guard: vehicle_incharge (D-109)
-│       ├── (tabs)/index.tsx                 MOB-VEHICLE-LOG
-│       └── (tabs)/more.tsx                  MOB-MORE
-└── src/
-    ├── api.ts               shared client + token, X-Client, X-Branch, error handling (section 9)
-    ├── session.ts           token in secure store, current user, current branch
-    ├── ui/                  Button, Card, Field, DateField, Ring, Gauge, Badge, Sheet, Toast (may carry one action, D-116), StepBar (the licence step bar, D-116), Skeleton, EmptyState, Banner
-    ├── motion/              the M- patterns of 08 written with Reanimated
-    └── lib/                 action-key.ts, image.ts, receipt.ts, online.ts, student-form.ts, contacts-file.ts,
-                             google-signin.ts and google-signin-error.ts (D-117), app-update.ts and
-                             app-update-native.ts (D-118), push.ts and push-native.ts (D-119)
+├── app.config.ts              name, package in.pulikkalmotor.erp, version 0.2.0, resize keyboard, plugins
+├── eas.json                   build profiles (preview → staging, production_apk/production → prod)
+├── index.js                   registerRootComponent(App)
+├── App.tsx                    SafeArea WebView shell, origin lock, bridge dispatcher, offline loader, Back/AppState/Push listeners
+├── assets/logo.png            app icon, adaptive icon, offline loader roundel
+└── src/lib/
+    ├── api-url.ts             API base URL normalisation
+    ├── web-origin.ts          ALLOWED_APP_ORIGIN derivation, WebView navigation & external link guard, bridge origin check
+    ├── bridge-protocol.ts     message validation, base64 size cap, filename sanitisation, 2-second Back exit state machine
+    ├── push.ts                pure push prompt/permission/tap decision logic (D-119)
+    ├── push-web-path.ts       maps server PUSH_TEXT mobile paths + branch to validated web URLs
+    ├── push-native.ts         lazy expo-notifications wrapper (channels, permissions, token, tap listener)
+    ├── app-update.ts          pure hourly update checker state machine (D-118)
+    ├── app-update-native.ts   lazy expo-updates wrapper
+    ├── google-signin.ts       lazy @react-native-google-signin/google-signin wrapper
+    ├── google-signin-error.ts maps DEVELOPER_ERROR / PLAY_SERVICES_NOT_AVAILABLE (D-117)
+    └── file-share-native.ts   writes base64 file to cache & opens expo-sharing / expo-print
 ```
 
-`MOB-CLASS-TAP`, `MOB-MORE`, `MOB-STUDENT-FORM` and `MOB-JOB` are single components used from more than one route.
+*(Historical note: sections 4–15 below record the earlier native-screen specification superseded by D-127; kept for decision-log traceability and ID continuity.)*
 
-## 4. Signing in
+---
+
+## 4. Signing in (superseded by D-127 unified `/app/login` above)
 
 1. `MOB-LOGIN` shows one "Sign in with Google" button. There is no branch choice on the phone: the server places each user in their own branch, and a Super Admin on the overview.
 2. `GoogleSignin.configure({ webClientId: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID })`. Because the **web** client ID is used, the ID token's audience is the web client ID, which is what the API accepts (`02`, section 6.5).

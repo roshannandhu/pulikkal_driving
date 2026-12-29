@@ -84,6 +84,6 @@ export async function downloadPastStudentsExcel(opts: {
     excelHeading(opts.branchName, title, excelPeriodLabel(null)),
   );
   const blob = await reportTableToXlsx(table, 'Past students');
-  downloadBlob(`${opts.slug}-past-students-${todayIST()}.xlsx`, blob);
+  await downloadBlob(`${opts.slug}-past-students-${todayIST()}.xlsx`, blob);
   return students.length;
 }

@@ -36,6 +36,7 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
 import { api } from '../../../lib/api';
+import { androidShareBlob, isAndroidApp } from '../../../lib/android';
 import { useCategories, useTransactions, useVehicles } from '../api';
 import { CancelTxnDialog } from '../components/cancel-txn.dialog';
 import { CategoryDrawer } from '../components/CategoryDrawer';
@@ -183,6 +184,14 @@ export function MoneyPage() {
   async function handleOpenBill(key: string) {
     try {
       const blob = await api.epFile02(key);
+      if (isAndroidApp()) {
+        const lastPart = key.split('/').pop() || 'bill';
+        const hasExt = /\.[a-z0-9]{2,5}$/i.test(lastPart);
+        const ext = blob.type === 'application/pdf' ? '.pdf' : blob.type === 'image/png' ? '.png' : '.jpg';
+        const fileName = hasExt ? lastPart : `${lastPart}${ext}`;
+        await androidShareBlob(fileName, blob, { title: 'Bill' });
+        return;
+      }
       const url = URL.createObjectURL(blob);
       window.open(url, '_blank', 'noopener,noreferrer');
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);

@@ -28,6 +28,7 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
 import { BackButton, usePageLeaveBlocker } from '../../../lib/back-navigation';
+import { downloadBlob } from '../../../lib/csv-export';
 import { createIdempotencyKey } from '../../../lib/idempotency';
 import { useWaEstimate } from '../../whatsapp/api';
 import { formatEstimateDuration, formatEstimateFinishTime } from '../../whatsapp/labels';
@@ -71,17 +72,10 @@ const VALIDATE_CHUNK_SIZE = 200;
 const COMMIT_CHUNK_SIZE = 50;
 const RETRY_DELAYS_MS = [2000, 5000, 10000];
 
-function downloadCsv(fileName: string, rows: string[][]) {
+function downloadCsv(fileName: string, rows: string[][]): Promise<void> {
   const csv = toCSV(rows);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  return Promise.resolve(downloadBlob(fileName, blob));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -175,8 +169,13 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
     ];
     const openingCols = ['Amount Paid', 'Classes Done', 'Learners Passed On', 'Test Date'];
     const cols = opening ? [...baseCols, ...openingCols] : baseCols;
-    downloadCsv('students-import-template.csv', [cols]);
-    toast.success('Template downloaded.');
+    void downloadCsv('students-import-template.csv', [cols])
+      .then(() => {
+        toast.success('Template downloaded.');
+      })
+      .catch(() => {
+        toast.error('Could not open the file. Try again.');
+      });
   }
 
   async function handleFileSelect(file: File) {
@@ -788,12 +787,14 @@ export function BulkImportPage({ retryDelaysMs = RETRY_DELAYS_MS }: BulkImportPa
                         variant="secondary"
                         size="sm"
                         icon={<Download className="h-4 w-4" />}
-                        onClick={() =>
-                          downloadCsv('skipped-rows.csv', [
+                        onClick={() => {
+                          void downloadCsv('skipped-rows.csv', [
                             ['Row', 'Reason'],
                             ...skippedRows.map((s) => [String(s.row_no), s.reason]),
-                          ])
-                        }
+                          ]).catch(() => {
+                            toast.error('Could not open the file. Try again.');
+                          });
+                        }}
                       >
                         Download skipped rows
                       </Button>

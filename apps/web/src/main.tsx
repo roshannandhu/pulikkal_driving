@@ -10,6 +10,7 @@ import { RouterProvider } from 'react-router';
 import './styles/globals.css';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { registerUnauthenticatedRedirect, router } from './app/router';
+import { hydrateAndroidBridge, isAndroidApp } from './lib/android';
 
 const MOCK_USER_STORAGE_KEY = 'pm.mock.user';
 
@@ -40,8 +41,16 @@ async function bootstrap() {
     });
   }
 
+  if (isAndroidApp()) {
+    await hydrateAndroidBridge();
+  }
+
   const queryClient = createAppQueryClient();
   registerUnauthenticatedRedirect(queryClient);
+  if (isAndroidApp()) {
+    const { registerAndroidBridge } = await import('./lib/android-shell');
+    registerAndroidBridge(router, queryClient);
+  }
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

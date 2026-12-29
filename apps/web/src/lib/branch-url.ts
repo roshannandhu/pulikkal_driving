@@ -1,3 +1,5 @@
+import { isAndroidApp } from './android';
+
 /**
  * URL-only branch helpers (docs/02 §4.2, docs/09 §2).
  * X-Branch is derived ONLY from the /b/:slug pathname segment, never from query, body, or storage.
@@ -53,6 +55,7 @@ export function homeForUser(user: { role: string; branch_slug: string | null }):
 }
 
 export function loginPathForPathname(pathname: string): string {
+  if (isAndroidApp()) return '/app/login';
   const slug = getBranchSlugFromPathname(pathname);
   return slug ? `/b/${slug}/login` : '/admin/login';
 }

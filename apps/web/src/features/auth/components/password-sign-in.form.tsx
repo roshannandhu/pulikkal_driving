@@ -1,4 +1,8 @@
-import { type AuthGoogleWebResponse, PASSWORD_MAX } from '@pulikkal/shared';
+import {
+  type AuthGoogleAndroidResponse,
+  type AuthGoogleWebResponse,
+  PASSWORD_MAX,
+} from '@pulikkal/shared';
 import { type FormEvent, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../../../components/ui/Button';
@@ -8,10 +12,11 @@ import { usePasswordLogin } from '../api';
 import { LOGIN_REQUIRED_TEXT, PASSWORD_REQUIRED_TEXT } from '../labels';
 
 export interface PasswordSignInFormProps {
-  variant: 'admin' | 'branch' | 'desktop';
+  variant: 'admin' | 'branch' | 'desktop' | 'app';
   loginSlug: string;
   desktopState?: string;
   onWebSuccess: (res: AuthGoogleWebResponse) => void;
+  onAndroidSuccess?: (res: AuthGoogleAndroidResponse) => void | Promise<void>;
   onDesktopHandoff: (handoffCode: string) => void;
   onError: (err: unknown) => void;
 }
@@ -25,6 +30,7 @@ export function PasswordSignInForm({
   loginSlug,
   desktopState,
   onWebSuccess,
+  onAndroidSuccess,
   onDesktopHandoff,
   onError,
 }: PasswordSignInFormProps) {
@@ -49,12 +55,14 @@ export function PasswordSignInForm({
         login: login.trim(),
         password,
         login_slug: loginSlug,
-        client: variant === 'desktop' ? 'desktop' : 'web',
+        client: variant === 'app' ? 'android' : variant === 'desktop' ? 'desktop' : 'web',
         state: variant === 'desktop' ? desktopState : undefined,
       });
       if ('handoff_code' in res) {
         onDesktopHandoff(res.handoff_code);
-      } else if (!('token' in res)) {
+      } else if ('token' in res) {
+        await onAndroidSuccess?.(res);
+      } else {
         onWebSuccess(res);
       }
     } catch (err) {

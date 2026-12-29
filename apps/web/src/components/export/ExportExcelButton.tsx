@@ -94,7 +94,7 @@ export function ExportExcelButton({ kind, slug, filters, defaultPeriod }: Export
         excelHeading(branchName, title, excelPeriodLabel(hasDates ? period : null, today)),
       );
       const blob = await reportTableToXlsx(table, title);
-      downloadBlob(reportXlsxFilename(slug, kind, bounds?.from ?? null, bounds?.to ?? null), blob);
+      await downloadBlob(reportXlsxFilename(slug, kind, bounds?.from ?? null, bounds?.to ?? null), blob);
       toast.success('File saved.');
       setOpen(false);
     } catch {

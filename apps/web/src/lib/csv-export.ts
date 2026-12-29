@@ -1,4 +1,5 @@
 import { toCSV, todayIST, type ReportColumn, type ReportKind, type ReportRow } from '@pulikkal/shared';
+import { androidShareBlob, isAndroidApp } from './android';
 
 function paiseToCsvRupees(paise: number): string {
   const negative = paise < 0;
@@ -88,7 +89,10 @@ const REVOKE_AFTER_MS = 30_000;
  * Saves a blob under a file name through a temporary link. The address is released after a delay,
  * because a browser (or the Windows app's window) may start reading the file after the click returns.
  */
-export function downloadBlob(fileName: string, blob: Blob): void {
+export function downloadBlob(fileName: string, blob: Blob): Promise<void> | void {
+  if (isAndroidApp()) {
+    return androidShareBlob(fileName, blob);
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -100,18 +104,18 @@ export function downloadBlob(fileName: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
 
-function downloadText(fileName: string, text: string, type: string): void {
-  downloadBlob(fileName, new Blob([text], { type }));
+function downloadText(fileName: string, text: string, type: string): Promise<void> | void {
+  return downloadBlob(fileName, new Blob([text], { type }));
 }
 
 /**
  * Triggers a browser file download for generated CSV text.
  */
-export function downloadCsv(fileName: string, text: string): void {
-  downloadText(fileName, text, 'text/csv;charset=utf-8');
+export function downloadCsv(fileName: string, text: string): Promise<void> | void {
+  return downloadText(fileName, text, 'text/csv;charset=utf-8');
 }
 
 /** Triggers a download of the contacts file of a group (BR-GRP-11, D-096). */
-export function downloadVcard(fileName: string, text: string): void {
-  downloadText(fileName, text, 'text/vcard;charset=utf-8');
+export function downloadVcard(fileName: string, text: string): Promise<void> | void {
+  return downloadText(fileName, text, 'text/vcard;charset=utf-8');
 }

@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { resetNavigationHistory } from '../../lib/back-navigation';
 import { getBranchShortName } from '../../lib/branch-url';
 
 export interface BranchSwitcherProps {
@@ -29,6 +30,7 @@ export function BranchSwitcher({ area, currentSlug, branches }: BranchSwitcherPr
 
   function handleSelect(target: string) {
     queryClient.clear();
+    resetNavigationHistory();
     navigate(target);
   }
 

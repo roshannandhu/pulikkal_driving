@@ -1,4 +1,8 @@
-import { ApiError, type AuthGoogleWebResponse } from '@pulikkal/shared';
+import {
+  ApiError,
+  type AuthGoogleAndroidResponse,
+  type AuthGoogleWebResponse,
+} from '@pulikkal/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Check, Copy, Info } from 'lucide-react';
 import { type ComponentType, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,8 +15,14 @@ import { Card, CardBody } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import {
+  androidGoogleSignIn,
+  androidNotifySession,
+  isAndroidApp,
+  setAndroidToken,
+} from '../../../lib/android';
 import { useIsOffline } from '../../../lib/app-status';
-import { resetNavigationHistory } from '../../../lib/back-navigation';
+import { isPathAllowedForUser, resetNavigationHistory } from '../../../lib/back-navigation';
 import { homeForUser, isPathInsideHome } from '../../../lib/branch-url';
 import {
   invokeCancelHandoff,
@@ -73,12 +83,12 @@ function isValidDesktopPort(portRaw: string | null): number | null {
 }
 
 export interface LoginPageProps {
-  variant: 'admin' | 'branch' | 'desktop';
+  variant: 'admin' | 'branch' | 'desktop' | 'app';
 }
 
 /**
- * SCR-LOGIN (docs/09 §5).
- * Three variants share one page component: /admin/login, /b/:slug/login, /desktop-login.
+ * SCR-LOGIN (docs/09 §5, D-127).
+ * Four variants share one page component: /admin/login, /b/:slug/login, /desktop-login, /app/login.
  */
 export function LoginPage({ variant }: LoginPageProps) {
   const params = useParams();
@@ -96,14 +106,23 @@ export function LoginPage({ variant }: LoginPageProps) {
     variant !== 'desktop' || (desktopPort !== null && desktopState.length >= 43);
 
   const loginSlug =
-    variant === 'admin' ? 'admin' : variant === 'branch' ? branchSlugParam ?? '' : desktopSlug;
+    variant === 'app'
+      ? 'app'
+      : variant === 'admin'
+        ? 'admin'
+        : variant === 'branch'
+          ? branchSlugParam ?? ''
+          : desktopSlug;
   const shouldFetchBranch =
     variant === 'branch' || (variant === 'desktop' && desktopParamsValid && desktopSlug !== 'admin');
 
   const branchQuery = usePublicBranch(shouldFetchBranch ? loginSlug : null);
   const meQuery = useMe();
 
-  const inDesktopShell = variant !== 'desktop' && isDesktopApp();
+  const inAndroidShell = isAndroidApp();
+  const isAppLogin = variant === 'app';
+  const inDesktopShell = variant !== 'desktop' && !isAppLogin && isDesktopApp();
+  const [androidGooglePending, setAndroidGooglePending] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(() => {
     const queryErr = searchParams.get('error');
     if (queryErr === 'HANDOFF_INVALID') return LOGIN_ERROR_TEXT.HANDOFF_INVALID;
@@ -148,9 +167,9 @@ export function LoginPage({ variant }: LoginPageProps) {
     };
   }, [awaitingBrowser]);
 
-  // Load Google button script ONLY when not in mock mode, not in .exe, and valid desktop params
+  // Load Google button script ONLY when not in mock mode, not in .exe, not in Android app, and valid desktop params
   useEffect(() => {
-    if (isMockMode || inDesktopShell || !desktopParamsValid || handoffCode) return;
+    if (isMockMode || inDesktopShell || isAppLogin || inAndroidShell || !desktopParamsValid || handoffCode) return;
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? '';
     if (!clientId) {
       setGoogleLoadFailed(true);
@@ -224,7 +243,7 @@ export function LoginPage({ variant }: LoginPageProps) {
       script?.removeEventListener('error', onError);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inDesktopShell, desktopParamsValid, handoffCode, loginSlug, desktopState]);
+  }, [inDesktopShell, isAppLogin, inAndroidShell, desktopParamsValid, handoffCode, loginSlug, desktopState]);
 
   function mapLoginError(err: unknown): string {
     if (err instanceof ApiError) {
@@ -233,15 +252,85 @@ export function LoginPage({ variant }: LoginPageProps) {
     return 'No internet connection. Check your connection and try again.';
   }
 
+  // Keep native shell informed when unauthenticated on Android so stale push taps are dropped (D-119 / S27).
+  useEffect(() => {
+    if (!inAndroidShell || meQuery.isPending || meQuery.data?.user) return;
+    androidNotifySession({
+      status: 'signed_out',
+      role: null,
+      branchSlug: null,
+      selectedBranchSlug: null,
+      branchSlugs: [],
+    });
+  }, [inAndroidShell, meQuery.data?.user, meQuery.isPending]);
+
+  function resolveSafePostLoginTarget(
+    next: string | null,
+    user: AuthGoogleWebResponse['user'],
+    home: string,
+  ): string {
+    if (
+      next &&
+      isPathInsideHome(next, home) &&
+      !next.split('?')[0]!.split('/').some((seg) => seg === '.' || seg === '..') &&
+      isPathAllowedForUser(next, user)
+    ) {
+      return next;
+    }
+    return home;
+  }
+
   function handleWebSuccess(res: AuthGoogleWebResponse) {
     setErrorText(null);
     const loginPath = variant === 'admin' ? '/admin/login' : `/b/${loginSlug}/login`;
     setLastLoginPath(loginPath);
     queryClient.clear();
     resetNavigationHistory();
-    const next = searchParams.get('next');
-    const target = isPathInsideHome(next, res.home) ? next! : res.home;
+    const target = resolveSafePostLoginTarget(searchParams.get('next'), res.user, res.home);
     navigate(target, { replace: true });
+  }
+
+  async function handleAndroidSuccess(res: AuthGoogleAndroidResponse) {
+    setErrorText(null);
+    await setAndroidToken(res.token);
+    queryClient.clear();
+    resetNavigationHistory();
+    const target = resolveSafePostLoginTarget(searchParams.get('next'), res.user, res.home);
+    navigate(target, { replace: true });
+  }
+
+  async function handleAndroidGooglePress() {
+    if (androidGooglePending || googleLogin.isPending) return;
+    setErrorText(null);
+    setAndroidGooglePending(true);
+    try {
+      let nativeResult;
+      try {
+        nativeResult = await androidGoogleSignIn();
+      } catch {
+        setErrorText('Something went wrong. Try again.');
+        return;
+      }
+      if (nativeResult.status === 'cancelled') return;
+      if (nativeResult.status === 'error' || !nativeResult.idToken) {
+        setErrorText(nativeResult.message || 'Sign-in failed. Try again.');
+        return;
+      }
+      const res = await googleLogin.mutateAsync({
+        credential: nativeResult.idToken,
+        login_slug: 'app',
+        client: 'android',
+      });
+      if ('token' in res) {
+        await handleAndroidSuccess(res);
+      } else if (!('handoff_code' in res)) {
+        handleWebSuccess(res);
+      }
+    } catch (err) {
+      setErrorText(mapLoginError(err));
+    } finally {
+      setAndroidGooglePending(false);
+    }
   }
 
   function handleDesktopHandoff(code: string, options?: { autoRedirect?: boolean }) {
@@ -311,7 +400,18 @@ export function LoginPage({ variant }: LoginPageProps) {
     }
   }
 
-  // Signed-in users on admin/branch login redirect to their home
+  // Inside the Android APK, always route login pages to unified /app/login (D-127).
+  if (inAndroidShell && variant !== 'app') {
+    const next = searchParams.get('next');
+    return <Navigate to={next ? `/app/login?next=${encodeURIComponent(next)}` : '/app/login'} replace />;
+  }
+
+  // Outside the Android APK (and outside dev/mock), /app/login falls back to standard admin login.
+  if (isAppLogin && !inAndroidShell && !isDevOrMock) {
+    return <Navigate to="/admin/login" replace />;
+  }
+
+  // Signed-in users on admin/branch/app login redirect to their home
   if (variant !== 'desktop' && meQuery.isSuccess && meQuery.data?.user) {
     return <Navigate to={homeForUser(meQuery.data.user)} replace />;
   }
@@ -327,9 +427,11 @@ export function LoginPage({ variant }: LoginPageProps) {
   }
 
   const areaLabel =
-    loginSlug === 'admin'
-      ? 'Owner'
-      : branchQuery.data?.name ?? (branchQuery.isError ? loginSlug : null);
+    isAppLogin
+      ? 'Pulikkal Motor Driving School'
+      : loginSlug === 'admin'
+        ? 'Owner'
+        : branchQuery.data?.name ?? (branchQuery.isError ? loginSlug : null);
 
   return (
     <div className="flex min-h-screen flex-col bg-surface">
@@ -450,6 +552,62 @@ export function LoginPage({ variant }: LoginPageProps) {
                             </Button>
                           )}
                         </>
+                      )}
+                    </div>
+                  ) : isAppLogin ? (
+                    <div className="space-y-4">
+                      {!isMockMode && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          fullWidth
+                          loading={androidGooglePending || googleLogin.isPending}
+                          disabled={isOffline}
+                          onClick={() => {
+                            void handleAndroidGooglePress();
+                          }}
+                          data-testid="android-google-sign-in"
+                        >
+                          Sign in with Google
+                        </Button>
+                      )}
+
+                      <p className="text-[12px] text-text-muted">
+                        Use the Google account the owner registered for you.
+                      </p>
+
+                      {!isMockMode && (
+                        <div className="flex items-center gap-3 text-[12px] text-text-muted">
+                          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                          or
+                          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                        </div>
+                      )}
+
+                      <PasswordSignInForm
+                        variant="app"
+                        loginSlug="app"
+                        onWebSuccess={handleWebSuccess}
+                        onAndroidSuccess={handleAndroidSuccess}
+                        onDesktopHandoff={(code) =>
+                          handleDesktopHandoff(code, { autoRedirect: true })
+                        }
+                        onError={(err) => setErrorText(mapLoginError(err))}
+                      />
+
+                      {LazyLocalSignInPanel && (
+                        <Suspense fallback={<Skeleton shape="stat" className="h-44 w-full" />}>
+                          <LazyLocalSignInPanel
+                            variant="app"
+                            loginSlug="app"
+                            onWebSuccess={handleWebSuccess}
+                            onAndroidSuccess={handleAndroidSuccess}
+                            onDesktopHandoff={(code) =>
+                              handleDesktopHandoff(code, { autoRedirect: false })
+                            }
+                            onError={(err) => setErrorText(mapLoginError(err))}
+                          />
+                        </Suspense>
                       )}
                     </div>
                   ) : inDesktopShell ? (

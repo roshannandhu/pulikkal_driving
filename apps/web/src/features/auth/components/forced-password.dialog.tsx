@@ -64,6 +64,7 @@ export function ForcedPasswordDialog() {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-(--z-confirm) bg-backdrop backdrop-blur-[2px]" />
         <DialogPrimitive.Content
+          data-forced-password="true"
           onEscapeKeyDown={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
           className={cn(

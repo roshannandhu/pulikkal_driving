@@ -18,7 +18,7 @@ interface OverlayEntry {
   onBack: () => void;
 }
 
-const LOGIN_PATH_RE = /^\/(?:admin\/login|desktop-login|b\/[^/]+\/login)\/?$/;
+const LOGIN_PATH_RE = /^\/(?:admin\/login|app\/login|desktop-login|b\/[^/]+\/login)\/?$/;
 const DEV_PATH_RE = /^\/dev(?:\/|$)/;
 const ADMIN_ALLOWED_SUBPATHS = new Set(['', 'branches', 'users', 'whatsapp', 'audit']);
 
@@ -133,6 +133,8 @@ export function isPathAllowedForUser(
       if (user.branch_slug !== slug) return false;
       return subpath === '';
     }
+    default:
+      return false;
   }
 }
 
@@ -211,6 +213,119 @@ function getPreviousAllowedEntry(
   if (prev.userId !== user.id || prev.role !== user.role) return null;
   if (!isPathAllowedForUser(prev.pathname, user, branches)) return null;
   return prev;
+}
+
+export function hasTrackedHistoryForUser(
+  user: User | null | undefined,
+  branches: readonly BranchRef[] = EMPTY_BRANCHES,
+): boolean {
+  return getPreviousAllowedEntry(user, branches) !== null;
+}
+
+export type AndroidWebBackDecision =
+  | { action: 'ignore' }
+  | { action: 'close_overlay' }
+  | { action: 'history_back' }
+  | { action: 'replace'; target: string }
+  | { action: 'confirm_exit' };
+
+export interface AndroidWebBackInput {
+  pathname: string;
+  user: User | null | undefined;
+  branches: readonly BranchRef[];
+  mustChangePassword: boolean;
+  hasOverlay: boolean;
+  canGoBack: boolean;
+}
+
+function logicalBranchParent(slug: string, subpath: string): string {
+  const base = `/b/${slug}`;
+  if (subpath === 'students/import' || /^students\/[^/]+$/.test(subpath)) {
+    return `${base}/students`;
+  }
+  if (/^payments\/[^/]+\/receipt$/.test(subpath)) {
+    return `${base}/payments`;
+  }
+  if (/^groups\/[^/]+$/.test(subpath)) {
+    return `${base}/groups`;
+  }
+  if (/^safety-classes\/[^/]+$/.test(subpath)) {
+    return `${base}/safety-classes`;
+  }
+  if (/^staff\/[^/]+$/.test(subpath)) {
+    return `${base}/staff`;
+  }
+  if (/^reports\/[^/]+$/.test(subpath)) {
+    return `${base}/reports`;
+  }
+  if (subpath === 'whatsapp/templates' || subpath === 'whatsapp/settings') {
+    return `${base}/whatsapp`;
+  }
+  return base;
+}
+
+/**
+ * Pure D-122 hardware Back decision for the Android WebView shell (D-127).
+ * Order:
+ * 1. Forced password sheet (D-121) blocks Back completely.
+ * 2. Open dialog/drawer/sheet closes first.
+ * 3. Super Admin on exact branch home (/b/:slug) returns to /admin (even if another branch sits in history).
+ * 4. Tracked role-safe in-app history navigates back (and runs any active dirty-form blocker).
+ * 5. Public password recovery pages return to /app/login.
+ * 6. Login screen and /admin trigger the native 2-second "Press Back again to exit" toast.
+ * 7. /admin/* subpages return to /admin for super_admin.
+ * 8. Branch home (/b/:slug) triggers confirm_exit for non-SA roles.
+ * 9. Inner branch screens with empty history return to their documented logical parent (D-114/D-122 row 4),
+ *    falling back to /b/:slug (branch Home tab) when allowed.
+ */
+export function decideAndroidWebBack(input: AndroidWebBackInput): AndroidWebBackDecision {
+  if (input.mustChangePassword) return { action: 'ignore' };
+  if (input.hasOverlay) return { action: 'close_overlay' };
+
+  const pathname = normalizePathname(input.pathname);
+  const branchMatch = /^\/b\/([^/]+)(?:\/(.*))?$/.exec(pathname);
+
+  // D-122 row 6: Super Admin on branch home always goes back to "Both branches" (/admin), never another branch.
+  if (branchMatch && !(branchMatch[2] ?? '') && input.user?.role === 'super_admin') {
+    return { action: 'replace', target: '/admin' };
+  }
+
+  if (input.canGoBack) return { action: 'history_back' };
+
+  if (pathname === '/forgot-password' || pathname === '/reset-password') {
+    return { action: 'replace', target: '/app/login' };
+  }
+
+  if (pathname === '/' || LOGIN_PATH_RE.test(pathname) || pathname === '/admin') {
+    return { action: 'confirm_exit' };
+  }
+
+  if (pathname.startsWith('/admin/')) {
+    return input.user?.role === 'super_admin'
+      ? { action: 'replace', target: '/admin' }
+      : { action: 'confirm_exit' };
+  }
+
+  if (branchMatch) {
+    const slug = branchMatch[1];
+    const subpath = branchMatch[2] ?? '';
+    if (!subpath) {
+      return { action: 'confirm_exit' };
+    }
+    const parent = logicalBranchParent(slug, subpath);
+    if (input.user && isPathAllowedForUser(parent, input.user, input.branches)) {
+      return { action: 'replace', target: parent };
+    }
+    const branchHome = `/b/${slug}`;
+    if (input.user && isPathAllowedForUser(branchHome, input.user, input.branches)) {
+      return { action: 'replace', target: branchHome };
+    }
+    if (input.user) {
+      return { action: 'replace', target: homeForUser(input.user) };
+    }
+  }
+
+  return { action: 'confirm_exit' };
 }
 
 /**

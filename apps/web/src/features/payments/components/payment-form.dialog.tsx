@@ -12,6 +12,7 @@ import {
 } from '@pulikkal/shared';
 import { Printer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { PaymentSaved } from '../../../components/motion/PaymentSaved';
 import { Button } from '../../../components/ui/Button';
 import { DateField } from '../../../components/ui/DateField';
@@ -23,6 +24,7 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
+import { isAndroidApp } from '../../../lib/android';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
@@ -68,6 +70,7 @@ export function PaymentFormDialog({
   fixedStudentId,
   keys,
 }: PaymentFormDialogProps) {
+  const navigate = useNavigate();
   const isOffline = useIsOffline();
   const recordMutation = useRecordPayment(slug);
   const inFlightRef = useRef(false);
@@ -423,15 +426,29 @@ export function PaymentFormDialog({
         actions={
           savedSnapshot ? (
             <>
-              <a
-                href={`/b/${slug}/payments/${savedSnapshot.res.payment.id}/receipt`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm border border-border-strong bg-surface px-4 text-[14px] font-semibold text-text hover:bg-muted md:min-h-[40px]"
-              >
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                Print receipt
-              </a>
+              {isAndroidApp() ? (
+                <Button
+                  variant="secondary"
+                  icon={<Printer className="h-4 w-4" />}
+                  onClick={() => {
+                    const receiptPath = `/b/${slug}/payments/${savedSnapshot.res.payment.id}/receipt`;
+                    onOpenChange(false);
+                    navigate(receiptPath);
+                  }}
+                >
+                  Print receipt
+                </Button>
+              ) : (
+                <a
+                  href={`/b/${slug}/payments/${savedSnapshot.res.payment.id}/receipt`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm border border-border-strong bg-surface px-4 text-[14px] font-semibold text-text hover:bg-muted md:min-h-[40px]"
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  Print receipt
+                </a>
+              )}
               <Button variant="secondary" onClick={handleRecordAnother}>
                 Record another
               </Button>

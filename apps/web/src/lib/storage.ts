@@ -1,3 +1,5 @@
+import { isAndroidApp } from './android';
+
 /**
  * Documented localStorage helpers (docs/09 §2):
  * Keys: pm.lastLogin, pm.reduceMotion, pm.lastMethod.
@@ -13,6 +15,7 @@ export const STORAGE_KEYS = {
 const VALID_LOGIN_PATH = /^(?:\/admin\/login|\/b\/[a-z0-9-]{2,20}\/login)$/;
 
 export function getLastLoginPath(): string {
+  if (isAndroidApp()) return '/app/login';
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.lastLogin);
     if (raw && VALID_LOGIN_PATH.test(raw)) {

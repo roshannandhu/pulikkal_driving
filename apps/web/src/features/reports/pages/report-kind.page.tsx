@@ -17,6 +17,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
+import { androidPrintHtml, isAndroidApp } from '../../../lib/android';
 import { BackButton } from '../../../lib/back-navigation';
 import { downloadCsv, reportCsvFilename, reportToCsv } from '../../../lib/csv-export';
 import { useMe } from '../../auth/api';
@@ -226,14 +227,82 @@ export function ReportKindPage() {
     ).map((v) => ({ value: v.vehicle_no, label: v.vehicle_no })),
   ];
 
-  function handleExportCsv() {
+  async function handleExportCsv() {
     if (!report || !kind) return;
     const csv = reportToCsv(report.columns, report.rows);
-    downloadCsv(reportCsvFilename(slug, kind, report.from, report.to), csv);
-    toast.success('File saved.');
+    try {
+      await downloadCsv(reportCsvFilename(slug, kind, report.from, report.to), csv);
+      toast.success('File saved.');
+    } catch {
+      toast.error('Could not open the file. Try again.');
+    }
+  }
+
+  function escapeHtml(raw: string): string {
+    return raw
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  function buildAndroidReportPrintHtml(): string {
+    if (!report || !meta) return '';
+    const cols = report.columns;
+    const headerCells = cols
+      .map(
+        (c) =>
+          `<th style="text-align:${c.type === 'money' || c.type === 'number' ? 'right' : 'left'}">${escapeHtml(c.label)}</th>`,
+      )
+      .join('');
+    const bodyRows = displayRows
+      .map((row) => {
+        const cls = row._isTotal ? ' class="total"' : '';
+        const cells = cols
+          .map((c) => {
+            const val = row.data[c.key];
+            let text = '';
+            if (val === null || val === undefined || val === '') {
+              text = row._isTotal ? '' : '—';
+            } else if (c.type === 'money') {
+              text = formatINR(Number(val));
+            } else if (c.type === 'date') {
+              text = formatDate(String(val));
+            } else {
+              text = String(val);
+            }
+            const align = c.type === 'money' || c.type === 'number' ? 'right' : 'left';
+            return `<td style="text-align:${align}">${escapeHtml(text)}</td>`;
+          })
+          .join('');
+        return `<tr${cls}>${cells}</tr>`;
+      })
+      .join('');
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><style>
+      @page { size: A4 landscape; margin: 10mm; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111318; font-size: 12px; margin: 0; }
+      h1 { font-size: 18px; margin: 0 0 2px; }
+      .meta { color: #4b5563; font-size: 11px; margin: 0 0 12px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #d1d5db; padding: 6px 8px; }
+      th { background: #f3f4f6; font-weight: 600; }
+      tr.total td { font-weight: 700; background: #f9fafb; border-top: 2px solid #111318; }
+    </style></head><body>
+      <h1>Pulikkal Motor Driving School — ${escapeHtml(branchName)}</h1>
+      <p class="meta">${escapeHtml(meta.title)} · ${escapeHtml(periodLine)} · Printed ${escapeHtml(printTimeText)}</p>
+      <table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>
+    </body></html>`;
   }
 
   function handlePrint() {
+    if (isAndroidApp()) {
+      if (!report) return;
+      void androidPrintHtml(buildAndroidReportPrintHtml()).catch(() => {
+        toast.error('Could not print the report. Try again.');
+      });
+      return;
+    }
     window.print();
   }
 

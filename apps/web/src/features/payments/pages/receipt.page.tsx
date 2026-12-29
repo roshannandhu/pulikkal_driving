@@ -8,6 +8,7 @@ import { LaneDivider } from '../../../components/ui/LaneDivider';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
+import { androidPrintPdfBlob, androidShareBlob, isAndroidApp } from '../../../lib/android';
 import { useGoBack } from '../../../lib/back-navigation';
 import { downloadBlob } from '../../../lib/csv-export';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
@@ -55,7 +56,7 @@ export function ReceiptPage() {
   const settingsQuery = useSettings(slug);
   // `busy` is set only while a PDF is being made. The last PDF is kept, so the next tap on Share can
   // hand the file over at once, inside the tap (Safari refuses a share that comes after a wait).
-  const [busy, setBusy] = useState<'download' | 'share' | null>(null);
+  const [busy, setBusy] = useState<'download' | 'share' | 'print' | null>(null);
   const lastPdf = useRef<{ key: string; made: { file: File; blob: Blob } } | null>(null);
   const textSharing = useRef(false);
 
@@ -95,8 +96,10 @@ export function ReceiptPage() {
   const isRefund = payment.kind === 'refund';
   const shareText = `Receipt ${payment.receipt_no} · ${formatINR(payment.amount_paise)} received on ${formatDDMMYYYY(payment.paid_on)} · Balance ${formatINR(money.balance_paise)} · ${branch.name}`;
   const waHref = `https://wa.me/91${student.whatsapp}?text=${encodeURIComponent(shareText)}`;
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  const shareFiles = canShareFiles();
+  const inAndroid = isAndroidApp();
+  const canNativeShare =
+    inAndroid || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+  const shareFiles = inAndroid || canShareFiles();
 
   // The PDF is made in the browser (D-039); its code loads only when a button is pressed.
   // A kept PDF is used again only for the same receipt in the same state (cancelled or not) and
@@ -116,11 +119,41 @@ export function ReceiptPage() {
     if (busy !== null) return;
     setBusy('download');
     try {
+      const made = await makePdf().catch(() => null);
+      if (!made) {
+        toast.error('Could not make the PDF. Try again.');
+        return;
+      }
+      if (inAndroid) {
+        try {
+          await androidShareBlob(made.file.name, made.blob, {
+            title: `Receipt ${payment.receipt_no}`,
+          });
+        } catch {
+          toast.error('Could not save the PDF. Try again.');
+          return;
+        }
+      } else {
+        downloadBlob(made.file.name, made.blob);
+      }
+      toast.success(`Saved ${made.file.name}.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (!inAndroid) {
+      window.print();
+      return;
+    }
+    if (busy !== null) return;
+    setBusy('print');
+    try {
       const { file, blob } = await makePdf();
-      downloadBlob(file.name, blob);
-      toast.success(`Saved ${file.name}.`);
+      await androidPrintPdfBlob(file.name, blob);
     } catch {
-      toast.error('Could not make the PDF. Try again.');
+      toast.error('Could not print the receipt. Try again.');
     } finally {
       setBusy(null);
     }
@@ -156,6 +189,21 @@ export function ReceiptPage() {
     }
     setBusy('share');
     try {
+      if (inAndroid) {
+        const made = await makePdf().catch(() => null);
+        if (!made) {
+          toast.error('Could not make the PDF. Try again.');
+          return;
+        }
+        try {
+          await androidShareBlob(made.file.name, made.blob, {
+            title: `Receipt ${payment.receipt_no}`,
+          });
+        } catch (err) {
+          reportShareError(err);
+        }
+        return;
+      }
       // A kept PDF is shared with no wait before `share`, so it still counts as the person's tap.
       const kept = keptPdf();
       const file = kept
@@ -199,7 +247,7 @@ export function ReceiptPage() {
                 aria-label="Download PDF"
                 title="Download PDF"
                 aria-busy={busy === 'download' || undefined}
-                disabled={busy === 'share'}
+                disabled={busy === 'share' || busy === 'print'}
                 icon={
                   <SpinWhile busy={busy === 'download'}>
                     <Download className="h-5 w-5" />
@@ -214,7 +262,7 @@ export function ReceiptPage() {
                   aria-label="Share"
                   title="Share"
                   aria-busy={busy === 'share' || undefined}
-                  disabled={busy === 'download'}
+                  disabled={busy === 'download' || busy === 'print'}
                   icon={
                     <SpinWhile busy={busy === 'share'}>
                       <Share2 className="h-5 w-5" />
@@ -239,8 +287,14 @@ export function ReceiptPage() {
                 size="md"
                 aria-label="Print"
                 title="Print"
-                icon={<Printer className="h-5 w-5" />}
-                onClick={() => window.print()}
+                aria-busy={busy === 'print' || undefined}
+                disabled={inAndroid && (busy === 'download' || busy === 'share')}
+                icon={
+                  <SpinWhile busy={busy === 'print'}>
+                    <Printer className="h-5 w-5" />
+                  </SpinWhile>
+                }
+                onClick={() => void handlePrint()}
               />
             </div>
           </>
@@ -258,7 +312,7 @@ export function ReceiptPage() {
                 variant="secondary"
                 icon={<Download className="h-4 w-4" />}
                 loading={busy === 'download'}
-                disabled={busy === 'share'}
+                disabled={busy === 'share' || busy === 'print'}
                 onClick={() => void handleDownload()}
               >
                 Download PDF
@@ -268,7 +322,7 @@ export function ReceiptPage() {
                   variant="secondary"
                   icon={<Share2 className="h-4 w-4" />}
                   loading={busy === 'share'}
-                  disabled={busy === 'download'}
+                  disabled={busy === 'download' || busy === 'print'}
                   onClick={() => void handleShare()}
                 >
                   Share
@@ -287,7 +341,9 @@ export function ReceiptPage() {
               <Button
                 variant="primary"
                 icon={<Printer className="h-4 w-4" />}
-                onClick={() => window.print()}
+                loading={busy === 'print'}
+                disabled={inAndroid && (busy === 'download' || busy === 'share')}
+                onClick={() => void handlePrint()}
               >
                 Print
               </Button>

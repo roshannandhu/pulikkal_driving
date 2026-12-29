@@ -1,6 +1,6 @@
 # 09 · Web app screens
 
-The web app in `apps/web`: every route, every screen, every button and the endpoint it calls. The same build is what the Windows `.exe` shows (`11`).
+The web app in `apps/web`: every route, every screen, every button and the endpoint it calls. The same build is what the Windows `.exe` (`11`) and the Android app (`10`, D-127) show.
 
 Owned elsewhere and only referred to here: components `CMP-…` (`07`), motion patterns `M-…` (`08`), endpoints `EP-…` and error codes (`05`), rules `BR-…` (`04`, `06`), field names (`03`).
 
@@ -44,7 +44,7 @@ Modules: `auth`, `admin`, `dashboard`, `students`, `classes`, `payments`, `group
 
 | Topic | Rule |
 |---|---|
-| Client | One instance of the typed client from `packages/shared/src/client.ts`, created in `lib/api.ts` with `credentials: "include"` and the headers `X-Requested-With: pulikkal` and `X-Client: web` (`desktop` inside the `.exe`) |
+| Client | One instance of the typed client from `packages/shared/src/client.ts`, created in `lib/api.ts` with `credentials: "include"` and the headers `X-Requested-With: pulikkal` and `X-Client: web` (`desktop` inside the `.exe`; inside the Android app, `X-Client: android` with a Bearer token held in native secure storage instead of cookies, `10` D-127) |
 | Branch header | Every call made under `/b/:slug/…` sends `X-Branch: <slug from the URL>`. Calls under `/admin/…` send no `X-Branch`, except where a screen says it names a branch for one call |
 | Responses | Parsed with the shared Zod schema in development builds; trusted in production builds |
 | Query keys | Section 2.1. Every branch key starts with `['b', slug, …]` |
@@ -144,6 +144,7 @@ Prefixes are invalidated, so `['b',slug,'students']` covers every students key o
 | `/admin/login` | SCR-LOGIN (admin variant) | public | Signed in: as `/` |
 | `/b/:slug/login` | SCR-LOGIN (branch variant) | public | Signed in: as `/`. Unknown slug: SCR-NOT-FOUND |
 | `/desktop-login` | SCR-LOGIN (desktop variant) | public | — |
+| `/app/login` | SCR-LOGIN (app variant, D-127) | public | Signed in: as `/` |
 | `/forgot-password` | SCR-FORGOT-PASSWORD | public | — |
 | `/reset-password` | SCR-RESET-PASSWORD | public | — |
 | `/admin` | SCR-ADMIN-OVERVIEW | SA | ST, IN, VI → `/b/<own slug>` |
@@ -262,15 +263,15 @@ Height 64 px (56 px on phones). From 768 px, left to right: menu button (768 to 
 | CMP-BranchSwitcher | SA only. Lists `['me'].branches` and "Owner view". Choosing one clears the query cache and navigates to `/b/<slug>` or `/admin`. The current branch name is always visible in the control so the Super Admin knows which branch is open |
 | CMP-CommandMenu | Opens with Ctrl+K (Cmd+K on Mac), or the search trigger. Typing at least 2 characters calls EP-DASH-04 after 250 ms and shows up to 8 students (name, code, phone, type badge, "Past" badge, "Archived" badge; past students are found too, D-091). Enter opens `/b/:slug/students/<id>` for SA and ST, or the student drawer of SCR-MY-STUDENTS for IN. With an empty box, SA and ST see three shortcuts: "Add student", "Record payment", "Add expense". Not available in the owner area, and never for a VI: the menu is not mounted and Ctrl+K does nothing |
 | CMP-AlertsDrawer | SA and ST, inside a branch. Reads EP-DASH-03, refetched every 60 s and when the window regains focus. The bell shows the number of alerts with level `warning` or `danger`. Each row: level colour, `message`, `count`; clicking navigates to `link`. The three alerts of D-116 need nothing new here: `TEST_FAILED` and `TEST_PASSED` open SCR-STUDENTS with the Stage filter set (`?stage=test_failed`, `?stage=test_passed`), and `LICENCE_ISSUED_RECENT` opens SCR-PAST-STUDENTS; their messages come from the server. Empty text: "Nothing needs attention" |
-| Profile menu | Opens from the avatar in the top bar (Google picture or initials) and from the user block of the sidebar. Shows name, email, role label ("Owner", "Branch staff", "Instructor", "Vehicle In-charge") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). Two items for every role (D-115): "Password" and "User ID", each opening a CMP-Dialog (a bottom sheet below 768 px), described under SCR-SHELL. "Sign out" calls EP-AUTH-03, clears the cache and goes to the path in `pm.lastLogin` |
+| Profile menu | Opens from the avatar in the top bar (Google picture or initials, `>= 768 px`) and from the user block at the foot of the sidebar drawer (`< 768 px`, reached via BottomNav "More"). Shows name, email, role label ("Owner", "Branch staff", "Instructor", "Vehicle In-charge") and branch name. CMP-Switch "Reduce animations" writes `pm.reduceMotion` and applies at once (08). Two items for every role (D-115): "Password" and "User ID", each opening a CMP-Dialog (a bottom sheet below 768 px), described under SCR-SHELL. Inside the Android WebView APK only (D-127), adds two phone controls across all four roles: "Notifications" (status On/Off, Turn on or open Android settings, D-119) and "Check for update" / "Restart to update" with app version (D-118). "Sign out" removes any stored Android push token (EP-PUSH-02, non-blocking), calls EP-AUTH-03, clears the cache (and Android SecureStore token) and goes to the path in `pm.lastLogin` (`/app/login` inside Android) |
 
 ## 5. Screens
 
 Each screen has the same headings. "Actions" lists every control that calls the server; controls that only navigate or open a dialog are described in the layout. A screen's Components line names its main components; CMP-ConfirmDialog, CMP-EmptyState, CMP-Skeleton and CMP-Toast are used on every screen whether or not the line names them.
 
-### SCR-LOGIN · `/admin/login`, `/b/:slug/login`, `/desktop-login`
+### SCR-LOGIN · `/admin/login`, `/b/:slug/login`, `/desktop-login`, `/app/login`
 
-- **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115). Three variants share one page component.
+- **Purpose** Sign in with Google, or with a Gmail address or user ID and a password (D-115, D-127). Four variants share one page component.
 - **Roles** Public.
 - **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
 - **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Use the password the office gave you, or sign in with Google." (D-121)
@@ -282,6 +283,7 @@ Each screen has the same headings. "Actions" lists every control that calls the 
   - Desktop: reads `port`, `state` and `slug` from the query. If `port` is not a whole number from 1024 to 65535 or `state` is shorter than 43 characters, show only "This page must be opened from the desktop app." Otherwise show the Google button; `login_slug` = `slug` (default `"admin"`).
   - Inside the `.exe` (`window.__TAURI__` exists) the admin and branch variants replace Google's button with a CMP-Button primary "Sign in with Google" that asks the shell to open `/desktop-login` in the system browser, and a link "Enter a code instead" that reveals a CMP-Input and a "Continue" button (`11`).
   - Password form (D-115): shown in every variant, under the Google button or what stands in its place. The admin and branch variants send `client: "web"`, also inside the `.exe`: a password needs no system browser, so the session starts in the app window itself. Inside the `.exe` the form stands under the shell's "Sign in with Google" button and the "Enter a code instead" link, after the divider "or" (D-117). The desktop variant sends `client: "desktop"` with `state` and shows the same hand-off panel as the Google button.
+  - App (`/app/login`, Android WebView APK, D-127): `login_slug` = `"app"`, `client` = `"android"`. Never loads the Google GSI web script; renders a native "Sign in with Google" button bridged to `@react-native-google-signin/google-signin` (`EP-AUTH-01`) and the password form (`EP-AUTH-07`), storing the returned 30-day Bearer token in native `expo-secure-store` via the bridge and routing automatically to `res.home`. Inside the Android APK, `/admin/login` and `/b/:slug/login` redirect here; in normal browsers outside dev/mock, `/app/login` redirects to `/admin/login`.
   - Local sign-in: in development and in mock mode the page also shows the local sign-in panel of `17`, section 3. In mock mode it takes the place of Google's button.
 - **Actions**
 

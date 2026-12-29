@@ -7,6 +7,12 @@ import {
 } from '@pulikkal/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
+import {
+  androidClearStoredPushToken,
+  androidGetStoredPushToken,
+  clearAndroidToken,
+  isAndroidApp,
+} from '../../lib/android';
 import { api } from '../../lib/api';
 import { resetNavigationHistory } from '../../lib/back-navigation';
 import { queryKeys } from '../../lib/query-keys';
@@ -94,8 +100,24 @@ export function useLogout() {
   const navigate = useNavigate();
 
   return useMutation({
-    mutationFn: () => api.epAuth03(),
-    onSettled: () => {
+    mutationFn: async () => {
+      if (isAndroidApp()) {
+        try {
+          const pushToken = await androidGetStoredPushToken();
+          if (pushToken) {
+            await api.epPush02({ token: pushToken });
+            await androidClearStoredPushToken();
+          }
+        } catch {
+          // D-119: push token cleanup failure never blocks sign-out.
+        }
+      }
+      return api.epAuth03();
+    },
+    onSettled: async () => {
+      if (isAndroidApp()) {
+        await clearAndroidToken();
+      }
       queryClient.clear();
       resetNavigationHistory();
       navigate(getLastLoginPath(), { replace: true });

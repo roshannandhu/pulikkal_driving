@@ -1,4 +1,5 @@
 import { createApiClient } from '@pulikkal/shared';
+import { clearAndroidToken, getAndroidToken, isAndroidApp } from './android';
 import { appStatus } from './app-status';
 import { getBranchSlugFromPathname } from './branch-url';
 import { isDesktopApp } from './desktop';
@@ -35,9 +36,16 @@ async function readErrorCode(res: Response): Promise<string | null> {
 }
 
 async function observedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  let effectiveInit = init;
+  if (isAndroidApp()) {
+    const headers = new Headers(init?.headers);
+    headers.set('X-Client', 'android');
+    effectiveInit = { ...init, headers };
+  }
+
   let res: Response;
   try {
-    res = await globalThis.fetch(input, init);
+    res = await globalThis.fetch(input, effectiveInit);
   } catch (err) {
     const isAbort =
       (err instanceof DOMException && err.name === 'AbortError') ||
@@ -59,10 +67,14 @@ async function observedFetch(input: RequestInfo | URL, init?: RequestInit): Prom
     }
   } else if (res.status === 401) {
     const path = resolveRequestPath(input);
-    const skip = SKIP_UNAUTH_REDIRECT_PREFIXES.some((prefix) => path.startsWith(prefix));
-    if (!skip) {
-      const code = await readErrorCode(res);
-      if (code === 'UNAUTHENTICATED') {
+    const code = await readErrorCode(res);
+    if (code === 'UNAUTHENTICATED') {
+      // D-127 / docs/10 §4: any 401 UNAUTHENTICATED (including /api/me on boot) clears the dead Android token.
+      if (isAndroidApp() && getAndroidToken() !== null && path === '/api/me') {
+        void clearAndroidToken();
+      }
+      const skip = SKIP_UNAUTH_REDIRECT_PREFIXES.some((prefix) => path.startsWith(prefix));
+      if (!skip) {
         appStatus.notifyUnauthenticated();
       }
     }
@@ -72,7 +84,8 @@ async function observedFetch(input: RequestInfo | URL, init?: RequestInit): Prom
 }
 
 export const api = createApiClient({
-  client: isDesktopApp() ? 'desktop' : 'web',
+  client: isAndroidApp() ? 'android' : isDesktopApp() ? 'desktop' : 'web',
+  getToken: () => (isAndroidApp() ? getAndroidToken() : null),
   getBranch: () =>
     typeof window === 'undefined' ? null : getBranchSlugFromPathname(window.location.pathname),
   validateResponses: import.meta.env.DEV || import.meta.env.VITE_API_MODE === 'mock',

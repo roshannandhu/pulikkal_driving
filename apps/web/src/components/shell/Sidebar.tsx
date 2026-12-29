@@ -12,6 +12,7 @@ import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { IconButton } from '../ui/IconButton';
 import { LaneDivider } from '../ui/LaneDivider';
+import { resetNavigationHistory, useOverlayBackHandler } from '../../lib/back-navigation';
 import { getBranchShortName } from '../../lib/branch-url';
 import { ROLE_LABELS } from '../../features/auth/labels';
 import { getSidebarSections, isNavItemActive } from './nav-config';
@@ -63,6 +64,7 @@ function SidebarContent({
   function handleNavClick(path: string, clearsCache?: boolean) {
     if (clearsCache) {
       queryClient.clear();
+      resetNavigationHistory();
     }
     onNavigate?.();
     navigate(path);
@@ -214,6 +216,7 @@ export function Sidebar({
   onMobileOpenChange,
 }: SidebarProps) {
   const { reduceMotion } = useReduceMotion();
+  useOverlayBackHandler(mobileOpen, () => onMobileOpenChange(false));
 
   return (
     <>

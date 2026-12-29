@@ -1,10 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
-
-// back-navigation.ts (the D-114 route rule) imports these at load; the rule itself is pure.
-vi.mock('react-native', () => ({ BackHandler: {} }));
-vi.mock('expo-router', () => ({ useRouter: vi.fn() }));
-vi.mock('../session', () => ({ useSession: vi.fn() }));
-
+import { describe, expect, it } from 'vitest';
 import {
   decidePushTap,
   isPushOn,

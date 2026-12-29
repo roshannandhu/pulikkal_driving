@@ -5,6 +5,7 @@ import { PageTransition } from '../motion/PageTransition';
 import { ForcedPasswordDialog } from '../../features/auth/components/forced-password.dialog';
 import { useAlerts } from '../../features/dashboard/api';
 import { RouteErrorBoundary } from '../../features/errors/components/RouteErrorBoundary';
+import { isAndroidApp } from '../../lib/android';
 import { OverlayBackBlocker, useTrackNavigation } from '../../lib/back-navigation';
 import { homeForUser } from '../../lib/branch-url';
 import { type IdempotencyKeys } from '../../lib/idempotency';
@@ -12,6 +13,10 @@ import { BottomNav } from './BottomNav';
 import { OfflineBanner } from './OfflineBanner';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+
+const LazyAndroidPushPrompt = lazy(() =>
+  import('./AndroidPushPrompt').then((m) => ({ default: m.AndroidPushPrompt })),
+);
 
 const LazyCommandMenu = lazy(() =>
   import('./CommandMenu').then((m) => ({ default: m.CommandMenu })),
@@ -179,6 +184,13 @@ export function AppShell({ area, user, slug, branches }: AppShellProps) {
 
       {/* D-121: every role chooses their own password after the office set one. */}
       <ForcedPasswordDialog />
+
+      {/* D-119, D-127: Android push session sync and one-time alerts prompt (lazy; never loaded on web/desktop). */}
+      {isAndroidApp() && (
+        <Suspense fallback={null}>
+          <LazyAndroidPushPrompt />
+        </Suspense>
+      )}
     </div>
   );
 }

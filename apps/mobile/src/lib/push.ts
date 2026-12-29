@@ -1,5 +1,5 @@
 // D-119: push notifications. Pure logic; the expo-notifications calls live in push-native.ts.
-import { isMobileRouteAllowedForRole } from './back-navigation';
+import { isMobileRouteAllowedForRole } from './push-web-path';
 
 /** Android channels (id, name shown in Android settings). The server names one in each push. */
 export const PUSH_CHANNELS = [
@@ -9,6 +9,8 @@ export const PUSH_CHANNELS = [
   { id: 'summary', name: 'Daily summary' },
 ] as const;
 
+// Legacy RN copy retained for push.test.ts; under D-127 AndroidPushPrompt.tsx owns the
+// web-shell wording ("Could not turn alerts on. Try again from your profile menu.").
 export const PUSH_ASK_TITLE = 'Get alerts about tests, payments and problems?';
 export const PUSH_ASK_BODY = 'You can turn each kind off in Android settings.';
 export const PUSH_BLOCKED_TEXT = 'Notifications are blocked. Turn them on in Android settings.';

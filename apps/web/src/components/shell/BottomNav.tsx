@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useReduceMotion } from '../motion/MotionProvider';
 import { pressDown, spring } from '../motion/transitions';
 import { cn } from '../ui/cn';
+import { isAndroidApp, onAndroidEvent } from '../../lib/android';
 import { getBottomNavItems, isNavItemActive } from './nav-config';
 
 export interface BottomNavProps {
@@ -27,6 +28,16 @@ export function BottomNav({ area, role, slug, onOpenMore }: BottomNavProps) {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
+    // Under Android adjustResize + interactive-widget=resizes-content, visualViewport and innerHeight
+    // shrink together (difference === 0), so listen ONLY to native Keyboard events on Android and
+    // keep the visualViewport heuristic strictly for regular mobile browsers (D-127).
+    if (isAndroidApp()) {
+      return onAndroidEvent('keyboard_visibility', (payload) => {
+        if (payload && typeof payload === 'object' && 'open' in payload) {
+          setKeyboardOpen(Boolean((payload as { open?: unknown }).open));
+        }
+      });
+    }
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
     const handleResize = () => {
