@@ -8,11 +8,12 @@ import {
   type StudentRow,
   type StudentsQuery,
 } from '@pulikkal/shared';
-import { Archive } from 'lucide-react';
-import { useMemo } from 'react';
+import { Archive, FileSpreadsheet } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
+import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import { DataTable, type DataTableColumn } from '../../../components/ui/DataTable';
 import { DateField } from '../../../components/ui/DateField';
@@ -22,11 +23,14 @@ import { LoadMore } from '../../../components/ui/LoadMore';
 import { LPlate } from '../../../components/ui/LPlate';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { toast } from '../../../components/ui/Toast';
 import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { BackButton } from '../../../lib/back-navigation';
+import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
 import { usePastFolders, useStudents } from '../api';
 import { licenceClassLabel } from '../labels';
+import { downloadPastStudentsExcel, isStudentRow } from '../past-students-export';
 
 const FILTER_KEYS = [
   'q',
@@ -40,10 +44,6 @@ const FILTER_KEYS = [
   'licence_to',
 ] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
-
-function isStudentRow(val: unknown): val is StudentRow {
-  return Boolean(val && typeof val === 'object' && 'money' in val);
-}
 
 /**
  * SCR-PAST-STUDENTS (docs/09 §5, BR-STU-15, BR-STU-16, D-091): finished students, found years later by
@@ -83,6 +83,8 @@ export function PastStudentsPage() {
   }, [searchParams]);
 
   const studentsQuery = useStudents(slug, filters);
+  const branchName = useMe().data?.branches.find((b) => b.slug === slug)?.name ?? slug;
+  const [saving, setSaving] = useState(false);
   const rows = useMemo<StudentRow[]>(() => {
     const list: StudentRow[] = [];
     for (const page of studentsQuery.data?.pages ?? []) {
@@ -117,6 +119,25 @@ export function PastStudentsPage() {
       },
       { replace: true },
     );
+  }
+
+  // "Download Excel": every student the filters match, not only the rows loaded so far (D-126).
+  async function downloadExcel() {
+    setSaving(true);
+    try {
+      await downloadPastStudentsExcel({
+        slug,
+        branchName,
+        filters,
+        filtered: hasAnyFilter,
+        classes: licenceClasses,
+      });
+      toast.success('File saved.');
+    } catch {
+      toast.error('Could not make the file.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   const folders = foldersQuery.data;
@@ -298,6 +319,17 @@ export function PastStudentsPage() {
           <span className="tabular text-[14px] font-medium text-text-secondary">
             {rows.length} found
           </span>
+        )}
+        {rows.length > 0 && (
+          <Button
+            variant="secondary"
+            icon={<FileSpreadsheet className="h-4 w-4" />}
+            className="ml-auto md:h-9"
+            loading={saving}
+            onClick={() => void downloadExcel()}
+          >
+            Download Excel
+          </Button>
         )}
       </div>
 
