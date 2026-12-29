@@ -68,7 +68,8 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
       expect(headers.get('Idempotency-Key')).toBeTruthy();
     });
     expect(
-      await screen.findByText(/Kiran Nair added \(PLK-\d+\)\. Balance ₹7,500\. Receipt PLK-R-\d+/),
+      // D-133: the whole fee is still owed, and the money taken now waits for approval (no receipt).
+      await screen.findByText(/^Kiran Nair added \(PLK-\d+\)\. Balance ₹9,500\. ₹2,000 sent for approval\.$/),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }, 30_000);

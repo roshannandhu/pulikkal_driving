@@ -1,0 +1,252 @@
+import { ApiError, formatDate, formatINR, type MessageResult, type PendingCollection } from '@pulikkal/shared';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { Badge } from '../../../components/ui/Badge';
+import { Button } from '../../../components/ui/Button';
+import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { Dialog } from '../../../components/ui/Dialog';
+import { Textarea } from '../../../components/ui/Textarea';
+import { toast } from '../../../components/ui/Toast';
+import { useIsOffline } from '../../../lib/app-status';
+import { handleApiError } from '../../../lib/error-handler';
+import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { formatEstimateFinishTime } from '../../whatsapp/labels';
+import { useApproveCollection, usePendingCollections, useRejectCollection } from '../api';
+import { PAYMENT_METHOD_LABELS } from '../labels';
+
+/** After "Approved. Receipt {no}.": what the student was told (docs/09 SCR-PAYMENTS, the row Approve). */
+const APPROVED_MESSAGE_TEXT: Record<MessageResult, string> = {
+  queued: 'The student has been told.',
+  off: 'No WhatsApp message was sent.',
+  no_sender: 'No WhatsApp message was sent.',
+  blocked: 'No WhatsApp message was sent.',
+  invalid_number: 'No WhatsApp message was sent.',
+};
+
+const ALREADY_DECIDED = 'Someone has already decided this one.';
+
+/**
+ * "To approve" on SCR-PAYMENTS (docs/09, BR-FEE-19, D-133): the collections instructors have sent for
+ * approval, oldest first, with Approve and Reject. Drawn only while there is one.
+ */
+export function ToApproveCard({ slug }: { slug: string }) {
+  const isOffline = useIsOffline();
+  const query = usePendingCollections(slug);
+  const approveMutation = useApproveCollection(slug);
+  const rejectMutation = useRejectCollection(slug);
+  // One key for each request and decision, kept until a definite answer (D-084).
+  const idemKeys = useRef<IdempotencyKeys>(new Map());
+
+  const [approveTarget, setApproveTarget] = useState<PendingCollection | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<PendingCollection | null>(null);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (rejectTarget) {
+      setReason('');
+      setReasonError(null);
+    }
+  }, [rejectTarget]);
+
+  const items = query.data?.items ?? [];
+  if (items.length === 0) return null;
+
+  async function approve(target: PendingCollection) {
+    const name = target.student.name;
+    try {
+      const res = await sendWithKey(idemKeys.current, `approve:${target.id}`, {}, (key) =>
+        approveMutation.mutateAsync({ id: target.id, idempotencyKey: key }),
+      );
+      toast.success(
+        `Approved. Receipt ${res.payment.receipt_no}. ${APPROVED_MESSAGE_TEXT[res.message]}` +
+          (res.handover ? ` Cash recorded as received from ${target.instructor.name}.` : ''),
+      );
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        toast.error('Not saved. Check the internet and try again.');
+        return;
+      }
+      // The balance in the text is the one the list shows after it is read again.
+      const fresh =
+        err.code === 'AMOUNT_EXCEEDS_BALANCE' || err.code === 'WRONG_STATUS'
+          ? (await query.refetch()).data?.items.find((c) => c.id === target.id)
+          : undefined;
+      handleApiError(err, {
+        ruleMessages: {
+          AMOUNT_EXCEEDS_BALANCE: `${name}'s balance is now ${formatINR((fresh ?? target).balance_paise)}, less than this request. Reject it, or ask ${target.instructor.name} to send a smaller amount.`,
+          WRONG_STATUS: ALREADY_DECIDED,
+          STUDENT_ARCHIVED: `${name} is archived. Restore the student first, or reject this request.`,
+        },
+        onRuleError: (msg) => toast.error(msg),
+      });
+    } finally {
+      setApproveTarget(null);
+    }
+  }
+
+  async function reject() {
+    if (!rejectTarget) return;
+    const trimmed = reason.trim();
+    if (trimmed.length < 5 || trimmed.length > 200) {
+      setReasonError('Give a reason of at least 5 characters.');
+      return;
+    }
+    const body = { reason: trimmed };
+    try {
+      await sendWithKey(idemKeys.current, `reject:${rejectTarget.id}`, body, (key) =>
+        rejectMutation.mutateAsync({ id: rejectTarget.id, body, idempotencyKey: key }),
+      );
+      toast.success('Rejected.');
+      setRejectTarget(null);
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        toast.error('Not saved. Check the internet and try again.');
+        return;
+      }
+      if (err.code === 'WRONG_STATUS') {
+        void query.refetch();
+        setRejectTarget(null);
+      }
+      handleApiError(err, {
+        ruleMessages: { WRONG_STATUS: ALREADY_DECIDED },
+        onRuleError: (msg) => toast.error(msg),
+        onFieldErrors: (fields) => setReasonError(fields.reason ?? Object.values(fields)[0] ?? null),
+      });
+    }
+  }
+
+  return (
+    <>
+      <Card data-testid="to-approve-card">
+        <CardHeader>
+          <CardTitle as="h2">
+            <span className="inline-flex items-center gap-2">
+              To approve <Badge tone="danger">{items.length}</Badge>
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardBody className="divide-y divide-border p-0">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              data-testid={`to-approve-${item.id}`}
+              className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
+            >
+              <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
+                <p className="tabular text-[20px] font-bold leading-[1.2] text-text md:text-[16px]">
+                  {formatINR(item.amount_paise)}
+                </p>
+                <p className="min-w-0">
+                  <Link
+                    to={`/b/${slug}/students/${item.student.id}`}
+                    className="inline-flex min-h-[44px] max-w-full items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
+                  >
+                    <span className="truncate">{item.student.name}</span>
+                  </Link>{' '}
+                  <span className="tabular text-text-muted">{item.student.code}</span>
+                </p>
+                <p>
+                  Collected by <span className="font-medium text-text">{item.instructor.name}</span>
+                  {' · '}
+                  {PAYMENT_METHOD_LABELS[item.method]}
+                  {item.reference ? ` (${item.reference})` : ''}
+                </p>
+                <p className="tabular">
+                  Requested {formatDate(item.requested_at)}, {formatEstimateFinishTime(item.requested_at)}
+                  {' · '}Balance now {formatINR(item.balance_paise)}
+                </p>
+              </div>
+              <div className="grid shrink-0 grid-cols-2 gap-2 md:flex">
+                <Button variant="primary" disabled={isOffline} onClick={() => setApproveTarget(item)}>
+                  Approve
+                </Button>
+                <Button variant="danger-outline" disabled={isOffline} onClick={() => setRejectTarget(item)}>
+                  Reject
+                </Button>
+              </div>
+            </div>
+          ))}
+        </CardBody>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(approveTarget)}
+        onOpenChange={(open) => {
+          if (!open && !approveMutation.isPending) setApproveTarget(null);
+        }}
+        title={
+          approveTarget
+            ? `Approve ${formatINR(approveTarget.amount_paise)} from ${approveTarget.student.name}?`
+            : undefined
+        }
+        consequence={
+          approveTarget
+            ? 'The money will count, a receipt will be made and the student will be told on WhatsApp.' +
+              (approveTarget.method === 'cash'
+                ? ` The cash is recorded as received from ${approveTarget.instructor.name}.`
+                : '')
+            : undefined
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Approve"
+        confirmVariant="primary"
+        loading={approveMutation.isPending}
+        onConfirm={() => {
+          if (approveTarget) void approve(approveTarget);
+        }}
+      />
+
+      <Dialog
+        open={Boolean(rejectTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRejectTarget(null);
+        }}
+        size="sm"
+        dirty={reason.trim().length > 0}
+        title={
+          rejectTarget
+            ? `Reject ${formatINR(rejectTarget.amount_paise)} from ${rejectTarget.student.name}?`
+            : 'Reject collection'
+        }
+        footer={
+          <>
+            <Button variant="ghost" disabled={rejectMutation.isPending} onClick={() => setRejectTarget(null)}>
+              Go back
+            </Button>
+            <Button
+              variant="danger-outline"
+              loading={rejectMutation.isPending}
+              disabled={isOffline}
+              onClick={() => void reject()}
+            >
+              Reject
+            </Button>
+          </>
+        }
+      >
+        {rejectTarget && (
+          <div className="space-y-4">
+            <Textarea
+              label="Reason"
+              required
+              rows={3}
+              maxLength={200}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setReasonError(null);
+              }}
+              error={reasonError ?? undefined}
+            />
+            <p className="text-[13px] text-text-secondary">
+              Nothing is recorded and the student is not told. {rejectTarget.instructor.name} will be told it
+              was rejected.
+            </p>
+          </div>
+        )}
+      </Dialog>
+    </>
+  );
+}

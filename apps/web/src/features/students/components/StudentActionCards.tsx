@@ -12,6 +12,7 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreVertical } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { cn } from '../../../components/ui/cn';
@@ -39,6 +40,8 @@ export interface StudentActionCardsProps {
   };
   classes: { completed_classes: number; total_classes: number; hours_per_class: number } | null;
   balancePaise: number;
+  /** Instructor only (D-133): what this student's requests that wait for approval add up to. */
+  pendingCollectionPaise?: number;
   /** The two switches of an instructor that the cards look at (D-093). Staff have both. */
   permissions: { collect_fees: boolean; add_extra_classes: boolean };
   /** Offline or archived: nothing can be saved. */
@@ -75,6 +78,7 @@ export function StudentActionCards({
   student,
   classes,
   balancePaise,
+  pendingCollectionPaise = 0,
   permissions,
   disabled = false,
   headingAs = 'h2',
@@ -110,8 +114,10 @@ export function StudentActionCards({
     classes.total_classes > 0 &&
     classes.completed_classes >= classes.total_classes;
   const classesLeft = classes ? Math.max(0, classes.total_classes - classes.completed_classes) : 0;
-  // An instructor takes money only while there is a balance (EP-PAY-09).
-  const canTakePayment = permissions.collect_fees && (role === 'staff' || balancePaise > 0);
+  // An instructor takes money only while something is left to ask for: the balance minus what
+  // already waits for approval (EP-PAY-09, D-133).
+  const canTakePayment =
+    permissions.collect_fees && (role === 'staff' || balancePaise - pendingCollectionPaise > 0);
 
   return (
     <div className="@container space-y-3">
@@ -174,6 +180,14 @@ export function StudentActionCards({
             <p className="tabular text-[22px] font-bold leading-[1.2] text-text">
               {balancePaise > 0 ? `Balance ${formatINR(balancePaise)}` : 'Fully paid'}
             </p>
+            {pendingCollectionPaise > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="warning">Pending approval</Badge>
+                <span className="tabular text-[13px] text-text-secondary">
+                  {formatINR(pendingCollectionPaise)} sent for approval
+                </span>
+              </div>
+            )}
             {canTakePayment && (
               <Button variant="primary" fullWidth disabled={disabled} onClick={onTakePayment}>
                 Take payment

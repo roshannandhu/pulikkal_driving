@@ -26,6 +26,7 @@ import { useCashWithInstructors, usePayments } from '../api';
 import { CancelPaymentDialog } from '../components/cancel-payment.dialog';
 import { MarkReceivedDialog } from '../components/mark-received.dialog';
 import { PaymentsTable } from '../components/PaymentsTable';
+import { ToApproveCard } from '../components/to-approve.card';
 
 const FILTER_KEYS = [
   'q',
@@ -238,6 +239,8 @@ export function PaymentsPage() {
           Record payment
         </Button>
       </div>
+
+      <ToApproveCard slug={slug} />
 
       {(cashQuery.data?.items.length ?? 0) > 0 && (
         <Card>

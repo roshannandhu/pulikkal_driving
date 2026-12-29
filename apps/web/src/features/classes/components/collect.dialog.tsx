@@ -15,7 +15,6 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
-import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { useCollectFee } from '../api';
 
@@ -33,7 +32,8 @@ export interface CollectDialogProps {
 }
 
 /**
- * Instructor "Collect from {name}" dialog (docs/09 SCR-MY-STUDENTS, BR-FEE-15, D-073).
+ * Instructor "Take payment from {name}" dialog (docs/09 SCR-MY-STUDENTS, BR-FEE-15, D-073). Since D-133 it
+ * sends the amount for approval: no receipt and no message until the office approves it.
  */
 export function CollectDialog({ open, onOpenChange, slug, student, keys }: CollectDialogProps) {
   const isOffline = useIsOffline();
@@ -56,9 +56,12 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
     }
   }, [open, student.id]);
 
+  // What already waits for approval for this student; the balance does not yet include it (D-133).
+  const sentPaise = student.pending_collection_paise ?? 0;
+  const availablePaise = Math.max(0, student.balance_paise - sentPaise);
   const previewBalance =
     amountPaise !== null && amountPaise >= 0
-      ? balanceAfterNotBelowZero(student.balance_paise, amountPaise)
+      ? balanceAfterNotBelowZero(availablePaise, amountPaise)
       : null;
 
   async function handleSave() {
@@ -86,17 +89,16 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
         }),
       );
       toast.success(
-        `${formatINR(res.amount_paise)} received from ${student.name}. Receipt ${res.receipt_no}. ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`,
+        `Sent for approval. ${formatINR(res.request.amount_paise)} from ${student.name} will count when the office approves it.`,
       );
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'FORBIDDEN') {
         setRuleError('You are not allowed to do this. Ask the office.');
       } else if (err instanceof ApiError) {
-        const balanceText = formatINR(student.balance_paise);
         handleApiError(err, {
           ruleMessages: {
-            AMOUNT_EXCEEDS_BALANCE: `The amount is more than the balance of ${balanceText}. Enter ${balanceText} or less.`,
+            AMOUNT_EXCEEDS_BALANCE: `This is more than ${student.name} still owes, counting what is already sent for approval.`,
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
           },
           onRuleError: (msg) => setRuleError(msg),
@@ -115,7 +117,7 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
-      title={`Collect from ${student.name}`}
+      title={`Take payment from ${student.name}`}
       footer={
         <>
           <Button
@@ -131,7 +133,7 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
             disabled={isOffline}
             onClick={() => void handleSave()}
           >
-            Save payment
+            Send for approval
           </Button>
         </>
       }
@@ -139,6 +141,11 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
       <div className="space-y-4">
         <p className="tabular text-[14px] font-semibold text-text">
           Balance {formatINR(student.balance_paise)}
+          {sentPaise > 0 && (
+            <span className="block text-[13px] font-normal text-text-muted">
+              {formatINR(sentPaise)} already sent for approval
+            </span>
+          )}
         </p>
 
         {ruleError && (
@@ -158,10 +165,12 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
             setAmountPaise(v);
             setFieldError(undefined);
           }}
-          balancePaise={student.balance_paise}
+          balancePaise={availablePaise}
           showFullBalanceChip
           error={fieldError}
-          help={previewBalance !== null ? `Balance after: ${formatINR(previewBalance)}` : undefined}
+          help={
+            previewBalance !== null ? `Balance after approval: ${formatINR(previewBalance)}` : undefined
+          }
         />
 
         <div className="space-y-1.5">

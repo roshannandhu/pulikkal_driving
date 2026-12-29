@@ -27,7 +27,6 @@ import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { toastEnrolOutcome } from '../../groups/enrol-outcome';
-import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { TypeCards } from '../../students/components/type-cards';
 import { DOB_MESSAGE, duplicatePhoneMessages } from '../../students/labels';
@@ -159,11 +158,12 @@ export function AddStudentDialog({
       const res = await sendWithKey(keys, 'enrol', body, (key) =>
         mutation.mutateAsync({ body, idempotencyKey: key }),
       );
-      const receipt = res.receipt
-        ? ` Receipt ${res.receipt.receipt_no}. ${PAYMENT_SAVED_MESSAGE_TEXT[res.message]}`
+      // D-133: the money taken now is a request that waits for approval: no receipt, no message line.
+      const sent = res.pending_collection
+        ? ` ${formatINR(res.pending_collection.amount_paise)} sent for approval.`
         : '';
       toast.success(
-        `${res.student.name} added (${res.student.code}). Balance ${formatINR(res.balance_paise)}.${receipt}`,
+        `${res.student.name} added (${res.student.code}). Balance ${formatINR(res.balance_paise)}.${sent}`,
       );
       // D-113: the group the student went to; nothing was asked.
       toastEnrolOutcome(res, res.student.name, 'instructor', todayIST());

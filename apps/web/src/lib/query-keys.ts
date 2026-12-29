@@ -40,6 +40,9 @@ export const queryKeys = {
       ['b', slug, 'payments', 'list', filters] as const,
     paymentDetail: (id: number) => ['b', slug, 'payments', 'detail', id] as const,
     dues: (filters: Record<string, unknown> = {}) => ['b', slug, 'dues', filters] as const,
+    // D-133: the collections of instructors that wait for approval (EP-PAY-13).
+    collections: ['b', slug, 'collections'] as const,
+    collectionsPending: ['b', slug, 'collections', 'pending'] as const,
     cash: ['b', slug, 'cash'] as const,
     cashWithInstructors: ['b', slug, 'cash', 'with-instructors'] as const,
     cashHandovers: (filters: Record<string, unknown> = {}) =>

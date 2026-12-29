@@ -2,6 +2,7 @@ import type {
   DuesQuery,
   EpPay08Request,
   EpPay11Request,
+  EpPay15Request,
   PaymentsQuery,
   RecordPaymentRequest,
   RecordRefundRequest,
@@ -170,5 +171,51 @@ export function useCashHandovers(slug: string, instructorStaffId: number | null)
     queryKey: queryKeys.branch(slug).cashHandovers(filters),
     queryFn: () => api.epPay12(filters),
     enabled: Boolean(slug) && instructorStaffId !== null && instructorStaffId > 0,
+  });
+}
+
+// Collections of instructors that wait for approval (EP-PAY-13 to 15, BR-FEE-19, D-133).
+export function usePendingCollections(slug: string) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).collectionsPending,
+    queryFn: () => api.epPay13({ status: 'pending' }),
+    enabled: Boolean(slug),
+  });
+}
+
+/** What a decision changes (docs/09 section 2.2): the request list, the alert, the student and the dashboard. */
+function invalidateCollectionQueries(queryClient: ReturnType<typeof useQueryClient>, slug: string) {
+  const keys = queryKeys.branch(slug);
+  void queryClient.invalidateQueries({ queryKey: keys.collections });
+  void queryClient.invalidateQueries({ queryKey: keys.alerts });
+  void queryClient.invalidateQueries({ queryKey: keys.students });
+  void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
+}
+
+export function useApproveCollection(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; idempotencyKey: string }) =>
+      withIdempotencyRetry(() => api.epPay14(vars.id, { idempotencyKey: vars.idempotencyKey })),
+    onSuccess: () => {
+      const keys = queryKeys.branch(slug);
+      invalidateCollectionQueries(queryClient, slug);
+      // An approval makes the payment, its message and, for cash, the hand-over.
+      void queryClient.invalidateQueries({ queryKey: keys.payments });
+      void queryClient.invalidateQueries({ queryKey: keys.dues() });
+      void queryClient.invalidateQueries({ queryKey: keys.cash });
+      void queryClient.invalidateQueries({ queryKey: keys.wa });
+    },
+  });
+}
+
+export function useRejectCollection(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: EpPay15Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epPay15(vars.id, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => invalidateCollectionQueries(queryClient, slug),
   });
 }

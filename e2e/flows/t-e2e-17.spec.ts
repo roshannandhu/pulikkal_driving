@@ -3,7 +3,7 @@ import { goInApp, watchErrors } from '../support';
 import { startFlow } from './start';
 import { switchUser } from './users';
 
-test('T-E2E-17: the owner switches off Take fees for Arun; Arun adds a student with cash and has no Collect button (D-093, D-094)', async ({
+test('T-E2E-17: the owner switches off Take fees for Arun; Arun adds a student with cash and has no Take payment button (D-093, D-094, D-133)', async ({
   page,
 }) => {
   const errors = watchErrors(page);
@@ -30,27 +30,30 @@ test('T-E2E-17: the owner switches off Take fees for Arun; Arun adds a student w
   await dialog.getByLabel(/Amount taken now/i).fill('2000');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
+  // D-133: the money taken now waits for approval, so the whole fee is still owed and there is no receipt.
   await expect(
-    page.getByText(/Flow Seventeen added \(PLK-\d+\)\. Balance ₹7,500\. Receipt PLK-R-\d+/).first(),
+    page.getByText(/Flow Seventeen added \(PLK-\d+\)\. Balance ₹9,500\. ₹2,000 sent for approval\./).first(),
   ).toBeVisible();
 
-  // 3. The new student is in My students; an old student's drawer has no Collect button.
+  // 3. The new student is in My students; an old student's drawer has no "Take payment" button.
   await expect(page.getByText('Flow Seventeen').first()).toBeVisible();
   await page.getByText('PLK-00002').click();
   const drawer = page.getByRole('dialog', { name: /Rahul Menon/i });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText(/^Balance ₹/)).toBeVisible();
-  await expect(drawer.getByRole('button', { name: 'Collect', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'Take payment', exact: true })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(drawer).toBeHidden();
 
-  // 4. The office sees the cash that is with Arun.
+  // 4. The office sees the cash Arun took, as a request to approve (D-133).
   await switchUser(page, 'staff.a@test');
   await goInApp(page, '/b/pulikkal/payments');
-  await expect(page.getByRole('heading', { name: 'Cash with instructors' })).toBeVisible();
-  await expect(page.getByText('Arun').first()).toBeVisible();
-  await expect(page.getByText('₹2,000').first()).toBeVisible();
-  await expect(page.getByText('1 receipt').first()).toBeVisible();
+  const card = page.getByTestId('to-approve-card');
+  await expect(card.getByRole('heading', { name: /To approve/ })).toBeVisible();
+  await expect(card).toContainText('Flow Seventeen');
+  await expect(card).toContainText('Collected by Arun');
+  await expect(card).toContainText('₹2,000');
+  await expect(page.getByRole('heading', { name: 'Cash with instructors' })).toBeHidden();
 
   expect(errors).toEqual([]);
 });

@@ -74,7 +74,8 @@ export function useMarkClass(slug: string) {
 }
 
 /**
- * Instructor fee collection (EP-PAY-09, BR-FEE-15, D-073).
+ * Instructor fee collection (EP-PAY-09, BR-FEE-15, D-073). Since D-133 it is a request that waits for
+ * approval: nothing is recorded yet, so payments, dues and messages are not read again (docs/09 §2.2).
  */
 export function useCollectFee(slug: string) {
   const queryClient = useQueryClient();
@@ -94,10 +95,8 @@ export function useCollectFee(slug: string) {
       void queryClient.invalidateQueries({ queryKey: keys.students });
       void queryClient.invalidateQueries({ queryKey: keys.studentDetail(vars.studentId) });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: keys.payments });
-      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
-      void queryClient.invalidateQueries({ queryKey: keys.cash });
-      void queryClient.invalidateQueries({ queryKey: keys.wa });
+      void queryClient.invalidateQueries({ queryKey: keys.collections });
+      void queryClient.invalidateQueries({ queryKey: keys.alerts });
     },
   });
 }

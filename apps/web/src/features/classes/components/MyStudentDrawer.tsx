@@ -208,6 +208,7 @@ export function MyStudentDrawer({
             student={student}
             classes={student.classes}
             balancePaise={student.balance_paise}
+            pendingCollectionPaise={student.pending_collection_paise ?? 0}
             permissions={{
               collect_fees: Boolean(onCollect),
               add_extra_classes: Boolean(onAddExtraClass),
