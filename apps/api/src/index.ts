@@ -97,6 +97,10 @@ app.post(
     const nextValue = (counter?.value ?? 0) + 1;
     const responseBody = { ok: true, count: nextValue, value: rawBody.value ?? null };
 
+    // Lets a test make two requests with the same key overlap on purpose (this route exists only locally).
+    const delayMs = Number(c.req.header('X-Test-Delay-Ms') ?? 0);
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(delayMs, 1000)));
+
     await d1.batch([
       d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'student'"),
       idem.insertStatement(d1, responseBody, 200, null),

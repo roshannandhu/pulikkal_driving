@@ -327,6 +327,36 @@ describe('Auth, sessions, headers, idempotency, and validation (P1-T04, P1-T08)'
     expect(afterCounter!.value - beforeCounter!.value).toBe(1);
   });
 
+  it('P1-T08 two requests with the same key that overlap on purpose: one writes, the other gets the replay (200, not 500)', async () => {
+    const staff = await signInAs('staff.a@test', 'web');
+    const before = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT value FROM counters WHERE name = 'student'",
+    ).first<{ value: number }>();
+
+    // Both requests pass the "key is new" check, then both reach the write: one hits UNIQUE on the key.
+    // The delay header makes that overlap certain instead of depending on timing.
+    const call = () =>
+      SELF.fetch('http://example.com/api/test/idempotency', {
+        method: 'POST',
+        headers: authHeaders(staff, {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'idem-overlap-1',
+          'X-Test-Delay-Ms': '200',
+        }),
+        body: JSON.stringify({ value: 'overlap' }),
+      });
+    const [a, b] = await Promise.all([call(), call()]);
+
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const replays = [a, b].filter((r) => r.headers.get('Idempotent-Replay') === 'true');
+    expect(replays).toHaveLength(1);
+    expect(await a.json()).toEqual(await b.json());
+    const after = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT value FROM counters WHERE name = 'student'",
+    ).first<{ value: number }>();
+    expect(after!.value - before!.value).toBe(1);
+  });
+
   it('treats malformed percent-encoded session cookies as unauthenticated (401)', async () => {
     const res = await SELF.fetch('http://example.com/api/me', {
       headers: { Cookie: 'sid=%E0%A4%A' },

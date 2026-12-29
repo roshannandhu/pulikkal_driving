@@ -88,16 +88,18 @@ export function idempotencyMiddleware(ep: EndpointId | string): MiddlewareHandle
       },
     });
 
-    try {
-      await next();
-    } catch (err) {
-      if (isIdempotencyUniqueError(err)) {
-        const concurrentReplay = await checkExisting();
-        if (concurrentReplay) {
-          return concurrentReplay;
-        }
+    await next();
+
+    // Hono gives an error thrown below this middleware to the error handler where it was thrown, so next()
+    // returns normally: the 500 is already in c.res and the error is in c.error. A try/catch around next()
+    // never sees it. Two requests with the same key that overlap end here: one wrote the key, the other hit
+    // UNIQUE. The second gets the stored answer of the first, as if it had come a moment later.
+    if (c.error && isIdempotencyUniqueError(c.error)) {
+      const concurrentReplay = await checkExisting();
+      if (concurrentReplay) {
+        c.error = undefined;
+        c.res = concurrentReplay;
       }
-      throw err;
     }
   };
 }
