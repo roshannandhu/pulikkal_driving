@@ -193,6 +193,11 @@ export const ERRORS = {
     status: 422,
     message: 'This WhatsApp group is not ready yet. Wait or paste an invite link first.',
   },
+  // The server's message names the students: `genderRequiredMessage` in group-rules.ts (BR-GRP-05, D-129).
+  GENDER_REQUIRED: {
+    status: 422,
+    message: 'Set the gender of these students before adding them to a group.',
+  },
   ATTENDANCE_TOO_EARLY: {
     status: 422,
     message: 'Attendance can be marked from the class date onward.',

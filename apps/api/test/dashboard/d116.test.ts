@@ -21,7 +21,7 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
     resetTestClock();
   });
 
-  it('T-DSH-07: all 16 alert codes appear under their conditions, RECONCILE_MISMATCH is owner-only, and GROUP_FAILED never appears', async () => {
+  it('T-DSH-07: all 17 alert codes appear under their conditions, RECONCILE_MISMATCH is owner-only, and GROUP_FAILED never appears', async () => {
     const owner = await signInAs('owner@test');
     const staffA = await signInAs('staff.a@test');
 
@@ -38,7 +38,16 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
 
     // 2. pulikkal baseline has WA_GATEWAY_OFFLINE, WA_INVALID_NUMBERS, TEST_SOON_DUE, STUDENT_NO_GROUP, NO_INSTRUCTOR
     // Add conditions for WA_DISCONNECTED, WA_PAUSED, WA_FAILED, WA_EXPIRED, WA_QUEUE_LONG, GROUP_TO_ADD,
-    // TEST_FAILED, TEST_PASSED, LICENCE_ISSUED_RECENT, RECONCILE_MISMATCH
+    // GROUP_WRONG_GENDER, TEST_FAILED, TEST_PASSED, LICENCE_ISSUED_RECENT, RECONCILE_MISMATCH.
+    // D-129: the seed's A04 was sent the link and has not joined, so since D-129 she raises GROUP_TO_ADD by herself.
+    // She is marked added first, so that code appears under its own condition only (docs/13 T-DSH-07).
+    await env.DB_BRANCH_PULIKKAL.prepare('UPDATE group_members SET wa_added_at = ?1 WHERE student_id = 4')
+      .bind('2026-12-20T04:30:00Z')
+      .run();
+    const baseline = await SELF.fetch('http://localhost/api/alerts', { headers: authHeaders(staffA) });
+    expect(((await baseline.json()) as { items: AlertItem[] }).items.map((a) => a.code)).not.toContain(
+      'GROUP_TO_ADD',
+    );
     await env.DB_CENTRAL.prepare(
       `UPDATE wa_senders SET status = 'disconnected', paused = 1, paused_reason = 'manual', per_day = 1 WHERE id = 1`,
     ).run();
@@ -63,6 +72,11 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
       env.DB_BRANCH_PULIKKAL.prepare(
         `INSERT INTO group_members (group_id, student_id, source, added_at, added_by, added_by_name, invite_sent_at, wa_added_at)
          VALUES (2, 10, 'learners_passed', '2026-12-20T04:30:00Z', 1, 'Owner', NULL, NULL)`,
+      ),
+      // GROUP_WRONG_GENDER: a current male student (A01) in the Girls group.
+      env.DB_BRANCH_PULIKKAL.prepare(
+        `INSERT INTO group_members (group_id, student_id, source, added_at, added_by, added_by_name, invite_sent_at, wa_added_at)
+         VALUES (2, 1, 'manual', '2026-12-20T04:30:00Z', 1, 'Owner', NULL, NULL)`,
       ),
       env.DB_BRANCH_PULIKKAL.prepare(
         `INSERT INTO audit_log (at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id, summary)
@@ -130,7 +144,7 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
 
     for (const code of ownerCodes) seenCodes.add(code);
 
-    const expected16 = [
+    const expected17 = [
       'WA_NO_SENDER',
       'WA_DISCONNECTED',
       'WA_GATEWAY_OFFLINE',
@@ -142,14 +156,15 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
       'TEST_SOON_DUE',
       'STUDENT_NO_GROUP',
       'GROUP_TO_ADD',
+      'GROUP_WRONG_GENDER',
       'NO_INSTRUCTOR',
       'TEST_FAILED',
       'TEST_PASSED',
       'LICENCE_ISSUED_RECENT',
       'RECONCILE_MISMATCH',
     ];
-    expect(Array.from(seenCodes).sort()).toEqual(expected16.sort());
-    expect(seenCodes.size).toBe(16);
+    expect(Array.from(seenCodes).sort()).toEqual(expected17.sort());
+    expect(seenCodes.size).toBe(17);
   });
 
   it('T-DSH-17: three D-116 alerts appear with exact text/links/levels, clear on action/date/archive, obey IST midnight, isolate branches, and refuse instructor/VI', async () => {

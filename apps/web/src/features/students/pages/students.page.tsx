@@ -3,7 +3,7 @@ import {
   formatINR,
   formatPhoneDisplay,
   type StudentCategory,
-  type StudentRow,
+  type StudentListRow,
   type StudentStage,
   type StudentsQuery,
   categoryHasLicence,
@@ -46,10 +46,12 @@ import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
+import { GroupChip } from '../../groups/components/GroupChip';
 import { RemindManyDialog } from '../../payments/components/remind-many.dialog';
 import { useSettings } from '../../settings/api';
 import { useStaff, useStudents } from '../api';
 import { LearnersPassedDialog } from '../components/learners-passed.dialog';
+import { useMoveToGroupPrompt } from '../components/move-to-group.prompt';
 import { StudentFormDialog } from '../components/student-form.dialog';
 import { TestDateDialog } from '../components/test-date.dialog';
 import { formatDayMonth, licenceClassLabel, STAGE_LABELS, STAGE_ORDER } from '../labels';
@@ -72,7 +74,7 @@ const FILTER_KEYS = [
   'sort',
 ] as const;
 
-function isStudentRow(val: unknown): val is StudentRow {
+function isStudentRow(val: unknown): val is StudentListRow {
   return Boolean(val && typeof val === 'object' && 'money' in val);
 }
 
@@ -139,10 +141,11 @@ export function StudentsPage() {
   const instructorsQuery = useStaff(slug, { instructors: '1' });
   const groupsQuery = useGroups(slug, false);
   const settingsQuery = useSettings(slug);
+  const movePrompt = useMoveToGroupPrompt(slug);
 
-  const rows = useMemo<StudentRow[]>(() => {
+  const rows = useMemo<StudentListRow[]>(() => {
     const pages = studentsQuery.data?.pages ?? [];
-    const list: StudentRow[] = [];
+    const list: StudentListRow[] = [];
     for (const page of pages) {
       for (const item of page.items) {
         if (isStudentRow(item)) list.push(item);
@@ -218,7 +221,7 @@ export function StudentsPage() {
 
   const licenceClasses = settingsQuery.data?.licence_classes;
 
-  const columns: DataTableColumn<StudentRow>[] = [
+  const columns: DataTableColumn<StudentListRow>[] = [
     {
       id: 'student',
       header: 'Student',
@@ -237,6 +240,15 @@ export function StudentsPage() {
               )}
             </div>
             <p className="tabular text-[11px] text-text-muted">{row.code}</p>
+            {/* BR-GRP-17, D-129: under the name at every width, because it is not a column. */}
+            <div className="mt-1">
+              <GroupChip
+                state={row.group?.state ?? 'no_group'}
+                studentGender={row.gender}
+                wrongGender={row.group?.wrong_gender}
+                groupName={row.group?.name}
+              />
+            </div>
           </div>
         </div>
       ),
@@ -712,8 +724,10 @@ export function StudentsPage() {
           mode={editId !== null ? 'edit' : 'create'}
           studentId={editId}
           replaceOnCreate={isUrlNewOpen}
+          onGroupMismatch={movePrompt.offer}
         />
       )}
+      {movePrompt.dialog}
 
       <LearnersPassedDialog
         slug={slug}

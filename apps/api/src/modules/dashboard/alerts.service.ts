@@ -21,6 +21,35 @@ interface SenderAlertRow {
   per_day: number;
 }
 
+/**
+ * What the alert `GROUP_TO_ADD` counts (BR-DSH-07, BR-GRP-17, D-129): members of groups that are not archived who
+ * have not joined, that is `to_add` or `link_sent` (`wa_added_at` and `add_queued_at` empty), from the day they
+ * are placed. `group_count` and `group_id` (the lowest) give the link of the alert.
+ */
+async function groupToAddStats(
+  branchD1: D1Database,
+): Promise<{ count: number; group_count: number; group_id: number | null }> {
+  const row = await branchD1
+    .prepare(
+      `SELECT COUNT(*) AS n, COUNT(DISTINCT gm.group_id) AS group_count, MIN(gm.group_id) AS group_id
+         FROM group_members gm
+         INNER JOIN groups g ON g.id = gm.group_id
+        WHERE g.archived = 0
+          AND gm.wa_added_at IS NULL
+          AND gm.add_queued_at IS NULL`,
+    )
+    .first<{ n: number; group_count: number; group_id: number | null }>();
+  return { count: Number(row?.n ?? 0), group_count: Number(row?.group_count ?? 0), group_id: row?.group_id ?? null };
+}
+
+/**
+ * The count of the alert `GROUP_TO_ADD` for one branch database. The alert and the daily push `groups_not_joined`
+ * (BR-PSH-08, D-129) both count with this one function.
+ */
+export async function countGroupToAdd(branchD1: D1Database): Promise<number> {
+  return (await groupToAddStats(branchD1)).count;
+}
+
 export async function computeBranchAlerts(
   centralD1: D1Database,
   branchD1: D1Database,
@@ -34,7 +63,7 @@ export async function computeBranchAlerts(
   const weekBack = addDays(today, -6);
   const cutoff24h = new Date(currentNow.getTime() - DAY_MS).toISOString();
 
-  const [senderRow, lastPullKv, outboxStats, studentStats, groupStats, reconcileRow] =
+  const [senderRow, lastPullKv, outboxStats, studentStats, groupToAdd, wrongGender, reconcileRow] =
     await Promise.all([
       branch.wa_sender_id !== null
         ? centralD1
@@ -70,6 +99,14 @@ export async function computeBranchAlerts(
                                 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.student_id = students.id)
                                THEN 1 ELSE 0 END), 0) AS student_no_group,
              COALESCE(SUM(CASE WHEN status = 'active'
+                                AND gender IS NULL
+                                AND NOT (
+                                  (category IN ('learning_licence','licence_only') AND stage = 'licence_issued')
+                                  OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
+                                )
+                                AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.student_id = students.id)
+                               THEN 1 ELSE 0 END), 0) AS student_no_group_no_gender,
+             COALESCE(SUM(CASE WHEN status = 'active'
                                 AND category IN ('learning_licence','learning')
                                 AND NOT (category = 'learning_licence' AND stage = 'licence_issued')
                                 AND NOT (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
@@ -97,23 +134,30 @@ export async function computeBranchAlerts(
           invalid_numbers: number;
           test_soon_due: number;
           student_no_group: number;
+          student_no_group_no_gender: number;
           no_instructor: number;
           test_failed: number;
           test_passed: number;
           licence_issued_recent: number;
         }>(),
+      groupToAddStats(branchD1),
       branchD1
         .prepare(
-          `SELECT
-             (SELECT COUNT(*)
-                FROM group_members gm
-                INNER JOIN groups g ON g.id = gm.group_id
-               WHERE g.archived = 0
-                 AND gm.wa_added_at IS NULL
-                 AND gm.add_queued_at IS NULL
-                 AND gm.invite_sent_at IS NULL) AS group_to_add`,
+          // BR-DSH-07, D-129: current students whose gender differs from the group's, in a group that is not archived.
+          `SELECT COUNT(*) AS n
+             FROM students s
+             INNER JOIN group_members gm ON gm.student_id = s.id
+             INNER JOIN groups g ON g.id = gm.group_id
+            WHERE s.status = 'active'
+              AND s.gender IS NOT NULL
+              AND s.gender != g.gender
+              AND g.archived = 0
+              AND NOT (
+                (s.category IN ('learning_licence','licence_only') AND s.stage = 'licence_issued')
+                OR (s.category = 'learning' AND s.total_classes > 0 AND s.completed_classes >= s.total_classes)
+              )`,
         )
-        .first<{ group_to_add: number }>(),
+        .first<{ n: number }>(),
       actorRole === 'super_admin'
         ? branchD1
             .prepare(
@@ -226,22 +270,40 @@ export async function computeBranchAlerts(
 
   const studentNoGroup = Number(studentStats?.student_no_group ?? 0);
   if (studentNoGroup > 0) {
+    // D-129: a student with no gender cannot be put in a group until it is set (BR-GRP-05), so the message says so.
+    const noGender = Number(studentStats?.student_no_group_no_gender ?? 0);
     alerts.push({
       code: 'STUDENT_NO_GROUP',
       level: 'info',
       count: studentNoGroup,
-      message: `${studentNoGroup} current ${studentNoGroup === 1 ? 'student is' : 'students are'} not in a WhatsApp group.`,
+      message:
+        `${studentNoGroup} current ${studentNoGroup === 1 ? 'student is' : 'students are'} not in a WhatsApp group.` +
+        (noGender > 0 ? ` ${noGender} ${noGender === 1 ? 'needs' : 'need'} their gender set first.` : ''),
       link: `/b/${slug}/students?group_id=none`,
     });
   }
 
-  const groupToAdd = Number(groupStats?.group_to_add ?? 0);
-  if (groupToAdd > 0) {
+  // D-129: members who have not joined, links sent included, from the day they are placed. The link opens the
+  // group when they are all in one, otherwise the groups screen ("Bring in" is on the group page).
+  if (groupToAdd.count > 0) {
+    const n = groupToAdd.count;
     alerts.push({
       code: 'GROUP_TO_ADD',
       level: 'info',
-      count: groupToAdd,
-      message: `${groupToAdd} ${groupToAdd === 1 ? 'student needs' : 'students need'} adding to a WhatsApp group.`,
+      count: n,
+      message: `${n} ${n === 1 ? 'student has' : 'students have'} not joined their WhatsApp group.`,
+      link:
+        groupToAdd.group_count === 1 ? `/b/${slug}/groups/${groupToAdd.group_id}` : `/b/${slug}/groups`,
+    });
+  }
+
+  const wrongGenderCount = Number(wrongGender?.n ?? 0);
+  if (wrongGenderCount > 0) {
+    alerts.push({
+      code: 'GROUP_WRONG_GENDER',
+      level: 'warning',
+      count: wrongGenderCount,
+      message: `${wrongGenderCount} ${wrongGenderCount === 1 ? 'student is' : 'students are'} in a group of the other gender.`,
       link: `/b/${slug}/groups`,
     });
   }

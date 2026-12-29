@@ -844,6 +844,16 @@ export const SCREENS: ScreenCase[] = [
     ready: '#main-content h1',
     frame: true,
   },
+  // D-129: the Group card of a student with no gender ("Set gender", the line, a disabled button); the
+  // wrong-group profile is the `discount` entry above (A13 sits in the Boys group in the demo data).
+  {
+    id: 'SCR-STUDENT-PROFILE',
+    name: 'no-gender',
+    path: '/b/pulikkal/students/8',
+    as: 'staff',
+    ready: '#main-content h1',
+    frame: true,
+  },
   {
     id: 'SCR-STAFF-DETAIL',
     name: 'switches-owner',

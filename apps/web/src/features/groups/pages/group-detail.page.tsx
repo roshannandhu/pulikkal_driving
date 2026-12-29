@@ -2,10 +2,10 @@ import {
   ApiError,
   GROUP_ADD_ERROR_TEXT,
   GROUP_ADD_SKIP_TEXT,
+  GROUP_STATE_LABELS,
   formatDate,
   formatPhoneDisplay,
   groupCountsLine,
-  groupMemberState,
   groupWaitingNotice,
   isGroupUsable,
   vcardFileName,
@@ -17,19 +17,17 @@ import {
   CheckCheck,
   Contact,
   Copy,
+  ListChecks,
   MessageSquare,
   Pencil,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
-import {
-  GROUP_MEMBER_BADGE,
-  GROUP_STATUS_BADGE,
-  OTHER_LABEL_BADGE,
-} from '../../../components/ui/badge-tones';
+import { GROUP_STATUS_BADGE, OTHER_LABEL_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -59,8 +57,11 @@ import {
   useUpdateGroup,
 } from '../api';
 import { AddStudentsDialog } from '../components/add-students.dialog';
+import { BringInDialog } from '../components/bring-in.dialog';
+import { GroupChip } from '../components/GroupChip';
+import { PlaceWaitingDialog } from '../components/place-waiting.dialog';
 import { SendLinkDialog } from '../components/send-link.dialog';
-import { formatInstant, formatPeriodRange } from '../labels';
+import { formatInstant, formatPeriodRange, genderMismatchText } from '../labels';
 
 const ADD_ERROR_TEXT: Record<string, string> = {
   WRONG_STATUS: "Direct adding is switched off for this branch's number. Send the link, or add them by hand.",
@@ -124,6 +125,8 @@ export function GroupDetailPage() {
   const [inGroupSel, setInGroupSel] = useState<Set<string>>(() => new Set());
   const [sendTarget, setSendTarget] = useState<{ id: number; name: string }[] | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [bringInOpen, setBringInOpen] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editStart, setEditStart] = useState('');
@@ -133,6 +136,7 @@ export function GroupDetailPage() {
   const [moveTarget, setMoveTarget] = useState<GroupMember | null>(null);
   const [moveGroupId, setMoveGroupId] = useState('');
   const [moveError, setMoveError] = useState<string | undefined>(undefined);
+  const [moveConfirmOpen, setMoveConfirmOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<GroupMember | null>(null);
 
   const group = detailQuery.data?.group ?? null;
@@ -206,6 +210,10 @@ export function GroupDetailPage() {
   // The link can be sent only from a group that has an invite link (BR-GRP-06, D-100).
   const linkAllowed = isGroupUsable(group.wa_status);
   const waitingNotice = groupWaitingNotice(group);
+  // BR-GRP-16: the members who are not in the group and have no add queued; the button is for a group that
+  // has a link and is not archived (D-129).
+  const notJoined = members.filter((m) => m.state === 'to_add' || m.state === 'link_sent').length;
+  const showBringIn = linkAllowed && !group.archived && notJoined > 0;
 
   async function handleCopyLink() {
     if (!group?.invite_link) return;
@@ -291,7 +299,7 @@ export function GroupDetailPage() {
     }
   }
 
-  async function handleMove() {
+  async function handleMove(confirmed?: string[]) {
     if (!moveTarget) return;
     if (!moveGroupId) {
       setMoveError('Choose a group to move to.');
@@ -300,7 +308,10 @@ export function GroupDetailPage() {
     const targetId = Number(moveGroupId);
     const targetName = otherGroups.find((g) => g.id === targetId)?.name ?? 'group';
     try {
-      const body = { student_ids: [moveTarget.student.id] };
+      const body = {
+        student_ids: [moveTarget.student.id],
+        ...(confirmed ? { confirm: confirmed } : {}),
+      };
       await sendWithKey(
         idemKeys.current,
         'move:' + targetId + ':' + moveTarget.student.id,
@@ -313,11 +324,23 @@ export function GroupDetailPage() {
           }),
       );
       toast.success(`Moved to ${targetName}.`);
+      setMoveConfirmOpen(false);
       setMoveTarget(null);
       setMoveGroupId('');
       void detailQuery.refetch();
-    } catch {
-      toast.error('Could not move student. Try again.');
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === 'CONFIRM_REQUIRED' &&
+        err.confirm?.some((c) => c.code === 'GENDER_MISMATCH')
+      ) {
+        setMoveConfirmOpen(true);
+      } else if (err instanceof ApiError && err.code === 'GENDER_REQUIRED') {
+        // The server's message names the students (BR-GRP-05, D-129).
+        toast.error(err.message);
+      } else {
+        toast.error('Could not move student. Try again.');
+      }
     }
   }
 
@@ -423,17 +446,16 @@ export function GroupDetailPage() {
       header: 'Status',
       cardRole: 'badge',
       cell: (row) => {
-        const state = groupMemberState(row, group);
-        const b = GROUP_MEMBER_BADGE[state];
-        const text =
-          state === 'link_sent' && row.invite_sent_at
-            ? `${b.label} ${formatInstant(row.invite_sent_at)}`
-            : b.label;
+        // BR-GRP-17: the chip and the red mark come from the member's `state` and `wrong_gender`.
+        const label =
+          row.state === 'link_sent' && row.invite_sent_at
+            ? `${GROUP_STATE_LABELS.link_sent} ${formatInstant(row.invite_sent_at)}`
+            : undefined;
         // Why the last direct add did not add them, until they are in the group (BR-WA-54).
-        const reason = state !== 'in_group' && row.add_error ? GROUP_ADD_ERROR_TEXT[row.add_error] : null;
+        const reason = row.state !== 'in_group' && row.add_error ? GROUP_ADD_ERROR_TEXT[row.add_error] : null;
         return (
           <div className="flex flex-col items-start gap-1">
-            <Badge tone={b.tone}>{text}</Badge>
+            <GroupChip state={row.state} wrongGender={row.wrong_gender} label={label} />
             {reason && <p className="text-[12px] leading-[1.3] text-text-secondary">{reason}</p>}
           </div>
         );
@@ -621,10 +643,34 @@ export function GroupDetailPage() {
             )}
           </div>
 
-          <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          {/* Seven buttons do not fit beside the text: beside it they wrap inside 560 px (D-129). */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:max-w-[560px] xl:shrink-0 xl:justify-end">
+            {showBringIn && (
+              <Button
+                variant="primary"
+                icon={<UserCheck className="h-4 w-4" />}
+                className="col-span-2 sm:col-auto"
+                disabled={isOffline}
+                onClick={() => setBringInOpen(true)}
+              >
+                {`Bring in ${notJoined} not joined`}
+              </Button>
+            )}
+            {!group.archived && (
+              <Button
+                variant="secondary"
+                icon={<ListChecks className="h-4 w-4" />}
+                className="col-span-2 sm:col-auto"
+                disabled={isOffline}
+                onClick={() => setPlaceOpen(true)}
+              >
+                Place waiting students
+              </Button>
+            )}
             <Button
-              variant={toAdd.length > 0 ? 'primary' : 'secondary'}
+              variant={toAdd.length > 0 && !showBringIn ? 'primary' : 'secondary'}
               icon={<CheckCheck className="h-4 w-4" />}
+              className="col-span-2 sm:col-auto"
               loading={checkMutation.isPending || check !== null}
               disabled={isOffline || !linkAllowed}
               onClick={() => void handleCheck()}
@@ -720,6 +766,10 @@ export function GroupDetailPage() {
 
       <AddStudentsDialog slug={slug} group={group} open={addOpen} onOpenChange={setAddOpen} />
 
+      <BringInDialog slug={slug} group={group} open={bringInOpen} onOpenChange={setBringInOpen} />
+
+      <PlaceWaitingDialog slug={slug} group={group} open={placeOpen} onOpenChange={setPlaceOpen} />
+
       <Dialog
         open={editOpen}
         onOpenChange={setEditOpen}
@@ -805,6 +855,14 @@ export function GroupDetailPage() {
           error={moveError}
         />
       </Dialog>
+
+      <ConfirmDialog
+        open={moveConfirmOpen}
+        onOpenChange={setMoveConfirmOpen}
+        softRules={[{ code: 'GENDER_MISMATCH', message: genderMismatchText() }]}
+        loading={addMembersMutation.isPending}
+        onConfirm={() => void handleMove(['GENDER_MISMATCH'])}
+      />
 
       <ConfirmDialog
         open={Boolean(removeTarget)}

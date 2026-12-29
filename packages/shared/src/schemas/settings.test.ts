@@ -84,6 +84,15 @@ describe('settings schemas (P2-T01)', () => {
       groupsSettingSchema.safeParse({ name_pattern: '{branch} {month}' })
         .success,
     ).toBe(false);
+    // D-129: `auto_check` is optional (left out means false), a boolean when given, and nothing else is allowed.
+    const pattern = '{branch} {gender} {month} {year}';
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern }).success).toBe(true);
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern, auto_check: true }).success).toBe(true);
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern, auto_check: false }).success).toBe(true);
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern, auto_check: 'yes' }).success).toBe(false);
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern, auto_check: null }).success).toBe(false);
+    expect(groupsSettingSchema.safeParse({ name_pattern: pattern, first_member: 1 }).success).toBe(false);
+    expect(settingValueSchemas.groups.safeParse({ name_pattern: pattern, auto_check: true }).success).toBe(true);
     expect(
       settingsResponseSchema.safeParse({
         profile: {

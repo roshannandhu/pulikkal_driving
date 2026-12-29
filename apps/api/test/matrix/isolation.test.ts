@@ -66,6 +66,11 @@ describe('Isolation matrix (T-ISO-01 to T-ISO-03, T-ISO-10)', () => {
       { method: 'GET', path: '/api/test/branch-ping' },
     ];
 
+    // D-129: the two new group endpoints are in the matrix.
+    const targetKeys = branchTargets.map((t) => `${t.method} ${t.path}`);
+    expect(targetKeys).toContain('POST /api/groups/:id/place-waiting');
+    expect(targetKeys).toContain('POST /api/groups/:id/bring-in');
+
     for (const [label, sess] of [
       ['T-ISO-01 staff.a@test', staffSession],
       ['T-ISO-02 instructor.a@test', instructorSession],

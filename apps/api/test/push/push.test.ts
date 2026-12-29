@@ -124,8 +124,12 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
       ),
       env.DB_BRANCH_PULIKKAL.prepare('UPDATE students SET instructor_staff_id = NULL WHERE id = 8'),
       env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET test_date = NULL WHERE id IN (1, 2)"),
+      // D-129 (docs/13 section 2): the seed's A04 has not joined its group, which raises the daily push "WhatsApp
+      // group" from 10:00. Only T-PSH-16 (groups-not-joined.test.ts) wants it; here A04 is marked added.
+      env.DB_BRANCH_PULIKKAL.prepare("UPDATE group_members SET wa_added_at = '2026-12-20T04:30:00Z' WHERE id = 3"),
     ]);
     await env.DB_BRANCH_BRANCH2.batch([
+      env.DB_BRANCH_BRANCH2.prepare("UPDATE group_members SET wa_added_at = '2026-12-20T04:30:00Z' WHERE id = 3"),
       env.DB_BRANCH_BRANCH2.prepare("DELETE FROM wa_outbox WHERE uid = 't10-exp-b2'"),
       env.DB_BRANCH_BRANCH2.prepare('UPDATE students SET test_date = NULL WHERE id = 1'),
       env.DB_BRANCH_BRANCH2.prepare("UPDATE students SET test_date = '2026-12-21' WHERE id = 5"),
@@ -1213,7 +1217,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(cCursor?.value).toBe(String(maxCentral?.m));
   });
 
-  it('T-PSH-14: strict push schemas & 136 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
+  it('T-PSH-14: strict push schemas & 138 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(10) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(200) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(9) }).success).toBe(false);
@@ -1224,7 +1228,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(pushTokenDeleteRequestSchema.safeParse({ token: 't'.repeat(10), extra: 1 }).success).toBe(false);
 
     const allIds = Object.keys(PERMISSIONS) as EndpointId[];
-    expect(allIds).toHaveLength(136);
+    expect(allIds).toHaveLength(138);
     expect(PERMISSIONS['EP-PUSH-01']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
     expect(PERMISSIONS['EP-PUSH-02']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
   });

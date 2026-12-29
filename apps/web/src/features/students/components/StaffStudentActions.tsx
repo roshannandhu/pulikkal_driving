@@ -44,6 +44,7 @@ import { DiscountDialog } from './discount.dialog';
 import { LearnersPassedDialog } from './learners-passed.dialog';
 import { LicenceIssuedDialog } from './licence-issued.dialog';
 import { StudentActionCards, type MoreItem } from './StudentActionCards';
+import { useMoveToGroupPrompt } from './move-to-group.prompt';
 import { StudentFormDialog } from './student-form.dialog';
 import { TestDateDialog } from './test-date.dialog';
 
@@ -76,6 +77,7 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
   const testDateMutation = useSetTestDate(slug);
   const learnersDateMutation = useSetLearnersTestDate(slug);
   const settingsQuery = useSettings(slug);
+  const movePrompt = useMoveToGroupPrompt(slug);
 
   const [editOpen, setEditOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -418,8 +420,10 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
           slug={slug}
           mode="edit"
           studentId={student.id}
+          onGroupMismatch={movePrompt.offer}
         />
       )}
+      {movePrompt.dialog}
 
       {refundOpen && (
         <RefundDialog

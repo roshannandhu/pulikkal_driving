@@ -3,11 +3,13 @@
  * Every screen imports these instead of picking badge tones inline.
  */
 import {
-  GROUP_MEMBER_STATE_LABELS,
+  GROUP_STATE_LABELS,
   GROUP_STEP_LABELS,
+  groupStateLabel,
   jobStatusLabel,
   STAGE_LABELS,
-  type GroupMemberState,
+  WRONG_GROUP_LABEL,
+  type GroupState,
   type GroupStep,
   type JobStatus,
   type StudentStage,
@@ -99,14 +101,29 @@ export const STUDENT_FLAG_BADGE: Record<
   past: { label: 'Past', tone: 'neutral' },
 };
 
-// The state of a group member (docs/07 section 8, BR-GRP-04, D-103); the words come from `packages/shared`.
-export const GROUP_MEMBER_BADGE: Record<GroupMemberState, BadgeDescriptor> = {
-  to_add: { label: GROUP_MEMBER_STATE_LABELS.to_add, tone: 'warning' },
-  waiting_for_group: { label: GROUP_MEMBER_STATE_LABELS.waiting_for_group, tone: 'neutral' },
-  adding: { label: GROUP_MEMBER_STATE_LABELS.adding, tone: 'info' },
-  link_sent: { label: GROUP_MEMBER_STATE_LABELS.link_sent, tone: 'info' },
-  in_group: { label: GROUP_MEMBER_STATE_LABELS.in_group, tone: 'whatsapp' },
+// The group chip of a student or a member (docs/07 section 8, BR-GRP-17, D-129); the words come from
+// `packages/shared`. No chip says "Waiting for the group" any more.
+export const GROUP_STATE_BADGE: Record<GroupState, BadgeDescriptor> = {
+  no_group: { label: GROUP_STATE_LABELS.no_group, tone: 'neutral' },
+  to_add: { label: GROUP_STATE_LABELS.to_add, tone: 'warning' },
+  adding: { label: GROUP_STATE_LABELS.adding, tone: 'info' },
+  link_sent: { label: GROUP_STATE_LABELS.link_sent, tone: 'info' },
+  in_group: { label: GROUP_STATE_LABELS.in_group, tone: 'whatsapp' },
 };
+
+/** A student with no group and no gender reads "Set gender", in the warning tone (BR-GRP-17). */
+export function groupStateBadge(
+  state: GroupState,
+  studentGender: 'male' | 'female' | null,
+): BadgeDescriptor {
+  const label = groupStateLabel(state, studentGender);
+  return state === 'no_group' && studentGender === null
+    ? { label, tone: 'warning' }
+    : { label, tone: GROUP_STATE_BADGE[state].tone };
+}
+
+/** The red mark beside the chip, for `wrong_gender` (docs/07 section 8, BR-GRP-17). */
+export const WRONG_GROUP_BADGE: BadgeDescriptor = { label: WRONG_GROUP_LABEL, tone: 'danger' };
 
 // The step taken for a student who was marked as passed (docs/07 section 8, BR-GRP-04, D-103).
 export const GROUP_STEP_BADGE: Record<GroupStep, BadgeDescriptor> = {

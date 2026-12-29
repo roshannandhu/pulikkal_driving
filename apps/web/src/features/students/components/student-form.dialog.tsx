@@ -17,6 +17,7 @@ import {
   todayIST,
   type ConfirmItem,
   type CreateStudentRequest,
+  type GroupMismatch,
   type Method,
   type Student,
   type StudentCategory,
@@ -51,6 +52,7 @@ import {
   duplicatePhoneMessages,
   STUDENT_FORM_RULE_MESSAGES,
 } from '../labels';
+import { staysInGroupText } from './move-to-group.prompt';
 import { TypeCards } from './type-cards';
 
 interface StudentFormValues {
@@ -88,6 +90,11 @@ export interface StudentFormDialogProps {
   mode: 'create' | 'edit';
   studentId?: number | null;
   onSaved?: (student: Student) => void;
+  /**
+   * A gender edit left the student in a group of the other gender and a group of the new gender covers
+   * their enrolment date: the page asks "Move {name} to {group}?" (D-129).
+   */
+  onGroupMismatch?: (student: Student, mismatch: GroupMismatch) => void;
   /** When true (e.g. opened via /students?new=1), replace the form entry so Back skips it (D-114). */
   replaceOnCreate?: boolean;
   /** The key map of the page that opens this dialog, so the create key survives closing (D-084). */
@@ -139,6 +146,7 @@ export function StudentFormDialog({
   mode,
   studentId = null,
   onSaved,
+  onGroupMismatch,
   replaceOnCreate = true,
   keys,
 }: StudentFormDialogProps) {
@@ -521,9 +529,21 @@ export function StudentFormDialog({
     submittingRef.current = true;
     try {
       const result = await updateMutation.mutateAsync(patch);
-      toast.success('Saved.');
+      // D-129: a gender edit that left the student in a group of the other gender. With a group of the new
+      // gender to go to the page asks; with none the toast says why the red mark stays.
+      const mismatch = result.group_mismatch;
+      // With a group to move to, the "Move {name} to {group}?" prompt follows at once; a "Saved." toast would
+      // cover its primary button at 360 px (D-129 responsive check, M1), so none is shown then.
+      if (!mismatch?.suggested) {
+        toast.success(
+          mismatch
+            ? staysInGroupText(result.student.name, mismatch.current.name, result.student.enrol_date)
+            : 'Saved.',
+        );
+      }
       onOpenChange(false);
       onSaved?.(result.student);
+      if (mismatch) onGroupMismatch?.(result.student, mismatch);
     } catch (err) {
       handleApiError(err, {
         ruleMessages: STUDENT_FORM_RULE_MESSAGES,

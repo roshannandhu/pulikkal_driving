@@ -138,6 +138,9 @@ export const groupsSettingSchema = z
       .min(1)
       .max(60)
       .refine((v) => v.includes('{gender}'), 'Pattern must contain {gender}.'),
+    // The daily "Check who joined" (BR-WA-64, D-129). Off at first; the Super Admin switches it on once
+    // V-21 is proved. Left out it means false: a stored value from before D-129 has none.
+    auto_check: z.boolean().optional(),
   })
   .strict();
 

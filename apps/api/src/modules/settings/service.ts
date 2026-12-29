@@ -87,7 +87,7 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
     send_on_enrol: true,
     mock_test_link: 'https://play.google.com/store/apps/details?id=co.infotura.leads',
   },
-  groups: { name_pattern: '{branch} {gender} {month} {year}' },
+  groups: { name_pattern: '{branch} {gender} {month} {year}', auto_check: false },
   payment_qr: { file_key: null },
   vehicles: [],
   paperwork_kinds: DEFAULT_PAPERWORK_KINDS,
@@ -110,10 +110,11 @@ export async function getBranchSettings(db: BranchDb): Promise<BranchSettingsBun
     }
   }
 
-  const rawGroups = map.get('groups') as { name_pattern?: string } | undefined;
+  // D-129: a stored `groups` value from before `auto_check` has none; it reads as false (03 section 3.1).
+  const rawGroups = map.get('groups') as { name_pattern?: string; auto_check?: boolean } | undefined;
   const normalizedGroups: GroupsSetting =
     rawGroups && typeof rawGroups.name_pattern === 'string'
-      ? { name_pattern: rawGroups.name_pattern }
+      ? { name_pattern: rawGroups.name_pattern, auto_check: rawGroups.auto_check === true }
       : DEFAULT_SETTINGS.groups;
 
   return {
@@ -212,7 +213,11 @@ export async function updateBranchSetting(
   if (!parsedResult.success) {
     throw zodErrorToAppError(parsedResult.error);
   }
-  const parsedValue: unknown = parsedResult.data;
+  // D-129: saving `groups` without `auto_check` stores false, so the value always reads back whole.
+  const parsedValue: unknown =
+    key === 'groups'
+      ? { auto_check: false, ...(parsedResult.data as GroupsSetting) }
+      : parsedResult.data;
 
   // Guard immutable codes that already have rows referencing them.
   if (key === 'licence_classes') {
@@ -269,7 +274,11 @@ export async function updateBranchSetting(
     : DEFAULT_SETTINGS[key];
   const beforeValue =
     key === 'groups' && beforeRaw && typeof beforeRaw === 'object'
-      ? { name_pattern: (beforeRaw as { name_pattern?: string }).name_pattern ?? DEFAULT_SETTINGS.groups.name_pattern }
+      ? {
+          name_pattern:
+            (beforeRaw as GroupsSetting).name_pattern ?? DEFAULT_SETTINGS.groups.name_pattern,
+          auto_check: (beforeRaw as GroupsSetting).auto_check === true,
+        }
       : beforeRaw;
 
   const at = nowISO();

@@ -239,6 +239,10 @@ function mapRawToStudentRow(r: DashboardStudentRowRaw): StudentRow {
     ...r,
     group_id: null,
     group_name: null,
+    group_gender: null,
+    gm_wa_added_at: null,
+    gm_add_queued_at: null,
+    gm_invite_sent_at: null,
     safety_state: 'none',
     safety_date: null,
   };

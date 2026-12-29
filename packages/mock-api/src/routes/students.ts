@@ -41,6 +41,7 @@ import {
   testDateResponseSchema,
   todayIST,
   updateStudentRequestSchema,
+  updateStudentResponseSchema,
   type ArchiveStudentRequest,
   type DeleteStudentRequest,
   type BulkCommitRequest,
@@ -49,6 +50,7 @@ import {
   type CreateStudentRequest,
   type DiscountRequest,
   type EnrolRequest,
+  type GroupMismatch,
   type ImportRow,
   type InstructorStageRequest,
   type ImportRowStatus,
@@ -72,6 +74,7 @@ import {
   computeStudentMoney,
   createStudentRecord,
   enqueueMockOutbox,
+  findGroupFor,
   hydrateStudent,
   instructorPermissionsOf,
   isOwnStudent,
@@ -82,7 +85,7 @@ import {
   standardFeeOf,
   toPublicOutboxItem,
   toStudentLite,
-  toStudentRow,
+  toStudentListRow,
 } from '../derive';
 import type { BranchStore } from '../store';
 import { appendBranchActivity } from '../store';
@@ -258,7 +261,7 @@ export const studentRoutes: RouteEntry[] = [
         }
         if (q.payment === 'due' && s.money.balance_paise <= 0) return false;
         if (q.payment && q.payment !== 'due' && s.money.payment_status !== q.payment) return false;
-        if (q.group_id === 'none' && !(s.learners_passed_on !== null && s.group === null)) return false;
+        if (q.group_id === 'none' && s.group !== null) return false;
         if (q.group_id && q.group_id !== 'none' && s.group?.id !== Number(q.group_id)) return false;
         if (q.learners === 'passed' && s.learners_passed_on === null) return false;
         if (q.learners === 'pending' && s.learners_passed_on !== null) return false;
@@ -288,7 +291,7 @@ export const studentRoutes: RouteEntry[] = [
         return b.id - a.id;
       });
 
-      const items = filtered.slice(offset, offset + limit).map(toStudentRow);
+      const items = filtered.slice(offset, offset + limit).map(toStudentListRow);
       const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor: nextCursor };
     },
@@ -424,11 +427,12 @@ export const studentRoutes: RouteEntry[] = [
     path: '/api/students/:id',
     branchScoped: true,
     request: updateStudentRequestSchema,
-    response: studentStaffResponseSchema,
+    response: updateStudentResponseSchema,
     run({ params, body, branch, user, now, client }) {
       const id = parsePositiveId(params.id);
       const student = findStudentOrThrow(branch!, id);
       const req = body as UpdateStudentRequest;
+      const genderBefore = student.gender;
       // D-105: a date of birth that is set may be corrected but not removed.
       if (req.dob === null && student.dob !== null) {
         throw validation({ dob: 'Enter the date of birth.' });
@@ -599,7 +603,22 @@ export const studentRoutes: RouteEntry[] = [
         client,
       });
 
-      return { student: hydrateStudent(branch!, student) };
+      // BR-GRP-17, D-129: a gender edit of a member of a group of the other gender is saved, and the answer
+      // says so. Nothing is moved: the screen asks "Move to {suggested}?" and calls EP-GRP-05.
+      let groupMismatch: GroupMismatch | null = null;
+      if (req.gender != null && req.gender !== genderBefore) {
+        const membership = branch!.groupMembers.find((m) => m.student_id === student.id);
+        const current = membership ? branch!.groups.find((g) => g.id === membership.group_id) : undefined;
+        if (current && !current.archived && current.gender !== req.gender) {
+          const suggested = findGroupFor(branch!, req.gender, student.enrol_date);
+          groupMismatch = {
+            current: { id: current.id, name: current.name },
+            suggested: suggested ? { id: suggested.id, name: suggested.name } : null,
+          };
+        }
+      }
+
+      return { student: hydrateStudent(branch!, student), group_mismatch: groupMismatch };
     },
   },
   {

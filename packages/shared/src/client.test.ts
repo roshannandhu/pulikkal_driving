@@ -1039,6 +1039,8 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
           wa_added_at: '2026-12-06T05:00:00Z',
           add_queued_at: null,
           add_error: null,
+          state: 'in_group',
+          wrong_gender: false,
         },
       ],
     });
@@ -1066,6 +1068,8 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       wa_added_at: null,
       add_queued_at: '2026-12-06T05:00:00Z',
       add_error: null,
+      state: 'adding',
+      wrong_gender: false,
     };
     const addMock = mock({
       group,
@@ -1090,6 +1094,89 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     const [checkUrl, checkInit] = call(checkMock);
     expect(checkUrl).toBe('/api/groups/1/check-members');
     expect(checkInit.method).toBe('POST');
+  });
+
+  it('EP-GRP-12 and EP-GRP-13 send dry_run and parse the answer of each mode (D-129)', async () => {
+    const student = { id: 2, code: 'PLK-00002', name: 'Ameer Khan', whatsapp: '9847011002' };
+    const estimate = { count: 1, minutes: 1, finishes_at: '2026-12-21T10:01:00.000Z', spills_to_next_day: false };
+    const steps = { adding: 0, link_sent: 1, waiting_for_group: 0, limit_reached: 0, needs_staff: 0, in_group: 0 };
+
+    const placeDry = mock({ count: 1, students: [student] });
+    const dry = await createApiClient({ client: 'web', fetch: placeDry, validateResponses: true }).epGrp12(
+      1,
+      { dry_run: true },
+      { idempotencyKey: key },
+    );
+    expect(dry.students[0].code).toBe('PLK-00002');
+    const [placeUrl, placeInit] = call(placeDry);
+    expect(placeUrl).toBe('/api/groups/1/place-waiting');
+    expect(placeInit.method).toBe('POST');
+    expect(JSON.parse(String(placeInit.body))).toEqual({ dry_run: true });
+    expect((placeInit.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+
+    const placeReal = mock({ placed: 1, steps, remaining: 0 });
+    const real = await createApiClient({ client: 'web', fetch: placeReal, validateResponses: true }).epGrp12(
+      1,
+      { dry_run: false },
+      { idempotencyKey: key },
+    );
+    expect(real.steps.link_sent).toBe(1);
+    expect(JSON.parse(String(call(placeReal)[1].body))).toEqual({ dry_run: false });
+    // A dry-run answer to a real call is not the contract: the schema of the mode asked for is used.
+    await expect(
+      createApiClient({ client: 'web', fetch: mock({ count: 1, students: [student] }), validateResponses: true }).epGrp12(
+        1,
+        { dry_run: false },
+        { idempotencyKey: key },
+      ),
+    ).rejects.toThrow();
+
+    const skipped = [{ student, reason: 'already_today' }];
+    const bringDry = mock({ adds: [], links: [student], skipped, remaining: 0, estimate });
+    const dry13 = await createApiClient({ client: 'web', fetch: bringDry, validateResponses: true }).epGrp13(
+      1,
+      { dry_run: true },
+      { idempotencyKey: key },
+    );
+    expect(dry13.links).toHaveLength(1);
+    expect(dry13.estimate.count).toBe(1);
+    const [bringUrl, bringInit] = call(bringDry);
+    expect(bringUrl).toBe('/api/groups/1/bring-in');
+    expect(JSON.parse(String(bringInit.body))).toEqual({ dry_run: true });
+
+    const real13 = await createApiClient({
+      client: 'web',
+      fetch: mock({ adds_queued: 0, links_queued: 1, skipped, remaining: 0 }),
+      validateResponses: true,
+    }).epGrp13(1, { dry_run: false }, { idempotencyKey: key });
+    expect(real13.links_queued).toBe(1);
+    expect(real13.skipped[0].reason).toBe('already_today');
+  });
+
+  it('EP-STU-04 answers the student and group_mismatch (D-129)', async () => {
+    const withMismatch = mock({
+      student: student,
+      group_mismatch: {
+        current: { id: 1, name: 'Pulikkal Boys Dec 2026' },
+        suggested: { id: 2, name: 'Pulikkal Girls Dec 2026' },
+      },
+    });
+    const answer = await createApiClient({ client: 'web', fetch: withMismatch, validateResponses: true }).epStu04(
+      2,
+      { gender: 'female' },
+      { idempotencyKey: key },
+    );
+    expect(answer.group_mismatch?.suggested?.name).toBe('Pulikkal Girls Dec 2026');
+    const [url, init] = call(withMismatch);
+    expect(url).toBe('/api/students/2');
+    expect(init.method).toBe('PATCH');
+    await expect(
+      createApiClient({ client: 'web', fetch: mock({ student: student }), validateResponses: true }).epStu04(
+        2,
+        { name: 'Ameer' },
+        { idempotencyKey: key },
+      ),
+    ).rejects.toThrow();
   });
 
   it('EP-STU-21 posts the learner\'s test date, or null, with its key (D-106)', async () => {

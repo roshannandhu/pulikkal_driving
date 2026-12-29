@@ -250,7 +250,13 @@ describe('Phase 5 Groups & Enrolment Placement (D-113 · T-GRP-01, 05, 09, 11, 1
       step: 'link_sent',
     });
     expect(createBoyJson.unplaced).toBeNull();
-    expect(createBoyJson.student.group).toEqual({ id: maleGroupId, name: 'Pulikkal Boys Dec 2026' });
+    // D-129: `StudentGroup` carries the chip and the "Wrong group" mark (BR-GRP-17); here the link was sent.
+    expect(createBoyJson.student.group).toEqual({
+      id: maleGroupId,
+      name: 'Pulikkal Boys Dec 2026',
+      state: 'link_sent',
+      wrong_gender: false,
+    });
 
     const createLearningGirl = await SELF.fetch('http://example.com/api/students', {
       method: 'POST',

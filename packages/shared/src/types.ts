@@ -44,9 +44,12 @@ import type {
   branchRefSchema,
   clientKindSchema,
   confirmItemSchema,
+  groupMismatchSchema,
+  memberStateSchema,
   methodSchema,
   refSchema,
   roleSchema,
+  studentGroupSchema,
   studentRefSchema,
   userSchema,
 } from './schemas/common';
@@ -209,10 +212,12 @@ import type {
   studentMessagesListResponseSchema,
   studentLiteSchema,
   studentMoneySchema,
+  studentListRowSchema,
   studentRowSchema,
   studentSafetySchema,
   studentSchema,
   studentStaffResponseSchema,
+  updateStudentResponseSchema,
   studentStageSchema,
   studentStatusSchema,
   studentsListResponseSchema,
@@ -299,6 +304,7 @@ export type StudentSafety = z.infer<typeof studentSafetySchema>;
 export type Student = z.infer<typeof studentSchema>;
 export type StudentLite = z.infer<typeof studentLiteSchema>;
 export type StudentRow = z.infer<typeof studentRowSchema>;
+export type StudentListRow = z.infer<typeof studentListRowSchema>;
 export type StudentsQuery = z.infer<typeof studentsQuerySchema>;
 export type StudentsListResponse = z.infer<typeof studentsListResponseSchema>;
 export type InitialPaymentRequest = z.infer<typeof initialPaymentRequestSchema>;
@@ -308,6 +314,7 @@ export type DuplicatePhoneConfirmItem = z.infer<typeof duplicatePhoneConfirmItem
 export type StudentDetailResponse = z.infer<typeof studentDetailResponseSchema>;
 export type UpdateStudentRequest = z.infer<typeof updateStudentRequestSchema>;
 export type StudentStaffResponse = z.infer<typeof studentStaffResponseSchema>;
+export type UpdateStudentResponse = z.infer<typeof updateStudentResponseSchema>;
 export type ArchiveStudentRequest = z.infer<typeof archiveStudentRequestSchema>;
 export type DeleteStudentRequest = z.infer<typeof deleteStudentRequestSchema>;
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
@@ -431,6 +438,15 @@ import type {
   groupAddSkipReasonSchema,
   groupPlacementSchema,
   groupStepSchema,
+  bringInSkipSchema,
+  epGrp12DryRunResponseSchema,
+  epGrp12RequestSchema,
+  epGrp12ResponseSchema,
+  epGrp12RunResponseSchema,
+  epGrp13DryRunResponseSchema,
+  epGrp13RequestSchema,
+  epGrp13ResponseSchema,
+  epGrp13RunResponseSchema,
 } from './schemas/groups';
 import type {
   epGw01RequestSchema,
@@ -673,6 +689,20 @@ export type GroupAddError = z.infer<typeof groupAddErrorSchema>;
 export type GroupAddSkipReason = z.infer<typeof groupAddSkipReasonSchema>;
 export type EpGrp10Request = z.infer<typeof epGrp10RequestSchema>;
 export type EpGrp10Response = z.infer<typeof epGrp10ResponseSchema>;
+
+// Stage F30 / backend stage B16 (D-129)
+export type MemberState = z.infer<typeof memberStateSchema>;
+export type StudentGroup = z.infer<typeof studentGroupSchema>;
+export type GroupMismatch = z.infer<typeof groupMismatchSchema>;
+export type BringInSkip = z.infer<typeof bringInSkipSchema>;
+export type EpGrp12Request = z.infer<typeof epGrp12RequestSchema>;
+export type EpGrp12DryRunResponse = z.infer<typeof epGrp12DryRunResponseSchema>;
+export type EpGrp12RunResponse = z.infer<typeof epGrp12RunResponseSchema>;
+export type EpGrp12Response = z.infer<typeof epGrp12ResponseSchema>;
+export type EpGrp13Request = z.infer<typeof epGrp13RequestSchema>;
+export type EpGrp13DryRunResponse = z.infer<typeof epGrp13DryRunResponseSchema>;
+export type EpGrp13RunResponse = z.infer<typeof epGrp13RunResponseSchema>;
+export type EpGrp13Response = z.infer<typeof epGrp13ResponseSchema>;
 
 // Stage F23 (D-108 to D-110)
 import type {

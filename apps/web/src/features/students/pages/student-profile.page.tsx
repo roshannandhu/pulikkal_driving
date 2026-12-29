@@ -46,6 +46,7 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { ClassesTab } from '../../classes/components/ClassesTab';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
 import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
+import { GroupChip } from '../../groups/components/GroupChip';
 import { usePayments } from '../../payments/api';
 import { CancelPaymentDialog } from '../../payments/components/cancel-payment.dialog';
 import { PaymentsTable } from '../../payments/components/PaymentsTable';
@@ -364,37 +365,52 @@ export function StudentProfilePage() {
             )}
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              {/* Groups belong to the types with a licence (D-090). */}
-              {categoryHasLicence(student.category) && (
-                <Card variant="compact">
-                  <CardHeader
-                    action={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={isArchived || isOffline}
-                        onClick={() => setAddToGroupOpen(true)}
-                      >
-                        Add to group
-                      </Button>
+              {/* Every type is placed in a group (D-113); the chip and the red mark are BR-GRP-17 (D-129). */}
+              <Card variant="compact" data-testid="card-group">
+                <CardHeader
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      // A student with no gender can never be put in a group (BR-GRP-05).
+                      disabled={isArchived || isOffline || student.gender === null}
+                      onClick={() => setAddToGroupOpen(true)}
+                    >
+                      Add to group
+                    </Button>
+                  }
+                >
+                  <CardTitle as="h2">Group</CardTitle>
+                </CardHeader>
+                <CardBody className="space-y-2">
+                  <GroupChip
+                    state={student.group?.state ?? 'no_group'}
+                    studentGender={student.gender}
+                    wrongGender={student.group?.wrong_gender}
+                    groupName={
+                      student.group ? (
+                        <Link
+                          to={`/b/${slug}/groups/${student.group.id}`}
+                          className="inline-flex min-h-[44px] items-center text-[14px] font-semibold text-text hover:text-red hover:underline md:min-h-0"
+                        >
+                          {student.group.name}
+                        </Link>
+                      ) : undefined
                     }
-                  >
-                    <CardTitle as="h2">Group</CardTitle>
-                  </CardHeader>
-                  <CardBody>
-                    {student.group ? (
-                      <Link
-                        to={`/b/${slug}/groups/${student.group.id}`}
-                        className="inline-flex min-h-[44px] items-center text-[14px] font-semibold text-text hover:text-red hover:underline md:min-h-0"
-                      >
-                        {student.group.name}
-                      </Link>
-                    ) : (
-                      <p className="text-[14px] text-text-secondary">Not in a group</p>
-                    )}
-                  </CardBody>
-                </Card>
-              )}
+                  />
+                  {student.group?.wrong_gender && student.gender && (
+                    <p className="text-[13px] text-text-secondary">
+                      {student.name} is {student.gender === 'male' ? 'a boy' : 'a girl'} and this is a{' '}
+                      {student.gender === 'male' ? 'Girls' : 'Boys'} group.
+                    </p>
+                  )}
+                  {!student.group && student.gender === null && (
+                    <p className="text-[13px] text-text-secondary">
+                      Set the gender first (Edit details).
+                    </p>
+                  )}
+                </CardBody>
+              </Card>
               <Card variant="compact">
                 <CardHeader>
                   <CardTitle as="h2">Road Safety Class</CardTitle>
@@ -669,6 +685,7 @@ export function StudentProfilePage() {
       <AddToGroupDialog
         slug={slug}
         studentIds={[student.id]}
+        studentName={student.name}
         open={addToGroupOpen}
         onOpenChange={setAddToGroupOpen}
       />

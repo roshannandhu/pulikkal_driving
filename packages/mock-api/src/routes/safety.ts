@@ -253,7 +253,8 @@ export const safetyRoutes: RouteEntry[] = [
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((s) => ({
           ...toStudentRef(s),
-          group: s.group,
+          // EP-SAF-10 keeps a plain reference: the chip is for the student and group screens (D-129).
+          group: s.group ? { id: s.group.id, name: s.group.name } : null,
           attended_on: s.safety.state === 'attended' ? s.safety.date : null,
         }));
 

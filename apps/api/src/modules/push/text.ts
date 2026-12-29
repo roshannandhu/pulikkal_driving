@@ -13,6 +13,7 @@ export type PushItemKey =
   | 'payment_by_instructor_other'
   | 'tests_tomorrow_staff'
   | 'fees_overdue'
+  | 'groups_not_joined'
   | 'instructor_new_student'
   | 'instructor_extra_classes'
   | 'instructor_payment_recorded'
@@ -96,6 +97,13 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     path: '/(staff)/(tabs)/payments',
     title: 'Fees overdue',
     body: (n) => `${unit(n, 'student', 'students')}. Open the app.`,
+  },
+  groups_not_joined: {
+    channel: 'students',
+    path: '/(staff)/groups',
+    title: 'WhatsApp group',
+    body: (n) =>
+      `${n === 1 ? '1 student has' : `${n} students have`} not joined their WhatsApp group. Open the app.`,
   },
   instructor_new_student: {
     channel: 'students',

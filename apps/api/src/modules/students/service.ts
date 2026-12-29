@@ -23,6 +23,7 @@ import type {
   CreateStudentRequest,
   DiscountRequest,
   EnrolRequest,
+  GroupMismatch,
   InstructorStageRequest,
   LearnersPassedRequest,
   LearnersTestDateRequest,
@@ -51,6 +52,7 @@ import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
 import { CODE_TOKEN, RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { findStaffPermissionRow } from '../classes/queries';
 import {
+  findActiveMatchingGroupForEnrolment,
   incrementSenderAddsToday,
   prepareEnrolmentGroupPlacement,
 } from '../groups/placement';
@@ -60,9 +62,9 @@ import {
   toPublicPayment,
   toSearchResultItem,
   toStudent,
+  toStudentListRow,
   toStudentLite,
   toStudentRef,
-  toStudentRow,
 } from './mappers';
 import {
   extraClassFeeForCategory,
@@ -168,7 +170,7 @@ export async function listBranchStudents(
   }
 
   const result = await listStaffStudents(db, query, limit, offset);
-  const items = result.rows.map(toStudentRow);
+  const items = result.rows.map(toStudentListRow);
   return {
     items,
     next_cursor: result.hasMore ? String(offset + items.length) : null,
@@ -975,7 +977,24 @@ export async function updateBranchStudent(
   if (!updated) {
     throw new AppError('INTERNAL');
   }
-  return { student: toStudent(updated) };
+
+  // BR-STU-07, BR-GRP-17, D-129: a gender edit of a member of a group of the other gender is saved, and the
+  // answer says so. No group is changed here: the screen asks "Move to {suggested}?" and calls EP-GRP-05.
+  let groupMismatch: GroupMismatch | null = null;
+  if (
+    req.gender != null &&
+    req.gender !== existing.gender &&
+    updated.group_id !== null &&
+    updated.group_name !== null &&
+    updated.group_gender !== req.gender
+  ) {
+    const suggested = await findActiveMatchingGroupForEnrolment(d1, req.gender, existing.enrol_date);
+    groupMismatch = {
+      current: { id: updated.group_id, name: updated.group_name },
+      suggested: suggested ? { id: suggested.id, name: suggested.name } : null,
+    };
+  }
+  return { student: toStudent(updated), group_mismatch: groupMismatch };
 }
 
 export async function archiveBranchStudent(

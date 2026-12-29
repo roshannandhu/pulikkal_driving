@@ -15,9 +15,15 @@ import {
   epGrp10RequestSchema,
   epGrp10ResponseSchema,
   epGrp11ResponseSchema,
+  epGrp12RequestSchema,
+  epGrp12ResponseSchema,
+  epGrp13RequestSchema,
+  epGrp13ResponseSchema,
   errorMessage,
   errorStatus,
+  genderRequiredMessage,
   isGroupUsable,
+  todayIST,
   type EpGrp01Query,
   type EpGrp02Request,
   type EpGrp04Request,
@@ -25,16 +31,24 @@ import {
   type EpGrp08Request,
   type EpGrp09Request,
   type EpGrp10Request,
+  type BringInSkip,
   type EpGrp10Response,
+  type EpGrp12Request,
+  type EpGrp13Request,
   type ErrorCode,
   type GroupGender,
   type GroupMember,
+  type GroupStep,
+  type StudentRef,
 } from '@pulikkal/shared';
 import {
   addGroupMember,
   branchSender,
   bringWaitingIn,
+  findStudentRaw,
+  hasNotJoined,
   hydrateStudent,
+  mockEstimate,
   queueGroupInvites,
   resolveGroupView,
   toGroupMember,
@@ -78,6 +92,9 @@ function notFound(): MockHttpError {
     message: errorMessage('NOT_FOUND'),
   });
 }
+
+// At most 200 students are placed, and at most 200 members are queued, in one call (BR-GRP-15, BR-GRP-16).
+const CALL_CAP = 200;
 
 function ruleError(code: ErrorCode): MockHttpError {
   return new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
@@ -292,6 +309,19 @@ export const groupRoutes: RouteEntry[] = [
       const actorName = user?.name ?? 'Staff';
       let added = 0;
       let moved = 0;
+
+      // BR-GRP-05, D-129: a student with no gender can never be added or moved into a group. The whole
+      // request is refused and nothing is saved.
+      const noGender = [...new Set(req.student_ids)]
+        .map((studentId) => b.students.find((s) => s.id === studentId))
+        .filter((s): s is NonNullable<typeof s> => s !== undefined && s.gender === null);
+      if (noGender.length > 0) {
+        throw new MockHttpError({
+          status: errorStatus('GENDER_REQUIRED'),
+          code: 'GENDER_REQUIRED',
+          message: genderRequiredMessage(noGender.map((s) => s.name)),
+        });
+      }
 
       for (const studentId of req.student_ids) {
         const student = b.students.find((s) => s.id === studentId);
@@ -546,6 +576,128 @@ export const groupRoutes: RouteEntry[] = [
         client,
       });
       return { group: resolveGroupView(b, group, now, store), queued: true };
+    },
+  },
+  {
+    // "Place waiting students" (BR-GRP-15, D-129): the current students in no group whose gender is the
+    // group's, oldest enrolment first, at most 200 a call. A dry run only lists them.
+    ep: 'EP-GRP-12',
+    method: 'POST',
+    path: '/api/groups/:id/place-waiting',
+    branchScoped: true,
+    request: epGrp12RequestSchema,
+    response: epGrp12ResponseSchema,
+    run({ params, body, branch, store, user, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp12Request;
+      if (group.archived) throw ruleError('WRONG_STATUS');
+
+      const memberIds = new Set(b.groupMembers.map((m) => m.student_id));
+      const waiting = b.students
+        .filter(
+          (s) =>
+            s.status === 'active' &&
+            !memberIds.has(s.id) &&
+            s.gender === group.gender &&
+            !hydrateStudent(b, s).past,
+        )
+        .sort((a, c) => a.enrol_date.localeCompare(c.enrol_date) || a.id - c.id);
+      const batch = waiting.slice(0, CALL_CAP);
+      if (req.dry_run) return { count: waiting.length, students: batch.map(toStudentRef) };
+
+      const actorName = user?.name ?? 'Staff';
+      const steps: Record<GroupStep, number> = {
+        adding: 0,
+        link_sent: 0,
+        waiting_for_group: 0,
+        limit_reached: 0,
+        needs_staff: 0,
+        in_group: 0,
+      };
+      for (const student of batch) {
+        steps[addGroupMember(b, store, group.id, student.id, 'manual', now, actorName).step] += 1;
+      }
+      const remaining = waiting.length - batch.length;
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.place_waiting',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Placed ${batch.length} waiting student(s) in ${group.name}`,
+        after: { placed: batch.length, remaining, steps },
+        client,
+      });
+      return { placed: batch.length, steps, remaining };
+    },
+  },
+  {
+    // "Bring in {n} not joined" (BR-GRP-16, D-129): every member who is not in the group and has no add
+    // queued, oldest first, each by the first rule that fits: staff (skipped), a direct add, or the link.
+    ep: 'EP-GRP-13',
+    method: 'POST',
+    path: '/api/groups/:id/bring-in',
+    branchScoped: true,
+    request: epGrp13RequestSchema,
+    response: epGrp13ResponseSchema,
+    run({ params, body, branch, store, user, now, client }) {
+      const b = branch!;
+      const group = findGroupOrThrow(b, parsePositiveId(params.id));
+      const req = body as EpGrp13Request;
+      if (group.archived) throw ruleError('WRONG_STATUS');
+      // Settle what is due first, so a member whose add just ended is not taken again.
+      resolveGroupView(b, group, now, store);
+      if (!isGroupUsable(group.wa_status) || group.invite_link === null) throw ruleError('GROUP_NOT_READY');
+      const sender = branchSender(b, store);
+      if (!sender) throw ruleError('WA_NO_SENDER');
+
+      const members = b.groupMembers
+        .filter((m) => m.group_id === group.id && hasNotJoined(m))
+        .sort((a, c) => a.added_at.localeCompare(c.added_at) || a.id - c.id);
+      const adds: StudentRef[] = [];
+      const links: StudentRef[] = [];
+      const skipped: BringInSkip[] = [];
+      let addsLeft = Math.max(0, sender.adds_per_day - sender.added_today);
+      let looked = 0;
+      for (const member of members) {
+        if (adds.length + links.length >= CALL_CAP) break;
+        looked += 1;
+        const student = findStudentRaw(b, member.student_id);
+        if (!student) continue;
+        const ref = toStudentRef(student);
+        if (student.status === 'archived' || student.wa_invalid || student.wa_blocked) {
+          skipped.push({ student: ref, reason: 'needs_staff' });
+        } else if (addsLeft > 0 && member.add_error === null) {
+          // BR-WA-52: the count is raised when the add is queued.
+          addsLeft -= 1;
+          adds.push(ref);
+          if (!req.dry_run) {
+            sender.added_today += 1;
+            member.add_queued_at = now.toISOString();
+          }
+        } else if (member.invite_sent_at !== null && todayIST(new Date(member.invite_sent_at)) === todayIST(now)) {
+          // BR-GRP-06: a student gets at most one link on a business date.
+          skipped.push({ student: ref, reason: 'already_today' });
+        } else {
+          links.push(ref);
+          if (!req.dry_run) queueGroupInvites(b, store, group, [member], user?.name ?? null, false);
+        }
+      }
+      const remaining = members.length - looked;
+
+      if (req.dry_run) {
+        return { adds, links, skipped, remaining, estimate: mockEstimate(adds.length + links.length, now) };
+      }
+      appendBranchActivity(b, {
+        actor: user,
+        action: 'group.bring_in',
+        entity: 'groups',
+        entity_id: group.id,
+        summary: `Brought in members of ${group.name}: ${adds.length} to add, ${links.length} sent the link, ${skipped.length} skipped`,
+        after: { adds: adds.length, links: links.length, skipped: skipped.length, remaining },
+        client,
+      });
+      return { adds_queued: adds.length, links_queued: links.length, skipped, remaining };
     },
   },
 ];

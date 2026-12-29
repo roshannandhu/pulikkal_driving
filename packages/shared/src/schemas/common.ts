@@ -181,6 +181,30 @@ export const groupStepSchema = z.enum([
 // Why a student was put in no group (BR-GRP-03, D-113).
 export const groupUnplacedReasonSchema = z.enum(['no_group', 'no_gender']);
 
+// BR-GRP-17 (D-129): the chip of a student or a member. Derived when read from the three timestamps of
+// `group_members` and stored nowhere; "no group" is `group: null`, not a state.
+export const memberStateSchema = z.enum(['in_group', 'adding', 'link_sent', 'to_add']);
+
+// The student's group in `Student` and in the rows of EP-STU-01 (staff only; an instructor never has it).
+// `wrong_gender`: the student's gender is set and is not the group's.
+export const studentGroupSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    name: z.string(),
+    state: memberStateSchema,
+    wrong_gender: z.boolean(),
+  })
+  .strict();
+
+// EP-STU-04, when it changes the gender of a member of a group of the other gender (BR-GRP-17).
+// `suggested`: the not archived group of the new gender whose period holds the student's `enrol_date`.
+export const groupMismatchSchema = z
+  .object({
+    current: refSchema,
+    suggested: refSchema.nullable(),
+  })
+  .strict();
+
 export const groupPlacementSchema = z
   .object({
     group: refSchema,

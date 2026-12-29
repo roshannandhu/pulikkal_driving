@@ -87,6 +87,8 @@ export function useUpdateStudent(slug: string, id: number) {
     mutationFn: (body: UpdateStudentRequest) => api.epStu04(id, body),
     onSuccess: () => {
       const bk = queryKeys.branch(slug);
+      // A gender edit can leave a student in a group of the other gender: GROUP_WRONG_GENDER (D-129).
+      void queryClient.invalidateQueries({ queryKey: bk.alerts });
       void queryClient.invalidateQueries({ queryKey: bk.students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });

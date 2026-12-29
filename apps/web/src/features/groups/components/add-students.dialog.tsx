@@ -11,6 +11,7 @@ import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useStudents } from '../../students/api';
 import { useAddGroupMembers } from '../api';
+import { genderMismatchText } from '../labels';
 
 export interface AddStudentsDialogProps {
   slug: string;
@@ -31,12 +32,14 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [confirmMismatchOpen, setConfirmMismatchOpen] = useState(false);
+  const [genderError, setGenderError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setSearch('');
       setSelected(new Set());
       setConfirmMismatchOpen(false);
+      setGenderError(null);
     }
   }, [open]);
 
@@ -71,6 +74,7 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
 
   async function submit(confirmed?: string[]) {
     if (selected.size === 0) return;
+    setGenderError(null);
     try {
       const body = {
         student_ids: [...selected],
@@ -93,6 +97,10 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
         err.confirm?.some((c) => c.code === 'GENDER_MISMATCH')
       ) {
         setConfirmMismatchOpen(true);
+      } else if (err instanceof ApiError && err.code === 'GENDER_REQUIRED') {
+        // The server's message names the students; nothing was added and the dialog stays (BR-GRP-05, D-129).
+        setConfirmMismatchOpen(false);
+        setGenderError(err.message);
       } else {
         toast.error('Could not add students. Try again.');
       }
@@ -127,6 +135,14 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
         }
       >
         <div className="space-y-4">
+          {genderError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+            >
+              {genderError}
+            </div>
+          )}
           <Input
             label="Search students"
             placeholder="Name, code or phone…"
@@ -148,10 +164,14 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
                   <Checkbox
                     label={`${s.name} (${s.code})`}
                     checked={selected.has(s.id)}
+                    // A student with no gender can never be put in a group (BR-GRP-05, D-129).
+                    disabled={s.gender === null}
                     onCheckedChange={(checked) => toggleStudent(s.id, checked)}
                   />
-                  <span className="shrink-0 text-[12px] capitalize text-text-muted">
-                    {s.gender ?? '—'}
+                  <span
+                    className={`shrink-0 text-[12px] text-text-muted${s.gender ? ' capitalize' : ''}`}
+                  >
+                    {s.gender ?? 'Set gender first'}
                   </span>
                 </div>
               ))
@@ -165,9 +185,7 @@ export function AddStudentsDialog({ slug, group, open, onOpenChange }: AddStuden
       <ConfirmDialog
         open={confirmMismatchOpen}
         onOpenChange={setConfirmMismatchOpen}
-        title="Some students do not match this group"
-        consequence="Some of these students do not match this group (Boys or Girls). Add anyway?"
-        confirmLabel="Add anyway"
+        softRules={[{ code: 'GENDER_MISMATCH', message: genderMismatchText() }]}
         loading={addMutation.isPending}
         onConfirm={() => void submit(['GENDER_MISMATCH'])}
       />

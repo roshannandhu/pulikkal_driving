@@ -71,6 +71,7 @@ export function WaSettingsPage() {
 
   const [groups, setGroups] = useState<GroupsSetting>({
     name_pattern: '{branch} {gender} {month} {year}',
+    auto_check: false,
   });
   const [groupsDirty, setGroupsDirty] = useState(false);
   const [groupsError, setGroupsError] = useState<string | null>(null);
@@ -224,7 +225,8 @@ export function WaSettingsPage() {
     try {
       await saveMutation.mutateAsync({
         key: 'groups',
-        value: { name_pattern: pattern },
+        // BR-WA-64, D-129: the daily check is part of the same key; a value saved before D-129 reads as off.
+        value: { name_pattern: pattern, auto_check: groups.auto_check ?? false },
       });
       setGroupsDirty(false);
       toast.success('Saved.');
@@ -594,6 +596,23 @@ export function WaSettingsPage() {
                 </div>
                 <p className="text-[13px] text-text-secondary">
                   Example: <span className="font-semibold text-text">{patternExample}</span>
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Switch
+                  label="Check who joined every day"
+                  checked={groups.auto_check ?? false}
+                  onCheckedChange={(checked) => {
+                    setGroups((p) => ({ ...p, auto_check: checked }));
+                    setGroupsDirty(true);
+                  }}
+                />
+                <p className="text-[12px] text-text-muted">
+                  Switch on only after the real-number test (V-21).
+                </p>
+                <p className="text-[13px] text-text-secondary">
+                  At 9 am the software reads each group that has a link and marks who is in it. Nothing
+                  is sent to anyone.
                 </p>
               </div>
               <div className="flex justify-end border-t border-border pt-3">

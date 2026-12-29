@@ -16,14 +16,16 @@ async function chooseMore(name: string) {
 }
 
 describe('SCR-STUDENT-PROFILE (F20)', () => {
-  it('shows the type, no stage and no group for a Learning student, with the discount lines', async () => {
+  it('shows the type, no stage and a Group card with "No group" for a Learning student, with the discount lines', async () => {
     renderAt('/b/pulikkal/students/13', 'staff.a@test');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
 
-    // A Learning student has classes but no licence stage and no group (D-090).
+    // A Learning student has classes but no licence stage (D-090). Every type is placed in a group
+    // (D-113), so the Group card is drawn for this student too (D-129).
     expect(screen.queryByTestId('card-licence')).not.toBeInTheDocument();
     expect(screen.getByTestId('card-classes')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Group' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Group' })).toBeInTheDocument();
+    expect(screen.getByText('No group')).toBeInTheDocument();
     expect(screen.getAllByText('Learning').length).toBeGreaterThan(0);
 
     expect(screen.getByText(/Standard fee/)).toBeInTheDocument();

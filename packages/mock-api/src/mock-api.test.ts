@@ -9,7 +9,7 @@ import { setRememberedUserEmail, setStoreClock } from './store';
 
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 
-// All 136 endpoint IDs (except the four gateway endpoints and EP-AUTH-02) are implemented.
+// All 138 endpoint IDs (except the four gateway endpoints and EP-AUTH-02) are implemented.
 const NOT_YET_IMPLEMENTED = new Set<string>();
 
 // Excluded permanently per T-MOCK-02 (no app calls them directly).
@@ -153,7 +153,8 @@ describe('mock API contract (T-MOCK-01, T-MOCK-02, T-MOCK-04)', () => {
     expect(nonNullEps.length).toBe(implemented.size);
 
     const allIds = Object.keys(PERMISSIONS);
-    expect(allIds).toHaveLength(136);
+    // 138 since D-129 added EP-GRP-12 and EP-GRP-13 (136 since D-128, 134 before).
+    expect(allIds).toHaveLength(138);
 
     for (const id of NOT_YET_IMPLEMENTED) {
       expect(PERMISSIONS, `Stale NOT_YET_IMPLEMENTED entry: ${id}`).toHaveProperty(id);

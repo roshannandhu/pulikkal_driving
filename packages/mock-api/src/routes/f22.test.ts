@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { studentLiteSchema, studentRowSchema } from '@pulikkal/shared';
+import { studentListRowSchema, studentLiteSchema, studentRowSchema } from '@pulikkal/shared';
 import { controls } from '../controls';
 import { handle } from '../handle';
 import { getStore, setRememberedUserEmail, setStoreClock } from '../store';
@@ -349,14 +349,14 @@ describe('learner’s test date (BR-STU-21, D-106)', () => {
     expect((await student(5)).stage).toBe('test_scheduled');
   });
 
-  it('T-STU-35, T-STU-15: the date is in Student, in StudentRow and, for the instructor, in StudentLite', async () => {
+  it('T-STU-35, T-STU-15: the date is in Student, in the staff row (StudentListRow, D-129) and, for the instructor, in StudentLite', async () => {
     await setDate([1], '2026-12-27');
     expect((await student(1)).learners_test_date).toBe('2026-12-27');
 
     const rows = ((await call('GET', '/api/students')).body as { items: Record<string, unknown>[] }).items;
     const row = rows.find((r) => r.id === 1)!;
     expect(row).toMatchObject({ learners_test_date: '2026-12-27', learners_passed_on: null });
-    expect(Object.keys(row).sort()).toEqual(Object.keys(studentRowSchema.shape).sort());
+    expect(Object.keys(row).sort()).toEqual(Object.keys(studentListRowSchema.shape).sort());
 
     const own = ((await call('GET', '/api/students', { as: ARUN })).body as { items: Record<string, unknown>[] }).items;
     const lite = own.find((r) => r.id === 1)!;

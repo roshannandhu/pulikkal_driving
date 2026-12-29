@@ -43,7 +43,8 @@ describe('AddToGroupDialog (F11-S08)', () => {
       await screen.findByText(/do not match this group \(Boys or Girls\)/i),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add anyway' }));
+    // D-129 and the soft-rule pattern of docs/09 section 2: the buttons are "Go back" and "Continue anyway".
+    fireEvent.click(screen.getByRole('button', { name: 'Continue anyway' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

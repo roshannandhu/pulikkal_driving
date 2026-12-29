@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
+  estimateSchema,
   groupPlacementSchema,
   groupStepSchema,
   groupWaStatusSchema,
   isoDateSchema,
+  memberStateSchema,
   positiveIntIdSchema,
   studentRefSchema,
 } from './common';
@@ -63,6 +65,10 @@ export const groupMemberSchema = z
     // A direct add is queued and has not ended (BR-GRP-04, D-103).
     add_queued_at: z.string().nullable(),
     add_error: groupAddErrorSchema.nullable(),
+    // BR-GRP-17, D-129: the chip, derived from the three timestamps above (same rule as `StudentGroup.state`),
+    // and the "Wrong group" mark: the student's gender is set and is not the group's.
+    state: memberStateSchema,
+    wrong_gender: z.boolean(),
   })
   .strict();
 
@@ -202,3 +208,70 @@ export const epGrp11ResponseSchema = z
     queued: z.boolean(),
   })
   .strict();
+
+// EP-GRP-12: POST /api/groups/:id/place-waiting ("Place waiting students", BR-GRP-15, D-129)
+export const epGrp12RequestSchema = z.object({ dry_run: z.boolean() }).strict();
+
+// `count`: every student the call could take; `students`: the first 200 of them, oldest `enrol_date` first.
+export const epGrp12DryRunResponseSchema = z
+  .object({
+    count: z.number().int().min(0),
+    students: z.array(studentRefSchema),
+  })
+  .strict();
+
+const stepCountSchema = z.number().int().min(0);
+
+// `steps`: how many of the placed students ended in each step of BR-GRP-04 (all six keys, 0 when none).
+export const epGrp12RunResponseSchema = z
+  .object({
+    placed: z.number().int().min(0),
+    steps: z
+      .object({
+        adding: stepCountSchema,
+        link_sent: stepCountSchema,
+        waiting_for_group: stepCountSchema,
+        limit_reached: stepCountSchema,
+        needs_staff: stepCountSchema,
+        in_group: stepCountSchema,
+      })
+      .strict(),
+    remaining: z.number().int().min(0),
+  })
+  .strict();
+
+export const epGrp12ResponseSchema = z.union([epGrp12DryRunResponseSchema, epGrp12RunResponseSchema]);
+
+// A member left out of "Bring in" (BR-GRP-16): `needs_staff` (archived, not on WhatsApp, Do not message) or
+// `already_today` (sent the link on this business date).
+export const bringInSkipSchema = z
+  .object({
+    student: studentRefSchema,
+    reason: z.enum(['needs_staff', 'already_today']),
+  })
+  .strict();
+
+// EP-GRP-13: POST /api/groups/:id/bring-in ("Bring in {n} not joined", BR-GRP-16, D-129)
+export const epGrp13RequestSchema = z.object({ dry_run: z.boolean() }).strict();
+
+export const epGrp13DryRunResponseSchema = z
+  .object({
+    adds: z.array(studentRefSchema),
+    links: z.array(studentRefSchema),
+    skipped: z.array(bringInSkipSchema),
+    // Members not looked at because 200 were queued (press again).
+    remaining: z.number().int().min(0),
+    estimate: estimateSchema,
+  })
+  .strict();
+
+export const epGrp13RunResponseSchema = z
+  .object({
+    adds_queued: z.number().int().min(0),
+    links_queued: z.number().int().min(0),
+    skipped: z.array(bringInSkipSchema),
+    remaining: z.number().int().min(0),
+  })
+  .strict();
+
+export const epGrp13ResponseSchema = z.union([epGrp13DryRunResponseSchema, epGrp13RunResponseSchema]);

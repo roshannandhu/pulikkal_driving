@@ -57,3 +57,29 @@ export function formatInstant(iso: string): string {
     timeZone: 'Asia/Kolkata',
   });
 }
+
+/** The soft rule of EP-GRP-05 (BR-GRP-05, D-129): a student of the other gender is kept and marked. */
+export function genderMismatchText(name?: string): string {
+  const who = name ? `${name} does not` : 'Some of these students do not';
+  return `${who} match this group (Boys or Girls). They will be added and shown as "Wrong group". Add anyway?`;
+}
+
+/** Why "Bring in" left a member out (docs/09 SCR-GROUP-DETAIL, BR-GRP-16). */
+export const BRING_IN_SKIP_TEXT: Record<'needs_staff' | 'already_today', string> = {
+  needs_staff: 'Cannot be messaged: not on WhatsApp, marked Do not message, or archived. Add them by hand.',
+  already_today: 'Already sent the link today',
+};
+
+/** "Anu, Binu: Already sent the link today. Cinu: Cannot be messaged: …" for the toast that stays. */
+export function bringInSkippedText(
+  skipped: { student: { name: string }; reason: 'needs_staff' | 'already_today' }[],
+): string {
+  const byReason = new Map<string, string[]>();
+  for (const item of skipped) {
+    const text = BRING_IN_SKIP_TEXT[item.reason];
+    byReason.set(text, [...(byReason.get(text) ?? []), item.student.name]);
+  }
+  return [...byReason.entries()]
+    .map(([text, names]) => `${names.join(', ')}: ${text}${text.endsWith('.') ? '' : '.'}`)
+    .join(' ');
+}

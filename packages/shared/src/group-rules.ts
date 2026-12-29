@@ -1,15 +1,18 @@
 /**
- * What a group's members show in the apps, written once (BR-GRP-04, BR-GRP-14, D-100, D-103, D-113). Web and
+ * What a group's members show in the apps, written once (BR-GRP-04, BR-GRP-14, BR-GRP-17, D-100, D-103, D-113, D-129). Web and
  * Android both call these functions; neither re-writes the words.
  */
 
+import { ERRORS } from './errors';
 import type {
   Group,
   GroupAddError,
   GroupAddSkipReason,
+  GroupGender,
   GroupMember,
   GroupStep,
   GroupPlacement,
+  MemberState,
 } from './types';
 
 type WaStatus = Group['wa_status'];
@@ -19,30 +22,82 @@ export function isGroupUsable(status: WaStatus): boolean {
   return status === 'ready' || status === 'manual';
 }
 
-export type GroupMemberState = 'in_group' | 'adding' | 'link_sent' | 'waiting_for_group' | 'to_add';
+/** A student's group chip (BR-GRP-17, D-129): the four states of a member, or no group at all. */
+export type GroupState = MemberState | 'no_group';
+
+type MemberTimes = Pick<GroupMember, 'wa_added_at' | 'invite_sent_at' | 'add_queued_at'>;
+type Gender = GroupGender | null;
 
 /**
- * In the group: added by the software or marked added. Adding: a direct add is queued. Link sent: the
- * link was queued and the student is not in the group yet. Waiting: the group has no link yet, so
- * nothing could be done. To add: the group has a link and nothing is queued, so a person must act.
+ * The one place that gives the chip and the "Wrong group" mark (BR-GRP-17, D-129). Both are derived when
+ * read and stored nowhere. The state comes from the three timestamps of the `group_members` row, in this
+ * order: in the group (`wa_added_at`), adding (`add_queued_at`), link sent (`invite_sent_at`), else to add.
+ * It does not look at the group's `wa_status`: a member of a group made before D-113 that is `pending`,
+ * `creating` or `failed` is To add too, and no chip says "Waiting for the group". A student with no row
+ * is `no_group`. `wrong_gender` is true only when both genders are set and differ.
  */
-export function groupMemberState(
-  member: Pick<GroupMember, 'wa_added_at' | 'invite_sent_at' | 'add_queued_at'>,
-  group: Pick<Group, 'wa_status'>,
-): GroupMemberState {
-  if (member.wa_added_at !== null) return 'in_group';
-  if (member.add_queued_at !== null) return 'adding';
-  if (member.invite_sent_at !== null) return 'link_sent';
-  return isGroupUsable(group.wa_status) ? 'to_add' : 'waiting_for_group';
+export function deriveGroupState(
+  member: MemberTimes,
+  studentGender: Gender,
+  groupGender: Gender,
+): { state: MemberState; wrong_gender: boolean };
+export function deriveGroupState(
+  member: null,
+  studentGender: Gender,
+  groupGender: Gender,
+): { state: 'no_group'; wrong_gender: false };
+export function deriveGroupState(
+  member: MemberTimes | null,
+  studentGender: Gender,
+  groupGender: Gender,
+): { state: GroupState; wrong_gender: boolean } {
+  if (member === null) return { state: 'no_group', wrong_gender: false };
+  const state: MemberState =
+    member.wa_added_at !== null
+      ? 'in_group'
+      : member.add_queued_at !== null
+        ? 'adding'
+        : member.invite_sent_at !== null
+          ? 'link_sent'
+          : 'to_add';
+  return {
+    state,
+    wrong_gender: studentGender !== null && groupGender !== null && studentGender !== groupGender,
+  };
 }
 
-export const GROUP_MEMBER_STATE_LABELS: Record<GroupMemberState, string> = {
-  in_group: 'In the group',
+export const GROUP_STATE_LABELS: Record<GroupState, string> = {
+  no_group: 'No group',
+  in_group: 'In group',
   adding: 'Adding',
   link_sent: 'Link sent',
-  waiting_for_group: 'Waiting for the group',
   to_add: 'To add',
 };
+
+/** The red mark beside the chip (BR-GRP-17). */
+export const WRONG_GROUP_LABEL = 'Wrong group';
+
+/** A student with no group and no gender reads "Set gender", not "No group" (BR-GRP-17, D-129). */
+export const SET_GENDER_LABEL = 'Set gender';
+
+export function groupStateLabel(state: GroupState, studentGender: Gender): string {
+  return state === 'no_group' && studentGender === null ? SET_GENDER_LABEL : GROUP_STATE_LABELS[state];
+}
+
+/**
+ * The message of `GENDER_REQUIRED` (BR-GRP-05, D-129): up to 5 names, then "and {k} more".
+ * "Set the gender of Anu, Binu and Cinu before adding them to a group."
+ */
+export function genderRequiredMessage(names: readonly string[]): string {
+  if (names.length === 0) return ERRORS.GENDER_REQUIRED.message;
+  const shown = names.slice(0, 5);
+  const more = names.length - shown.length;
+  let who: string;
+  if (more > 0) who = `${shown.join(', ')} and ${more} more`;
+  else if (shown.length > 1) who = `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+  else who = shown[0];
+  return `Set the gender of ${who} before adding them to a group.`;
+}
 
 /** Under a member's state: why the last direct add did not add them (docs/09 SCR-GROUP-DETAIL). */
 export const GROUP_ADD_ERROR_TEXT: Record<GroupAddError, string> = {
@@ -145,7 +200,7 @@ export function enrolGroupOutcome(
     return {
       text:
         audience === 'staff'
-          ? `${name}'s gender is not recorded. Choose a group on the profile.`
+          ? `${name}'s gender is not recorded. Set it on the profile first, then choose a group.`
           : `${name}'s gender is not recorded. The office will choose the group.`,
       warn: true,
     };

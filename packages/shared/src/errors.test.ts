@@ -29,7 +29,7 @@ function parseErrorCodesFromDocs(): Map<string, number> {
 describe('errors.ts contract with docs/05 §2', () => {
   it('contains every error code from docs/05 §2 with matching status and non-empty message', () => {
     const docCodes = parseErrorCodesFromDocs();
-    expect(docCodes.size).toBe(59);
+    expect(docCodes.size).toBe(60);
 
     for (const [code, status] of docCodes.entries()) {
       expect(ERRORS).toHaveProperty(code);
@@ -42,6 +42,11 @@ describe('errors.ts contract with docs/05 §2', () => {
     for (const key of codeKeys) {
       expect(docCodes.has(key)).toBe(true);
     }
+  });
+
+  it('answers GENDER_REQUIRED with 422 (BR-GRP-05, D-129)', () => {
+    expect(errorStatus('GENDER_REQUIRED')).toBe(422);
+    expect(errorMessage('GENDER_REQUIRED')).toContain('gender');
   });
 
   it('matches required wording for SERVICE_LIMIT and WRONG_BRANCH', () => {

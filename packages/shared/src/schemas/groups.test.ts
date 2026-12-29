@@ -16,6 +16,15 @@ import {
   epGrp09ResponseSchema,
   epGrp10RequestSchema,
   epGrp10ResponseSchema,
+  bringInSkipSchema,
+  epGrp12DryRunResponseSchema,
+  epGrp12RequestSchema,
+  epGrp12ResponseSchema,
+  epGrp12RunResponseSchema,
+  epGrp13DryRunResponseSchema,
+  epGrp13RequestSchema,
+  epGrp13ResponseSchema,
+  epGrp13RunResponseSchema,
   groupMemberSchema,
   groupSchema,
 } from './groups';
@@ -47,6 +56,8 @@ const member = {
   wa_added_at: null,
   add_queued_at: null,
   add_error: null,
+  state: 'to_add',
+  wrong_gender: false,
 };
 
 const estimate = {
@@ -228,5 +239,82 @@ describe('group schemas', () => {
     ).toBe(false);
     expect(epGrp10ResponseSchema.safeParse({ ...answer, queued: -1 }).success).toBe(false);
     expect(epGrp10ResponseSchema.safeParse({ group, members: [], queued: 0 }).success).toBe(false);
+  });
+});
+
+describe('state and wrong_gender of a member (BR-GRP-17, D-129)', () => {
+  it('needs both fields, with one of the four states', () => {
+    for (const state of ['in_group', 'adding', 'link_sent', 'to_add']) {
+      expect(groupMemberSchema.safeParse({ ...member, state }).success).toBe(true);
+    }
+    expect(groupMemberSchema.safeParse({ ...member, wrong_gender: true }).success).toBe(true);
+    for (const state of ['no_group', 'waiting_for_group', 'creating']) {
+      expect(groupMemberSchema.safeParse({ ...member, state }).success).toBe(false);
+    }
+    const { state: _s, ...noState } = member;
+    const { wrong_gender: _w, ...noMark } = member;
+    expect(groupMemberSchema.safeParse(noState).success).toBe(false);
+    expect(groupMemberSchema.safeParse(noMark).success).toBe(false);
+    expect(groupMemberSchema.safeParse({ ...member, wrong_gender: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('EP-GRP-12 "Place waiting students" and EP-GRP-13 "Bring in" (BR-GRP-15, BR-GRP-16, D-129)', () => {
+  const student = { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '919876543210' };
+  const steps = { adding: 0, link_sent: 2, waiting_for_group: 0, limit_reached: 0, needs_staff: 0, in_group: 0 };
+
+  it('T-GRP-55 takes dry_run in both requests and nothing else', () => {
+    for (const schema of [epGrp12RequestSchema, epGrp13RequestSchema]) {
+      expect(schema.safeParse({ dry_run: true }).success).toBe(true);
+      expect(schema.safeParse({ dry_run: false }).success).toBe(true);
+      expect(schema.safeParse({}).success).toBe(false);
+      expect(schema.safeParse({ dry_run: 'yes' }).success).toBe(false);
+      expect(schema.safeParse({ dry_run: true, student_ids: [1] }).success).toBe(false);
+    }
+  });
+
+  it('answers EP-GRP-12 with the list in a dry run and the counts in a real call', () => {
+    const dry = { count: 205, students: [student] };
+    const real = { placed: 200, steps, remaining: 5 };
+    expect(epGrp12DryRunResponseSchema.safeParse(dry).success).toBe(true);
+    expect(epGrp12RunResponseSchema.safeParse(real).success).toBe(true);
+    expect(epGrp12ResponseSchema.safeParse(dry).success).toBe(true);
+    expect(epGrp12ResponseSchema.safeParse(real).success).toBe(true);
+    expect(epGrp12DryRunResponseSchema.safeParse(real).success).toBe(false);
+    expect(epGrp12RunResponseSchema.safeParse(dry).success).toBe(false);
+    // All six keys of the steps, and no other.
+    const { in_group: _i, ...fiveSteps } = steps;
+    expect(epGrp12RunResponseSchema.safeParse({ ...real, steps: fiveSteps }).success).toBe(false);
+    expect(epGrp12RunResponseSchema.safeParse({ ...real, steps: { ...steps, extra: 1 } }).success).toBe(false);
+    expect(epGrp12RunResponseSchema.safeParse({ ...real, steps: { ...steps, adding: -1 } }).success).toBe(false);
+    expect(epGrp12ResponseSchema.safeParse({ ...real, steps: fiveSteps }).success).toBe(false);
+    expect(epGrp12DryRunResponseSchema.safeParse({ ...dry, extra: 1 }).success).toBe(false);
+  });
+
+  it('answers EP-GRP-13 with the names and the estimate in a dry run and the counts in a real call', () => {
+    const skipped = [
+      { student, reason: 'needs_staff' },
+      { student: { ...student, id: 3 }, reason: 'already_today' },
+    ];
+    const dry = { adds: [], links: [student], skipped, remaining: 0, estimate };
+    const real = { adds_queued: 0, links_queued: 2, skipped, remaining: 20 };
+    expect(epGrp13DryRunResponseSchema.safeParse(dry).success).toBe(true);
+    expect(epGrp13RunResponseSchema.safeParse(real).success).toBe(true);
+    expect(epGrp13ResponseSchema.safeParse(dry).success).toBe(true);
+    expect(epGrp13ResponseSchema.safeParse(real).success).toBe(true);
+    expect(epGrp13DryRunResponseSchema.safeParse(real).success).toBe(false);
+    expect(epGrp13RunResponseSchema.safeParse(dry).success).toBe(false);
+    const { estimate: _e, ...noEstimate } = dry;
+    expect(epGrp13DryRunResponseSchema.safeParse(noEstimate).success).toBe(false);
+    expect(epGrp13RunResponseSchema.safeParse({ ...real, extra: 1 }).success).toBe(false);
+  });
+
+  it('gives a skipped member one of two reasons', () => {
+    expect(bringInSkipSchema.safeParse({ student, reason: 'needs_staff' }).success).toBe(true);
+    expect(bringInSkipSchema.safeParse({ student, reason: 'already_today' }).success).toBe(true);
+    for (const reason of ['blocked', 'invalid_number', 'archived', 'in_group', 'limit_reached']) {
+      expect(bringInSkipSchema.safeParse({ student, reason }).success).toBe(false);
+    }
+    expect(bringInSkipSchema.safeParse({ student, reason: 'needs_staff', extra: 1 }).success).toBe(false);
   });
 });

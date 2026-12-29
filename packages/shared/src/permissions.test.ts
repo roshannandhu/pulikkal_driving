@@ -30,13 +30,13 @@ function parseEndpointIdsFromDocs(): Set<string> {
 }
 
 describe('permissions.ts contract with docs/05 §§4–17', () => {
-  it('has exactly 136 unique endpoint IDs matching docs/05', () => {
+  it('has exactly 138 unique endpoint IDs matching docs/05', () => {
     const docIds = parseEndpointIdsFromDocs();
     const keys = Object.keys(PERMISSIONS);
 
-    expect(docIds.size).toBe(136);
-    expect(keys.length).toBe(136);
-    expect(new Set(keys).size).toBe(136);
+    expect(docIds.size).toBe(138);
+    expect(keys.length).toBe(138);
+    expect(new Set(keys).size).toBe(138);
 
     for (const id of docIds) {
       expect(PERMISSIONS).toHaveProperty(id);
@@ -100,6 +100,14 @@ describe('permissions.ts contract with docs/05 §§4–17', () => {
     expect(isRoleAllowed('EP-GRP-10', 'super_admin')).toBe(true);
     expect(isRoleAllowed('EP-GRP-10', 'staff')).toBe(true);
     expect(isRoleAllowed('EP-GRP-10', 'instructor')).toBe(false);
+
+    // D-129: only the office places waiting students and brings in everyone not joined.
+    for (const ep of ['EP-GRP-12', 'EP-GRP-13'] as const) {
+      expect(isRoleAllowed(ep, 'super_admin')).toBe(true);
+      expect(isRoleAllowed(ep, 'staff')).toBe(true);
+      expect(isRoleAllowed(ep, 'instructor')).toBe(false);
+      expect(isRoleAllowed(ep, 'vehicle_incharge')).toBe(false);
+    }
 
     // Stage F22 (D-106): the office sets the learner's test date; an instructor does not.
     expect(isRoleAllowed('EP-STU-21', 'super_admin')).toBe(true);

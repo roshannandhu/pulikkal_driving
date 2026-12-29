@@ -9,6 +9,7 @@
     "./phone": "./src/phone.ts",
     "./dates": "./src/dates.ts",
     "./student-rules": "./src/student-rules.ts",
+    "./group-rules": "./src/group-rules.ts",
     "./licence-steps": "./src/licence-steps.ts",
     "./csv": "./src/csv.ts",
     "./tokens": "./src/tokens.ts",

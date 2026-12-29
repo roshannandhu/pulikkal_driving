@@ -108,7 +108,7 @@ export const PERMISSIONS = {
   'EP-PAY-11': SA_ST,
   'EP-PAY-12': SA_ST,
 
-  // Section 11: Groups (10 endpoints; EP-GRP-07 removed and EP-GRP-11 added by D-113)
+  // Section 11: Groups (12 endpoints; EP-GRP-07 removed and EP-GRP-11 added by D-113; EP-GRP-12 and 13 by D-129)
   'EP-GRP-01': SA_ST,
   'EP-GRP-02': SA_ST,
   'EP-GRP-03': SA_ST,
@@ -119,6 +119,8 @@ export const PERMISSIONS = {
   'EP-GRP-09': SA_ST,
   'EP-GRP-10': SA_ST,
   'EP-GRP-11': SA_ST,
+  'EP-GRP-12': SA_ST,
+  'EP-GRP-13': SA_ST,
 
   // Section 12: Road Safety Class (10 endpoints)
   'EP-SAF-01': SA_ST,

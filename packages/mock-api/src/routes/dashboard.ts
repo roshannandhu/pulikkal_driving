@@ -13,7 +13,7 @@ import {
   type NowFigures,
 } from '@pulikkal/shared';
 import { controls } from '../controls';
-import { hydrateStudent, isOwnStudent, needsAPerson, toStudentLite, toStudentRow } from '../derive';
+import { hasNotJoined, hydrateStudent, isOwnStudent, toStudentLite, toStudentRow } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { computeSalaryMonth } from './staff';
 import type { RouteEntry } from './types';
@@ -169,34 +169,64 @@ export function computeBranchAlerts(
     });
   }
 
-  // BR-GRP-04, D-103: members of groups that are not archived who need a person: not added, no add
-  // queued and no link sent. This is how staff are told that the software could not add a student.
-  const waiting = branch.groupMembers.filter(
-    (m) => needsAPerson(m) && branch.groups.some((g) => g.id === m.group_id && !g.archived),
-  ).length;
-  if (waiting > 0) {
+  // BR-GRP-17, BR-DSH-07, D-129: members of groups that are not archived who have not joined (`to_add` or
+  // `link_sent`: not added and no add queued), from the day they are placed. The link opens the group when
+  // all of them are in one, otherwise the groups screen; "Bring in" is on the group page.
+  const notJoined = branch.groupMembers.filter(
+    (m) => hasNotJoined(m) && branch.groups.some((g) => g.id === m.group_id && !g.archived),
+  );
+  if (notJoined.length > 0) {
+    const groupIds = new Set(notJoined.map((m) => m.group_id));
+    const n = notJoined.length;
     alerts.push({
       code: 'GROUP_TO_ADD',
       level: 'info',
-      count: waiting,
-      message: `${waiting} ${waiting === 1 ? 'student needs' : 'students need'} adding to a WhatsApp group.`,
-      link: `/b/${branch.slug}/groups`,
+      count: n,
+      message: `${n} ${n === 1 ? 'student has' : 'students have'} not joined their WhatsApp group.`,
+      link:
+        groupIds.size === 1
+          ? `/b/${branch.slug}/groups/${[...groupIds][0]}`
+          : `/b/${branch.slug}/groups`,
     });
   }
 
   // BR-GRP-03, BR-DSH-07 (D-113): current students in no group, because no batch period covers their
   // enrolment date or their gender is not recorded.
+  // D-129: when some of them have no gender the message adds a second sentence, because such a student
+  // cannot be put in a group until the gender is set (BR-GRP-05).
   const inGroup = new Set(branch.groupMembers.map((m) => m.student_id));
-  const noGroup = branch.students.filter(
+  const unplaced = branch.students.filter(
     (s) => s.status === 'active' && !inGroup.has(s.id) && !hydrateStudent(branch, s).past,
-  ).length;
-  if (noGroup > 0) {
+  );
+  if (unplaced.length > 0) {
+    const noGroup = unplaced.length;
+    const noGender = unplaced.filter((s) => s.gender === null).length;
     alerts.push({
       code: 'STUDENT_NO_GROUP',
-      level: 'warning',
+      level: 'info',
       count: noGroup,
-      message: `${noGroup} ${noGroup === 1 ? 'student is' : 'students are'} in no WhatsApp group.`,
+      message:
+        `${noGroup} current ${noGroup === 1 ? 'student is' : 'students are'} not in a WhatsApp group.` +
+        (noGender > 0 ? ` ${noGender} ${noGender === 1 ? 'needs' : 'need'} their gender set first.` : ''),
       link: `/b/${branch.slug}/students?group_id=none`,
+    });
+  }
+
+  // BR-GRP-05, BR-GRP-17, BR-DSH-07, D-129: current students in a group that is not archived whose gender
+  // differs from the group's. It clears when they are moved or the gender is corrected.
+  const wrongGender = branch.students.filter((s) => {
+    if (s.status !== 'active' || s.gender === null || hydrateStudent(branch, s).past) return false;
+    const membership = branch.groupMembers.find((m) => m.student_id === s.id);
+    const group = membership ? branch.groups.find((g) => g.id === membership.group_id) : undefined;
+    return group !== undefined && !group.archived && group.gender !== s.gender;
+  }).length;
+  if (wrongGender > 0) {
+    alerts.push({
+      code: 'GROUP_WRONG_GENDER',
+      level: 'warning',
+      count: wrongGender,
+      message: `${wrongGender} ${wrongGender === 1 ? 'student is' : 'students are'} in a group of the other gender.`,
+      link: `/b/${branch.slug}/groups`,
     });
   }
 

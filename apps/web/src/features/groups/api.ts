@@ -39,6 +39,8 @@ function invalidateGroups(queryClient: ReturnType<typeof useQueryClient>, slug: 
   void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).groups });
   void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).students });
   void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).wa });
+  // GROUP_TO_ADD, GROUP_WRONG_GENDER and STUDENT_NO_GROUP count what these calls change (D-129).
+  void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).alerts });
 }
 
 export function useCreateBatchPeriod(slug: string) {
@@ -120,6 +122,37 @@ export function useAddOnWhatsApp(slug: string) {
         members: data.members,
       });
       invalidateGroups(queryClient, slug);
+    },
+  });
+}
+
+/**
+ * "Place waiting students" (BR-GRP-15, EP-GRP-12, D-129). `dryRun` lists who would be placed; the real
+ * call places them. The two answers differ: `count` and `students`, or `placed`, `steps` and `remaining`.
+ */
+export function usePlaceWaiting(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; dryRun: boolean; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epGrp12(vars.id, { dry_run: vars.dryRun }, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_data, vars) => {
+      if (!vars.dryRun) invalidateGroups(queryClient, slug);
+    },
+  });
+}
+
+/** "Bring in {n} not joined" (BR-GRP-16, EP-GRP-13, D-129). Same shape rule as `usePlaceWaiting`. */
+export function useBringIn(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; dryRun: boolean; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epGrp13(vars.id, { dry_run: vars.dryRun }, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: (_data, vars) => {
+      if (!vars.dryRun) invalidateGroups(queryClient, slug);
     },
   });
 }

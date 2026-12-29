@@ -1,6 +1,7 @@
 import {
   balanceAfter,
   categoryHasClasses,
+  deriveGroupState,
   feeAfterDiscount,
   formatTemplateValues,
   isCategoryOffered,
@@ -32,6 +33,7 @@ import {
   type Student,
   type StudentCategory,
   type StudentGender,
+  type StudentListRow,
   type StudentLite,
   type StudentMoney,
   type StudentRef,
@@ -134,7 +136,11 @@ export function hydrateStudent(branch: BranchStore, student: Student): Student {
   });
   const membership = branch.groupMembers.find((m) => m.student_id === student.id);
   const group = membership ? branch.groups.find((g) => g.id === membership.group_id) : undefined;
-  cloned.group = group ? { id: group.id, name: group.name } : null;
+  // BR-GRP-17, D-129: the chip and the mark are derived here, from the member's timestamps and the genders.
+  cloned.group =
+    group && membership && !group.archived
+      ? { id: group.id, name: group.name, ...deriveGroupState(membership, student.gender, group.gender) }
+      : null;
   cloned.safety = deriveStudentSafety(branch, student.id);
   return cloned;
 }
@@ -215,9 +221,17 @@ export function resolveGroupView(
   };
 }
 
-/** BR-GRP-04: not added, no add queued and no link sent. Also the members the alert counts. */
+/** BR-GRP-04: not added, no add queued and no link sent: the members who need a person (`waiting_count`). */
 export function needsAPerson(m: StoredGroupMember): boolean {
   return m.wa_added_at === null && m.add_queued_at === null && m.invite_sent_at === null;
+}
+
+/**
+ * BR-GRP-17, D-129: the member has not joined: `to_add` or `link_sent`. These are the members the alert
+ * `GROUP_TO_ADD` counts and "Bring in" takes (BR-GRP-16).
+ */
+export function hasNotJoined(m: StoredGroupMember): boolean {
+  return m.wa_added_at === null && m.add_queued_at === null;
 }
 
 /**
@@ -243,6 +257,7 @@ function settleAdds(branch: BranchStore, store: MockStore, group: StoredGroup, n
 export function toGroupMember(branch: BranchStore, row: StoredGroupMember): GroupMember | null {
   const student = branch.students.find((s) => s.id === row.student_id);
   if (!student) return null;
+  const group = branch.groups.find((g) => g.id === row.group_id);
   return {
     student: toStudentRef(student),
     source: row.source,
@@ -252,6 +267,7 @@ export function toGroupMember(branch: BranchStore, row: StoredGroupMember): Grou
     wa_added_at: row.wa_added_at,
     add_queued_at: row.add_queued_at,
     add_error: row.add_error,
+    ...deriveGroupState(row, student.gender, group?.gender ?? null),
   };
 }
 
@@ -433,6 +449,11 @@ export function toStudentRow(s: Student): StudentRow {
     status: s.status,
     enrol_date: s.enrol_date,
   };
+}
+
+/** The rows of EP-STU-01 for staff and the Super Admin (D-129): a `StudentRow` with the group. */
+export function toStudentListRow(s: Student): StudentListRow {
+  return { ...toStudentRow(s), group: s.group };
 }
 
 export function toStudentLite(branch: BranchStore, s: Student): StudentLite {

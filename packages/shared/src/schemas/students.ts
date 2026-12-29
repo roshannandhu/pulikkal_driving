@@ -4,6 +4,7 @@ import {
   confirmItemSchema,
   createListResponseSchema,
   estimateSchema,
+  groupMismatchSchema,
   groupPlacementSchema,
   groupUnplacedReasonSchema,
   isoDateSchema,
@@ -13,6 +14,7 @@ import {
   queuedSchema,
   refSchema,
   skipReasonSchema,
+  studentGroupSchema,
   studentRefSchema,
 } from './common';
 import { outboxItemSchema } from './wa';
@@ -100,7 +102,8 @@ export const studentSchema = z
     status: studentStatusSchema,
     archived_at: z.string().nullable(),
     archived_reason: z.string().nullable(),
-    group: refSchema.nullable(),
+    // BR-GRP-17, D-129: the group with its chip and the "Wrong group" mark; null = no group.
+    group: studentGroupSchema.nullable(),
     safety: studentSafetySchema,
     created_at: z.string().min(1),
     created_by_name: z.string().min(1),
@@ -158,6 +161,14 @@ export const studentRowSchema = z
   })
   .strict();
 
+// The rows of EP-STU-01 for staff and the Super Admin (D-129): a `StudentRow` with the student's group.
+// The dues list (EP-PAY-06) and the dashboard test lists (EP-DASH-01) stay `StudentRow`, with no group.
+export const studentListRowSchema = studentRowSchema
+  .extend({
+    group: studentGroupSchema.nullable(),
+  })
+  .strict();
+
 export const studentsQuerySchema = z
   .object({
     category: studentCategorySchema.optional(),
@@ -194,7 +205,7 @@ export const studentsQuerySchema = z
   .strict();
 
 export const studentsListResponseSchema = z.union([
-  createListResponseSchema(studentRowSchema),
+  createListResponseSchema(studentListRowSchema),
   createListResponseSchema(studentLiteSchema),
 ]);
 
@@ -313,6 +324,15 @@ export const updateStudentRequestSchema = z
 export const studentStaffResponseSchema = z
   .object({
     student: studentSchema,
+  })
+  .strict();
+
+// EP-STU-04 (D-129): `group_mismatch` is not null only when the request changes `gender` of a member of a
+// group whose gender differs from the new one. The edit is saved either way and no group is changed by it.
+export const updateStudentResponseSchema = z
+  .object({
+    student: studentSchema,
+    group_mismatch: groupMismatchSchema.nullable(),
   })
   .strict();
 

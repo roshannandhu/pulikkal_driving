@@ -6,6 +6,8 @@ import {
   epGrp08RequestSchema,
   epGrp09RequestSchema,
   epGrp10RequestSchema,
+  epGrp12RequestSchema,
+  epGrp13RequestSchema,
 } from '@pulikkal/shared/schemas/groups';
 import { Hono } from 'hono';
 import type { AppEnv } from '../../env';
@@ -17,11 +19,13 @@ import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
 import {
   addMembersToBranchGroup,
+  bringInNotJoined,
   checkGroupMembersJoined,
   createBatchGroupPeriod,
   getBranchGroupDetail,
   listBranchGroups,
   markGroupMembersAdded,
+  placeWaitingStudents,
   queueDirectWaAddsForGroup,
   removeMemberFromBranchGroup,
   sendGroupInvites,
@@ -244,6 +248,58 @@ groupRoutes.post(
       c.var.user!,
       c.var.idempotency,
       id,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-GRP-12: POST /api/groups/:id/place-waiting (Idem, D-129)
+registerRouteMetadata('EP-GRP-12', 'POST', '/api/groups/:id/place-waiting', true);
+groupRoutes.post(
+  '/api/groups/:id/place-waiting',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-GRP-12'),
+  idempotencyMiddleware('EP-GRP-12'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(epGrp12RequestSchema, await readJsonBody(c));
+    const result = await placeWaitingStudents(
+      c.var.db!,
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      id,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-GRP-13: POST /api/groups/:id/bring-in (Idem, D-129)
+registerRouteMetadata('EP-GRP-13', 'POST', '/api/groups/:id/bring-in', true);
+groupRoutes.post(
+  '/api/groups/:id/bring-in',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-GRP-13'),
+  idempotencyMiddleware('EP-GRP-13'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(epGrp13RequestSchema, await readJsonBody(c));
+    const result = await bringInNotJoined(
+      c.var.db!,
+      c.env.DB_CENTRAL,
+      c.var.d1!,
+      c.var.branch!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      id,
+      req,
     );
     return c.json(result, 200);
   },

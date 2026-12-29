@@ -10,11 +10,14 @@ import { openBranchD1ByBinding } from '../middleware/branch';
 import { runBranchPushScan, runCentralPushScan } from '../modules/push/scan';
 import type { PushLogFn } from '../modules/push/send';
 import { getBranchSettings } from '../modules/settings/service';
-import { prepareEnqueue } from './enqueue';
+import { prepareEnqueue, prepareEnqueueCheckMembersJob } from './enqueue';
 import { istDayHourMin } from './limits';
 
 const IST_OFFSET_MS = 330 * 60_000;
 const STALE_LEASE_MS = 10 * 60_000;
+// BR-WA-64: the daily group check runs from 09:00 up to, not including, 21:00 IST.
+const GROUP_CHECK_FROM_MIN = 9 * 60;
+const GROUP_CHECK_TO_MIN = 21 * 60;
 
 function hhmmToMinutes(hhmm: string): number {
   const [hStr, mStr] = hhmm.split(':');
@@ -37,13 +40,67 @@ function defaultSchedulerLog(event: string, fields: Record<string, unknown>): vo
 }
 
 /**
- * Scheduled housekeeping across all 6 steps (`docs/06 §10`, `docs/02 §4.3`, `BR-WA-60`, `D-119`):
+ * The daily "Check who joined" (`BR-WA-64`, `D-129`). One `check_members` job for each group that is
+ * not archived and has an invite link, at the first run of an IST day from 09:00 to before 21:00.
+ * The caller has already checked the sender and `settings.groups.auto_check`.
+ * The jobs go first (`INSERT OR IGNORE`, key `grpcheck:{group_id}:{day-hour}`), the marker after them:
+ * a failure in between only means the next 5-minute run tries again.
+ */
+async function queueDailyGroupCheck(
+  env: Env,
+  d1: D1Database,
+  slug: string,
+  waSenderId: number,
+  currentNow: Date,
+  actor: { id: number | null; name: string | null },
+): Promise<void> {
+  const { day, hour, minOfDay } = istDayHourMin(currentNow);
+  if (minOfDay < GROUP_CHECK_FROM_MIN || minOfDay >= GROUP_CHECK_TO_MIN) return;
+
+  const markerKey = `groups.auto_check.${slug}`;
+  const marker = await env.DB_CENTRAL.prepare('SELECT value FROM system_kv WHERE key = ?1')
+    .bind(markerKey)
+    .first<{ value: string }>();
+  if (marker?.value === day) return;
+
+  const at = currentNow.toISOString();
+  const hourKey = `${day}-${String(hour).padStart(2, '0')}`;
+  const groupRows = await d1
+    .prepare('SELECT id, wa_group_jid, invite_link FROM groups WHERE archived = 0 AND invite_link IS NOT NULL')
+    .all<{ id: number; wa_group_jid: string | null; invite_link: string }>();
+  const jobStmts: D1PreparedStatement[] = [];
+  for (const g of groupRows.results) {
+    const job = prepareEnqueueCheckMembersJob({
+      d1,
+      waSenderId,
+      groupId: g.id,
+      groupTarget: g.wa_group_jid ?? g.invite_link,
+      hourKey,
+      actor,
+      at,
+    });
+    if (job.statement) jobStmts.push(job.statement);
+  }
+  if (jobStmts.length > 0) await d1.batch(jobStmts);
+
+  await env.DB_CENTRAL.prepare(
+    `INSERT INTO system_kv (key, value, updated_at)
+     VALUES (?1, ?2, ?3)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  )
+    .bind(markerKey, day, at)
+    .run();
+}
+
+/**
+ * Scheduled housekeeping across all 7 steps (`docs/06 §10`, `docs/02 §4.3`, `BR-WA-60`, `D-119`):
  * 1. Return stale leases (> 10 min) back to pending.
  * 2. Expire outbox rows whose lifetime has elapsed.
  * 3. Queue automatic balance reminders (`BR-WA-44`).
  * 4. Queue Road Safety Class reminders (`BR-WA-47`).
  * 5. Queue day-before learner's & driving test reminders (`BR-WA-63`, `D-107`).
- * 6. Run push notification scan for the branch (`BR-PSH-01..12`), inside its own try/catch.
+ * 6. Queue the daily group check, only while `settings.groups.auto_check` is on (`BR-WA-64`, `D-129`).
+ * 7. Run push notification scan for the branch (`BR-PSH-01..12`), inside its own try/catch.
  */
 export async function runScheduledWaHousekeeping(
   env: Env,
@@ -384,9 +441,15 @@ export async function runScheduledWaHousekeeping(
         if (queueStmts.length > 0) {
           await d1.batch(queueStmts);
         }
+
+        // Step 6: the daily group check (BR-WA-64, D-129). After the reminders are saved; a failure goes to
+        // this branch's catch below, so the other branch still runs.
+        if (settings.groups.auto_check) {
+          await queueDailyGroupCheck(env, d1, branch.slug, branch.wa_sender_id, currentNow, actor);
+        }
       }
 
-      // Step 6: Branch push scan runs last in its own try/catch so push errors never stop WA.
+      // Step 7: Branch push scan runs last in its own try/catch so push errors never stop WA.
       try {
         await options.onBranchPushScan?.(branch.slug);
         await runBranchPushScan(env.DB_CENTRAL, d1, branch, currentNow, {

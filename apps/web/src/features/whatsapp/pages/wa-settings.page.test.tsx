@@ -101,6 +101,41 @@ describe('SCR-WA-SETTINGS (F11-S13)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('the Groups card has the switch "Check who joined every day", off at first, with no first-member field, and saves it with the pattern (D-129)', async () => {
+    const first = renderAt('/b/pulikkal/whatsapp/settings', 'owner@test');
+    const toggle = await screen.findByRole('switch', { name: 'Check who joined every day' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText('Switch on only after the real-number test (V-21).')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'At 9 am the software reads each group that has a link and marks who is in it. Nothing is sent to anyone.',
+      ),
+    ).toBeInTheDocument();
+    // The setting of the first member's number went with D-113.
+    expect(screen.queryByText(/First member/i)).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[4]);
+    await waitFor(() => {
+      const put = fetchSpy.mock.calls.find(
+        ([u, init]) => String(u).endsWith('/api/settings/groups') && init?.method === 'PUT',
+      );
+      expect(put).toBeTruthy();
+      expect(JSON.parse(String(put![1]?.body))).toEqual({
+        name_pattern: '{branch} {gender} {month} {year}',
+        auto_check: true,
+      });
+    });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+
+    // After a reload the switch is on.
+    first.unmount();
+    renderAt('/b/pulikkal/whatsapp/settings', 'owner@test');
+    expect(await screen.findByRole('switch', { name: 'Check who joined every day' })).toBeChecked();
+    fetchSpy.mockRestore();
+  });
+
   it('redirects staff from /b/pulikkal/whatsapp/settings to /b/pulikkal/whatsapp', async () => {
     const { router } = renderAt('/b/pulikkal/whatsapp/settings', 'staff.a@test');
     await waitFor(() => {

@@ -206,6 +206,45 @@ export async function loadExistingAddOutboxStatusMap(
   return new Map(rows.results.map((r) => [r.dedupe_key, r.status]));
 }
 
+/** The invite messages of `day` that already hold their key (`invite:{group}:{student}:{day}`), whatever their status. */
+export async function loadInviteKeysOfDay(
+  d1: D1Database,
+  groupId: number,
+  studentIds: readonly number[],
+  day: string,
+): Promise<Set<string>> {
+  if (studentIds.length === 0) return new Set();
+  const keys = studentIds.map((sid) => `invite:${groupId}:${sid}:${day}`);
+  const rows = await d1
+    .prepare('SELECT dedupe_key FROM wa_outbox WHERE dedupe_key IN (SELECT value FROM json_each(?1))')
+    .bind(JSON.stringify(keys))
+    .all<{ dedupe_key: string }>();
+  return new Set(rows.results.map((r) => r.dedupe_key));
+}
+
+/**
+ * BR-GRP-13, BR-GRP-16, BR-WA-54: an `add_member` job of today that ended (failed, expired or cancelled) does not
+ * block a new try that a person asked for ("Add on WhatsApp", "Bring in"). `existingStatus` is the status of the row
+ * that holds the day's key (`grpadd:{group}:{student}:{day}`). Returns the statement that frees the key by renaming
+ * the ended row, which stays as history, or null when no job has ended. Run it before the new job's INSERT.
+ */
+export function releaseEndedAddKeyStatement(
+  d1: D1Database,
+  existingStatus: string | undefined,
+  addKey: string,
+): D1PreparedStatement | null {
+  if (existingStatus !== 'failed' && existingStatus !== 'expired' && existingStatus !== 'cancelled') {
+    return null;
+  }
+  return d1
+    .prepare(
+      `UPDATE wa_outbox
+          SET dedupe_key = dedupe_key || ':retry' || id
+        WHERE dedupe_key = ?1 AND status IN ('failed', 'expired', 'cancelled')`,
+    )
+    .bind(addKey);
+}
+
 /**
  * Single implementation of BR-GRP-04 (D-103): brings one group member into their WhatsApp group.
  * Callers execute returned statements in their branch batch, and if `addQueuedIncrement > 0`

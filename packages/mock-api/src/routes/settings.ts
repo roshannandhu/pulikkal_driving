@@ -105,8 +105,11 @@ export const settingsRoutes: RouteEntry[] = [
         });
       }
 
+      // D-129: saving `groups` without `auto_check` stores false, so it always reads back.
+      const saved: unknown =
+        key === 'groups' ? { auto_check: false, ...(valueResult.data as object) } : valueResult.data;
       const before = structuredClone(branch!.settings[key]);
-      (branch!.settings as Record<string, unknown>)[key] = structuredClone(valueResult.data);
+      (branch!.settings as Record<string, unknown>)[key] = structuredClone(saved);
 
       appendBranchActivity(branch!, {
         actor: user,
@@ -115,11 +118,11 @@ export const settingsRoutes: RouteEntry[] = [
         entity_id: null,
         summary: `Updated branch setting: ${key}`,
         before: { [key]: before },
-        after: { [key]: valueResult.data },
+        after: { [key]: saved },
         client,
       });
 
-      return structuredClone(valueResult.data);
+      return structuredClone(saved);
     },
   },
 ];

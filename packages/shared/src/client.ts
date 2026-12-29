@@ -50,6 +50,10 @@ import {
   epGrp08ResponseSchema,
   epGrp09ResponseSchema,
   epGrp10ResponseSchema,
+  epGrp12DryRunResponseSchema,
+  epGrp12RunResponseSchema,
+  epGrp13DryRunResponseSchema,
+  epGrp13RunResponseSchema,
 } from './schemas/groups';
 import {
   categorySchema,
@@ -108,6 +112,7 @@ import {
   studentMessagesListResponseSchema,
   studentStaffResponseSchema,
   studentsListResponseSchema,
+  updateStudentResponseSchema,
   testDateResponseSchema,
   learnersTestDateResponseSchema,
   enrolResponseSchema,
@@ -201,6 +206,10 @@ import type {
   EpGrp05Request,
   EpGrp05Response,
   EpGrp11Response,
+  EpGrp12DryRunResponse,
+  EpGrp12RunResponse,
+  EpGrp13DryRunResponse,
+  EpGrp13RunResponse,
   EpGrp08Request,
   EpGrp08Response,
   EpPay07Response,
@@ -306,6 +315,7 @@ import type {
   StudentsListResponse,
   StudentsQuery,
   StudentStaffResponse,
+  UpdateStudentResponse,
   TestDateRequest,
   LearnersTestDateRequest,
   LearnersTestDateResponse,
@@ -893,12 +903,12 @@ export function createApiClient(options: ApiClientOptions) {
       id: number,
       body: UpdateStudentRequest,
       requestOptions?: RequestOptions,
-    ): Promise<StudentStaffResponse> {
+    ): Promise<UpdateStudentResponse> {
       return request({
         method: 'PATCH',
         path: `/api/students/${id}`,
         body,
-        schema: studentStaffResponseSchema,
+        schema: updateStudentResponseSchema,
         requestOptions,
       });
     },
@@ -1335,6 +1345,35 @@ export function createApiClient(options: ApiClientOptions) {
         schema: epGrp11ResponseSchema,
         requestOptions,
       });
+    },
+    // "Place waiting students" (BR-GRP-15, D-129). The answer depends on `dry_run`: `true` gives the list
+    // to confirm, `false` gives what was done.
+    epGrp12<D extends boolean>(
+      id: number,
+      body: { dry_run: D },
+      requestOptions?: RequestOptions,
+    ): Promise<D extends true ? EpGrp12DryRunResponse : EpGrp12RunResponse> {
+      return request<EpGrp12DryRunResponse | EpGrp12RunResponse>({
+        method: 'POST',
+        path: `/api/groups/${id}/place-waiting`,
+        body,
+        schema: body.dry_run ? epGrp12DryRunResponseSchema : epGrp12RunResponseSchema,
+        requestOptions,
+      }) as Promise<D extends true ? EpGrp12DryRunResponse : EpGrp12RunResponse>;
+    },
+    // "Bring in {n} not joined" (BR-GRP-16, D-129). Same shape rule as `epGrp12`.
+    epGrp13<D extends boolean>(
+      id: number,
+      body: { dry_run: D },
+      requestOptions?: RequestOptions,
+    ): Promise<D extends true ? EpGrp13DryRunResponse : EpGrp13RunResponse> {
+      return request<EpGrp13DryRunResponse | EpGrp13RunResponse>({
+        method: 'POST',
+        path: `/api/groups/${id}/bring-in`,
+        body,
+        schema: body.dry_run ? epGrp13DryRunResponseSchema : epGrp13RunResponseSchema,
+        requestOptions,
+      }) as Promise<D extends true ? EpGrp13DryRunResponse : EpGrp13RunResponse>;
     },
 
     // Road Safety Class (docs/05 §12)

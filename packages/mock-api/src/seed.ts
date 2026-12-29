@@ -188,6 +188,9 @@ export interface MockSeedData {
 }
 
 const SEED_TIMESTAMP = '2026-12-20T04:30:00Z';
+// One business day before the test clock (docs/13 section 1). A04's link was sent "yesterday", so that
+// "Bring in" on the test day can send it again (T-E2E-33); a link sent today is skipped (BR-GRP-06).
+const SEED_YESTERDAY = '2026-12-19T04:30:00Z';
 
 function computePaymentStatus(totalFeePaise: number, paidPaise: number): PaymentStatus {
   if (totalFeePaise === 0) return 'no_fee';
@@ -286,6 +289,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
     },
     groups: {
       name_pattern: '{branch} {gender} {month} {year}',
+      // D-129: the daily "Check who joined" is off until V-21 is proved. The mock never runs it (docs/17 §2.3).
+      auto_check: false,
     },
     // No QR picture until F14B-S02 sets the demo one (D-073).
     payment_qr: { file_key: null },
@@ -1411,7 +1416,7 @@ export function buildSeedData(
             source: 'manual',
             added_at: SEED_TIMESTAMP,
             added_by_name: 'Priya',
-            invite_sent_at: SEED_TIMESTAMP,
+            invite_sent_at: SEED_YESTERDAY,
             wa_added_at: null,
             add_queued_at: null,
             add_error: null,
@@ -1431,6 +1436,25 @@ export function buildSeedData(
             add_queued_at: null,
             add_error: null,
           },
+          // `demo` only (the `seed` data set is exactly docs/13 §2): a girl put in the Boys group by hand
+          // after the warning was confirmed, sent the link and not joined. She shows the red "Wrong group"
+          // mark and raises the alert GROUP_WRONG_GENDER (BR-GRP-05, BR-GRP-17, D-129).
+          ...(dataset === 'demo'
+            ? [
+                {
+                  id: 5,
+                  group_id: 1,
+                  student_id: 13,
+                  source: 'manual' as const,
+                  added_at: SEED_TIMESTAMP,
+                  added_by_name: 'Priya',
+                  invite_sent_at: SEED_TIMESTAMP,
+                  wa_added_at: null,
+                  add_queued_at: null,
+                  add_error: null,
+                },
+              ]
+            : []),
         ];
 
   function buildLedgerSeeds(

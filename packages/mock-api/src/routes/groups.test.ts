@@ -107,7 +107,7 @@ beforeEach(() => {
 });
 
 describe('mock group routes (F11-S03, D-113)', () => {
-  it('T-MOCK-01 answers EP-GRP-01..06, 08, 09, 11 and EP-STU-07 across seed, demo and empty', async () => {
+  it('T-MOCK-01 answers EP-GRP-01..06, 08, 09, 11 to 13 and EP-STU-07 across seed, demo and empty', async () => {
     for (const dataset of ['seed', 'demo', 'empty'] as const) {
       controls.set({ data: dataset, speed: 'instant', offline: false, failNext: null });
 
@@ -153,6 +153,14 @@ describe('mock group routes (F11-S03, D-113)', () => {
       // Check who joined needs a number linked to the branch (BR-GRP-14).
       const check = await call('POST', `/api/groups/${groupId}/check-members`);
       expect(check.status).toBe(dataset === 'empty' ? 422 : 200);
+      // D-129: "Place waiting students" and "Bring in" answer in both modes (the answer is parsed by the entry's
+      // response schema); "Bring in" needs a number linked to the branch too.
+      for (const dry_run of [true, false]) {
+        expect((await call('POST', `/api/groups/${groupId}/place-waiting`, { body: { dry_run } })).status).toBe(200);
+        expect((await call('POST', `/api/groups/${groupId}/bring-in`, { body: { dry_run } })).status).toBe(
+          dataset === 'empty' ? 422 : 200,
+        );
+      }
       expect((await call('DELETE', `/api/groups/${groupId}/members/${sid}`)).status).toBe(204);
       expect(
         (await call('POST', '/api/students/learners-passed', { body: { student_ids: [sid], passed_on: '2026-12-15' } }))
@@ -207,8 +215,14 @@ describe('mock group routes (F11-S03, D-113)', () => {
       { id: 10, added: false, link: false },
     ]);
 
+    // D-129: the group of a student carries the chip and the "Wrong group" mark (BR-GRP-17).
     const a02 = (await call('GET', '/api/students/2')).body as { student: { group: { id: number; name: string } | null } };
-    expect(a02.student.group).toEqual({ id: 1, name: 'Pulikkal Boys Dec 2026' });
+    expect(a02.student.group).toEqual({ id: 1, name: 'Pulikkal Boys Dec 2026', state: 'in_group', wrong_gender: false });
+    expect(girls.members.map((m) => ({ id: m.student.id, state: m.state, wrong: m.wrong_gender }))).toEqual([
+      { id: 3, state: 'in_group', wrong: false },
+      { id: 4, state: 'link_sent', wrong: false },
+      { id: 10, state: 'to_add', wrong: false },
+    ]);
     const a05 = (await call('GET', '/api/students/5')).body as { student: { group: { id: number; name: string } | null } };
     expect(a05.student.group).toBeNull();
 
@@ -230,7 +244,7 @@ describe('mock group routes (F11-S03, D-113)', () => {
     // Direct add: no link is queued (BR-GRP-04 step 5).
     expect(await outboxInvites()).toEqual([]);
     const a = (await call('GET', `/api/students/${boy.student.id}`)).body as { student: { group: unknown } };
-    expect(a.student.group).toEqual({ id: 1, name: 'Pulikkal Boys Dec 2026' });
+    expect(a.student.group).toEqual({ id: 1, name: 'Pulikkal Boys Dec 2026', state: 'adding', wrong_gender: false });
 
     // A Learning-only student is placed too: D-113 reverses the group half of D-090.
     const learning = await enrol({ category: 'learning', licence_class: 'LMV' });
@@ -400,35 +414,36 @@ describe('mock group routes (F11-S03, D-113)', () => {
       estimate: { count: number; minutes: number; finishes_at: string; spills_to_next_day: boolean };
     };
     expect(dryBody.queued).toBe(0);
-    // A04 was sent a link on the seed day, which is the test clock's day (BR-GRP-06).
+    // A04 was sent a link the day before the test clock's day (the seed, T-E2E-33), so it can go again today
+    // (BR-GRP-06); the same-day skip is the `again` call below.
     expect(dryBody.skipped.map((s) => ({ id: s.student.id, reason: s.reason }))).toEqual([
-      { id: 4, reason: 'already_today' },
       { id: 10, reason: 'blocked' },
       { id: 11, reason: 'invalid_number' },
       { id: 9, reason: 'archived' },
     ]);
-    expect(dryBody.estimate).toEqual({ count: 1, minutes: 1, finishes_at: '2026-12-20T04:31:00.000Z', spills_to_next_day: false });
+    expect(dryBody.estimate).toEqual({ count: 2, minutes: 1, finishes_at: '2026-12-20T04:31:00.000Z', spills_to_next_day: false });
 
     const beforeOutbox = (await call('GET', '/api/wa/outbox')).body as { items: unknown[] };
     expect(beforeOutbox.items).toHaveLength(0);
 
     const real = await call('POST', '/api/groups/2/send-invites', { body: { student_ids: [3, 4, 10, 11, 9], dry_run: false } });
     const realBody = real.body as typeof dryBody;
-    expect(realBody.queued).toBe(1);
-    expect(realBody.skipped.map((s) => s.student.id)).toEqual([4, 10, 11, 9]);
+    expect(realBody.queued).toBe(2);
+    expect(realBody.skipped.map((s) => s.student.id)).toEqual([10, 11, 9]);
 
     // Only A03 and A04 have a link sent; a member who was not named is not touched.
     const girls = (await call('GET', '/api/groups/2')).body as EpGrp03Response;
     expect(girls.group.invited_count).toBe(2);
     const sent = Object.fromEntries(girls.members.map((m) => [m.student.id, m.invite_sent_at]));
     expect(sent[3]).toBe('2026-12-20T04:30:00.000Z');
+    expect(sent[4]).toBe('2026-12-20T04:30:00.000Z');
     expect(sent[10]).toBeNull();
     expect(sent[11]).toBeNull();
     expect(sent[9]).toBeNull();
 
     const invites = await outboxInvites();
-    expect(invites).toHaveLength(1);
-    expect(invites[0].target).toBe('9847011203');
+    expect(invites).toHaveLength(2);
+    expect(invites.map((i) => i.target).sort()).toEqual(['9847011203', '9847011204']);
     expect(invites[0].body).toContain('https://chat.whatsapp.com/pulikkal-girls-dec-2026');
     const pending = (await call('GET', '/api/wa/outbox')).body as { items: Array<{ template_kind: string; status: string }> };
     expect(pending.items.find((i) => i.template_kind === 'group_invite')?.status).toBe('pending');
@@ -472,13 +487,16 @@ describe('mock group routes (F11-S03, D-113)', () => {
     expect(stranger.status).toBe(400);
   });
 
-  it('shows the alert GROUP_TO_ADD for members who need a person, and drops it when they are marked (BR-DSH-07)', async () => {
+  it('T-DSH-12 shows the alert GROUP_TO_ADD for members who have not joined, and drops it when they are marked (BR-DSH-07, D-129)', async () => {
+    // A04 was sent the link and has not joined, and A10 is marked Do not message: both count (D-129; it was
+    // 1 before, when a member who had the link was not counted). Both are in the Girls group.
     const toAdd = await alertOf('GROUP_TO_ADD');
-    expect(toAdd?.count).toBe(1);
-    expect(toAdd?.link).toBe('/b/pulikkal/groups');
+    expect(toAdd?.count).toBe(2);
+    expect(toAdd?.link).toBe('/b/pulikkal/groups/2');
 
-    // A04 has the link; the member who needs a person is A10, who is marked Do not message.
     await call('POST', '/api/groups/2/members/mark-added', { body: { student_ids: [10], added: true } });
+    expect((await alertOf('GROUP_TO_ADD'))?.count).toBe(1);
+    await call('POST', '/api/groups/2/members/mark-added', { body: { student_ids: [4], added: true } });
     expect(await alertOf('GROUP_TO_ADD')).toBeUndefined();
     // The two alerts are different: STUDENT_NO_GROUP is about students in no group at all.
     expect(await alertOf('STUDENT_NO_GROUP')).toBeDefined();
@@ -556,7 +574,8 @@ describe('mock group routes (F11-S03, D-113)', () => {
     expect(girls.group.waiting_count).toBe(3);
 
     expect((await outboxInvites()).map((i) => i.target)).toEqual(['9847011206']);
-    expect((await alertOf('GROUP_TO_ADD'))?.count).toBe(3);
+    // A09, A10 and A11 need a person; A04 and A06 were sent the link and have not joined (D-129).
+    expect((await alertOf('GROUP_TO_ADD'))?.count).toBe(5);
   });
 
   it('T-GRP-22 a boy and a girl go to their own group and each is sent the link of that group (adding off)', async () => {
@@ -615,8 +634,9 @@ describe('adding students to the group on WhatsApp (D-103, D-113)', () => {
     expect(boys.group.waiting_count).toBe(2);
     expect(boys.members.filter((m) => m.source === 'enrolment' && m.add_queued_at === null)).toHaveLength(2);
 
-    // The two boys, and A10 of the seed who is marked Do not message.
-    expect((await alertOf('GROUP_TO_ADD'))?.count).toBe(3);
+    // The two boys, A10 of the seed who is marked Do not message, and A04, who was sent the link and has
+    // not joined (D-129).
+    expect((await alertOf('GROUP_TO_ADD'))?.count).toBe(4);
 
     const status = (await call('GET', '/api/wa/status')).body as { sender: { adds_per_day: number; added_today: number } };
     expect(status.sender).toMatchObject({ adds_per_day: 1, added_today: 1 });

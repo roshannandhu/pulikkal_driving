@@ -124,6 +124,11 @@ function baseStudentSelect() {
     instructor_name: staff.name,
     group_id: sql<number | null>`CASE WHEN ${groups.archived} = 0 THEN ${groups.id} ELSE NULL END`,
     group_name: sql<string | null>`CASE WHEN ${groups.archived} = 0 THEN ${groups.name} ELSE NULL END`,
+    // BR-GRP-17, D-129: what the chip and the "Wrong group" mark are derived from (staff rows only).
+    group_gender: groups.gender,
+    gm_wa_added_at: groupMembers.wa_added_at,
+    gm_add_queued_at: groupMembers.add_queued_at,
+    gm_invite_sent_at: groupMembers.invite_sent_at,
     safety_state: safetyStateSubquery(),
     safety_date: safetyDateSubquery(),
   };

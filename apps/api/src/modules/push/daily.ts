@@ -1,5 +1,6 @@
 import { addDays } from '@pulikkal/shared/dates';
 import { istDayHourMin } from '../../wa/limits';
+import { countGroupToAdd } from '../dashboard/alerts.service';
 import { countOverdueDues } from '../payments/queries';
 import { getSystemKvMap } from './kv';
 import {
@@ -13,6 +14,7 @@ import { PUSH_TEXT } from './text';
 
 const QUIET_START_MIN = 21 * 60;
 const FEES_OVERDUE_MIN = 9 * 60;
+const GROUPS_NOT_JOINED_MIN = 10 * 60;
 const EVENING_ITEMS_MIN = 18 * 60;
 const DAILY_SUMMARY_MIN = 20 * 60;
 
@@ -33,13 +35,15 @@ export async function collectBranchDailyPushes(options: {
   const feesKey = `push.daily.fees_overdue.${branchSlug}`;
   const testsKey = `push.daily.tests_tomorrow.${branchSlug}`;
   const vehicleKey = `push.daily.vehicle_log.${branchSlug}`;
+  const groupsKey = `push.daily.groups_not_joined.${branchSlug}`;
 
-  const kv = await getSystemKvMap(centralD1, [feesKey, testsKey, vehicleKey]);
+  const kv = await getSystemKvMap(centralD1, [feesKey, testsKey, vehicleKey, groupsKey]);
   const feesDue = minOfDay >= FEES_OVERDUE_MIN && kv.get(feesKey) !== today;
+  const groupsDue = minOfDay >= GROUPS_NOT_JOINED_MIN && kv.get(groupsKey) !== today;
   const testsDue = minOfDay >= EVENING_ITEMS_MIN && kv.get(testsKey) !== today;
   const vehicleDue = minOfDay >= EVENING_ITEMS_MIN && kv.get(vehicleKey) !== today;
 
-  if (!feesDue && !testsDue && !vehicleDue) {
+  if (!feesDue && !groupsDue && !testsDue && !vehicleDue) {
     return { pushes: [], kvUpdates: [] };
   }
 
@@ -64,6 +68,18 @@ export async function collectBranchDailyPushes(options: {
           count: overdueCount,
           branchSlug,
         });
+      }
+    }
+  }
+
+  if (groupsDue) {
+    // BR-PSH-02, BR-PSH-08, BR-PSH-12, D-129: the branch's staff and every Super Admin, one push for this branch.
+    kvUpdates.push({ key: groupsKey, value: today });
+    const notJoined = await countGroupToAdd(branchD1);
+    if (notJoined > 0) {
+      const receivers = [...(await getStaffIds()), ...(await findActiveSuperAdminIds(centralD1))];
+      for (const userId of receivers) {
+        pushes.push({ userId, spec: PUSH_TEXT.groups_not_joined, count: notJoined, branchSlug });
       }
     }
   }

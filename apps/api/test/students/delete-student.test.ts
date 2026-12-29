@@ -1172,6 +1172,12 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
       idemKey: 'del-psh-4',
     });
 
+    // D-129: a member who has not joined their group raises the daily push "WhatsApp group" from 10:00
+    // (T-PSH-16 tests it). This test wants the "Student deleted" push alone, so every member is marked added.
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE group_members SET wa_added_at = '2026-12-20T04:30:00Z' WHERE wa_added_at IS NULL",
+    ).run();
+
     // Align cursor past all creations so scan evaluates only deletes.
     const afterCreateMax = await env.DB_BRANCH_PULIKKAL.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM audit_log').first<{
       m: number;
@@ -1283,9 +1289,9 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     }
   });
 
-  it('matches T-MOCK-07 shared/error/permission contracts (136 endpoints, 59 errors)', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(136);
-    expect(Object.keys(ERRORS)).toHaveLength(59);
+  it('matches T-MOCK-07 shared/error/permission contracts (138 endpoints, 60 errors)', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(138);
+    expect(Object.keys(ERRORS)).toHaveLength(60);
     expect(PERMISSIONS['EP-STU-22']).toEqual(['super_admin', 'staff']);
     expect(ERRORS.CASH_NOT_HANDED_OVER.status).toBe(409);
   });

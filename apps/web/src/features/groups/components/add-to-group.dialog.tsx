@@ -8,10 +8,13 @@ import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useAddGroupMembers, useGroups } from '../api';
+import { genderMismatchText } from '../labels';
 
 export interface AddToGroupDialogProps {
   slug: string;
   studentIds: number[];
+  /** The one student of the profile: the confirm then names them (docs/09 SCR-STUDENT-PROFILE). */
+  studentName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -20,6 +23,7 @@ export interface AddToGroupDialogProps {
 export function AddToGroupDialog({
   slug,
   studentIds,
+  studentName,
   open,
   onOpenChange,
   onDone,
@@ -32,12 +36,14 @@ export function AddToGroupDialog({
   const [groupId, setGroupId] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
   const [confirmMismatchOpen, setConfirmMismatchOpen] = useState(false);
+  const [genderError, setGenderError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setGroupId('');
       setError(undefined);
       setConfirmMismatchOpen(false);
+      setGenderError(null);
     }
   }, [open]);
 
@@ -50,6 +56,7 @@ export function AddToGroupDialog({
       return;
     }
     setError(undefined);
+    setGenderError(null);
     const id = Number(groupId);
     try {
       const body = {
@@ -63,9 +70,10 @@ export function AddToGroupDialog({
           idempotencyKey: key,
         }),
       );
-      if (studentIds.length === 1) {
+      if (studentName) {
+        // The profile (docs/09 SCR-STUDENT-PROFILE): one student, and what the software does next.
         toast.success(
-          `Added to ${chosenGroup?.name ?? 'group'}. The software brings them into the WhatsApp group.`,
+          `Added to ${chosenGroup?.name ?? 'group'}. The software adds them on WhatsApp, or sends the link.`,
         );
       } else {
         toast.success(
@@ -82,6 +90,12 @@ export function AddToGroupDialog({
         err.confirm?.some((c) => c.code === 'GENDER_MISMATCH')
       ) {
         setConfirmMismatchOpen(true);
+      } else if (err instanceof ApiError && err.code === 'GENDER_REQUIRED') {
+        // The server's message names the students; nothing was added (BR-GRP-05, D-129). The list shows it
+        // in the dialog, which stays open; the profile, which has one student, shows a toast.
+        setConfirmMismatchOpen(false);
+        if (studentName) toast.error(err.message);
+        else setGenderError(err.message);
       } else {
         toast.error('Could not add to group. Try again.');
       }
@@ -116,6 +130,14 @@ export function AddToGroupDialog({
         }
       >
         <div className="space-y-4">
+          {genderError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+            >
+              {genderError}
+            </div>
+          )}
           <Select
             label="Group"
             value={groupId}
@@ -135,9 +157,12 @@ export function AddToGroupDialog({
       <ConfirmDialog
         open={confirmMismatchOpen}
         onOpenChange={setConfirmMismatchOpen}
-        title="Some students do not match this group"
-        consequence="Some of these students do not match this group (Boys or Girls). Add anyway?"
-        confirmLabel="Add anyway"
+        softRules={[
+          {
+            code: 'GENDER_MISMATCH',
+            message: genderMismatchText(studentName),
+          },
+        ]}
         loading={addMutation.isPending}
         onConfirm={() => void submit(['GENDER_MISMATCH'])}
       />

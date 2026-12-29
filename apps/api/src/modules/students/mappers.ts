@@ -1,8 +1,10 @@
+import { deriveGroupState } from '../../lib/group-rules';
 import { isPastStudent } from '@pulikkal/shared/student-rules';
 import type {
   AuditEntry,
   ClassProgress,
   ClassStatus,
+  GroupGender,
   Payment,
   PaymentStatus,
   Ref,
@@ -10,6 +12,8 @@ import type {
   Student,
   StudentCategory,
   StudentGender,
+  StudentGroup,
+  StudentListRow,
   StudentLite,
   StudentMoney,
   StudentRef,
@@ -59,6 +63,10 @@ export interface StudentJoinedRow {
   instructor_name: string | null;
   group_id: number | null;
   group_name: string | null;
+  group_gender: string | null;
+  gm_wa_added_at: string | null;
+  gm_add_queued_at: string | null;
+  gm_invite_sent_at: string | null;
   safety_state: 'attended' | 'invited' | 'none';
   safety_date: string | null;
 }
@@ -133,6 +141,23 @@ export function toStudentRef(row: Pick<StudentJoinedRow, 'id' | 'code' | 'name' 
   };
 }
 
+/**
+ * The student's group with its chip and the "Wrong group" mark (BR-GRP-17, D-129), for staff rows only: an
+ * instructor's `StudentLite` has no group. A group that is archived reads as no group, as before.
+ */
+export function toStudentGroup(row: StudentJoinedRow): StudentGroup | null {
+  if (row.group_id === null || row.group_name === null) return null;
+  return {
+    id: row.group_id,
+    name: row.group_name,
+    ...deriveGroupState(
+      { wa_added_at: row.gm_wa_added_at, add_queued_at: row.gm_add_queued_at, invite_sent_at: row.gm_invite_sent_at },
+      row.gender as GroupGender | null,
+      row.group_gender as GroupGender | null,
+    ),
+  };
+}
+
 export function toStudent(row: StudentJoinedRow): Student {
   const category = row.category as StudentCategory;
   const stage = row.stage as StudentStage;
@@ -178,7 +203,7 @@ export function toStudent(row: StudentJoinedRow): Student {
     status: row.status as StudentStatus,
     archived_at: row.archived_at,
     archived_reason: row.archived_reason,
-    group: row.group_id !== null && row.group_name !== null ? { id: row.group_id, name: row.group_name } : null,
+    group: toStudentGroup(row),
     safety,
     created_at: row.created_at,
     created_by_name: row.created_by_name,
@@ -216,6 +241,11 @@ export function toStudentRow(row: StudentJoinedRow): StudentRow {
     status: row.status as StudentStatus,
     enrol_date: row.enrol_date,
   };
+}
+
+/** The rows of EP-STU-01 for staff and the Super Admin (D-129): a `StudentRow` with the group. */
+export function toStudentListRow(row: StudentJoinedRow): StudentListRow {
+  return { ...toStudentRow(row), group: toStudentGroup(row) };
 }
 
 export function toStudentLite(row: StudentJoinedRow, extraClassFeePaise: number): StudentLite {

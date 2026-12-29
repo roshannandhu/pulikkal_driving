@@ -234,10 +234,12 @@ async function seedBranchData(
       .bind(SEED_AT, SEED_AT, SEED_AT),
     db
       .prepare(
+        // A04 (docs/13 section 2): sent the link, not joined. The link went out yesterday (D-129), so "Bring in" on
+        // the test clock's day can send it again: `already_today` is for a link sent today (BR-GRP-16).
         `INSERT INTO group_members (id, group_id, student_id, source, added_at, added_by, added_by_name, invite_sent_at, wa_added_at)
          VALUES (3, 2, 4, 'learners_passed', ?, 1, 'Owner', ?, NULL)`,
       )
-      .bind(SEED_AT, SEED_AT),
+      .bind(SEED_AT, `${addDays(today, -1)}T04:30:00Z`),
     db
       .prepare(
         `INSERT INTO safety_classes (id, uid, name, class_date, start_time, place, reminders_json, status, created_at, created_by, created_by_name)

@@ -46,7 +46,8 @@ describe('SCR-GROUP-DETAIL (F11-S06, D-100; Add on WhatsApp, F21-S05, D-103)', (
     expect(toAdd.getByText('To add')).toBeInTheDocument();
     const inGroup = within(screen.getByRole('table', { name: 'Students in the group' }));
     expect(inGroup.getByText('Ananya Krishnan')).toBeInTheDocument();
-    expect(inGroup.getByText('In the group')).toBeInTheDocument();
+    // D-129: the chip reads "In group" (it was "In the group"); the section heading keeps its words.
+    expect(inGroup.getByText('In group')).toBeInTheDocument();
   });
 
   it('Add on WhatsApp queues the add for one member, who then shows Adding (BR-GRP-13)', async () => {

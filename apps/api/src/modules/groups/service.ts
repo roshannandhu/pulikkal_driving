@@ -1,3 +1,4 @@
+import { deriveGroupState, genderRequiredMessage } from '../../lib/group-rules';
 import { todayIST } from '@pulikkal/shared/dates';
 import {
   epGrp01ResponseSchema,
@@ -9,8 +10,13 @@ import {
   epGrp09ResponseSchema,
   epGrp10ResponseSchema,
   epGrp11ResponseSchema,
+  epGrp12DryRunResponseSchema,
+  epGrp12RunResponseSchema,
+  epGrp13DryRunResponseSchema,
+  epGrp13RunResponseSchema,
 } from '@pulikkal/shared/schemas/groups';
 import type {
+  BringInSkip,
   ClientKind,
   EpGrp01Query,
   EpGrp02Request,
@@ -19,7 +25,12 @@ import type {
   EpGrp08Request,
   EpGrp09Request,
   EpGrp10Request,
+  EpGrp12Request,
+  EpGrp13Request,
+  Estimate,
+  GroupGender,
   GroupMember,
+  GroupStep,
   SkipReason,
   StudentRef,
   User,
@@ -39,6 +50,7 @@ import {
   estimateSendWindow,
   getAllSenderCounts,
   istDayHourMin,
+  type SenderCountSnapshot,
   type SenderLimitConfig,
 } from '../../wa/limits';
 import { getBranchSettings } from '../settings/service';
@@ -49,9 +61,11 @@ import {
   incrementSenderAddsToday,
   isGroupUsableStatus,
   loadExistingAddOutboxStatusMap,
+  loadInviteKeysOfDay,
   loadSenderDirectAddContext,
   mapGroupRow,
   prepareBringMemberIntoGroup,
+  releaseEndedAddKeyStatement,
   type GroupRawRow,
 } from './placement';
 
@@ -71,7 +85,9 @@ const SHORT_MONTHS = [
 ] as const;
 
 interface GroupMemberJoinedRow {
+  member_id: number;
   group_id: number;
+  group_gender: string;
   student_id: number;
   student_uid: string;
   student_code: string;
@@ -156,6 +172,8 @@ function mapMemberRow(row: GroupMemberJoinedRow): GroupMember {
       row.add_error === 'refused' || row.add_error === 'not_admin' || row.add_error === 'failed'
         ? row.add_error
         : null,
+    // BR-GRP-17, D-129: the chip and the "Wrong group" mark, from the same function the student rows use.
+    ...deriveGroupState(row, row.student_gender as GroupGender | null, row.group_gender as GroupGender),
   };
 }
 
@@ -171,12 +189,13 @@ async function loadGroupMembersJoined(d1: D1Database, groupId: number): Promise<
   const res = await d1
     .prepare(
       `SELECT
-         gm.group_id, gm.student_id, gm.source, gm.added_at, gm.added_by_name,
+         gm.id AS member_id, gm.group_id, g.gender AS group_gender, gm.student_id, gm.source, gm.added_at, gm.added_by_name,
          gm.invite_sent_at, gm.wa_added_at, gm.add_queued_at, gm.add_error,
          s.uid AS student_uid, s.code AS student_code, s.name AS student_name,
          s.whatsapp AS student_whatsapp, s.status AS student_status, s.gender AS student_gender,
          s.wa_blocked, s.wa_invalid
        FROM group_members gm
+       INNER JOIN groups g ON g.id = gm.group_id
        INNER JOIN students s ON s.id = gm.student_id
        WHERE gm.group_id = ?1
        ORDER BY (gm.wa_added_at IS NOT NULL) ASC, gm.added_at DESC, gm.id DESC`,
@@ -202,6 +221,24 @@ async function loadSenderLimitRow(
     .bind(waSenderId)
     .first<SenderLimitConfig>();
   return row ?? null;
+}
+
+/** The time for `count` messages to go out (BR-WA-38): `minutes` is -1 when the branch has no sender. */
+function queueEstimate(
+  sender: SenderLimitConfig | null,
+  countsMap: Map<number, SenderCountSnapshot>,
+  pendingAhead: number,
+  count: number,
+  at: string,
+): Estimate {
+  if (!sender) return { count, minutes: -1, finishes_at: at, spills_to_next_day: false };
+  return estimateSendWindow(
+    sender,
+    countsMap.get(sender.id) ?? { sent_this_hour: 0, sent_today: 0, added_today: 0 },
+    pendingAhead,
+    count,
+    now(),
+  );
 }
 
 async function loadTemplateRow(d1: D1Database, kind: string): Promise<{ body: string; enabled: number } | null> {
@@ -802,6 +839,13 @@ export async function addMembersToBranchGroup(
     }
   }
 
+  // BR-GRP-05 (1), D-129: a student with no gender can never be added or moved into a group. The whole request
+  // is refused, before the soft rule, and staff set the gender first.
+  const noGender = toProcess.filter((s) => !s.gender);
+  if (noGender.length > 0) {
+    throw new AppError('GENDER_REQUIRED', { message: genderRequiredMessage(noGender.map((s) => s.name)) });
+  }
+
   if (mismatches.length > 0 && !req.confirm?.includes('GENDER_MISMATCH')) {
     throw new AppError('CONFIRM_REQUIRED', {
       confirm: [
@@ -891,8 +935,16 @@ export async function addMembersToBranchGroup(
           actor.role,
           actionName,
           groupId,
-          `Added ${added} and moved ${moved} member(s) into ${group.name}`,
-          JSON.stringify({ added, moved, student_ids: toProcess.map((s) => s.id) }),
+          // BR-GRP-05 (2): the students kept in a group of the other gender, 0 when none.
+          `Added ${added} and moved ${moved} member(s) into ${group.name}${
+            mismatches.length > 0 ? `, ${mismatches.length} of the other gender` : ''
+          }`,
+          JSON.stringify({
+            added,
+            moved,
+            student_ids: toProcess.map((s) => s.id),
+            gender_mismatch: mismatches.length,
+          }),
           client,
         ),
     );
@@ -1074,21 +1126,7 @@ export async function sendGroupInvites(
     }
   }
 
-  const senderCounts = sender ? countsMap.get(sender.id) : undefined;
-  const estimate = sender
-    ? estimateSendWindow(
-        sender,
-        senderCounts ?? { sent_this_hour: 0, sent_today: 0, added_today: 0 },
-        Number(pendingAheadRow?.c ?? 0),
-        queued,
-        now(),
-      )
-    : {
-        count: queued,
-        minutes: -1,
-        finishes_at: at,
-        spills_to_next_day: false,
-      };
+  const estimate = queueEstimate(sender, countsMap, Number(pendingAheadRow?.c ?? 0), queued, at);
 
   const responseBody = epGrp08ResponseSchema.parse({
     queued: req.dry_run ? 0 : queued,
@@ -1294,9 +1332,9 @@ export async function queueDirectWaAddsForGroup(
 
     const addKey = `grpadd:${groupId}:${sid}:${today}`;
     const existingStatus = existingAddStatusByKey.get(addKey);
-    // A job that ended (failed, expired or cancelled) does not block a new try by staff: its key is freed below.
-    const retry = existingStatus === 'failed' || existingStatus === 'expired' || existingStatus === 'cancelled';
-    if (existingStatus && !retry) {
+    // A job that ended (failed, expired or cancelled) does not block a new try by staff: its key is freed.
+    const release = releaseEndedAddKeyStatement(d1, existingStatus, addKey);
+    if (existingStatus && !release) {
       skipped.push({ student: ref, reason: 'already_queued' });
       continue;
     }
@@ -1323,18 +1361,8 @@ export async function queueDirectWaAddsForGroup(
     if (job.statement) {
       queued += 1;
       addsState.addedToday += 1;
-      if (retry) {
-        // Keeps the ended job as history; the new job takes the key of the day.
-        batchStmts.push(
-          d1
-            .prepare(
-              `UPDATE wa_outbox
-                  SET dedupe_key = dedupe_key || ':retry' || id
-                WHERE dedupe_key = ?1 AND status IN ('failed', 'expired', 'cancelled')`,
-            )
-            .bind(addKey),
-        );
-      }
+      // Keeps the ended job as history; the new job takes the key of the day.
+      if (release) batchStmts.push(release);
       batchStmts.push(
         job.statement,
         d1
@@ -1463,5 +1491,358 @@ export async function checkGroupMembersJoined(
   if (idem) {
     await storeIdempotencySummary(d1, idem, responseBody, 200);
   }
+  return responseBody;
+}
+
+// BR-GRP-15, BR-GRP-16 (D-129): the most one press places or queues.
+const CALL_CAP = 200;
+
+// EP-GRP-12: POST /api/groups/:id/place-waiting (Idem, BR-GRP-15, D-129)
+export async function placeWaitingStudents(
+  db: BranchDb,
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  groupId: number,
+  req: EpGrp12Request,
+) {
+  const group = await findGroupRawOrThrow(d1, groupId);
+  if (group.archived === 1) {
+    throw new AppError('WRONG_STATUS');
+  }
+
+  // Current (BR-STU-15, not a past student), not archived students in no group whose gender is the group's,
+  // whatever their enrol_date; `gender = ?1` also leaves out a student with no gender. `total` is every such
+  // student, before the cap of 200 rows.
+  const taken = await d1
+    .prepare(
+      `SELECT id, uid, code, name, whatsapp, gender, status, wa_blocked, wa_invalid, COUNT(*) OVER () AS total
+         FROM students
+        WHERE status = 'active'
+          AND gender = ?1
+          AND NOT (
+            (category IN ('learning_licence', 'licence_only') AND stage = 'licence_issued')
+            OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
+          )
+          AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.student_id = students.id)
+        ORDER BY enrol_date ASC, id ASC
+        LIMIT ?2`,
+    )
+    .bind(group.gender, CALL_CAP)
+    .all<BranchStudentRow & { total: number }>();
+  const students = taken.results;
+  const count = Number(students[0]?.total ?? 0);
+
+  if (req.dry_run) {
+    return epGrp12DryRunResponseSchema.parse({ count, students: students.map(toStudentRefRow) });
+  }
+
+  const today = todayBusinessDate();
+  const at = nowISO();
+  const [settings, senderCtx, groupInviteTpl] = await Promise.all([
+    getBranchSettings(db),
+    loadSenderDirectAddContext(centralD1, branch.wa_sender_id),
+    loadTemplateRow(d1, 'group_invite'),
+  ]);
+  const existingAddStatusByKey =
+    students.length > 0 && senderCtx.sender && senderCtx.sender.adds_per_day > 0
+      ? await loadExistingAddOutboxStatusMap(
+          d1,
+          groupId,
+          students.map((s) => s.id),
+          today,
+        )
+      : new Map<string, string>();
+
+  const steps: Record<GroupStep, number> = {
+    adding: 0,
+    link_sent: 0,
+    waiting_for_group: 0,
+    limit_reached: 0,
+    needs_staff: 0,
+    in_group: 0,
+  };
+  const addsState = { addedToday: senderCtx.addedToday };
+  const batchStmts: D1PreparedStatement[] = [];
+  let totalAddIncrements = 0;
+
+  for (const s of students) {
+    batchStmts.push(
+      d1
+        .prepare(
+          `INSERT INTO group_members (
+            group_id, student_id, source, added_at, added_by, added_by_name
+          ) VALUES (?1, ?2, 'manual', ?3, ?4, ?5)`,
+        )
+        .bind(groupId, s.id, at, actor.id, actor.name),
+    );
+    // BR-GRP-04: the step may be adding, link_sent, needs_staff or limit_reached, and
+    // waiting_for_group for a group that has no link yet.
+    const res = await prepareBringMemberIntoGroup({
+      d1,
+      group,
+      member: { wa_added_at: null, add_queued_at: null, invite_sent_at: null },
+      student: s,
+      sender: senderCtx.sender,
+      addsState,
+      branchName: settings.profile.name,
+      branchPhone: settings.profile.phone,
+      groupInviteTemplate: groupInviteTpl,
+      actor,
+      existingAddStatusByKey,
+      today,
+      at,
+    });
+    steps[res.step] += 1;
+    batchStmts.push(...res.statements);
+    totalAddIncrements += res.addQueuedIncrement;
+  }
+
+  const remaining = count - students.length;
+  if (students.length > 0) {
+    batchStmts.push(
+      d1
+        .prepare(
+          `INSERT INTO audit_log (
+            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+            summary, before_json, after_json, client
+          ) VALUES (?1, ?2, ?3, ?4, 'group.place_waiting', 'groups', ?5, NULL, ?6, NULL, ?7, ?8)`,
+        )
+        .bind(
+          at,
+          actor.id,
+          actor.name,
+          actor.role,
+          groupId,
+          `Placed ${students.length} waiting student(s) in ${group.name}`,
+          JSON.stringify({ placed: students.length, remaining, steps }),
+          client,
+        ),
+    );
+  }
+  if (idem) {
+    batchStmts.push(buildIdempotencyD1Insert(d1, idem, actor.id, group.uid, at));
+  }
+  if (batchStmts.length > 0) {
+    await d1.batch(batchStmts);
+  }
+  if (totalAddIncrements > 0 && branch.wa_sender_id !== null) {
+    await incrementSenderAddsToday(centralD1, branch.wa_sender_id, totalAddIncrements);
+  }
+
+  const responseBody = epGrp12RunResponseSchema.parse({ placed: students.length, steps, remaining });
+  await storeIdempotencySummary(d1, idem, responseBody, 200);
+  return responseBody;
+}
+
+// EP-GRP-13: POST /api/groups/:id/bring-in (Idem, BR-GRP-16, D-129)
+export async function bringInNotJoined(
+  db: BranchDb,
+  centralD1: D1Database,
+  d1: D1Database,
+  branch: BranchContext,
+  actor: User,
+  client: ClientKind | null,
+  idem: IdempotencyContext | undefined,
+  groupId: number,
+  req: EpGrp13Request,
+) {
+  const group = await findGroupRawOrThrow(d1, groupId);
+  if (group.archived === 1) {
+    throw new AppError('WRONG_STATUS');
+  }
+  if (!isGroupUsableStatus(group.wa_status, group.invite_link)) {
+    throw new AppError('GROUP_NOT_READY');
+  }
+  const senderCtx = await loadSenderDirectAddContext(centralD1, branch.wa_sender_id);
+  const sender = senderCtx.sender;
+  if (!sender || branch.wa_sender_id === null) {
+    throw new AppError('WA_NO_SENDER');
+  }
+
+  const today = todayBusinessDate();
+  const at = nowISO();
+  const [memberRows, settings, groupInviteTpl] = await Promise.all([
+    loadGroupMembersJoined(d1, groupId),
+    getBranchSettings(db),
+    loadTemplateRow(d1, 'group_invite'),
+  ]);
+
+  // Members whose state is to_add or link_sent (BR-GRP-17), oldest first.
+  const notJoined = memberRows
+    .filter((m) => !m.wa_added_at && !m.add_queued_at)
+    .sort((a, b) => a.added_at.localeCompare(b.added_at) || a.member_id - b.member_id);
+  const studentIds = notJoined.map((m) => m.student_id);
+  const [addStatusByKey, inviteKeys] = await Promise.all([
+    sender.adds_per_day > 0
+      ? loadExistingAddOutboxStatusMap(d1, groupId, studentIds, today)
+      : Promise.resolve(new Map<string, string>()),
+    loadInviteKeysOfDay(d1, groupId, studentIds, today),
+  ]);
+
+  const adds: StudentRef[] = [];
+  const links: StudentRef[] = [];
+  const skipped: BringInSkip[] = [];
+  const batchStmts: D1PreparedStatement[] = [];
+  const addsState = { addedToday: senderCtx.addedToday };
+  let looked = 0;
+
+  for (const m of notJoined) {
+    if (adds.length + links.length >= CALL_CAP) break;
+    looked += 1;
+    const ref: StudentRef = {
+      id: m.student_id,
+      code: m.student_code,
+      name: m.student_name,
+      whatsapp: m.student_whatsapp,
+    };
+    const target = {
+      id: m.student_id,
+      uid: m.student_uid,
+      code: m.student_code,
+      name: m.student_name,
+      whatsapp: m.student_whatsapp,
+      wa_blocked: m.wa_blocked,
+      wa_invalid: m.wa_invalid,
+    };
+
+    // (1) Archived, not on WhatsApp or marked Do not message: staff must act.
+    if (m.student_status === 'archived' || m.wa_invalid === 1 || m.wa_blocked === 1) {
+      skipped.push({ student: ref, reason: 'needs_staff' });
+      continue;
+    }
+
+    // (2) A direct add, while the day's adds are not used up and the last add did not end badly. A job of the
+    // day that is still there and has not ended leaves the add to the link below (it cannot be queued twice).
+    if (sender.adds_per_day > 0 && addsState.addedToday < sender.adds_per_day && !m.add_error) {
+      const addKey = `grpadd:${groupId}:${m.student_id}:${today}`;
+      const existingStatus = addStatusByKey.get(addKey);
+      const release = releaseEndedAddKeyStatement(d1, existingStatus, addKey);
+      if (!existingStatus || release) {
+        const job = prepareEnqueueAddMemberJob({
+          d1,
+          waSenderId: sender.id,
+          groupId,
+          groupTarget: group.wa_group_jid ?? group.invite_link ?? '',
+          student: target,
+          day: today,
+          actor,
+          at,
+        });
+        if (job.statement) {
+          adds.push(ref);
+          addsState.addedToday += 1;
+          if (release) batchStmts.push(release);
+          batchStmts.push(
+            job.statement,
+            d1
+              .prepare(
+                `UPDATE group_members
+                    SET add_queued_at = ?1,
+                        add_error = NULL
+                  WHERE group_id = ?2 AND student_id = ?3`,
+              )
+              .bind(at, groupId, m.student_id),
+          );
+          continue;
+        }
+      }
+    }
+
+    // (3) Otherwise the invite link, once on a business date (BR-GRP-06).
+    const inviteKey = `invite:${groupId}:${m.student_id}:${today}`;
+    if (inviteKeys.has(inviteKey) || (m.invite_sent_at !== null && todayIST(new Date(m.invite_sent_at)) === today)) {
+      skipped.push({ student: ref, reason: 'already_today' });
+      continue;
+    }
+    const prepared = await prepareEnqueue({
+      d1,
+      waSenderId: sender.id,
+      kind: 'group_invite',
+      student: target,
+      values: {
+        branch_name: settings.profile.name,
+        branch_phone: settings.profile.phone,
+        group_name: group.name,
+        group_link: group.invite_link ?? '',
+      },
+      dedupeKey: inviteKey,
+      actor,
+      relatedType: 'group',
+      relatedId: groupId,
+      at,
+      templateOverride: groupInviteTpl,
+    });
+    if (!prepared.statement) {
+      skipped.push({ student: ref, reason: 'needs_staff' });
+      continue;
+    }
+    links.push(ref);
+    batchStmts.push(
+      prepared.statement,
+      d1
+        .prepare('UPDATE group_members SET invite_sent_at = ?1 WHERE group_id = ?2 AND student_id = ?3')
+        .bind(at, groupId, m.student_id),
+    );
+  }
+  const remaining = notJoined.length - looked;
+
+  if (req.dry_run) {
+    const [limits, pendingAheadRow, countsMap] = await Promise.all([
+      loadSenderLimitRow(centralD1, branch.wa_sender_id),
+      d1.prepare(`SELECT COUNT(*) AS c FROM wa_outbox WHERE status IN ('pending', 'leased')`).first<{ c: number }>(),
+      getAllSenderCounts(centralD1, now()),
+    ]);
+    return epGrp13DryRunResponseSchema.parse({
+      adds,
+      links,
+      skipped,
+      remaining,
+      estimate: queueEstimate(limits, countsMap, Number(pendingAheadRow?.c ?? 0), adds.length + links.length, at),
+    });
+  }
+
+  if (adds.length + links.length > 0) {
+    batchStmts.push(
+      d1
+        .prepare(
+          `INSERT INTO audit_log (
+            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
+            summary, before_json, after_json, client
+          ) VALUES (?1, ?2, ?3, ?4, 'group.bring_in', 'groups', ?5, NULL, ?6, NULL, ?7, ?8)`,
+        )
+        .bind(
+          at,
+          actor.id,
+          actor.name,
+          actor.role,
+          groupId,
+          `Brought in members of ${group.name}: ${adds.length} to add, ${links.length} sent the link, ${skipped.length} skipped`,
+          JSON.stringify({ adds: adds.length, links: links.length, skipped: skipped.length, remaining }),
+          client,
+        ),
+    );
+  }
+  if (idem) {
+    batchStmts.push(buildIdempotencyD1Insert(d1, idem, actor.id, group.uid, at));
+  }
+  if (batchStmts.length > 0) {
+    await d1.batch(batchStmts);
+  }
+  // BR-WA-52: the day's count of direct adds is raised for the adds just queued.
+  if (adds.length > 0) {
+    await incrementSenderAddsToday(centralD1, sender.id, adds.length);
+  }
+
+  const responseBody = epGrp13RunResponseSchema.parse({
+    adds_queued: adds.length,
+    links_queued: links.length,
+    skipped,
+    remaining,
+  });
+  await storeIdempotencySummary(d1, idem, responseBody, 200);
   return responseBody;
 }

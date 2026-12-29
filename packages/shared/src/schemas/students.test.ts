@@ -17,13 +17,16 @@ import {
   pastFoldersResponseSchema,
   searchQuerySchema,
   studentCategorySchema,
+  studentListRowSchema,
   studentLiteSchema,
   studentRowSchema,
   studentSchema,
+  studentsListResponseSchema,
   studentsQuerySchema,
   testDateRequestSchema,
   testDateResponseSchema,
   updateStudentRequestSchema,
+  updateStudentResponseSchema,
 } from './students';
 
 const sampleStudent = {
@@ -67,7 +70,7 @@ const sampleStudent = {
   status: 'active' as const,
   archived_at: null,
   archived_reason: null,
-  group: { id: 1, name: 'Pulikkal Boys Dec 2026' },
+  group: { id: 1, name: 'Pulikkal Boys Dec 2026', state: 'in_group' as const, wrong_gender: false },
   safety: { state: 'none' as const, date: null },
   created_at: '2026-12-01T04:30:00Z',
   created_by_name: 'Priya',
@@ -516,6 +519,69 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
         student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only', total_fee_paise: 1 },
         balance_paise: 350000, receipt: null, message: 'off',
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe('the group of a student: chip and "Wrong group" mark (BR-GRP-17, D-129)', () => {
+  const row = {
+    id: 2, code: 'PLK-00002', category: 'learning_licence' as const, name: 'Ameer Khan', whatsapp: '9847011002',
+    gender: 'male' as const, licence_class: 'LMV', stage: 'enrolled' as const, test_date: null,
+    learners_test_date: null, learners_passed_on: null,
+    instructor: { id: 1, name: 'Arun' }, licence_no: null, licence_issued_on: null,
+    money: sampleStudent.money, classes: sampleStudent.classes, past: false, wa_invalid: false, wa_blocked: false,
+    status: 'active' as const, enrol_date: '2026-12-01',
+  };
+  const group = { id: 1, name: 'Pulikkal Boys Dec 2026', state: 'to_add' as const, wrong_gender: true };
+
+  it('gives Student.group a state and the mark, or null; and refuses a plain reference', () => {
+    expect(studentSchema.safeParse({ ...sampleStudent, group }).success).toBe(true);
+    expect(studentSchema.safeParse({ ...sampleStudent, group: null }).success).toBe(true);
+    expect(studentSchema.safeParse({ ...sampleStudent, group: { id: 1, name: 'Boys' } }).success).toBe(false);
+    for (const state of ['in_group', 'adding', 'link_sent', 'to_add']) {
+      expect(studentSchema.safeParse({ ...sampleStudent, group: { ...group, state } }).success).toBe(true);
+    }
+    // "No group" is null, "Waiting for the group" is not a chip (BR-GRP-17).
+    for (const state of ['no_group', 'waiting_for_group', 'pending']) {
+      expect(studentSchema.safeParse({ ...sampleStudent, group: { ...group, state } }).success).toBe(false);
+    }
+    expect(studentSchema.safeParse({ ...sampleStudent, group: { ...group, wrong_gender: 'yes' } }).success).toBe(false);
+    expect(studentSchema.safeParse({ ...sampleStudent, group: { ...group, extra: 1 } }).success).toBe(false);
+  });
+
+  it('puts the group on the staff rows of EP-STU-01 and on no other row (StudentListRow)', () => {
+    expect(studentListRowSchema.safeParse({ ...row, group }).success).toBe(true);
+    expect(studentListRowSchema.safeParse({ ...row, group: null }).success).toBe(true);
+    expect(studentListRowSchema.safeParse(row).success).toBe(false);
+    expect(studentRowSchema.safeParse({ ...row, group }).success).toBe(false);
+    expect(studentRowSchema.safeParse(row).success).toBe(true);
+    expect(studentsListResponseSchema.safeParse({ items: [{ ...row, group }], next_cursor: null }).success).toBe(true);
+    // An instructor's list is StudentLite: no group (rule 3 of AGENTS.md).
+    expect(studentsListResponseSchema.safeParse({ items: [sampleStudentLite], next_cursor: null }).success).toBe(true);
+    expect(studentLiteSchema.safeParse({ ...sampleStudentLite, group }).success).toBe(false);
+  });
+
+  it('answers EP-STU-04 with group_mismatch: null, or the current group and the suggested one', () => {
+    const current = { id: 1, name: 'Pulikkal Boys Dec 2026' };
+    const suggested = { id: 2, name: 'Pulikkal Girls Dec 2026' };
+    expect(updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: null }).success).toBe(true);
+    expect(
+      updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: { current, suggested } }).success,
+    ).toBe(true);
+    expect(
+      updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: { current, suggested: null } })
+        .success,
+    ).toBe(true);
+    expect(updateStudentResponseSchema.safeParse({ student: sampleStudent }).success).toBe(false);
+    expect(
+      updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: { current } }).success,
+    ).toBe(false);
+    expect(
+      updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: { suggested, current: null } })
+        .success,
+    ).toBe(false);
+    expect(
+      updateStudentResponseSchema.safeParse({ student: sampleStudent, group_mismatch: null, extra: 1 }).success,
     ).toBe(false);
   });
 });
