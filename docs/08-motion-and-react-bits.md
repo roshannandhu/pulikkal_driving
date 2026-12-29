@@ -15,7 +15,7 @@ The owner's choice is **polished but quick**: staff use this all day and instruc
 | P-3 | Movement uses `transform`, fades use `opacity` | Never animated: width, height, top, left, margin, padding, blur filters. Allowed paint-only exceptions: colour on hover and press, SVG stroke on rings, gauges and check marks, card shadow on hover |
 | P-4 | One animation library | `motion`, imported from `motion/react`, pinned to `^12.23.12` (the version React Bits components declare), so copied components and our code share one copy |
 | P-5 | Not used | GSAP, three.js, `ogl`, `matter-js`, any WebGL or canvas background, cursor effects, confetti, sound |
-| P-6 | Short | An entrance takes at most 450 ms. Three are longer and are given in the tables below: the first count-up and the gauge sweep (600 ms), and the login intro (650 ms in all). Loops exist only for the skeleton, the spinner, the login background and the shine on the login page |
+| P-6 | Short | An entrance takes at most 450 ms. Three are longer and are given in the tables below: the first count-up and the gauge sweep (350 ms, D-131), and the login intro (650 ms in all). Loops exist only for the skeleton, the spinner, the login background and the shine on the login page |
 | P-7 | Once | Entrance animations play when content first appears, never again on background refetch |
 | P-8 | Showy only at the door | The login and loading screens may carry a signature effect. Work screens carry feedback and state changes only |
 
@@ -52,7 +52,7 @@ Fixed numbers that are not tokens:
 | Number | Value |
 |---|---|
 | Stagger step and limit | 30 ms between items, first 8 items only |
-| Count-up on first load | 600 ms |
+| Count-up on first load | 350 ms |
 | Success check hold | 800 ms from success |
 | Skeleton delay and pulse | Shown after 150 ms; 1,200 ms loop |
 | Row highlight | 300 ms hold, 1,200 ms fade |
@@ -81,12 +81,12 @@ Each pattern below states its own reduced-motion behaviour.
 |---|---|---|---|---|---|
 | M-page | Route changes inside the shell | Page container: opacity 0 → 1, y 4 px → 0. The old page is removed at once, with no exit animation | 150 ms · standard | Opacity only, 80 ms | Every route; each CMP-Tabs panel when the tab changes |
 | M-list-stagger | A list, card grid or drawer list gets its data for the first time | First 8 children: opacity 0 → 1, y 8 px → 0, one after another; later children appear with the 8th. A list of more than 50 rows fades once as a whole instead | 200 ms each, 30 ms apart · standard | Appear at once | Stat card grids, dashboard lists, student cards on phones, CMP-AlertsDrawer, activity lists. Not on refetch or "Load more" |
-| M-count-up | A KPI number is shown for the first time after page load, or changes through the user's own action | Counts from 0 (first time) or from the old value (after an action) to the new value, using the normal formatter; whole rupees while counting, exact value at the end | 600 ms first time, 450 ms after an action · standard | Final value at once | CMP-StatCard, CMP-Gauge centre, dues totals, receipt totals |
+| M-count-up | A KPI number is shown for the first time after page load, or changes through the user's own action | Counts from 0 (first time) or from the old value (after an action) to the new value, using the normal formatter; whole rupees while counting, exact value at the end | 350 ms first time, 450 ms after an action · standard | Final value at once | CMP-StatCard, CMP-Gauge centre, dues totals, receipt totals |
 | M-ring-draw | CMP-ProgressRing mounts or its value changes | Arc `stroke-dashoffset` from 0 (mount) or the old fraction to completed ÷ total. CMP-ProgressBar changes the same way with `scaleX` from the left | 450 ms on mount, 300 ms on change · standard | Final state at once | Every ring except the spinner; every progress bar |
-| M-gauge-sweep | CMP-Gauge mounts or its value changes | Value arc `stroke-dashoffset` and needle rotation, from the zero mark (mount) or the old value to the new one | Arc 600 ms · standard; needle · spring | Final position at once | Dashboard, Super Admin overview, WhatsApp page |
+| M-gauge-sweep | CMP-Gauge mounts or its value changes | Value arc `stroke-dashoffset` and needle rotation, from the zero mark (mount) or the old value to the new one | Arc 350 ms · standard; needle · spring | Final position at once | Dashboard, Super Admin overview, WhatsApp page |
 | M-press | Pointer down, or Space / Enter down, on a button, icon button, `interactive` card or bottom-nav item | Scale 1 → 0.98 (buttons, cards) or 0.96 (icon buttons, nav items); back to 1 on release | Down 80 ms · standard; release · spring | No scale; the pressed colour still applies at once | Everything pressable |
 | M-dialog | CMP-Dialog or CMP-ConfirmDialog opens or closes at 768 px and up | Open: backdrop opacity 0 → 1; panel opacity 0 → 1, scale 0.97 → 1, y 12 px → 0. Close: panel opacity → 0, scale → 0.98; backdrop → 0 | Open 200 ms · standard; close 150 ms · exit | Opacity only | Dialogs on tablet and desktop |
-| M-sheet | The same dialogs below 768 px | Open: sheet y 100% → 0, backdrop opacity 0 → 1. Close: y → 100% | Open 300 ms · standard; close 200 ms · exit | Opacity only | Bottom sheets on phones |
+| M-sheet | The same dialogs below 768 px | Open: sheet y 100% → 0, backdrop opacity 0 → 1. Close: y → 100% | Open 200 ms · standard; close 150 ms · exit | Opacity only | Bottom sheets on phones |
 | M-drawer | CMP-Drawer, CMP-AlertsDrawer or the sidebar drawer opens or closes | Panel x 100% → 0 (right) or −100% → 0 (sidebar); backdrop opacity | Open 200 ms · standard; close 150 ms · exit | Opacity only | Drawers |
 | M-toast | A toast appears or leaves | In: opacity 0 → 1, y 10 px → 0. Out: opacity → 0, y → 8 px. It can be swiped away | In 200 ms · standard; out 150 ms · exit | Opacity only | CMP-Toast |
 | M-tab-underline | The active tab, segment or bottom-nav item changes | The 2 px red underline (CMP-Tabs), the black segment (CMP-SegmentedControl) or the red top bar (CMP-BottomNav) slides to the new item as one shared element (`layoutId`) | spring | Jumps to the new item | CMP-Tabs, CMP-SegmentedControl, CMP-BottomNav |
@@ -322,7 +322,7 @@ The Android app (`10`) uses the same token values from `packages/shared/src/toke
 |---|---|
 | M-page | The platform's own screen transition from expo-router. Not customised |
 | M-list-stagger | Reanimated entering animation `FadeInDown.duration(200).delay(index * 30)` on the first 8 rows |
-| M-count-up | A shared value moved with `withTiming` (600 ms, or 450 ms after an action) feeding the displayed number |
+| M-count-up | A shared value moved with `withTiming` (350 ms, or 450 ms after an action) feeding the displayed number |
 | M-ring-draw | `strokeDashoffset` with `withTiming` (450 ms on mount, 300 ms on change) |
 | M-gauge-sweep | Arc with `withTiming` (600 ms); needle rotation with `withSpring` |
 | M-press | `Pressable` with scale 0.98 by `withTiming` (80 ms) and back by `withSpring` |

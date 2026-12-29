@@ -37,12 +37,12 @@ export const dialogOut = {
 } as const;
 
 export const sheetIn = {
-  duration: ms.slow,
+  duration: ms.base,
   ease: standardEase,
 } as const;
 
 export const sheetOut = {
-  duration: ms.base,
+  duration: ms.fast,
   ease: exitEase,
 } as const;
 
@@ -74,7 +74,7 @@ export const ringChange = {
 } as const;
 
 export const countUpFirst = {
-  duration: 0.6,
+  duration: 0.35,
   ease: standardEase,
 } as const;
 
