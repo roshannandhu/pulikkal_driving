@@ -5,9 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <link rel="icon" type="image/webp" href="/brand/logo-64.webp" />
     <title>Pulikkal Motor Driving School</title>
+    <!-- D-130: shown at once, before the script has loaded; React replaces it when the first screen is drawn. -->
+    <style>
+      html,body{margin:0;background:#fff}
+      #boot{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#111318}
+      #boot img{width:72px;height:72px;border-radius:50%}
+      #boot i{width:28px;height:28px;border:3px solid #eee;border-top-color:#d91e2a;border-radius:50%;animation:boot-spin .8s linear infinite}
+      @keyframes boot-spin{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion:reduce){#boot i{animation:none}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot" role="status" aria-label="Loading">
+        <img src="/brand/logo-64.webp" width="72" height="72" alt="" />
+        <i aria-hidden="true"></i>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
