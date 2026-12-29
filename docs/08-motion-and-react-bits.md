@@ -54,7 +54,7 @@ Fixed numbers that are not tokens:
 | Stagger step and limit | 30 ms between items, first 8 items only |
 | Count-up on first load | 350 ms |
 | Success check hold | 800 ms from success |
-| Skeleton delay and pulse | Shown after 150 ms; 1,200 ms loop |
+| Skeleton delay and pulse | Shown after 400 ms (D-135; 150 ms before); 1,200 ms loop |
 | Row highlight | 300 ms hold, 1,200 ms fade |
 | Spinner | One turn per 0.9 s, linear |
 | Login lane loop | 8 s, linear |
@@ -90,7 +90,7 @@ Each pattern below states its own reduced-motion behaviour.
 | M-drawer | CMP-Drawer, CMP-AlertsDrawer or the sidebar drawer opens or closes | Panel x 100% → 0 (right) or −100% → 0 (sidebar); backdrop opacity | Open 200 ms · standard; close 150 ms · exit | Opacity only | Drawers |
 | M-toast | A toast appears or leaves | In: opacity 0 → 1, y 10 px → 0. Out: opacity → 0, y → 8 px. It can be swiped away | In 200 ms · standard; out 150 ms · exit | Opacity only | CMP-Toast |
 | M-tab-underline | The active tab, segment or bottom-nav item changes | The 2 px red underline (CMP-Tabs), the black segment (CMP-SegmentedControl) or the red top bar (CMP-BottomNav) slides to the new item as one shared element (`layoutId`) | spring | Jumps to the new item | CMP-Tabs, CMP-SegmentedControl, CMP-BottomNav |
-| M-skeleton | Data is still loading after 150 ms | Blocks pulse opacity 1 → 0.6 → 1. Real content cross-fades in over 150 ms | 1,200 ms loop · ease-in-out | Static blocks | CMP-Skeleton |
+| M-skeleton | Data is still loading after 400 ms | Blocks pulse opacity 1 → 0.6 → 1. Real content cross-fades in over 150 ms | 1,200 ms loop · ease-in-out | Static blocks | CMP-Skeleton |
 | M-row-highlight | A row or card was just created or changed by this user, or the screen was opened to show one record | The row is scrolled into view without animation; an overlay of `colors.redSoft` covers it, then its opacity goes 1 → 0 | Hold 300 ms, then 1,200 ms · standard | Overlay shown for 2 s, then removed with no fade | Lists and tables after a change |
 | M-success-check | A money or class action succeeded (`07`, 5.1) | In the button: the spinner fades out while a check scales 0.6 → 1 and its stroke draws 0 → 1. After the hold the idle icon fades back | In 200 ms · spring; held until 800 ms after success; back 150 ms | Check appears at once, same hold | CMP-Button success state |
 | M-qr-pulse | A new `qr_payload` arrives while the linking dialog is open | QR block: opacity 0.4 → 1, scale 0.98 → 1. A 2 px red ring around it: opacity 0.6 → 0, scale 1 → 1.04. The countdown ring shortens once a second. On `connected` the QR cross-fades to a 48 px green check | Block 200 ms; ring 450 ms · standard; countdown in 1 s linear steps | QR swaps at once; countdown shown as text ("Expires in 42 s") | CMP-QrCode |

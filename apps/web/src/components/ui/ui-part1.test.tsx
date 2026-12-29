@@ -364,12 +364,12 @@ describe('Display components', () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
-  it('delays Skeleton rendering for 150 ms', () => {
+  it('delays Skeleton rendering for 400 ms (D-135)', () => {
     vi.useFakeTimers();
     renderWithMotion(<Skeleton shape="text" />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     act(() => {
-      vi.advanceTimersByTime(149);
+      vi.advanceTimersByTime(399);
     });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     act(() => {

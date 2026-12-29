@@ -98,7 +98,7 @@ export const MOTION_CONSTANTS = {
   staggerLimit: 8,
   staggerBulkThreshold: 50,
   successCheckHoldMs: 800,
-  skeletonDelayMs: 150,
+  skeletonDelayMs: 400,
   rowHighlightHoldMs: 300,
   rowHighlightFadeMs: 1200,
   rowHighlightReducedMs: 2000,

@@ -244,7 +244,7 @@ Selection controls (checkbox, switch, segmented control) are black when on. Red 
 | CMP-Timeline | Own | Vertical lane-stripe spine, dots 10 px: `red` (default), `warning` (reduce or correction), `success` (course completed), `borderStrong` (neutral). Each item: title 14 px / 600, meta 12 px `textMuted` (who, when), optional note. Newest first |
 | CMP-LaneDivider | Own | Dashes 16 px long, 12 px apart, 2 px thick, `colors.border` (on black: white at 12%). Horizontal by default; `vertical` for spines and connectors. `role="separator"` |
 | CMP-EmptyState | Own | Centred: lucide icon 40 px `textSubtle`, one sentence 14 px `textSecondary`, at most two buttons (one `primary`, one `secondary`). Padding 40 px 20 px |
-| CMP-Skeleton | shadcn `skeleton` | Blocks of `muted`, radius 8 px, in the shape of what is loading (text line 12 px, stat card, five table rows, ring). Shown only when loading lasts over 150 ms |
+| CMP-Skeleton | shadcn `skeleton` | Blocks of `muted`, radius 8 px, in the shape of what is loading (text line 12 px, stat card, five table rows, ring). Shown only when loading lasts over 400 ms (D-135) |
 | CMP-WaPreview | Own | A phone-style frame, at most 360 px wide: header `whatsappDark` with the logo (28 px) and branch name in white; chat area `whatsappChat` with a 16 px dotted grid; one bubble `whatsappBubble`, radius 10 px 10 px 2 px 10 px, right-aligned, at most 92% wide, `white-space: pre-wrap`, Malayalam type; under the text a time and tick row (11 px, `colors.whatsappMeta`). Below the frame: the outbox status badge and the actions Copy text, Open in WhatsApp (`manual_link`), Mark as sent (BR-WA-18) |
 | CMP-QrCode | Own, with the `qrcode` npm package loaded only with the linking dialog **(check)** | The sender's `qr_payload` as an SVG, 240 px, black on white with a 16 px quiet zone, nothing drawn over it. Around it a countdown ring to `link_expires_at`. States: waiting (skeleton square), showing, refreshed (`08`, M-qr-pulse), timed out (dimmed with "Timed out. Try again"), connected (green check and the linked number). Variant `code` shows the 8-character pairing code in Barlow Condensed 700, 40 px, letter-spacing 0.2em |
 
@@ -366,7 +366,7 @@ A badge always carries its word. Colour alone never states a status.
 
 | Situation | What shows |
 |---|---|
-| Page or list loading | CMP-Skeleton in the shape of the content, after 150 ms. No full-page spinner |
+| Page or list loading | CMP-Skeleton in the shape of the content, after 400 ms (D-135). No full-page spinner |
 | App starting or session being checked | The intro: the logo (112 px, round) alone in the middle of a `black` screen. The `spinner` ring around it is drawn only when the wait passes 3 seconds (D-135). The page `index.html` draws the same picture before the script has loaded |
 | Action in progress | The button's loading state. The rest of the screen stays usable unless it would conflict |
 | Empty list | CMP-EmptyState with the action that fills it ("No students yet", "Add student") |

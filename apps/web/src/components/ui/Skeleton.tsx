@@ -6,14 +6,14 @@ export type SkeletonShape = 'text' | 'stat' | 'table' | 'ring' | 'custom';
 
 export interface SkeletonProps {
   shape?: SkeletonShape;
-  /** Delay before rendering skeleton blocks (defaults to 150 ms per docs/07 §5.3 & docs/08 §4.1). */
+  /** Delay before rendering skeleton blocks (defaults to 400 ms per docs/07 §5.3 & docs/08 §4.1, D-135). */
   delayMs?: number;
   className?: string;
 }
 
 /**
  * CMP-Skeleton (docs/07 §5.3, docs/08 M-skeleton).
- * Shown ONLY after loading lasts over 150 ms. Stops pulsing under reduced motion.
+ * Shown ONLY after loading lasts over 400 ms. Stops pulsing under reduced motion.
  */
 export function Skeleton({
   shape = 'text',
