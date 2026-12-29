@@ -10,6 +10,7 @@ import { RouterProvider } from 'react-router';
 import './styles/globals.css';
 import { AppProviders, createAppQueryClient } from './app/providers';
 import { registerUnauthenticatedRedirect, router } from './app/router';
+import { persistQueries } from './lib/query-persist';
 import { androidNotifyReady, hydrateAndroidBridge, isAndroidApp } from './lib/android';
 import { reloadOnStaleChunk } from './lib/reload-on-stale-chunk';
 
@@ -49,6 +50,8 @@ async function bootstrap() {
   }
 
   const queryClient = createAppQueryClient();
+  // D-130: the first screens come from the copy kept on this device (not in mock mode, whose data is a demo).
+  if (import.meta.env.VITE_API_MODE !== 'mock') persistQueries(queryClient);
   registerUnauthenticatedRedirect(queryClient);
   if (isAndroidApp()) {
     const { registerAndroidBridge } = await import('./lib/android-shell');
