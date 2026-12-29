@@ -146,6 +146,23 @@ export const cashHandoverItems = sqliteTable(
   (table) => [primaryKey({ columns: [table.handover_id, table.payment_id] })],
 );
 
+// D-133 (docs/03 section 3.4): a collection of an instructor that waits for approval.
+export const pendingCollections = sqliteTable('pending_collections', {
+  id: integer('id').primaryKey(),
+  uid: text('uid').notNull(),
+  student_id: integer('student_id').notNull(),
+  instructor_staff_id: integer('instructor_staff_id').notNull(),
+  amount_paise: integer('amount_paise').notNull(),
+  method: text('method').notNull(),
+  reference: text('reference'),
+  requested_at: text('requested_at').notNull(),
+  status: text('status').notNull().default('pending'),
+  decided_at: text('decided_at'),
+  decided_by_name: text('decided_by_name'),
+  reject_reason: text('reject_reason'),
+  payment_id: integer('payment_id'),
+});
+
 export const classLog = sqliteTable('class_log', {
   id: integer('id').primaryKey(),
   uid: text('uid').notNull(),
@@ -373,6 +390,7 @@ export const BRANCH_TABLES = {
   payments,
   cashHandovers,
   cashHandoverItems,
+  pendingCollections,
   classLog,
   groups,
   groupMembers,

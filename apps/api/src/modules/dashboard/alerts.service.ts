@@ -63,7 +63,7 @@ export async function computeBranchAlerts(
   const weekBack = addDays(today, -6);
   const cutoff24h = new Date(currentNow.getTime() - DAY_MS).toISOString();
 
-  const [senderRow, lastPullKv, outboxStats, studentStats, groupToAdd, wrongGender, reconcileRow] =
+  const [senderRow, lastPullKv, outboxStats, studentStats, groupToAdd, wrongGender, reconcileRow, collectionsRow] =
     await Promise.all([
       branch.wa_sender_id !== null
         ? centralD1
@@ -168,6 +168,9 @@ export async function computeBranchAlerts(
             )
             .first<{ mismatch_count: number }>()
         : Promise.resolve(null),
+      branchD1
+        .prepare("SELECT COUNT(*) AS n FROM pending_collections WHERE status = 'pending'")
+        .first<{ n: number }>(),
     ]);
 
   const slug = branch.slug;
@@ -316,6 +319,21 @@ export async function computeBranchAlerts(
       count: noInstructor,
       message: `${noInstructor} current ${noInstructor === 1 ? 'student has' : 'students have'} no instructor assigned.`,
       link: `/b/${slug}/students`,
+    });
+  }
+
+  // BR-FEE-19, BR-DSH-07, D-133: collections of instructors that wait for approval.
+  const toApprove = Number(collectionsRow?.n ?? 0);
+  if (toApprove > 0) {
+    alerts.push({
+      code: 'COLLECTIONS_TO_APPROVE',
+      level: 'warning',
+      count: toApprove,
+      message:
+        toApprove === 1
+          ? '1 collection is waiting for your approval.'
+          : `${toApprove} collections are waiting for your approval.`,
+      link: `/b/${slug}/payments`,
     });
   }
 

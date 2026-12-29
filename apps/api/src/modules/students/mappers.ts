@@ -69,6 +69,9 @@ export interface StudentJoinedRow {
   gm_invite_sent_at: string | null;
   safety_state: 'attended' | 'invited' | 'none';
   safety_date: string | null;
+  // D-133: the total of the student's collection requests that wait for approval. Only the student
+  // queries select it; a row built elsewhere (the dashboard test lists) has none, which reads as 0.
+  pending_collection_paise?: number;
 }
 
 export function computePaymentStatus(totalFeePaise: number, paidPaise: number): PaymentStatus {
@@ -271,6 +274,7 @@ export function toStudentLite(row: StudentJoinedRow, extraClassFeePaise: number)
     classes,
     balance_paise: Math.max(0, row.total_fee_paise - row.paid_paise),
     extra_class_fee_paise: extraClassFeePaise,
+    pending_collection_paise: Number(row.pending_collection_paise ?? 0),
   };
 }
 

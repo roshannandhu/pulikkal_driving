@@ -679,6 +679,33 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         })
       ).status,
     ).toBe(200);
+    // D-133: both are requests ("Collection to approve"); staff approve the first and reject the second,
+    // which tells the instructor "Collection approved" and "Collection rejected".
+    const t09Requests = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT id FROM pending_collections WHERE status = 'pending' ORDER BY id",
+    ).all<{ id: number }>();
+    expect(t09Requests.results).toHaveLength(2);
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/pending-collections/${t09Requests.results[0].id}/approve`, {
+          method: 'POST',
+          headers: authHeaders(staffA2, { 'X-Branch': 'pulikkal', 'Idempotency-Key': 't09-col-approve' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/pending-collections/${t09Requests.results[1].id}/reject`, {
+          method: 'POST',
+          headers: authHeaders(staffA2, {
+            'X-Branch': 'pulikkal',
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 't09-col-reject',
+          }),
+          body: JSON.stringify({ reason: 'Not received by the office' }),
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (
         await SELF.fetch('http://example.com/api/students/2/refunds', {
@@ -772,8 +799,9 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
       ['WhatsApp is paused', 'Messages are waiting. Open the app.'],
       ['WhatsApp is disconnected', 'Messages are waiting. Open the app.'],
       ['WhatsApp messages failed', '1 message. Open the app.'],
-      ['Cash to receive', '1 payment taken by an instructor. Open the app.'],
-      ['Payment taken by an instructor', '1 payment. Open the app.'],
+      ['Collection to approve', '2 collections. Open the app.'],
+      ['Collection approved', '1 collection. Open the app.'],
+      ['Collection rejected', '1 collection. Open the app.'],
       ['Driving tests tomorrow', '2 students. Open the app.'],
       ['Fees overdue', '1 student. Open the app.'],
       ['New student', '1 student given to you. Open the app.'],
@@ -929,7 +957,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     ]);
   });
 
-  it('T-PSH-11: instructors receive only own-student New student, Extra classes added, and Payment recorded', async () => {
+  it('T-PSH-11: instructors receive only own-student New student, Extra classes added, and Payment recorded; nothing for their own request', async () => {
     const staffA = await signInAs('staff.a@test', 'android');
     const arun = await signInAs('instructor.a@test', 'android');
     const suresh = await signInAs('instructor.a2@test', 'android');
@@ -942,7 +970,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     await registerToken(suresh, tSuresh);
     await initAllCursorsToCurrentMax();
 
-    // Staff assigns student #8 to Arun (staff 1), adds extra classes to Arun's #1, records payment for #1 & Suresh's #7; Arun collects cash on #2.
+    // Staff assigns student #8 to Arun (staff 1), adds extra classes to Arun's #1, records payment for #1 & Suresh's #7; Arun sends cash on #2 for approval (D-133).
     await SELF.fetch('http://example.com/api/students/8', {
       method: 'PATCH',
       headers: authHeaders(staffA, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
@@ -1028,13 +1056,132 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(msgs.filter((m) => m.to === tStaffA)).toEqual([
       {
         to: tStaffA,
-        title: 'Cash to receive',
-        body: '1 payment taken by an instructor. Open the app.',
+        title: 'Collection to approve',
+        body: '1 collection. Open the app.',
         data: { path: '/(staff)/(tabs)/payments', branch: 'pulikkal', channel: 'money' },
         channelId: 'money',
         sound: 'default',
       },
     ]);
+    // No message to an instructor holds an amount, and the old "Cash to receive" is never sent.
+    expect(JSON.stringify(msgs)).not.toMatch(/Cash to receive|1,000|100000/);
+  });
+
+  it('T-PSH-17: "Collection to approve" goes to the staff of the branch and every Super Admin, once for the scan', async () => {
+    const sessions = {
+      staffA: await signInAs('staff.a@test', 'android'),
+      staffA2: await signInAs('staff.a2@test', 'android'),
+      staffB: await signInAs('staff.b@test', 'android'),
+      owner: await signInAs('owner@test', 'android'),
+      arun: await signInAs('instructor.a@test', 'android'),
+    };
+    for (const [name, session] of Object.entries(sessions)) {
+      await registerToken(session, `ExponentPushToken[t17-${name}]`);
+    }
+    await initAllCursorsToCurrentMax();
+
+    for (const [i, amount] of [100000, 50000].entries()) {
+      const res = await SELF.fetch('http://example.com/api/students/2/collect', {
+        method: 'POST',
+        headers: authHeaders(sessions.arun, {
+          'X-Branch': 'pulikkal',
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `t17-col-${i}`,
+        }),
+        body: JSON.stringify({ amount_paise: amount, method: i === 0 ? 'cash' : 'upi' }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const stub = makeStubPushFetch();
+    await runScheduledWaHousekeeping(env, new Date(DEFAULT_TEST_CLOCK), { pushFetch: stub.fetchFn });
+    const msgs = stub.allMessages();
+    const expected = (to: string) => ({
+      to,
+      title: 'Collection to approve',
+      body: '2 collections. Open the app.',
+      data: { path: '/(staff)/(tabs)/payments', branch: 'pulikkal', channel: 'money' },
+      channelId: 'money',
+      sound: 'default',
+    });
+    for (const name of ['staffA', 'staffA2', 'owner']) {
+      const to = `ExponentPushToken[t17-${name}]`;
+      expect(msgs.filter((m) => m.to === to)).toEqual([expected(to)]);
+    }
+    // Not the other branch's staff, and not the instructor who asked.
+    expect(msgs.filter((m) => m.to === 'ExponentPushToken[t17-staffB]')).toEqual([]);
+    expect(msgs.filter((m) => m.to === 'ExponentPushToken[t17-arun]')).toEqual([]);
+    // No name, code or amount in any push (BR-PSH-03).
+    expect(JSON.stringify(msgs)).not.toMatch(/Arun|PLK-|1,000|100000|50000|Cash to receive/);
+  });
+
+  it('T-PSH-18: the instructor who asked is told "Collection approved" or "Collection rejected", and nobody else', async () => {
+    const staffA = await signInAs('staff.a@test', 'android');
+    const arun = await signInAs('instructor.a@test', 'android');
+    const suresh = await signInAs('instructor.a2@test', 'android');
+    const tStaffA = 'ExponentPushToken[t18-staffa]';
+    const tArun = 'ExponentPushToken[t18-arun]';
+    const tSuresh = 'ExponentPushToken[t18-suresh]';
+    await registerToken(staffA, tStaffA);
+    await registerToken(arun, tArun);
+    await registerToken(suresh, tSuresh);
+
+    // Arun asks through the endpoint; Suresh's request (his switch is off in the seed) is written directly.
+    expect(
+      (
+        await SELF.fetch('http://example.com/api/students/2/collect', {
+          method: 'POST',
+          headers: authHeaders(arun, { 'Content-Type': 'application/json', 'Idempotency-Key': 't18-col' }),
+          body: JSON.stringify({ amount_paise: 100000, method: 'cash' }),
+        })
+      ).status,
+    ).toBe(200);
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      `INSERT INTO pending_collections (uid, student_id, instructor_staff_id, amount_paise, method, requested_at)
+       VALUES ('t18-suresh', 7, 2, 50000, 'upi', '2026-12-20T04:30:00Z')`,
+    ).run();
+    const rows = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT id, instructor_staff_id FROM pending_collections WHERE status = 'pending'",
+    ).all<{ id: number; instructor_staff_id: number }>();
+    const arunRequest = rows.results.find((r) => r.instructor_staff_id === 1)!.id;
+    const sureshRequest = rows.results.find((r) => r.instructor_staff_id === 2)!.id;
+    // The requests themselves are not part of this scan.
+    await initAllCursorsToCurrentMax();
+
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/pending-collections/${arunRequest}/approve`, {
+          method: 'POST',
+          headers: authHeaders(staffA, { 'Idempotency-Key': 't18-approve' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/pending-collections/${sureshRequest}/reject`, {
+          method: 'POST',
+          headers: authHeaders(staffA, { 'Content-Type': 'application/json', 'Idempotency-Key': 't18-reject' }),
+          body: JSON.stringify({ reason: 'SECRET-REASON not in the push' }),
+        })
+      ).status,
+    ).toBe(200);
+
+    const stub = makeStubPushFetch();
+    await runScheduledWaHousekeeping(env, new Date(DEFAULT_TEST_CLOCK), { pushFetch: stub.fetchFn });
+    const msgs = stub.allMessages();
+    const answer = (to: string, title: string) => ({
+      to,
+      title,
+      body: '1 collection. Open the app.',
+      data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'money' },
+      channelId: 'money',
+      sound: 'default',
+    });
+    expect(msgs.filter((m) => m.to === tArun)).toEqual([answer(tArun, 'Collection approved')]);
+    expect(msgs.filter((m) => m.to === tSuresh)).toEqual([answer(tSuresh, 'Collection rejected')]);
+    // The approver is not told, and neither the reason nor an amount is in any push.
+    expect(msgs.filter((m) => m.to === tStaffA)).toEqual([]);
+    expect(JSON.stringify(msgs)).not.toMatch(/SECRET-REASON|1,000|100000|50000/);
   });
 
   it('T-PSH-12: daily schedules (08:55, 09:00, 18:00, 20:00, 21:05 IST and UTC-midnight IST boundary)', async () => {
@@ -1217,7 +1364,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(cCursor?.value).toBe(String(maxCentral?.m));
   });
 
-  it('T-PSH-14: strict push schemas & 140 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
+  it('T-PSH-14: strict push schemas & 144 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(10) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(200) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(9) }).success).toBe(false);
@@ -1228,7 +1375,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(pushTokenDeleteRequestSchema.safeParse({ token: 't'.repeat(10), extra: 1 }).success).toBe(false);
 
     const allIds = Object.keys(PERMISSIONS) as EndpointId[];
-    expect(allIds).toHaveLength(140);
+    expect(allIds).toHaveLength(144);
     expect(PERMISSIONS['EP-PUSH-01']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
     expect(PERMISSIONS['EP-PUSH-02']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
   });

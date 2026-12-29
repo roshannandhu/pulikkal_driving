@@ -382,13 +382,16 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
     expect(mismatch.results).toEqual([]);
   });
 
-  it('T-FEE-22..28 & T-ROLE-10, T-ROLE-13: instructor collection, cash handovers, payment QR, SQL guards, discount stability', async () => {
+  it('T-FEE-22..28 & T-ROLE-10, T-ROLE-13: instructor collection requests and their approval (D-133), old cash handovers, payment QR, SQL guards, discount stability', async () => {
     const staffCookie = await signInAs('staff.a@test');
     const staffBCookie = await signInAs('staff.b@test');
     const arunCookie = await signInAs('instructor.a@test');
     const ownerCookie = await signInAs('owner@test');
 
-    // T-FEE-22: Arun collects 200,000 cash + 50,000 UPI from A02 (balance 500,000)
+    // T-FEE-22 (D-133): Arun sends 200,000 cash + 50,000 UPI from A02 (balance 500,000) for approval.
+    const counterBefore = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT value FROM counters WHERE name = 'receipt'",
+    ).first<{ value: number }>();
     const rCol1 = await SELF.fetch('http://localhost/api/students/2/collect', {
       method: 'POST',
       headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'col-1' }),
@@ -396,15 +399,10 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
     });
     expect(rCol1.status).toBe(200);
     const dCol1 = (await rCol1.json()) as Record<string, unknown>;
-    expect(Object.keys(dCol1).sort()).toEqual([
-      'amount_paise',
-      'balance_paise',
-      'message',
-      'method',
-      'paid_on',
-      'receipt_no',
-    ]);
-    expect(dCol1.balance_paise).toBe(300000);
+    // A request: no receipt number, no payment date, no message, and the balance is as before.
+    expect(Object.keys(dCol1).sort()).toEqual(['balance_paise', 'pending_collection_paise', 'request']);
+    expect(dCol1.balance_paise).toBe(500000);
+    expect(dCol1.pending_collection_paise).toBe(200000);
 
     const rCol2 = await SELF.fetch('http://localhost/api/students/2/collect', {
       method: 'POST',
@@ -412,6 +410,61 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
       body: JSON.stringify({ amount_paise: 50000, method: 'upi', reference: 'UPI123' }),
     });
     expect(rCol2.status).toBe(200);
+
+    const afterRequests = await env.DB_BRANCH_PULIKKAL.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM pending_collections WHERE status = 'pending') AS requests,
+         (SELECT COUNT(*) FROM audit_log WHERE action = 'payment.collect_request') AS request_audits,
+         (SELECT COUNT(*) FROM payments WHERE collected_by_staff_id IS NOT NULL) AS collected,
+         (SELECT COUNT(*) FROM wa_outbox WHERE dedupe_key LIKE 'pay:%') AS pay_messages,
+         (SELECT value FROM counters WHERE name = 'receipt') AS counter,
+         (SELECT total_fee_paise - paid_paise FROM students WHERE id = 2) AS balance`,
+    ).first<Record<string, number>>();
+    const payMessagesBefore = afterRequests!.pay_messages;
+    expect(afterRequests).toMatchObject({
+      requests: 2,
+      request_audits: 2,
+      collected: 0,
+      counter: counterBefore!.value,
+      balance: 500000,
+    });
+
+    // Staff approve both (EP-PAY-14): only now are there payments, receipt numbers and messages.
+    const waitingList = (await (
+      await SELF.fetch('http://localhost/api/pending-collections', { headers: authHeaders(staffCookie) })
+    ).json()) as { items: { id: number; method: string }[]; totals: { count: number; amount_paise: number } };
+    expect(waitingList.totals).toEqual({ count: 2, amount_paise: 250000 });
+    for (const [i, item] of waitingList.items.entries()) {
+      const rApprove = await SELF.fetch(`http://localhost/api/pending-collections/${item.id}/approve`, {
+        method: 'POST',
+        headers: authHeaders(staffCookie, { 'Idempotency-Key': `col-approve-${i}` }),
+      });
+      expect(rApprove.status).toBe(200);
+      const approved = (await rApprove.json()) as {
+        payment: { receipt_no: string; paid_on: string; created_by_name: string; collected_by: { id: number } };
+      };
+      expect(approved.payment.receipt_no).toMatch(/^PLK-R-\d{6}$/);
+      expect(approved.payment).toMatchObject({
+        paid_on: '2026-12-20',
+        created_by_name: 'Priya',
+        collected_by: { id: 1 },
+      });
+    }
+    const afterApprovals = await env.DB_BRANCH_PULIKKAL.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM payments WHERE collected_by_staff_id = 1) AS collected,
+         (SELECT COUNT(*) FROM audit_log WHERE action = 'payment.collect') AS collect_audits,
+         (SELECT COUNT(*) FROM wa_outbox WHERE dedupe_key LIKE 'pay:%') AS pay_messages,
+         (SELECT value FROM counters WHERE name = 'receipt') AS counter,
+         (SELECT total_fee_paise - paid_paise FROM students WHERE id = 2) AS balance`,
+    ).first<Record<string, number>>();
+    expect(afterApprovals).toMatchObject({
+      collected: 2,
+      collect_audits: 2,
+      pay_messages: payMessagesBefore + 2,
+      counter: counterBefore!.value + 2,
+      balance: 250000,
+    });
 
     // T-FEE-23: Exceed balance, paid student A03, bank method, paid_on, Suresh's A07
     expect(
@@ -460,12 +513,21 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
       ).status,
     ).toBe(403);
 
-    // T-FEE-24: Collect 100,000 cash from A04 -> list EP-PAY-10 -> handover -> verify empty & idempotent WRONG_STATUS
-    await SELF.fetch('http://localhost/api/students/4/collect', {
-      method: 'POST',
-      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'col-a04' }),
-      body: JSON.stringify({ amount_paise: 100000, method: 'cash' }),
-    });
+    // T-FEE-24 (D-133): only cash collected before D-133 is still "with the instructor". Two such payments are
+    // written as they were then (collected_by_staff_id, no hand-over): 2,000 from A02 and 1,000 from A04.
+    // The cash approved above was handed over by its approval and is not listed.
+    await env.DB_BRANCH_PULIKKAL.batch(
+      [
+        ['old-cash-1', 2, 'PLK-R-900001', 200000],
+        ['old-cash-2', 4, 'PLK-R-900002', 100000],
+      ].map(([uidValue, studentId, receiptNo, amount]) =>
+        env.DB_BRANCH_PULIKKAL.prepare(
+          `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, paid_on, opening,
+                                 created_at, created_by, created_by_name, collected_by_staff_id)
+           VALUES (?1, ?2, 'payment', ?3, ?4, 'cash', '2026-12-19', 0, '2026-12-19T05:00:00Z', 3, 'Arun', 1)`,
+        ).bind(uidValue, studentId, receiptNo, amount),
+      ),
+    );
 
     const cashList = (await (
       await SELF.fetch('http://localhost/api/cash-with-instructors', { headers: authHeaders(staffCookie) })
@@ -498,10 +560,11 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
     });
     expect(rDupHo.status).toBe(409);
 
+    // Newest first: the hand-over just recorded, then the one made by the approval of the cash request.
     const hoList = (await (
       await SELF.fetch('http://localhost/api/cash-handovers', { headers: authHeaders(staffCookie) })
     ).json()) as { items: { amount_paise: number }[] };
-    expect(hoList.items[0].amount_paise).toBe(300000);
+    expect(hoList.items.map((h) => h.amount_paise)).toEqual([300000, 200000]);
 
     // T-FEE-26: cash handover triggers + collected_by guard
     await expect(
@@ -613,5 +676,21 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
       }),
     });
     expect(rEnrolCash.status).toBe(200);
+    // D-133: the payment with a new student needs no switch and is a waiting request, not a payment.
+    const enrolled = (await rEnrolCash.json()) as {
+      student: { id: number };
+      balance_paise: number;
+      pending_collection: { uid: string; amount_paise: number; method: string } | null;
+    };
+    expect(enrolled.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    expect(enrolled).not.toHaveProperty('receipt');
+    const enrolRows = await env.DB_BRANCH_PULIKKAL.prepare(
+      `SELECT (SELECT COUNT(*) FROM payments WHERE student_id = ?1) AS payments,
+              (SELECT COUNT(*) FROM pending_collections WHERE student_id = ?1 AND status = 'pending') AS requests,
+              (SELECT total_fee_paise - paid_paise FROM students WHERE id = ?1) AS balance`,
+    )
+      .bind(enrolled.student.id)
+      .first<Record<string, number>>();
+    expect(enrolRows).toEqual({ payments: 0, requests: 1, balance: enrolled.balance_paise });
   });
 });

@@ -4,12 +4,10 @@ import {
   epPay08ResponseSchema,
 } from '@pulikkal/shared/schemas/payments';
 import { exceedsPaise, formatINR } from '@pulikkal/shared/money';
-import { categoryHasClasses, isPastStudent } from '@pulikkal/shared/student-rules';
 import type {
   ClientKind,
   DuesQuery,
   EpPay08Request,
-  EpPay09Request,
   EpPay11Request,
   EpPay12Query,
   PaymentsQuery,
@@ -18,7 +16,6 @@ import type {
   SkipReason,
   StudentCategory,
   StudentRef,
-  StudentStage,
   User,
   VoidPaymentRequest,
 } from '@pulikkal/shared/types';
@@ -35,7 +32,6 @@ import { uid } from '../../lib/ids';
 import { diffDays, now, nowISO, todayBusinessDate } from '../../lib/time';
 import { RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { estimateSendWindow, getAllSenderCounts, type SenderLimitConfig } from '../../wa/limits';
-import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
 import { findStaffById } from '../staff/queries';
 import { computeStudentMoney } from '../students/mappers';
@@ -586,181 +582,6 @@ export async function listBranchDues(d1: D1Database, query: DuesQuery) {
     limit,
     offset,
   );
-}
-
-export async function collectInstructorFee(
-  db: BranchDb,
-  d1: D1Database,
-  branch: BranchContext,
-  actor: User,
-  client: ClientKind | null,
-  idem: IdempotencyContext | undefined,
-  studentId: number,
-  req: EpPay09Request,
-) {
-  if (req.amount_paise < 100) {
-    throw new AppError('VALIDATION', {
-      fields: { amount_paise: 'Minimum payment is ₹1.' },
-    });
-  }
-
-  const student = await findStudentRawById(db, studentId);
-  if (!student) {
-    throw new AppError('NOT_FOUND', { entity: 'student' });
-  }
-
-  if (actor.staff_id === null || student.instructor_staff_id !== actor.staff_id) {
-    throw new AppError('FORBIDDEN');
-  }
-
-  const staffRow = await findStaffPermissionRow(db, actor.staff_id);
-  if (!staffRow || staffRow.active !== 1 || staffRow.can_collect_fees !== 1) {
-    throw new AppError('FORBIDDEN');
-  }
-
-  const category = student.category as StudentCategory;
-  if (!categoryHasClasses(category)) {
-    throw new AppError('NOT_A_LEARNING_STUDENT');
-  }
-
-  if (student.status === 'archived') {
-    throw new AppError('STUDENT_ARCHIVED');
-  }
-
-  const isPast = isPastStudent({
-    category,
-    stage: student.stage as StudentStage,
-    classes: { total_classes: student.total_classes, completed_classes: student.completed_classes },
-  });
-  if (isPast) {
-    throw new AppError('FORBIDDEN');
-  }
-
-  const balance = Math.max(0, student.total_fee_paise - student.paid_paise);
-  if (exceedsPaise(req.amount_paise, balance)) {
-    throw new AppError('AMOUNT_EXCEEDS_BALANCE');
-  }
-
-  const today = todayBusinessDate();
-  const reference = req.reference?.trim() ? req.reference.trim() : null;
-  const paymentUid = uid();
-  const at = nowISO();
-
-  const statements: D1PreparedStatement[] = [
-    d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'receipt'"),
-    d1
-      .prepare(
-        `INSERT INTO payments (
-          uid, student_id, kind, receipt_no, amount_paise, method, reference, note,
-          paid_on, opening, created_at, created_by, created_by_name, collected_by_staff_id
-        )
-        SELECT
-          ?1, ?2, 'payment',
-          printf('%s-R-%06d', ?3, (SELECT value FROM counters WHERE name = 'receipt')),
-          ?4, ?5, ?6, NULL, ?7, 0, ?8, ?9, ?10, ?11`,
-      )
-      .bind(
-        paymentUid,
-        studentId,
-        branch.code_prefix,
-        req.amount_paise,
-        req.method,
-        reference,
-        today,
-        at,
-        actor.id,
-        staffRow.name,
-        actor.staff_id,
-      ),
-    d1
-      .prepare(
-        `INSERT INTO audit_log (
-          at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
-          summary, before_json, after_json, client
-        )
-        SELECT
-          ?1, ?2, ?3, ?4, 'payment.collect', 'payments', p.id, ?5,
-          printf('%s collected %s (%s) from %s', ?6, ?7, p.receipt_no, ?8),
-          NULL,
-          json_object('receipt_no', p.receipt_no, 'amount_paise', p.amount_paise, 'method', p.method, 'collected_by_staff_id', ?9),
-          ?10
-        FROM payments p WHERE p.uid = ?11`,
-      )
-      .bind(
-        at,
-        actor.id,
-        staffRow.name,
-        actor.role,
-        studentId,
-        staffRow.name,
-        formatINR(req.amount_paise),
-        student.name,
-        actor.staff_id,
-        client,
-        paymentUid,
-      ),
-  ];
-
-  const settings = await getBranchSettings(db);
-  const nextPaidPaise = student.paid_paise + req.amount_paise;
-  const waPrep = await prepareEnqueue({
-    d1,
-    waSenderId: branch.wa_sender_id,
-    kind: 'payment_received',
-    student,
-    values: {
-      student_name: student.name,
-      student_code: student.code,
-      branch_name: settings.profile.name,
-      branch_phone: settings.profile.phone,
-      total_fee_paise: student.total_fee_paise,
-      total_paid_paise: nextPaidPaise,
-      balance_paise: Math.max(0, student.total_fee_paise - nextPaidPaise),
-      amount_paise: req.amount_paise,
-      receipt_no: RECEIPT_TOKEN,
-      paid_on: today,
-      method: req.method,
-    },
-    dedupeKey: `pay:${paymentUid}`,
-    actor: { id: actor.id, name: staffRow.name },
-    relatedType: 'payment',
-    paymentUid,
-    at,
-  });
-  if (waPrep.statement) {
-    statements.push(waPrep.statement);
-  }
-
-  if (idem) {
-    statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, paymentUid, at));
-  }
-
-  try {
-    await d1.batch(statements);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/\bPAYMENT_IMMUTABLE\b/.test(msg)) {
-      throw new AppError('ALREADY_VOIDED');
-    }
-    rethrowTriggerAppError(err);
-  }
-
-  const savedPayment = await findJoinedPaymentByUid(d1, paymentUid);
-  const updatedStudent = await findStudentRawById(db, studentId);
-  if (!savedPayment || !updatedStudent) {
-    throw new AppError('INTERNAL');
-  }
-
-  const responseBody = {
-    receipt_no: savedPayment.receipt_no,
-    amount_paise: savedPayment.amount_paise,
-    method: req.method,
-    paid_on: savedPayment.paid_on,
-    balance_paise: Math.max(0, updatedStudent.total_fee_paise - updatedStudent.paid_paise),
-    message: waPrep.result,
-  };
-  await storeIdempotencySummary(d1, idem, responseBody);
-  return responseBody;
 }
 
 export async function getCashWithInstructors(d1: D1Database) {

@@ -131,6 +131,11 @@ function baseStudentSelect() {
     gm_invite_sent_at: groupMembers.invite_sent_at,
     safety_state: safetyStateSubquery(),
     safety_date: safetyDateSubquery(),
+    // BR-FEE-15, D-133: what waits for approval for this student (shown to the instructor as one total).
+    pending_collection_paise: sql<number>`COALESCE((
+      SELECT SUM(pc.amount_paise) FROM pending_collections pc
+       WHERE pc.student_id = ${students.id} AND pc.status = 'pending'
+    ), 0)`,
   };
 }
 

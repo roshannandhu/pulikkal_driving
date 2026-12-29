@@ -9,14 +9,15 @@ export type PushItemKey =
   | 'wa_disconnected'
   | 'wa_paused'
   | 'wa_failed'
-  | 'cash_to_receive'
-  | 'payment_by_instructor_other'
+  | 'collection_to_approve'
   | 'tests_tomorrow_staff'
   | 'fees_overdue'
   | 'groups_not_joined'
   | 'instructor_new_student'
   | 'instructor_extra_classes'
   | 'instructor_payment_recorded'
+  | 'collection_approved'
+  | 'collection_rejected'
   | 'instructor_test_tomorrow'
   | 'daily_summary'
   | 'refund_recorded'
@@ -74,17 +75,12 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     title: 'WhatsApp messages failed',
     body: (n) => `${unit(n, 'message', 'messages')}. Open the app.`,
   },
-  cash_to_receive: {
+  // D-133: replaces "Cash to receive" and "Payment taken by an instructor" of D-119.
+  collection_to_approve: {
     channel: 'money',
     path: '/(staff)/(tabs)/payments',
-    title: 'Cash to receive',
-    body: (n) => `${unit(n, 'payment', 'payments')} taken by an instructor. Open the app.`,
-  },
-  payment_by_instructor_other: {
-    channel: 'money',
-    path: '/(staff)/(tabs)/payments',
-    title: 'Payment taken by an instructor',
-    body: (n) => `${unit(n, 'payment', 'payments')}. Open the app.`,
+    title: 'Collection to approve',
+    body: (n) => `${unit(n, 'collection', 'collections')}. Open the app.`,
   },
   tests_tomorrow_staff: {
     channel: 'students',
@@ -122,6 +118,18 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     path: '/(instructor)/(tabs)',
     title: 'Payment recorded',
     body: (n) => `${n} of your students. Open the app.`,
+  },
+  collection_approved: {
+    channel: 'money',
+    path: '/(instructor)/(tabs)',
+    title: 'Collection approved',
+    body: (n) => `${unit(n, 'collection', 'collections')}. Open the app.`,
+  },
+  collection_rejected: {
+    channel: 'money',
+    path: '/(instructor)/(tabs)',
+    title: 'Collection rejected',
+    body: (n) => `${unit(n, 'collection', 'collections')}. Open the app.`,
   },
   instructor_test_tomorrow: {
     channel: 'students',

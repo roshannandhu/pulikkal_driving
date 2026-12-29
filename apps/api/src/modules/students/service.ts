@@ -50,6 +50,7 @@ import {
 import { uid } from '../../lib/ids';
 import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
 import { CODE_TOKEN, RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
+import { prepareCollectRequestAudit } from '../payments/collections.service';
 import { findStaffPermissionRow } from '../classes/queries';
 import {
   findActiveMatchingGroupForEnrolment,
@@ -1699,7 +1700,8 @@ export async function enrolInstructorStudent(
   const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
   const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
   const studentUid = uid();
-  const paymentUid = req.payment ? uid() : null;
+  // D-133: the payment taken now is a request that waits for approval, not a payment.
+  const requestUid = req.payment ? uid() : null;
   const at = nowISO();
 
   const statements: D1PreparedStatement[] = [
@@ -1742,35 +1744,24 @@ export async function enrolInstructorStudent(
       ),
   ];
 
-  if (req.payment && paymentUid) {
+  if (req.payment && requestUid) {
     const ref = req.payment.reference?.trim() ? req.payment.reference.trim() : null;
     statements.push(
-      d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'receipt'"),
       d1
         .prepare(
-          `INSERT INTO payments (
-            uid, student_id, kind, receipt_no, amount_paise, method, reference, note,
-            paid_on, opening, created_at, created_by, created_by_name, collected_by_staff_id
-          )
-          SELECT
-            ?1,
-            (SELECT id FROM students WHERE uid = ?2),
-            'payment',
-            printf('%s-R-%06d', ?3, (SELECT value FROM counters WHERE name = 'receipt')),
-            ?4, ?5, ?6, NULL, ?7, 0, ?8, ?9, ?10, ?11`,
+          `INSERT INTO pending_collections (
+             uid, student_id, instructor_staff_id, amount_paise, method, reference, requested_at
+           )
+           SELECT ?1, (SELECT id FROM students WHERE uid = ?2), ?3, ?4, ?5, ?6, ?7`,
         )
         .bind(
-          paymentUid,
+          requestUid,
           studentUid,
-          branch.code_prefix,
+          actor.staff_id,
           req.payment.amount_paise,
           req.payment.method,
           ref,
-          today,
           at,
-          actor.id,
-          staffRow.name,
-          actor.staff_id,
         ),
     );
   }
@@ -1825,38 +1816,22 @@ export async function enrolInstructorStudent(
       ),
   );
 
-  if (req.payment && paymentUid) {
+  if (req.payment && requestUid) {
     statements.push(
-      d1
-        .prepare(
-          `INSERT INTO audit_log (
-            at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
-            summary, before_json, after_json, client
-          )
-          SELECT
-            ?1, ?2, ?3, ?4, 'payment.collect', 'payments', p.id, p.student_id,
-            printf('%s collected %s (%s) from %s', ?5, ?6, p.receipt_no, ?7),
-            NULL,
-            json_object('receipt_no', p.receipt_no, 'amount_paise', p.amount_paise, 'method', p.method, 'collected_by_staff_id', ?8),
-            ?9
-          FROM payments p WHERE p.uid = ?10`,
-        )
-        .bind(
-          at,
-          actor.id,
-          staffRow.name,
-          actor.role,
-          staffRow.name,
-          formatINR(req.payment.amount_paise),
-          req.name.trim(),
-          actor.staff_id,
-          client,
-          paymentUid,
-        ),
+      prepareCollectRequestAudit(d1, {
+        at,
+        actorId: actor.id,
+        actorName: staffRow.name,
+        actorRole: actor.role,
+        summary: `${staffRow.name} sent ${formatINR(req.payment.amount_paise)} from ${req.name.trim()} for approval`,
+        client,
+        requestUid,
+      }),
     );
   }
 
-  let enqueueResult = await (settings.welcome.send_on_enrol
+  // BR-WA-40, D-133: the welcome reports the whole fee as unpaid; `payment_received` is queued by the approval.
+  const enqueueResult = await (settings.welcome.send_on_enrol
     ? prepareEnqueue({
         d1,
         waSenderId: branch.wa_sender_id,
@@ -1876,8 +1851,8 @@ export async function enrolInstructorStudent(
           branch_name: settings.profile.name,
           branch_phone: settings.profile.phone,
           total_fee_paise: totalFeePaise,
-          total_paid_paise: req.payment?.amount_paise ?? 0,
-          balance_paise: Math.max(0, totalFeePaise - (req.payment?.amount_paise ?? 0)),
+          total_paid_paise: 0,
+          balance_paise: totalFeePaise,
           mock_test_link: settings.welcome.mock_test_link,
         },
         dedupeKey: `welcome:${studentUid}`,
@@ -1886,41 +1861,6 @@ export async function enrolInstructorStudent(
         at,
       })
     : Promise.resolve({ result: 'off' as const, outboxUid: null, statement: null }));
-
-  if (enqueueResult.result === 'off' && req.payment && paymentUid) {
-    enqueueResult = await prepareEnqueue({
-      d1,
-      waSenderId: branch.wa_sender_id,
-      kind: 'payment_received',
-      student: {
-        id: null,
-        uid: studentUid,
-        name: req.name.trim(),
-        code: CODE_TOKEN,
-        whatsapp,
-        wa_blocked: false,
-        wa_invalid: false,
-      },
-      values: {
-        student_name: req.name.trim(),
-        student_code: CODE_TOKEN,
-        branch_name: settings.profile.name,
-        branch_phone: settings.profile.phone,
-        total_fee_paise: totalFeePaise,
-        total_paid_paise: req.payment.amount_paise,
-        balance_paise: Math.max(0, totalFeePaise - req.payment.amount_paise),
-        amount_paise: req.payment.amount_paise,
-        receipt_no: RECEIPT_TOKEN,
-        paid_on: today,
-        method: req.payment.method,
-      },
-      dedupeKey: `pay:${paymentUid}`,
-      actor: { id: actor.id, name: staffRow.name },
-      relatedType: 'payment',
-      paymentUid,
-      at,
-    });
-  }
 
   if (enqueueResult.statement) {
     statements.push(enqueueResult.statement);
@@ -1954,17 +1894,6 @@ export async function enrolInstructorStudent(
     throw new AppError('INTERNAL');
   }
 
-  let receipt: { receipt_no: string; amount_paise: number; method: 'cash' | 'upi' } | null = null;
-  if (paymentUid) {
-    const payRow = await d1
-      .prepare('SELECT receipt_no, amount_paise, method FROM payments WHERE uid = ?1')
-      .bind(paymentUid)
-      .first<{ receipt_no: string; amount_paise: number; method: 'cash' | 'upi' }>();
-    if (payRow) {
-      receipt = payRow;
-    }
-  }
-
   const responseBody = enrolResponseSchema.parse({
     student: {
       id: createdStudent.id,
@@ -1973,7 +1902,10 @@ export async function enrolInstructorStudent(
       category: createdStudent.category as StudentCategory,
     },
     balance_paise: Math.max(0, createdStudent.total_fee_paise - createdStudent.paid_paise),
-    receipt,
+    pending_collection:
+      req.payment && requestUid
+        ? { uid: requestUid, amount_paise: req.payment.amount_paise, method: req.payment.method }
+        : null,
     message: enqueueResult.result,
     placement:
       groupPlacement.group && groupPlacement.step

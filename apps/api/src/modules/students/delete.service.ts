@@ -65,6 +65,15 @@ export async function deleteBranchStudent(
     throw new AppError('CASH_NOT_HANDED_OVER');
   }
 
+  // D-133: the instructor holds this student's money until the office decides the request.
+  const waiting = await d1
+    .prepare(`SELECT 1 AS waiting FROM pending_collections WHERE student_id = ?1 AND status = 'pending' LIMIT 1`)
+    .bind(studentId)
+    .first<{ waiting: number }>();
+  if (waiting) {
+    throw new AppError('COLLECTION_PENDING');
+  }
+
   const counts = await d1
     .prepare(
       `SELECT
@@ -106,6 +115,9 @@ export async function deleteBranchStudent(
                    AND p.collected_by_staff_id IS NOT NULL
                    AND p.voided_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM cash_handover_items chi WHERE chi.payment_id = p.id)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM pending_collections c WHERE c.student_id = ?1 AND c.status = 'pending'
               )`,
         )
         .bind(studentId),
@@ -115,6 +127,8 @@ export async function deleteBranchStudent(
             WHERE payment_id IN (SELECT id FROM payments WHERE student_id = ?1)`,
         )
         .bind(studentId),
+      // D-133: the decided requests point at payments, so they go first; a waiting one blocked the delete.
+      d1.prepare(`DELETE FROM pending_collections WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM payments WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM class_log WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM group_members WHERE student_id = ?1`).bind(studentId),
@@ -144,13 +158,18 @@ export async function deleteBranchStudent(
     ]);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    // `deleting` stayed 0 because cash or a request appeared between the check and the batch: the
+    // trigger that refused its delete says which block it was (docs/03 section 3.3, note 2).
+    if (/\bCOLLECTION_IMMUTABLE\b/.test(msg)) {
+      throw new AppError('COLLECTION_PENDING');
+    }
     if (/\b(?:PAYMENT_IMMUTABLE|HANDOVER_IMMUTABLE)\b/.test(msg)) {
       throw new AppError('CASH_NOT_HANDED_OVER');
     }
     throw err;
   }
 
-  if ((results[7]?.meta?.changes ?? 0) === 0) {
+  if ((results[8]?.meta?.changes ?? 0) === 0) {
     throw new AppError('NOT_FOUND', { entity: 'students' });
   }
 }

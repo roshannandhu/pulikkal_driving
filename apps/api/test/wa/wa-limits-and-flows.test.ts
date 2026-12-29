@@ -195,9 +195,28 @@ describe('Phase 4 WA Limits, Estimate, Automations & Concurrent Pulls (T-WA-04, 
       headers: authHeaders(instA, { 'Content-Type': 'application/json', 'Idempotency-Key': 'col-blk' }),
       body: JSON.stringify({ amount_paise: 10000, method: 'cash' }),
     });
-    const collectBlocked = (await collectBlockedRes.json()) as { message: string };
+    const collectBlocked = (await collectBlockedRes.json()) as { message?: string; request: { uid: string } };
     expect(collectBlockedRes.status, `collectBlockedRes: ${JSON.stringify(collectBlocked)}`).toBe(200);
-    expect(collectBlocked.message).toBe('blocked');
+    // D-133, BR-WA-41: a request queues nothing and answers no `message`; the approval answers the refusal
+    // and is never stopped by it.
+    expect(collectBlocked.message).toBeUndefined();
+    const blockedRequest = await env.DB_BRANCH_PULIKKAL.prepare('SELECT id FROM pending_collections WHERE uid = ?1')
+      .bind(collectBlocked.request.uid)
+      .first<{ id: number }>();
+    const approveBlockedRes = await SELF.fetch(
+      `http://example.com/api/pending-collections/${blockedRequest!.id}/approve`,
+      { method: 'POST', headers: authHeaders(staffA, { 'Idempotency-Key': 'col-blk-approve' }) },
+    );
+    const approveBlocked = (await approveBlockedRes.json()) as { message: string; payment: { id: number } };
+    expect(approveBlockedRes.status, `approveBlockedRes: ${JSON.stringify(approveBlocked)}`).toBe(200);
+    expect(approveBlocked.message).toBe('blocked');
+    expect(
+      await env.DB_BRANCH_PULIKKAL.prepare(
+        "SELECT COUNT(*) AS n FROM wa_outbox WHERE related_type = 'payment' AND related_id = ?1",
+      )
+        .bind(approveBlocked.payment.id)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
 
     // Re-allow WhatsApp on student 2 and add extra classes -> queues extra_classes!
     await SELF.fetch('http://example.com/api/students/2', {

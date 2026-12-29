@@ -1044,3 +1044,11 @@ gatewayRoutes.put('/api/gateway/state/:sender_id', gatewayAuthMiddleware, async 
   if (statements.length > 0) await d1.batch(statements);
   return ok();
 });
+
+// EP-GW-05: GET /api/gateway/media/:uid (D-134). The receipt PDF of a leased message. The drawing, the
+// outbox columns of migration 0009 and the `attachment` of the pull answer are the next task: until then
+// no job carries an attachment, so nothing asks for this address, and it answers as for a row without one.
+registerRouteMetadata('EP-GW-05', 'GET', '/api/gateway/media/:uid', false);
+gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, () => {
+  throw new AppError('NOT_FOUND', { entity: 'media' });
+});

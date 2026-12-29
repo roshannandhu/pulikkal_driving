@@ -110,7 +110,9 @@ const STUDENT_EVENT_ACTIONS = new Set([
 
 const BRANCH_EVENT_ACTIONS = [
   ...STUDENT_EVENT_ACTIONS,
+  'payment.collect_request',
   'payment.collect',
+  'payment.collect_reject',
   'student.extra_classes',
   'payment.create',
   'refund.create',
@@ -208,6 +210,12 @@ export async function collectBranchEventPushes(options: {
       if (typeof instStaffId === 'number' && instStaffId > 0) {
         assignedStaffIds.add(instStaffId);
       }
+    } else if (r.action === 'payment.collect' || r.action === 'payment.collect_reject') {
+      // D-133: the instructor who made the request, not the student's current instructor.
+      const requester = parseJsonObject(r.after_json)?.collected_by_staff_id;
+      if (typeof requester === 'number' && requester > 0) {
+        assignedStaffIds.add(requester);
+      }
     }
   }
 
@@ -249,10 +257,30 @@ export async function collectBranchEventPushes(options: {
       continue;
     }
 
-    if (row.action === 'payment.collect') {
-      const item: PushItemKey =
-        after?.method === 'cash' ? 'cash_to_receive' : 'payment_by_instructor_other';
-      addTargetEvent(acc, staffIds, 'staff', item, inQuiet, [row.actor_id]);
+    // D-133: a request goes to the branch's staff and every Super Admin; its answer goes to the instructor
+    // who asked. No push holds a name, an amount or the reason of a rejection (BR-PSH-03).
+    if (row.action === 'payment.collect_request') {
+      addTargetEvent(acc, staffIds, 'staff', 'collection_to_approve', inQuiet, [row.actor_id]);
+      addTargetEvent(acc, superAdminIds, 'super_admin', 'collection_to_approve', inQuiet, [
+        row.actor_id,
+      ]);
+      continue;
+    }
+
+    if (row.action === 'payment.collect' || row.action === 'payment.collect_reject') {
+      const requester =
+        typeof after?.collected_by_staff_id === 'number' ? after.collected_by_staff_id : null;
+      if (requester !== null) {
+        const receivers = instructorUsersByStaffId.get(requester) ?? [];
+        addTargetEvent(
+          acc,
+          receivers,
+          'instructor',
+          row.action === 'payment.collect' ? 'collection_approved' : 'collection_rejected',
+          inQuiet,
+          [row.actor_id],
+        );
+      }
       continue;
     }
 

@@ -4,6 +4,8 @@ import {
   epPay09RequestSchema,
   epPay11RequestSchema,
   epPay12QuerySchema,
+  epPay13QuerySchema,
+  epPay15RequestSchema,
   paymentsQuerySchema,
   recordPaymentRequestSchema,
   recordRefundRequestSchema,
@@ -18,8 +20,13 @@ import { idempotencyMiddleware } from '../../middleware/idempotency';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
 import {
+  approvePendingCollection,
+  listPendingCollections,
+  rejectPendingCollection,
+  requestInstructorCollection,
+} from './collections.service';
+import {
   bulkRemindBranchDues,
-  collectInstructorFee,
   getCashWithInstructors,
   getPaymentReceipt,
   listBranchCashHandovers,
@@ -135,7 +142,7 @@ paymentRoutes.post(
   },
 );
 
-// EP-PAY-09: POST /api/students/:id/collect (Idem; instructor own students)
+// EP-PAY-09: POST /api/students/:id/collect (Idem; instructor own students). A request that waits for approval (D-133).
 registerRouteMetadata('EP-PAY-09', 'POST', '/api/students/:id/collect', true);
 paymentRoutes.post(
   '/api/students/:id/collect',
@@ -146,14 +153,73 @@ paymentRoutes.post(
   async (c) => {
     const studentId = parsePositiveId(c.req.param('id'));
     const req = parseWithSchema(epPay09RequestSchema, await readJsonBody(c));
-    const result = await collectInstructorFee(
+    const result = await requestInstructorCollection(
+      c.var.db!,
+      c.var.d1!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      studentId,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-PAY-13: GET /api/pending-collections (BR-FEE-19, D-133)
+registerRouteMetadata('EP-PAY-13', 'GET', '/api/pending-collections', true);
+paymentRoutes.get(
+  '/api/pending-collections',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-13'),
+  async (c) => {
+    const query = parseWithSchema(epPay13QuerySchema, c.req.query());
+    const result = await listPendingCollections(c.var.d1!, query);
+    return c.json(result, 200);
+  },
+);
+
+// EP-PAY-14: POST /api/pending-collections/:id/approve (Idem; no body)
+registerRouteMetadata('EP-PAY-14', 'POST', '/api/pending-collections/:id/approve', true);
+paymentRoutes.post(
+  '/api/pending-collections/:id/approve',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-14'),
+  idempotencyMiddleware('EP-PAY-14'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const result = await approvePendingCollection(
       c.var.db!,
       c.var.d1!,
       c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,
-      studentId,
+      id,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-PAY-15: POST /api/pending-collections/:id/reject (Idem)
+registerRouteMetadata('EP-PAY-15', 'POST', '/api/pending-collections/:id/reject', true);
+paymentRoutes.post(
+  '/api/pending-collections/:id/reject',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-15'),
+  idempotencyMiddleware('EP-PAY-15'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(epPay15RequestSchema, await readJsonBody(c));
+    const result = await rejectPendingCollection(
+      c.var.d1!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      id,
       req,
     );
     return c.json(result, 200);

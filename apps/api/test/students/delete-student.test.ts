@@ -45,6 +45,24 @@ async function snapshotTableCounts(db: D1Database): Promise<Record<string, numbe
   return counts;
 }
 
+/**
+ * Cash taken by an instructor as it was recorded before D-133: a payment with `collected_by_staff_id` and no
+ * hand-over, written by direct SQL (docs/13 T-STU-43, T-FEE-24). Since D-133 the endpoint EP-PAY-09 only
+ * sends a request, and an approval hands its cash over by itself, so this state has no other source.
+ */
+let oldCashSeq = 0;
+async function oldCashCollection(studentId: number, amountPaise: number, reference: string | null = null) {
+  oldCashSeq += 1;
+  await env.DB_BRANCH_PULIKKAL.prepare(
+    `INSERT INTO payments (uid, student_id, kind, receipt_no, amount_paise, method, reference, paid_on, opening,
+                           created_at, created_by, created_by_name, collected_by_staff_id)
+     VALUES (?1, ?2, 'payment', ?3, ?4, 'cash', ?5, '2026-12-20', 0, '2026-12-20T04:30:00Z', 3, 'Arun', 1)`,
+  )
+    .bind(`old-cash-${oldCashSeq}`, studentId, `PLK-R-9${String(oldCashSeq).padStart(5, '0')}`, amountPaise, reference)
+    .run();
+  return { status: 200, clone: () => ({ text: async () => '' }) };
+}
+
 async function createStudentForTest(
   session: { cookie?: string; token?: string },
   opts: {
@@ -114,14 +132,7 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     });
 
     // Instructor collects cash, then staff marks handed over via EP-PAY-10 + EP-PAY-11.
-    const instCollect = await SELF.fetch(`http://example.com/api/students/${stu.id}/collect`, {
-      method: 'POST',
-      headers: authHeaders(instA, {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'del-t40-inst-cash',
-      }),
-      body: JSON.stringify({ amount_paise: 50000, method: 'cash', reference: 'Road cash' }),
-    });
+    const instCollect = await oldCashCollection(stu.id, 50000, 'Road cash');
     expect(instCollect.status, await instCollect.clone().text()).toBe(200);
 
     const pendingRes = await SELF.fetch('http://example.com/api/cash-with-instructors', {
@@ -625,14 +636,7 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     expect(minReasonRes.status).toBe(204);
 
     // Instructor cash collection blocks until voided OR handed over.
-    const c1 = await SELF.fetch(`http://example.com/api/students/${stu.id}/collect`, {
-      method: 'POST',
-      headers: authHeaders(instA, {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'del-t43-c1',
-      }),
-      body: JSON.stringify({ amount_paise: 40000, method: 'cash' }),
-    });
+    const c1 = await oldCashCollection(stu.id, 40000);
     expect(c1.status).toBe(200);
 
     const blocked1 = await SELF.fetch(`http://example.com/api/students/${stu.id}`, {
@@ -661,14 +665,7 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
       instructor_staff_id: 1,
       idemKey: 'del-t43-stu-void',
     });
-    const cv = await SELF.fetch(`http://example.com/api/students/${stuVoidOnly.id}/collect`, {
-      method: 'POST',
-      headers: authHeaders(instA, {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'del-t43-cv',
-      }),
-      body: JSON.stringify({ amount_paise: 30000, method: 'cash' }),
-    });
+    const cv = await oldCashCollection(stuVoidOnly.id, 30000);
     expect(cv.status).toBe(200);
     const cvRow = await env.DB_BRANCH_PULIKKAL.prepare(
       `SELECT id FROM payments WHERE student_id = ?1 AND collected_by_staff_id = 1 LIMIT 1`,
@@ -774,21 +771,13 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     ).rejects.toThrow(/PAYMENT_IMMUTABLE/);
 
     // T-STU-44: exact 9-statement delete batch on a student with unhanded instructor cash aborts cleanly.
-    const instA = await signInAs('instructor.a@test', 'web');
     const unhandedStu = await createStudentForTest(staffA, {
       name: 'Direct Batch Unhanded Student',
       whatsapp: '9847815022',
       instructor_staff_id: 1,
       idemKey: 'del-t44-unhanded',
     });
-    const unhandedCollect = await SELF.fetch(`http://example.com/api/students/${unhandedStu.id}/collect`, {
-      method: 'POST',
-      headers: authHeaders(instA, {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'del-t44-collect-1',
-      }),
-      body: JSON.stringify({ amount_paise: 30000, method: 'cash' }),
-    });
+    const unhandedCollect = await oldCashCollection(unhandedStu.id, 30000);
     expect(unhandedCollect.status).toBe(200);
 
     await expect(
@@ -850,14 +839,7 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
       batch: async (stmts: D1PreparedStatement[]) => {
         if (!raceInjected) {
           raceInjected = true;
-          const collectRace = await SELF.fetch(`http://example.com/api/students/${raceStu.id}/collect`, {
-            method: 'POST',
-            headers: authHeaders(instA, {
-              'Content-Type': 'application/json',
-              'Idempotency-Key': 'del-t44-race-collect',
-            }),
-            body: JSON.stringify({ amount_paise: 25000, method: 'cash' }),
-          });
+          const collectRace = await oldCashCollection(raceStu.id, 25000);
           expect(collectRace.status).toBe(200);
         }
         return env.DB_BRANCH_PULIKKAL.batch(stmts);
@@ -1289,9 +1271,9 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     }
   });
 
-  it('matches T-MOCK-07 shared/error/permission contracts (140 endpoints, 61 errors)', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(140);
-    expect(Object.keys(ERRORS)).toHaveLength(61);
+  it('matches T-MOCK-07 shared/error/permission contracts (144 endpoints, 62 errors)', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(144);
+    expect(Object.keys(ERRORS)).toHaveLength(62);
     expect(PERMISSIONS['EP-STU-22']).toEqual(['super_admin', 'staff']);
     expect(ERRORS.CASH_NOT_HANDED_OVER.status).toBe(409);
   });

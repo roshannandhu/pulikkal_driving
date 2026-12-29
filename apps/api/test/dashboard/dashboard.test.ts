@@ -255,10 +255,12 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     const dEnrolLL = (await rEnrolLL.json()) as Record<string, unknown> & {
       student: { id: number };
       balance_paise: number;
-      receipt: { receipt_no: string; amount_paise: number; method: string } | null;
+      pending_collection: { uid: string; amount_paise: number; method: string } | null;
     };
-    expect(dEnrolLL.balance_paise).toBe(750000);
-    expect(dEnrolLL.receipt?.amount_paise).toBe(200000);
+    // D-133: the balance is the whole fee and the 2,000 is a request that waits for approval (no receipt).
+    expect(dEnrolLL.balance_paise).toBe(950000);
+    expect(dEnrolLL.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    expect(dEnrolLL.receipt).toBeUndefined();
     expect(dEnrolLL.total_fee_paise).toBeUndefined();
     expect(dEnrolLL.placement).toEqual({
       group: { id: 2, name: 'Pulikkal Girls Dec 2026' },

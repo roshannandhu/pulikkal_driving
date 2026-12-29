@@ -588,6 +588,8 @@ describe('Phase 2 Students (T-STU-01..10, 13..15, 17, 19..25, 27, 31..35, T-VAL,
       'learners_test_date',
       'licence_class',
       'name',
+      // D-133: the total of the student's collection requests that wait for approval (T-ROLE-04).
+      'pending_collection_paise',
       'stage',
       'test_date',
       'whatsapp',
