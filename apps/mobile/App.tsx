@@ -64,7 +64,7 @@ import {
 } from './src/lib/web-origin';
 
 const SESSION_TOKEN_KEY = 'pm.token';
-const APP_VERSION = Constants.expoConfig?.version ?? '0.2.1';
+const APP_VERSION = Constants.expoConfig?.version ?? '0.2.2';
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 const BACK_FALLBACK_TIMEOUT_MS = 1500;
 
@@ -596,7 +596,7 @@ function WebViewShell() {
             overScrollMode="never"
             textZoom={100}
             androidLayerType="hardware"
-            setBuiltInZoomControls={false}
+            setBuiltInZoomControls
             setDisplayZoomControls={false}
             applicationNameForUserAgent={`PulikkalAndroid/${APP_VERSION}`}
           />

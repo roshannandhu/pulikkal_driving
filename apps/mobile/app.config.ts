@@ -15,7 +15,7 @@ const googleServicesFile =
 const config: ExpoConfig = {
   name: 'Pulikkal Motor',
   slug: 'pulikkal-motor',
-  version: '0.2.1',
+  version: '0.2.2',
   scheme: 'pulikkal',
   orientation: 'portrait',
   icon: './assets/logo.png',
