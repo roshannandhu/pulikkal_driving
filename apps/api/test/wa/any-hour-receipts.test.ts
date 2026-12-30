@@ -1,6 +1,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetTestClock, setTestClock } from '../../src/lib/time';
+import { prepareEnqueueAddMemberJob } from '../../src/wa/enqueue';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 // D-137, BR-WA-34: outside the sending hours the gateway is handed only the three money messages
@@ -102,5 +103,48 @@ describe('Money messages at any hour (D-137, BR-WA-34, T-WA-39)', () => {
     expect(await pull()).toEqual([]);
     await env.DB_CENTRAL.prepare('UPDATE wa_senders SET paused = 0 WHERE id = 1').run();
     expect(await pull()).toEqual(['payment_cancelled']);
+  });
+
+  it('T-WA-LIM-05: at 07:59 and 21:00 IST only money goes; at 08:00 and 20:59 a held message and a group add go too (D-139)', async () => {
+    // Held before 08:00: a reminder and a group add of student 7 (queued as the placement does), then a payment.
+    await env.DB_CENTRAL.prepare(
+      `UPDATE wa_senders SET status = 'connected', paused = 0, consecutive_failures = 0, adds_per_day = 20 WHERE id = 1`,
+    ).run();
+    await env.DB_CENTRAL.prepare('DELETE FROM wa_send_counts WHERE sender_id = 1').run();
+    setTestClock('2026-12-21T02:29:00Z'); // 07:59 IST
+    expect((await post(staff, '/api/students/4/remind')).status).toBe(200);
+    const group = await pulikkal().prepare('SELECT id FROM groups ORDER BY id LIMIT 1').first<{ id: number }>();
+    const student = await pulikkal()
+      .prepare('SELECT id, name, code, whatsapp, wa_blocked, wa_invalid FROM students WHERE id = 7')
+      .first<{ id: number; name: string; code: string; whatsapp: string; wa_blocked: number; wa_invalid: number }>();
+    const add = prepareEnqueueAddMemberJob({
+      d1: pulikkal(),
+      waSenderId: 1,
+      groupId: group!.id,
+      groupTarget: '120363000000000001@g.us',
+      student: student!,
+      day: '2026-12-21',
+      actor: { id: null, name: null },
+    });
+    await pulikkal().batch([add.statement!]);
+    const holdAddJob = () =>
+      pulikkal()
+        .prepare("UPDATE wa_outbox SET status = 'pending', expires_at = NULL WHERE uid = ?1")
+        .bind(add.outboxUid)
+        .run();
+    expect((await post(staff, '/api/students/2/payments', { amount_paise: 10000, method: 'cash' })).status).toBe(200);
+    expect(await pull()).toEqual(['payment_received']);
+
+    setTestClock('2026-12-21T02:30:00Z'); // 08:00 IST
+    expect(new Set(await pull())).toEqual(new Set(['add_member', 'fee_reminder']));
+
+    setTestClock('2026-12-21T15:29:00Z'); // 20:59 IST
+    await holdAddJob();
+    expect(await pull()).toEqual(['add_member']);
+
+    setTestClock('2026-12-21T15:30:00Z'); // 21:00 IST
+    await holdAddJob();
+    expect((await post(staff, '/api/students/2/payments', { amount_paise: 10000, method: 'cash' })).status).toBe(200);
+    expect(await pull()).toEqual(['payment_received']);
   });
 });

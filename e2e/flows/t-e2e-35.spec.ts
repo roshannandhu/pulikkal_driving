@@ -32,9 +32,10 @@ test('T-E2E-35: an instructor sends a collection for approval; staff approve one
   // 1. Arun: ₹1,000 by UPI from A02 (Rahul Menon, balance ₹5,000) goes for approval.
   let drawer = await openRahul(page);
   await sendForApproval(page, drawer, '1000', 'UPI');
-  await expect(
-    page.getByText('Sent for approval. ₹1,000 from Rahul Menon will count when the office approves it.').first(),
-  ).toBeVisible();
+  // On a phone no toast lies over the drawer, which shows the line itself (docs/07 CMP-Toast, D-139).
+  const sentToast = page.getByText('Sent for approval. ₹1,000 from Rahul Menon will count when the office approves it.');
+  if ((page.viewportSize()?.width ?? 1280) >= 768) await expect(sentToast.first()).toBeVisible();
+  else await expect(sentToast).toHaveCount(0);
   await expect(page.getByText(/Receipt PLK-R-/)).toHaveCount(0);
   await expect(drawer.getByText('Pending approval')).toBeVisible();
   await expect(drawer.getByText('₹1,000 sent for approval')).toBeVisible();
