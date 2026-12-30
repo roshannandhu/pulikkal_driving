@@ -52,7 +52,7 @@ export function DashInstructorPage() {
     });
   }, [dashQuery.data]);
 
-  // D-107: the same two lists as the office, of own students, with no money and no button.
+  // D-107: the same two lists as the office, of the branch's current students, with no money and no button.
   const tests = useMemo(
     () => upcomingTests(dashQuery.data?.items ?? [], todayIST()),
     [dashQuery.data],
@@ -113,7 +113,7 @@ export function DashInstructorPage() {
                 {waiting.map((p) => (
                   <div key={p.id} className="space-y-1 px-5 py-3 text-[13px] text-text-secondary">
                     <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="truncate text-[16px] font-semibold text-text">{p.name}</span>
+                      <span className="min-w-0 break-words text-[16px] font-semibold text-text">{p.name}</span>
                       <LPlate size={20} variant={studentMarkVariant(p.category)} />
                       <span>
                         {studentCategoryLabel(p.category)} · {p.licence_class}

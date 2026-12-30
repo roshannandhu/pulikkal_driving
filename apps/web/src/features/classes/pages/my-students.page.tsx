@@ -252,7 +252,7 @@ export function MyStudentsPage() {
       ) : studentsQuery.isError ? (
         <EmptyState
           icon={<Users className="h-6 w-6" />}
-          message="Could not load your students."
+          message="Could not load the students."
           primaryAction={{ label: 'Try again', onClick: () => void studentsQuery.refetch() }}
         />
       ) : items.length === 0 ? (

@@ -28,16 +28,23 @@ function isStudentLite(item: unknown): item is StudentLite {
   return Boolean(item && typeof item === 'object' && 'classes' in item && !('money' in item));
 }
 
+/**
+ * The instructor's "Students" (D-136): every current student of the branch, so every page is read
+ * (200 at a time, the largest page of `05` §1), not only the first 50 (D-139).
+ */
 export function useMyStudents(slug: string, q?: string) {
   const filters = q ? { q } : {};
   return useQuery({
     queryKey: queryKeys.branch(slug).studentsList({ role: 'instructor', ...filters }),
     queryFn: async () => {
-      const res = await api.epStu01(q ? { q } : undefined);
-      return {
-        items: res.items.filter(isStudentLite),
-        next_cursor: res.next_cursor,
-      };
+      const items: StudentLite[] = [];
+      let cursor: string | undefined;
+      do {
+        const res = await api.epStu01({ ...filters, limit: '200', ...(cursor ? { cursor } : {}) });
+        items.push(...res.items.filter(isStudentLite));
+        cursor = res.next_cursor ?? undefined;
+      } while (cursor);
+      return { items, next_cursor: null };
     },
     enabled: Boolean(slug),
   });
@@ -122,7 +129,7 @@ export function useAddExtraClasses(slug: string) {
 }
 
 /**
- * The instructor sets the stage of an own student (EP-STU-18, BR-STU-17, D-092).
+ * The instructor sets the stage of a current student of the branch (EP-STU-18, BR-STU-17, D-092).
  */
 export function useSetProgress(slug: string) {
   const queryClient = useQueryClient();

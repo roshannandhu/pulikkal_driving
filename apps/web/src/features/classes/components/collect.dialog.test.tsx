@@ -111,7 +111,9 @@ describe('CollectDialog (F14B-S03, D-073, D-133)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Full balance/i }));
     expect((screen.getByLabelText(/Amount/i) as HTMLInputElement).value.replace(/,/g, '')).toMatch(/^3000/);
 
-    // More than what is left is refused by the server, with the text of docs/09.
+    // More than what is left is refused by the server, with the text of docs/09 (in the mock only through
+    // "fail next", mock rules 1 and 16, D-139).
+    controls.set({ failNext: { on: 'save', code: 'AMOUNT_EXCEEDS_BALANCE' } });
     fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '3001' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(

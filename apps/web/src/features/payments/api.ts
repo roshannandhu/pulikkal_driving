@@ -177,11 +177,15 @@ export function useCashHandovers(slug: string, instructorStaffId: number | null)
 }
 
 // Collections of instructors that wait for approval (EP-PAY-13 to 15, BR-FEE-19, D-133).
+/** EP-PAY-13 (D-133): the waiting collections, 50 a page, refetched with the dashboard (D-139). */
 export function usePendingCollections(slug: string) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.branch(slug).collectionsPending,
-    queryFn: () => api.epPay13({ status: 'pending' }),
+    queryFn: ({ pageParam }) => api.epPay13({ status: 'pending', ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: Boolean(slug),
+    refetchInterval: 60_000,
   });
 }
 

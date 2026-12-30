@@ -12,6 +12,7 @@ import { Input } from '../../../components/ui/Input';
 import { MoneyField } from '../../../components/ui/MoneyField';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { toast } from '../../../components/ui/Toast';
+import { useIsPhone } from '../../../components/ui/use-is-phone';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
@@ -37,6 +38,7 @@ export interface CollectDialogProps {
  */
 export function CollectDialog({ open, onOpenChange, slug, student, keys }: CollectDialogProps) {
   const isOffline = useIsOffline();
+  const isPhone = useIsPhone();
   const collectMutation = useCollectFee(slug);
   const inFlightRef = useRef(false);
 
@@ -88,9 +90,13 @@ export function CollectDialog({ open, onOpenChange, slug, student, keys }: Colle
           idempotencyKey: key,
         }),
       );
-      toast.success(
-        `Sent for approval. ${formatINR(res.request.amount_paise)} from ${student.name} will count when the office approves it.`,
-      );
+      // On phones the toast would cover the drawer's Payment card, which already says "₹… sent for
+      // approval" with its "Pending approval" badge: no toast there (docs/07 CMP-Toast, D-139).
+      if (!isPhone) {
+        toast.success(
+          `Sent for approval. ${formatINR(res.request.amount_paise)} from ${student.name} will count when the office approves it.`,
+        );
+      }
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'FORBIDDEN') {

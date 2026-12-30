@@ -169,6 +169,49 @@ describe('CMP-Dialog and CMP-ConfirmDialog (T-UI-06, T-UI-09)', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('moves focus into ConfirmDialog, returns it to the opener on Esc, and to the next control when the opener is gone (D-139)', async () => {
+    function Rows() {
+      const [rows, setRows] = useState(['a', 'b']);
+      const [target, setTarget] = useState<string | null>(null);
+      return (
+        <>
+          <button type="button">Page start</button>
+          {rows.map((r) => (
+            <button key={r} type="button" onClick={() => setTarget(r)}>
+              Approve {r}
+            </button>
+          ))}
+          <ConfirmDialog
+            open={target !== null}
+            onOpenChange={(open) => !open && setTarget(null)}
+            title="Approve?"
+            confirmLabel="Approve"
+            onConfirm={() => {
+              setRows((list) => list.filter((x) => x !== target));
+              setTarget(null);
+            }}
+          />
+        </>
+      );
+    }
+    renderUI(<Rows />, true);
+    const approveA = screen.getByRole('button', { name: 'Approve a' });
+    approveA.focus();
+    fireEvent.click(approveA);
+    const goBack = await screen.findByRole('button', { name: 'Go back' });
+    await waitFor(() => expect(document.activeElement).toBe(goBack));
+
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(approveA));
+
+    // The row leaves the list on Approve: focus goes to the next control, not to the page body.
+    fireEvent.click(approveA);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Approve b' })));
+  });
+
   it('validates reason length in ConfirmDialog and renders soft-rule defaults', () => {
     const onConfirm = vi.fn();
     const { rerender } = renderUI(

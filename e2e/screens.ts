@@ -219,7 +219,7 @@ export const SCREENS: ScreenCase[] = [
     path: '/b/pulikkal/my-students',
     as: 'instructor',
     data: 'empty',
-    ready: 'text=/No students are assigned/i',
+    ready: 'text=/No current students in this branch yet/i',
     frame: true,
   },
   {
@@ -236,7 +236,7 @@ export const SCREENS: ScreenCase[] = [
     path: '/b/pulikkal',
     as: 'instructor',
     data: 'empty',
-    ready: 'text=/No students are assigned/i',
+    ready: 'text=/No current students in this branch yet/i',
     frame: true,
   },
   {

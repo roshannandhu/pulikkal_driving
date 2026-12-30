@@ -1,6 +1,7 @@
 import {
   addDays,
   ApiError,
+  enrolGroupOutcome,
   balanceAfter,
   categoryHasClasses,
   categoryHasLicence,
@@ -386,8 +387,12 @@ export function StudentFormDialog({
       const collectionLine = result.collection
         ? ` ${formatINR(result.collection.amount_paise)} from ${instructor} now waits in To approve.`
         : '';
-      toast.success(`Student ${result.student.code} saved.${msgLine}${collectionLine}`);
-      toastEnrolOutcome(result, result.student.name, 'staff', payload.enrol_date);
+      // D-139: one toast, not two stacked ones: saved, the group sentence, then the money that waits. A
+      // group step that needs office staff keeps it on screen until dismissed, as its own toast did.
+      const group = enrolGroupOutcome(result, result.student.name, 'staff', payload.enrol_date);
+      const text = `Student ${result.student.code} saved.${msgLine}${group ? ` ${group.text}` : ''}${collectionLine}`;
+      if (group?.warn) toast.error(text);
+      else toast.success(text);
       setConfirmItems(null);
       setPendingCreatePayload(null);
       onOpenChange(false);

@@ -8,6 +8,7 @@ import {
   type PendingCollection,
   type PendingStudent,
 } from '@pulikkal/shared';
+import { AlertTriangle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
@@ -15,12 +16,15 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Dialog } from '../../../components/ui/Dialog';
+import { EmptyState } from '../../../components/ui/EmptyState';
 import { LPlate } from '../../../components/ui/LPlate';
+import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
+import { usePendingStudents } from '../../students/api';
 import { formatEstimateFinishTime } from '../../whatsapp/labels';
 import { useApproveCollection, usePendingCollections, useRejectCollection } from '../api';
 import { PAYMENT_METHOD_LABELS } from '../labels';
@@ -36,24 +40,34 @@ const APPROVED_MESSAGE_TEXT: Record<MessageResult, string> = {
 
 const ALREADY_DECIDED = 'Someone has already decided this one.';
 
+/** Height of one waiting row, for the places held while the lists load (D-139). */
+const ROW_PLACE_PX = 96;
+const HEADER_PX = 56;
+
 /**
  * "To approve" on SCR-PAYMENTS (docs/09, BR-FEE-19, D-133): the collections instructors have sent for
- * approval, oldest first, with Approve and Reject. Drawn only while there is one. On SCR-DASH (D-136) it also
- * holds the students instructors added, whose Approve and Reject the dashboard handles.
+ * approval, oldest first, with Approve and Reject. Drawn only while there is one. On SCR-DASH (D-136,
+ * `withStudents`) it also holds the students instructors added, whose Approve and Reject the dashboard
+ * handles. D-139: the count is the true number (`totals`), each list shows 50 with "Show more", a list
+ * that fails says so with "Try again", and while the lists load the card holds as many rows as the
+ * kept alert counts say (`expectedRows`), so nothing below it jumps.
  */
 export function ToApproveCard({
   slug,
-  students = [],
+  withStudents = false,
+  expectedRows = 0,
   onApproveStudent,
   onRejectStudent,
 }: {
   slug: string;
-  students?: PendingStudent[];
+  withStudents?: boolean;
+  expectedRows?: number;
   onApproveStudent?: (student: PendingStudent) => void;
   onRejectStudent?: (student: PendingStudent) => void;
 }) {
   const isOffline = useIsOffline();
   const query = usePendingCollections(slug);
+  const studentsQuery = usePendingStudents(slug, withStudents);
   const approveMutation = useApproveCollection(slug);
   const rejectMutation = useRejectCollection(slug);
   // One key for each request and decision, kept until a definite answer (D-084).
@@ -71,8 +85,31 @@ export function ToApproveCard({
     }
   }, [rejectTarget]);
 
-  const items = query.data?.items ?? [];
-  if (items.length === 0 && students.length === 0) return null;
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const students = withStudents ? (studentsQuery.data?.pages.flatMap((page) => page.items) ?? []) : [];
+  const total =
+    (query.data?.pages[0]?.totals.count ?? items.length) +
+    (withStudents ? (studentsQuery.data?.pages[0]?.totals.count ?? students.length) : 0);
+  const loading = query.isPending || (withStudents && studentsQuery.isPending);
+  const failed = query.isError || (withStudents && studentsQuery.isError);
+  const retry = () => {
+    if (query.isError) void query.refetch();
+    if (withStudents && studentsQuery.isError) void studentsQuery.refetch();
+  };
+
+  if (loading && items.length === 0 && students.length === 0) {
+    // Hold the place the kept alert counts promise: an empty spacer, filled with row placeholders after
+    // 400 ms like any placeholder (docs/07 §5.3); nothing when they say 0 (D-139).
+    if (expectedRows <= 0) return null;
+    return (
+      <div aria-busy="true" className="space-y-2" style={{ minHeight: HEADER_PX + expectedRows * ROW_PLACE_PX }}>
+        {Array.from({ length: expectedRows }, (_, i) => (
+          <Skeleton key={i} shape="custom" className="h-[88px] w-full rounded-md" />
+        ))}
+      </div>
+    );
+  }
+  if (items.length === 0 && students.length === 0 && !failed) return null;
   // One list, oldest first by the moment each was sent (docs/09 SCR-DASH, Row A2).
   const rows = [
     ...items.map((item) => ({ kind: 'collection' as const, at: item.requested_at, item })),
@@ -97,7 +134,7 @@ export function ToApproveCard({
       // The balance in the text is the one the list shows after it is read again.
       const fresh =
         err.code === 'AMOUNT_EXCEEDS_BALANCE' || err.code === 'WRONG_STATUS'
-          ? (await query.refetch()).data?.items.find((c) => c.id === target.id)
+          ? (await query.refetch()).data?.pages.flatMap((page) => page.items).find((c) => c.id === target.id)
           : undefined;
       handleApiError(err, {
         ruleMessages: {
@@ -150,11 +187,12 @@ export function ToApproveCard({
         <CardHeader>
           <CardTitle as="h2">
             <span className="inline-flex items-center gap-2">
-              To approve <Badge tone="danger">{items.length + students.length}</Badge>
+              To approve {total > 0 && <Badge tone="danger">{total}</Badge>}
             </span>
           </CardTitle>
         </CardHeader>
-        <CardBody className="divide-y divide-border p-0">
+        {/* Phones: each row is its own card (docs/09 SCR-DASH, SCR-PAYMENTS; D-139). */}
+        <CardBody className="flex flex-col gap-2 p-3 md:block md:divide-y md:divide-border md:p-0">
           {rows.map((row) => {
             if (row.kind === 'student') {
               const s = row.student;
@@ -162,11 +200,11 @@ export function ToApproveCard({
                 <div
                   key={`student-${s.id}`}
                   data-testid={`to-approve-student-${s.id}`}
-                  className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
+                  className="flex flex-col gap-3 rounded-xl border border-border px-4 py-3 md:flex-row md:items-center md:justify-between md:rounded-none md:border-0 md:px-5"
                 >
                   <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
                     <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="truncate text-[16px] font-semibold text-text">
+                      <span className="min-w-0 break-words text-[16px] font-semibold text-text">
                         {s.form.name}
                       </span>
                       <LPlate size={20} variant={studentMarkVariant(s.form.category)} />
@@ -210,20 +248,20 @@ export function ToApproveCard({
               <div
                 key={item.id}
                 data-testid={`to-approve-${item.id}`}
-                className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-border px-4 py-3 md:flex-row md:items-center md:justify-between md:rounded-none md:border-0 md:px-5"
               >
                 <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
                   <p className="tabular text-[20px] font-bold leading-[1.2] text-text md:text-[16px]">
                     {formatINR(item.amount_paise)}
                   </p>
-                  <p className="min-w-0">
+                  <p className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <Link
                       to={`/b/${slug}/students/${item.student.id}`}
-                      className="inline-flex min-h-[44px] max-w-full items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
+                      className="inline-flex min-h-[44px] min-w-0 max-w-full items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
                     >
-                      <span className="truncate">{item.student.name}</span>
-                    </Link>{' '}
-                    <span className="tabular text-text-muted">{item.student.code}</span>
+                      <span className="break-words">{item.student.name}</span>
+                    </Link>
+                    <span className="tabular whitespace-nowrap text-text-muted">{item.student.code}</span>
                   </p>
                   <p>
                     Collected by{' '}
@@ -257,6 +295,27 @@ export function ToApproveCard({
               </div>
             );
           })}
+          {failed && (
+            <EmptyState
+              icon={<AlertTriangle className="h-6 w-6" />}
+              message="Could not load what waits for approval."
+              primaryAction={{ label: 'Try again', onClick: retry }}
+            />
+          )}
+          {(query.hasNextPage || (withStudents && studentsQuery.hasNextPage)) && (
+            <div className="px-3 py-2 md:px-5">
+              <Button
+                variant="ghost"
+                loading={query.isFetchingNextPage || studentsQuery.isFetchingNextPage}
+                onClick={() => {
+                  if (query.hasNextPage) void query.fetchNextPage();
+                  if (withStudents && studentsQuery.hasNextPage) void studentsQuery.fetchNextPage();
+                }}
+              >
+                Show more
+              </Button>
+            </div>
+          )}
         </CardBody>
       </Card>
 

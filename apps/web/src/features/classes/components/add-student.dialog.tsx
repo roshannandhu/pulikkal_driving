@@ -328,18 +328,19 @@ export function AddStudentDialog({
           </div>
         </div>
 
-        <MoneyField
-          label="Amount taken now"
-          help="Optional. Up to the fee."
-          value={amount}
-          onChange={(v) => {
-            setAmount(v);
-            if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
-          }}
-          error={errors.amount || undefined}
-        />
-        {taking && (
-          <div className="space-y-3">
+        {/* docs/07 §6: two columns from 768 px, as the office form (D-139). */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <MoneyField
+            label="Amount taken now"
+            help="Optional. Up to the fee."
+            value={amount}
+            onChange={(v) => {
+              setAmount(v);
+              if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
+            }}
+            error={errors.amount || undefined}
+          />
+          {taking && (
             <div className="space-y-1.5">
               <p className="text-[13px] font-semibold text-text">Method</p>
               <SegmentedControl
@@ -350,7 +351,13 @@ export function AddStudentDialog({
                 options={METHOD_OPTIONS}
               />
             </div>
-            {method === 'upi' && <PaymentQr slug={slug} width={220} />}
+          )}
+          {taking && method === 'upi' && (
+            <div className="md:col-span-2">
+              <PaymentQr slug={slug} width={220} />
+            </div>
+          )}
+          {taking && (
             <Input
               label="Reference"
               placeholder="Optional"
@@ -358,8 +365,8 @@ export function AddStudentDialog({
               value={reference}
               onChange={(e) => setReference(e.target.value)}
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Dialog>
   );

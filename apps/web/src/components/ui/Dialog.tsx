@@ -198,7 +198,7 @@ export function Dialog({
                 >
                   <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-[22px] py-[18px]">
                     <div className="min-w-0 flex-1">
-                      <DialogPrimitive.Title className="line-clamp-2 break-words text-[17px] font-bold leading-[1.35] text-text">
+                      <DialogPrimitive.Title className="break-words text-[17px] font-bold leading-[1.35] text-text">
                         {title}
                       </DialogPrimitive.Title>
                       <DialogPrimitive.Description

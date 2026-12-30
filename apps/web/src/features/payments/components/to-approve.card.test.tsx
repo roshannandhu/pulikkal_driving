@@ -1,6 +1,8 @@
 import { controls } from '@pulikkal/mock-api';
+import { ApiError } from '@pulikkal/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../../lib/api';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
 // "To approve" on SCR-PAYMENTS (docs/09, BR-FEE-19, D-133). The demo data has two requests of Arun
@@ -97,5 +99,35 @@ describe('ToApproveCard (D-133)', () => {
     expect(await screen.findByRole('heading', { name: 'Payments' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('No payments match these filters.')).not.toBeInTheDocument());
     expect(screen.queryByTestId('to-approve-card')).not.toBeInTheDocument();
+  });
+
+  it('counts the true total, reads the next page with "Show more", and shows a failed list with "Try again" (D-139)', async () => {
+    // The demo's two requests, answered one a page, with the true total on the first page.
+    const original = api.epPay13.bind(api);
+    let failOnce = false;
+    vi.spyOn(api, 'epPay13').mockImplementation(async (query) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new ApiError({ status: 500, code: 'INTERNAL', message: 'Something went wrong.' });
+      }
+      const res = await original({ status: 'pending' });
+      const second = query?.cursor === '1';
+      return { ...res, items: second ? res.items.slice(1, 2) : res.items.slice(0, 1), next_cursor: second ? null : '1' };
+    });
+    const view = renderAt('/b/pulikkal/payments?from=2026-01-01&to=2026-12-31', 'staff.a@test');
+    const card = await screen.findByTestId('to-approve-card');
+    expect(within(card).getByRole('heading', { name: /To approve/ })).toHaveTextContent('2');
+    expect(within(card).getAllByTestId(/^to-approve-\d+$/)).toHaveLength(1);
+    fireEvent.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(within(card).getAllByTestId(/^to-approve-\d+$/)).toHaveLength(2));
+    expect(within(card).queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+    view.unmount();
+
+    failOnce = true;
+    renderAt('/b/pulikkal/payments?from=2026-01-01&to=2026-12-31', 'staff.a@test');
+    expect(await screen.findByText('Could not load what waits for approval.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('Could not load what waits for approval.')).not.toBeInTheDocument());
+    expect(within(await screen.findByTestId('to-approve-card')).getAllByTestId(/^to-approve-\d+$/).length).toBeGreaterThan(0);
   });
 });

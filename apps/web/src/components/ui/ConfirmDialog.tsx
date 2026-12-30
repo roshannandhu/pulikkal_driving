@@ -33,10 +33,27 @@ export interface ConfirmDialogProps {
   onConfirm: (reason?: string) => void;
 }
 
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Where focus goes when the confirm closes (docs/07 §5.5, T-UI-09, D-139): the control that opened it, or,
+ * when that control is gone (an Approve whose row left the list), the next control after it on the page.
+ */
+function collectReturnTargets(): HTMLElement[] {
+  const opener = document.activeElement;
+  if (!(opener instanceof HTMLElement) || opener === document.body) return [];
+  const tabbables = Array.from(document.querySelectorAll<HTMLElement>(TABBABLE));
+  const at = tabbables.indexOf(opener);
+  return [opener, ...(at >= 0 ? tabbables.slice(at + 1, at + 13) : [])];
+}
+
 /**
  * CMP-ConfirmDialog (docs/07 §5.5).
  * Width `sm` (440 px) on tablet/desktop, bottom sheet on phones, layer 95.
  * Dismiss button reads "Go back", never "Cancel". Supports reason (5–200 chars) and soft rules.
+ * Focus moves to the dismiss button when it opens, stays inside, and goes back to the opener on close
+ * (D-139): Enter can never act on the page behind.
  */
 export function ConfirmDialog({
   open,
@@ -58,6 +75,13 @@ export function ConfirmDialog({
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // The opener is read while rendering the open, before focus moves into the dialog.
+  const wasOpen = useRef(false);
+  const returnTargets = useRef<HTMLElement[]>([]);
+  if (open !== wasOpen.current) {
+    wasOpen.current = open;
+    if (open && typeof document !== 'undefined') returnTargets.current = collectReturnTargets();
+  }
 
   useEffect(() => {
     if (!open) {
@@ -131,6 +155,11 @@ export function ConfirmDialog({
               onEscapeKeyDown={(e) => {
                 if (loading) e.preventDefault();
               }}
+              onCloseAutoFocus={(e) => {
+                // Opened from code (no Trigger): send focus back ourselves (T-UI-09).
+                e.preventDefault();
+                returnTargets.current.find((el) => el.isConnected && !el.hasAttribute('disabled'))?.focus({ preventScroll: true });
+              }}
             >
               <m.div
                 data-sheet={isPhone ? 'true' : undefined}
@@ -189,15 +218,21 @@ export function ConfirmDialog({
                   )}
                 >
                   <ButtonGroup className="flex-col-reverse items-stretch gap-2 md:flex-row md:items-center md:justify-end">
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      fullWidth={isPhone}
-                      disabled={loading}
-                      onClick={() => onOpenChange(false)}
-                    >
-                      {cancelLabel}
-                    </Button>
+                    {/* AlertDialog.Cancel takes the focus when the confirm opens (the safe button). */}
+                    <AlertDialog.Cancel asChild>
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        fullWidth={isPhone}
+                        disabled={loading}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenChange(false);
+                        }}
+                      >
+                        {cancelLabel}
+                      </Button>
+                    </AlertDialog.Cancel>
                     <Button
                       variant={confirmVariant}
                       size="md"

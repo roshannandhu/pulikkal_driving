@@ -44,8 +44,8 @@ const FORBIDDEN_MESSAGE = 'You are not allowed to do this. Ask the office.';
 const APP_NO_MESSAGE = 'Ask the office to add the application number.';
 
 /**
- * "Progress of {name}" (docs/09 SCR-MY-STUDENTS, BR-STU-17, D-092): the instructor sets the stage of an
- * own student whose type has a licence. Learner's passed asks the date (it does not touch groups, D-113); the test stage asks the test
+ * "Progress of {name}" (docs/09 SCR-MY-STUDENTS, BR-STU-17, D-092): the instructor sets the stage of a
+ * current student whose type has a licence. Learner's passed asks the date (it does not touch groups, D-113); the test stage asks the test
  * date, Licence issued the licence number and date, and that student then leaves the instructor's list.
  */
 export function ProgressDialog({

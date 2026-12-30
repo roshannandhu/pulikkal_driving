@@ -17,7 +17,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
-import { useSalaryOverview, useStaffList } from '../api';
+import { useSalaryOverview } from '../api';
 import { PaySalaryDialog } from '../components/pay-salary.dialog';
 import { StaffDialog } from '../components/staff.dialog';
 
@@ -35,13 +35,13 @@ export function StaffPage() {
   const [staffDialogOpen, setStaffDialogOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<SalaryOverviewItem | null>(null);
 
-  const staffQuery = useStaffList(slug, {
-    ...(activeParam === 'all' ? {} : { active: activeParam === '0' ? '0' : '1' }),
-  });
   const salaryQuery = useSalaryOverview(slug, month);
 
-  // D-136: no "Students assigned" column; the rows are the salary overview's.
-  const rows = salaryQuery.data?.items ?? [];
+  // D-136: no "Students assigned" column; the rows are the salary overview's, kept by the Active filter
+  // (D-139: the filter used to change only a list nothing showed).
+  const rows = (salaryQuery.data?.items ?? []).filter((r) =>
+    activeParam === 'all' ? true : r.staff.active === (activeParam !== '0'),
+  );
 
   const totals = salaryQuery.data?.totals ?? {
     payable_paise: 0,
@@ -215,7 +215,7 @@ export function StaffPage() {
         />
       </div>
 
-      {salaryQuery.isLoading || staffQuery.isLoading ? (
+      {salaryQuery.isLoading ? (
         <Skeleton shape="table" />
       ) : salaryQuery.isError ? (
         <EmptyState

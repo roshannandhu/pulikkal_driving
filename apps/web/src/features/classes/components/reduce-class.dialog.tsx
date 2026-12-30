@@ -60,7 +60,7 @@ export function ReduceClassDialog({
           ruleMessages: {
             CLASS_COUNT_OUT_OF_RANGE: 'The count is already 0.',
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
-            FORBIDDEN: 'This student is not assigned to you.',
+            FORBIDDEN: 'This student is no longer in the current list. Ask the office.',
           },
           onRuleError: setRuleError,
           onFieldErrors: (fields) => {

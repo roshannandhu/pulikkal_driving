@@ -23,8 +23,9 @@ export interface PermissionsCardProps {
 const onOff = (on: boolean) => (on ? 'On' : 'Off');
 
 /**
- * "What {name} may do" (docs/09 SCR-STAFF-DETAIL, BR-STU-18, D-093): five switches, all off for a new
- * instructor. A switch that is off hides the control on the instructor's screens and the server refuses.
+ * "What {name} may do" (docs/09 SCR-STAFF-DETAIL, BR-STU-18, D-093): five switches; taking fees and the
+ * three add-student types are on for a new staff row, extra classes off (D-136, D-139). Only the Super Admin
+ * changes them. A switch that is off hides the control on the instructor's screens and the server refuses.
  */
 export function PermissionsCard({
   slug,

@@ -39,7 +39,7 @@ import { usePendingStudents } from '../../students/api';
 import { RejectStudentDialog } from '../../students/components/reject-student.dialog';
 import { StudentFormDialog } from '../../students/components/student-form.dialog';
 import { formatReminderToast } from '../../whatsapp/labels';
-import { useDashboard } from '../api';
+import { useAlerts, useDashboard } from '../api';
 import { TestsCard } from '../components/TestsCard';
 
 const LazyDashboardCharts = lazy(() =>
@@ -103,7 +103,12 @@ export function DashPage() {
 
   // "To approve" (D-136): the students instructors added; the approve form opens with `?approve=<id>`.
   const pendingQuery = usePendingStudents(slug);
-  const waiting = pendingQuery.data?.items ?? [];
+  const waiting = pendingQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  // D-139: while the two lists load, "To approve" holds the rows the kept alert counts promise.
+  const alertsQuery = useAlerts(slug);
+  const expectedRows = (alertsQuery.data?.items ?? [])
+    .filter((a) => a.code === 'STUDENTS_TO_APPROVE' || a.code === 'COLLECTIONS_TO_APPROVE')
+    .reduce((sum, a) => sum + (a.count ?? 0), 0);
   const approveId = Number(searchParams.get('approve') ?? '') || null;
   const approveTarget = approveId ? (waiting.find((p) => p.id === approveId) ?? null) : null;
   const [rejectTarget, setRejectTarget] = useState<PendingStudent | null>(null);
@@ -217,7 +222,8 @@ export function DashPage() {
       {/* Row A2: what waits for the office's approval, above every other card (D-136). */}
       <ToApproveCard
         slug={slug}
-        students={waiting}
+        withStudents
+        expectedRows={expectedRows}
         onApproveStudent={(s) => setApprove(s.id)}
         onRejectStudent={setRejectTarget}
       />

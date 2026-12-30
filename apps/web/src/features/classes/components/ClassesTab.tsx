@@ -70,7 +70,7 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
   const statusBadge = CLASS_STATUS_BADGE[class_status];
 
   const instructorOptions = [
-    { value: '', label: 'Not assigned' },
+    { value: '', label: 'No instructor' },
     ...(instructorsQuery.data?.items ?? []).map((s) => ({
       value: String(s.id),
       label: s.name,

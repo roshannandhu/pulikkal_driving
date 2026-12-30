@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../../lib/api';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
 // D-136 on SCR-MY-STUDENTS: an instructor reaches every current student of the branch, Licence Only included, and
@@ -24,6 +25,22 @@ describe('Students for an instructor (D-136)', () => {
 
     // A14 has finished (past): never in the list.
     expect(screen.queryByTestId('my-student-14')).not.toBeInTheDocument();
+  }, 30_000);
+
+  it('reads every page of the list, 200 at a time, not only the first (D-139)', async () => {
+    // The list answered in two pages: A07 comes only on the second.
+    const original = api.epStu01.bind(api);
+    const spy = vi.spyOn(api, 'epStu01').mockImplementation(async (query) => {
+      const res = await original({ limit: '200' });
+      const page = (keep: (id: number) => boolean, next: string | null) =>
+        ({ ...res, items: (res.items as Array<{ id: number }>).filter((s) => keep(s.id)), next_cursor: next }) as typeof res;
+      return query?.cursor === 'p2' ? page((id) => id === 7, null) : page((id) => id !== 7, 'p2');
+    });
+    renderAt('/b/pulikkal/my-students', 'instructor.a@test');
+    expect(within(await screen.findByTestId('my-student-7')).getByText('Vishnu Raj')).toBeInTheDocument();
+    expect(screen.getByTestId('my-student-5')).toBeInTheDocument();
+    expect(spy.mock.calls.every(([q]) => q?.limit === '200')).toBe(true);
+    expect(spy.mock.calls.some(([q]) => q?.cursor === 'p2')).toBe(true);
   }, 30_000);
 
   it('opens the drawer of a Licence Only student without asking for its class history', async () => {

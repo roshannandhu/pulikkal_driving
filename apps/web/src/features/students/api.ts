@@ -85,10 +85,13 @@ export function useCreateStudent(slug: string) {
 }
 
 /** EP-STU-23 (D-136): the waiting students, refetched with the dashboard (every 60 s). */
+/** EP-STU-23 (D-136): the waiting students, 50 a page ("Show more" reads the next, D-139). */
 export function usePendingStudents(slug: string, enabled = true) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.branch(slug).pendingStudentsList('pending'),
-    queryFn: () => api.epStu23({ status: 'pending' }),
+    queryFn: ({ pageParam }) => api.epStu23({ status: 'pending', ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: Boolean(slug) && enabled,
     refetchInterval: 60_000,
   });
