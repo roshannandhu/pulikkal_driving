@@ -63,7 +63,28 @@ export function sql(database, statement) {
   throw last;
 }
 export const central = (s) => sql('pulikkal-central-staging', s);
-export const branch = (s) => sql('pulikkal-branch-pulikkal-staging', s);
+/**
+ * The branch the temporary users and students go into. Default "branch2": it has no WhatsApp number, so a
+ * temporary student's welcome or receipt can never reach a real phone. A branch with a connected number is
+ * refused unless PULIKKAL_ALLOW_WHATSAPP=1 (assertNoWhatsAppSender).
+ */
+export const TEST_BRANCH = process.env.PULIKKAL_TEST_BRANCH ?? 'branch2';
+if (!/^[a-z0-9-]{1,30}$/.test(TEST_BRANCH)) throw new Error(`Bad PULIKKAL_TEST_BRANCH ${TEST_BRANCH}`);
+export const branch = (s) => sql(`pulikkal-branch-${TEST_BRANCH}-staging`, s);
+
+/** Throws when the test branch has a WhatsApp number linked: messages to temporary students would really be sent. */
+export function assertNoWhatsAppSender() {
+  if (process.env.PULIKKAL_ALLOW_WHATSAPP === '1') return;
+  const rows = central(
+    `select s.status from branches b join wa_senders s on s.id = b.wa_sender_id where b.slug = '${TEST_BRANCH}'`,
+  );
+  if (rows.length > 0) {
+    throw new Error(
+      `The test branch "${TEST_BRANCH}" has a WhatsApp number (${rows[0].status}). Temporary students there would get real ` +
+        'messages. Use PULIKKAL_TEST_BRANCH=<a branch with no number>, or set PULIKKAL_ALLOW_WHATSAPP=1 on purpose.',
+    );
+  }
+}
 
 async function pbkdf2Hash(password) {
   const salt = webcrypto.getRandomValues(new Uint8Array(16));
@@ -76,7 +97,7 @@ async function pbkdf2Hash(password) {
 export const ADMIN = { email: 'zz-desk-admin@example.invalid', password: `Adm-${randomBytes(9).toString('base64url')}` };
 let token = null;
 
-export async function api(method, pathname, { body, write = false, slug = 'pulikkal' } = {}) {
+export async function api(method, pathname, { body, write = false, slug = TEST_BRANCH } = {}) {
   const res = await fetch(`${BASE}${pathname}`, {
     method,
     headers: {

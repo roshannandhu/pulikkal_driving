@@ -7,9 +7,9 @@ import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE, branch, central } from '../desktop/lib.mjs';
+import { BASE, TEST_BRANCH, assertNoWhatsAppSender, branch, central } from '../desktop/lib.mjs';
 
-export { BASE, branch, central };
+export { BASE, TEST_BRANCH, branch, central };
 export const CREDS_FILE = process.env.PULIKKAL_ANDROID_CREDS ?? path.join(os.tmpdir(), 'pulikkal-android-creds.json');
 if (!/staging/.test(BASE)) throw new Error(`Refusing to run against ${BASE}: the Android walk is for the test server only.`);
 
@@ -24,7 +24,7 @@ async function pbkdf2Hash(password) {
   return `pbkdf2$100000$${b64(salt)}$${b64(bits)}`;
 }
 
-export async function call(token, method, pathname, { body, write = false, slug = 'pulikkal' } = {}) {
+export async function call(token, method, pathname, { body, write = false, slug = TEST_BRANCH } = {}) {
   const res = await fetch(`${BASE}${pathname}`, {
     method,
     headers: {
@@ -108,8 +108,9 @@ export async function provision({ extra = {} } = {}) {
   users.admin.token = adminToken;
 
   const branches = (await mustOk('branches', await call(adminToken, 'GET', '/api/admin/branches', { slug: null }))).items;
-  const main = branches.find((b) => b.slug === 'pulikkal');
-  if (!main) throw new Error('the branch "pulikkal" is not on the test server');
+  const main = branches.find((b) => b.slug === TEST_BRANCH);
+  if (!main) throw new Error(`the branch "${TEST_BRANCH}" is not on the test server`);
+  assertNoWhatsAppSender();
 
   const mkStaff = async (name, isInstructor) => {
     const j = await mustOk(`staff ${name}`, await call(adminToken, 'POST', '/api/staff', { body: { name, phone: '9000000020', designation: isInstructor ? 'Instructor' : 'Driver', is_instructor: isInstructor, monthly_salary_paise: 0 } }));

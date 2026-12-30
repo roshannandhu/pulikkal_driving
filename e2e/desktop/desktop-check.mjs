@@ -15,8 +15,9 @@ import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import {
-  ADMIN, BASE, EXE, SHOTS, api, check, closeApp, connect, fail, finish, freshProfile, makeAdmin, note,
-  otherBrowserWindows, ps, removeProfile, removeTempStudents, running, signInInApp, sleep, startApp, tidyUsers, windowRect,
+  ADMIN, BASE, EXE, SHOTS, TEST_BRANCH, api, assertNoWhatsAppSender, check, closeApp, connect, fail, finish, freshProfile,
+  makeAdmin, note, otherBrowserWindows, ps, removeProfile, removeTempStudents, running, signInInApp, sleep, startApp,
+  tidyUsers, windowRect,
 } from './lib.mjs';
 
 const KEEP = process.argv.includes('--keep');
@@ -38,7 +39,9 @@ const createdFiles = [];
 let session = null;
 let student = null;
 try {
-  console.log(`App: ${EXE}\nServer: ${BASE}\n`);
+  console.log(`App: ${EXE}\nServer: ${BASE}\nBranch of the temporary student: ${TEST_BRANCH}\n`);
+  // The temporary student gets a welcome and a receipt: never in a branch with a real WhatsApp number.
+  assertNoWhatsAppSender();
   check('the temporary Super Admin exists on the test server', await makeAdmin(), 'sign-in answered no token');
   await removeTempStudents();
 
@@ -97,12 +100,12 @@ try {
 
   // ---- the student and the receipt inside the app ------------------------------------------------
   if (student?.id) {
-    await page.goto(`${BASE}/b/pulikkal/students/${student.id}`);
+    await page.goto(`${BASE}/b/${TEST_BRANCH}/students/${student.id}`);
     await page.getByText('ZZ Desk Check').first().waitFor({ timeout: 20000 }).catch(() => {});
     check('the temporary student opens inside the app', (await page.getByText('ZZ Desk Check').count()) > 0);
   }
   if (paymentId) {
-    await page.goto(`${BASE}/b/pulikkal/payments/${paymentId}/receipt`);
+    await page.goto(`${BASE}/b/${TEST_BRANCH}/payments/${paymentId}/receipt`);
     await page.getByRole('button', { name: 'Print' }).waitFor({ timeout: 20000 }).catch(() => {});
     check('the receipt opens inside the app with its Print button', (await page.getByRole('button', { name: 'Print' }).count()) > 0);
     await page.screenshot({ path: path.join(SHOTS, 'receipt.png') });
@@ -119,7 +122,7 @@ try {
   } catch (err) {
     note(`could not hand downloads back to the app: ${String(err.message).slice(0, 120)}`);
   }
-  await page.goto(`${BASE}/b/pulikkal/reports`);
+  await page.goto(`${BASE}/b/${TEST_BRANCH}/reports`);
   await sleep(2500);
   const reportLink = page.locator('#main-content a[href*="/reports/"]').first();
   const csvName = '"Export CSV" saves a file in Downloads';
@@ -141,7 +144,7 @@ try {
     check(csvName, false, 'no report link on the reports page');
   }
 
-  await page.goto(`${BASE}/b/pulikkal/money`);
+  await page.goto(`${BASE}/b/${TEST_BRANCH}/money`);
   const excel = page.getByRole('button', { name: 'Download Excel' }).first();
   await excel.waitFor({ timeout: 20000 }).catch(() => {});
   const beforeX = downloadsNow();
@@ -165,7 +168,7 @@ try {
   // ---- line 5 and D-125: "Download PDF" of the receipt saves Receipt-<no>.pdf in Downloads --------
   const pdfName = '"Download PDF" of the receipt saves Receipt-….pdf in Downloads';
   if (paymentId) {
-    await page.goto(`${BASE}/b/pulikkal/payments/${paymentId}/receipt`);
+    await page.goto(`${BASE}/b/${TEST_BRANCH}/payments/${paymentId}/receipt`);
     const pdfButton = page.getByRole('button', { name: 'Download PDF' });
     await pdfButton.first().waitFor({ timeout: 20000 }).catch(() => {});
     if ((await pdfButton.count()) > 0) {
@@ -218,7 +221,7 @@ try {
       body: { stage: 'licence_issued', licence_app_no: 'ZZAPP-1', licence_no: 'ZZDESK-1', licence_issued_on: today },
     });
     if (made.status !== 200) note(`the temporary student could not be made a past student: ${made.status} ${made.code}`);
-    await page.goto(`${BASE}/b/pulikkal/past-students`);
+    await page.goto(`${BASE}/b/${TEST_BRANCH}/past-students`);
     const pastExcel = page.getByRole('button', { name: 'Download Excel' });
     await pastExcel.first().waitFor({ timeout: 20000 }).catch(() => {});
     if ((await pastExcel.count()) > 0) {
