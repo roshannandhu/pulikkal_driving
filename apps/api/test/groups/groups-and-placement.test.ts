@@ -389,7 +389,12 @@ describe('Phase 5 Groups & Enrolment Placement (D-113 · T-GRP-01, 05, 09, 11, 1
       })
     ).json()) as { activity: Array<{ action: string; summary: string }> };
     const createLogs = dashJson.activity.filter((a) => a.action === 'student.create').map((a) => a.summary);
-    expect(createLogs.some((s) => s.includes('Arun Student, added by Arun') && s.includes('Pulikkal Boys Dec 2026'))).toBe(true);
+    // docs/12 §6.4 (D-139): "Approved {name} ({code}), added by {instructor}", with the group.
+    expect(
+      createLogs.some(
+        (s) => /^Approved Arun Student \([A-Z0-9]+-\d+\), added by Arun, in Pulikkal Boys Dec 2026/.test(s),
+      ),
+    ).toBe(true);
     expect(dashJson.activity.some((a) => a.action === 'student.request' && a.summary.includes('Arun Student'))).toBe(true);
 
     // T-GRP-34 & T-STU-11..12: EP-STU-07 and EP-STU-18 do NOT place or accept group IDs.
