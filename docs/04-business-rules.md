@@ -80,11 +80,12 @@ Staff may also move a stage by hand in either direction; every move is audited.
 | All their payments and refunds, cancelled ones too | Hand-over rows (`cash_handovers`): the office did receive that cash, so the amount stays (BR-FEE-17) |
 | Their approved and rejected collection requests (`pending_collections`, D-133), before their payments | |
 | Their lines in cash hand-overs (`cash_handover_items`) | Receipt numbers and the student code: never used again (BR-STU-01, BR-FEE-03) |
-| Class log entries | Anything in file storage (an orphan is accepted, D-086) |
+| Class log entries | Anything else in file storage (an orphan is accepted, D-086) |
 | Group membership, with any waiting "add to group" job (as `EP-GRP-06` does, BR-GRP-05) | The student's place in the WhatsApp group itself: staff remove them in WhatsApp by hand |
 | Road Safety Class attendance rows | |
 | WhatsApp outbox rows of the student, sent and waiting | |
 | The approved `pending_students` row the student came from, when an instructor added them (D-136) | A rejected `pending_students` row: it never became a student |
+| Their receipt files for WhatsApp, `receipts/<payment uid>.pdf` (D-138), deleted just after the batch; a failure is logged and the delete stands | |
 
 It cannot be undone, and totals and reports of past months change, because the student's payments and classes no longer count (BR-FEE-09, BR-DSH-01, BR-DSH-02). The confirm dialog says both. The order of the batch, and the triggers that let only this student's rows through, are in `03`, section 3.3.
 
