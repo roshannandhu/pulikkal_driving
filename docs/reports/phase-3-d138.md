@@ -1,0 +1,21 @@
+Stage:            D-138: the app's own receipt PDF goes with the payment WhatsApp; the templates screen shows the attachment (P3-T29)
+Result:           done in code and documents; not deployed. No real WhatsApp document was sent or seen.
+Tasks:            P3-T29 [x] 2026-12-30
+Built:            - Documents first (a74bc5f): docs/16 D-138 and a Superseded row for D-134 points (2) and (3); docs/02 (pdf-lib is the fallback), 03 (receipt file key; delete note 5), 04 (delete table), 05 (EP-PAY-16, EP-GW-05, 148 endpoints), 06 BR-WA-65, 07 CMP-WaPreview, 09 SCR-RECEIPT / SCR-WA-TEMPLATES / SCR-WA-LOG, 12 S32, 13 T-PDF-05..08 and T-MOCK-13, 17 mock rule 18.
+                  - Server: `EP-PAY-16` `POST /api/payments/:id/receipt-pdf` (SA ST): payment of the branch, `kind = 'payment'`, not cancelled; a PDF by its first bytes, at most 2 MB; stored at `receipts/<payment uid>.pdf` in the branch bucket only if absent; 204; no D1 write, no audit row (`apps/api/src/wa/receipt-file.ts`, `modules/payments/routes.ts`).
+                  - `EP-GW-05` serves the stored file; when it is missing and the payment is under 20 s old it looks again every second for up to 10 s; otherwise the D-134 drawing (`wa/gateway.routes.ts`). The bucket is opened with the new `openBranchFilesByBinding` in `middleware/branch.ts` (rule 2).
+                  - Student delete (EP-STU-22): the receipt files of the student's payments are deleted after the batch; a failure is logged and the delete stands (`modules/students/delete.service.ts`).
+                  - Web: `features/payments/receipt-upload.ts` runs after `EP-PAY-02`, `EP-PAY-14` and `EP-STU-02` (with a first payment) unless the message is `no_sender`, `blocked` or `invalid_number`: EP-PAY-04, `makeReceiptPdf`, EP-PAY-16, in the background, failures ignored. CMP-WaPreview has an `attachment` prop; the templates screen ("Payment received") and the message previews (SCR-WA-LOG, student Messages tab) show `Receipt-{receipt_no}.pdf` · "PDF · 1 page"; the note line reads "The receipt PDF (the same as Download PDF on the receipt) is attached to this message."
+                  - Mock: EP-PAY-16 (type and size checked, first file kept in the branch file map); shared permission row SA_ST and `epPay16` client method; counts 148.
+Commands:         - `pnpm typecheck` clean; eslint clean on every changed area.
+                  - apps/api (one file at a time): `test/wa/receipt-upload.test.ts` 3/3 (T-PDF-05, 06, 07), `test/wa/receipt-pdf.test.ts` 7/7, `test/students/delete-student.test.ts` 6/6, `test/payments/payments.test.ts` 5/5, `test/wa/any-hour-receipts.test.ts` 2/2, `test/matrix/roles.test.ts` 4/4, `test/matrix/isolation.test.ts` 3/3, `test/push/push.test.ts` 17/17, `test/wa/wa.test.ts` 3/3.
+                  - packages/shared `permissions.test.ts` + `client.test.ts` 40/40; packages/mock-api `routes/d138.test.ts` + `mock-api.test.ts` 5/5.
+                  - apps/web: `features/payments/receipt-upload.test.tsx` + `features/whatsapp` 24/24; `features/payments`, `features/students`, `features/dashboard`, `components/ui` 193/193 (jsdom prints "getContext not implemented" from the background receipt; harmless).
+Not verified:     - A real WhatsApp document with the uploaded PDF (no sender on the test copy here; the deployed staging pulikkal branch has a real number, so it was not used).
+                  - The upload timing on a slow phone network; the 10 s wait covers a normal upload.
+                  - R2 behaviour on Cloudflare itself (the Workers pool's R2 was used).
+                  - The whole `pnpm test` and the e2e flows were not run.
+Choices:          - The file name in a preview is read from the receipt number in the text (`{prefix}-R-NNNNNN`), "Receipt.pdf" when the text has none: the web's outbox item has no `attachment_kind`, and every `payment_received` row carries the receipt since D-134.
+                  - The mock checks the file's type, not its bytes (its routes are synchronous); the server checks the bytes.
+Questions:        - None blocking.
+Look at:          apps/api/src/wa/receipt-file.ts · apps/api/src/wa/gateway.routes.ts (EP-GW-05) · apps/web/src/features/payments/receipt-upload.ts · apps/web/src/components/ui/WaPreview.tsx · docs/16 D-138
