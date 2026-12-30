@@ -1142,7 +1142,7 @@ Chip tones are those of `07`, section 8.
 - **Roles** SA ST.
 - **Data** EP-TXN-05 (active categories of the type); EP-TXN-08 (petrol).
 - **Desktop layout** CMP-Dialog 640 px, titled by the tab. Category\* (active categories of the type, without Salary and without Paperwork, whose money is entered on the job: BR-TXN-03; fixed to Petrol on the Petrol tab); Amount\*; Date\* (default today, not after today); Method\* (CMP-SegmentedControl Cash / UPI / Bank / Other); Note; Bill photo (a file field; a thumbnail and "Remove" after upload). When the category is Petrol, four more fields: Vehicle number\* (a box that suggests the vehicles of EP-TXN-08 and accepts a new one; typed text is upper-cased and spaces removed), Litres\* (up to 3 decimals), Odometer in km (with the hint "Last reading: 45,210 km on 12 Dec" for the chosen vehicle), Station. Footer: "Cancel", "Save".
-- **Phone layout** Bottom sheet. The bill field opens the camera (`capture="environment"`) or the gallery.
+- **Phone layout** Bottom sheet. The bill field opens the phone's own chooser (camera, gallery or files, as the phone offers). It sets no `capture`: inside the Android app that asks for a camera permission the app does not declare, and the tap did nothing (D-141).
 - **Bill upload** On choosing a file: images are reduced to at most 1600 px on the long side at JPEG quality 80, then uploaded at once with `purpose: "bill"`; the returned `key` is kept in the form as `bill_key`. "Save" waits for a running upload.
 - **Components** CMP-Dialog, CMP-Select, CMP-MoneyField, CMP-DateField, CMP-SegmentedControl, CMP-Textarea, CMP-Input, CMP-Dropzone, CMP-Button, CMP-ConfirmDialog.
 - **Actions**

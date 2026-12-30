@@ -39,6 +39,14 @@ describe('SCR-TXN-FORM (F12-S07)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('lets the phone offer its own chooser for the bill (D-141)', async () => {
+    renderAt('/b/pulikkal/money?tab=expenses&new=1', 'staff.a@test');
+    const dialog = await screen.findByRole('dialog');
+    const input = dialog.querySelector('input[type="file"]');
+    expect(input).toHaveAttribute('accept', 'image/*,application/pdf');
+    expect(input).not.toHaveAttribute('capture');
+  });
+
   it('opens confirm dialog on ODOMETER_LOWER', async () => {
     renderAt('/b/pulikkal/money?tab=petrol&new=1', 'staff.a@test');
     const dialog = await screen.findByRole('dialog');

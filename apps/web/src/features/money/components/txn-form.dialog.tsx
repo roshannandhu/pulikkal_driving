@@ -453,7 +453,6 @@ export function TxnFormDialog({
                 ref={fileInputRef}
                 type="file"
                 accept="image/*,application/pdf"
-                capture="environment"
                 className="hidden"
                 onChange={(e) => void handleFileChange(e)}
               />
