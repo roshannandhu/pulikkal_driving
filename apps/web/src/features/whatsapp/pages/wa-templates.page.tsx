@@ -32,7 +32,7 @@ import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
 import { useStudentSearch } from '../../students/api';
 import { usePreviewWaTemplate, useSaveWaTemplate, useWaTemplates } from '../api';
-import { WA_TEMPLATE_LABELS, WA_TEMPLATE_SENT_WHEN } from '../labels';
+import { WA_TEMPLATE_LABELS, WA_TEMPLATE_SENT_WHEN, receiptAttachment } from '../labels';
 
 const ALL_KINDS = Object.keys(WA_TEMPLATE_LABELS) as WaTemplateKind[];
 
@@ -332,8 +332,10 @@ export function WaTemplatesPage() {
             Sent when: {WA_TEMPLATE_SENT_WHEN[selectedKind]}
           </p>
           {selectedKind === 'payment_received' && (
-            // D-134, BR-WA-65: the server attaches the receipt PDF to this message.
-            <p className="text-[13px] text-text-secondary">A PDF receipt is attached to this message.</p>
+            // D-134, D-138, BR-WA-65: the app's receipt PDF goes with this message.
+            <p className="text-[13px] text-text-secondary">
+              The receipt PDF (the same as Download PDF on the receipt) is attached to this message.
+            </p>
           )}
         </div>
       </CardHeader>
@@ -481,7 +483,13 @@ export function WaTemplatesPage() {
           </div>
         )}
 
-        <WaPreview branchName={branchName} body={lastPreviewText || draftBody} />
+        <WaPreview
+          branchName={branchName}
+          body={lastPreviewText || draftBody}
+          attachment={
+            selectedKind === 'payment_received' ? receiptAttachment(lastPreviewText || draftBody) : null
+          }
+        />
 
         {previewQuery.isError && (
           <p role="alert" className="text-[12px] font-medium text-danger-text">

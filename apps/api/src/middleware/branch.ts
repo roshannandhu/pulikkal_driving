@@ -36,6 +36,11 @@ export function openBranchD1ByBinding(env: Env, dbBinding: string): D1Database |
   return resolveD1Binding(env, dbBinding);
 }
 
+/** The branch's file bucket for EP-GW-05 (D-138), a gateway route with no user session and so no branchMiddleware. */
+export function openBranchFilesByBinding(env: Env, r2Binding: string): R2Bucket | null {
+  return resolveR2Binding(env, r2Binding);
+}
+
 export function openBranchDbByBinding(env: Env, dbBinding: string): BranchDb | null {
   const d1 = resolveD1Binding(env, dbBinding);
   return d1 ? createBranchDb(d1) : null;

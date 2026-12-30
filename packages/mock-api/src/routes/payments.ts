@@ -66,7 +66,7 @@ import {
 } from '../derive';
 import type { StoredPendingCollection } from '../seed';
 import { appendBranchActivity, type BranchStore } from '../store';
-import { MockHttpError, type RouteEntry } from './types';
+import { MockHttpError, isBlobLike, isFormDataLike, type RouteEntry } from './types';
 
 function parsePositiveId(raw: string, field = 'id'): number {
   if (!/^[1-9]\d*$/.test(raw)) {
@@ -1048,6 +1048,31 @@ export const paymentRoutes: RouteEntry[] = [
       });
 
       return { collection: toPendingCollection(b, record) };
+    },
+  },
+  {
+    // D-138, mock rule 18: the browser's receipt PDF for the payment's WhatsApp. The first file is kept.
+    ep: 'EP-PAY-16',
+    method: 'POST',
+    path: '/api/payments/:id/receipt-pdf',
+    branchScoped: true,
+    status: 204,
+    run({ params, body, branch }) {
+      const b = branch!;
+      const fail = (code: 'NOT_FOUND' | 'WRONG_STATUS' | 'VALIDATION' | 'FILE_TYPE' | 'FILE_TOO_LARGE') => {
+        throw new MockHttpError({ status: errorStatus(code), code, message: errorMessage(code) });
+      };
+      const payment = b.payments.find((p) => p.id === parsePositiveId(params.id));
+      if (!payment) fail('NOT_FOUND');
+      if (payment!.kind !== 'payment' || payment!.voided_at !== null) fail('WRONG_STATUS');
+      const file = isFormDataLike(body) ? body.get('file') : null;
+      if (!isBlobLike(file)) fail('VALIDATION');
+      const blob = file as Blob;
+      if (blob.type !== 'application/pdf') fail('FILE_TYPE');
+      if (blob.size > 2 * 1024 * 1024) fail('FILE_TOO_LARGE');
+      const key = `receipts/payment-${payment!.id}.pdf`;
+      if (!b.files.has(key)) b.files.set(key, blob);
+      return undefined;
     },
   },
 ];

@@ -1287,6 +1287,18 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
+    /** D-138: the receipt PDF the browser made, kept for the payment's WhatsApp message. 204, no body. */
+    epPay16(id: number, file: Blob, fileName: string, requestOptions?: RequestOptions): Promise<void> {
+      const formData = new FormData();
+      formData.append('file', file, fileName);
+      return request({
+        method: 'POST',
+        path: `/api/payments/${id}/receipt-pdf`,
+        formData,
+        allowNoContent: true,
+        requestOptions,
+      });
+    },
     epPay03(
       id: number,
       body: RecordRefundRequest,

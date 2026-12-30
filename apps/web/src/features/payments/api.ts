@@ -12,6 +12,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../../lib/api';
 import { withIdempotencyRetry } from '../../lib/idempotency';
 import { queryKeys } from '../../lib/query-keys';
+import { sendReceiptForWhatsApp } from './receipt-upload';
 
 export function usePayments(slug: string, filters: Omit<PaymentsQuery, 'cursor'>) {
   return useInfiniteQuery({
@@ -74,8 +75,9 @@ export function useRecordPayment(slug: string) {
       withIdempotencyRetry(() =>
         api.epPay02(vars.studentId, vars.body, { idempotencyKey: vars.idempotencyKey }),
       ),
-    onSuccess: (_res, vars) => {
+    onSuccess: (res, vars) => {
       invalidateMoneyQueries(queryClient, slug, vars.studentId);
+      void sendReceiptForWhatsApp(queryClient, slug, res.payment.id, res.message);
     },
   });
 }
@@ -197,8 +199,9 @@ export function useApproveCollection(slug: string) {
   return useMutation({
     mutationFn: (vars: { id: number; idempotencyKey: string }) =>
       withIdempotencyRetry(() => api.epPay14(vars.id, { idempotencyKey: vars.idempotencyKey })),
-    onSuccess: () => {
+    onSuccess: (res) => {
       const keys = queryKeys.branch(slug);
+      void sendReceiptForWhatsApp(queryClient, slug, res.payment.id, res.message);
       invalidateCollectionQueries(queryClient, slug);
       // An approval makes the payment, its message and, for cash, the hand-over.
       void queryClient.invalidateQueries({ queryKey: keys.payments });

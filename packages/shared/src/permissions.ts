@@ -100,7 +100,7 @@ export const PERMISSIONS = {
   'EP-CLS-02': SA_ST_IN,
   'EP-CLS-03': SA_ST_IN,
 
-  // Section 10: Payments and dues (15 endpoints; EP-PAY-13 to 15 by D-133)
+  // Section 10: Payments and dues (16 endpoints; EP-PAY-13 to 15 by D-133, EP-PAY-16 by D-138)
   'EP-PAY-01': SA_ST,
   'EP-PAY-02': SA_ST,
   'EP-PAY-03': SA_ST,
@@ -116,6 +116,7 @@ export const PERMISSIONS = {
   'EP-PAY-13': SA_ST,
   'EP-PAY-14': SA_ST,
   'EP-PAY-15': SA_ST,
+  'EP-PAY-16': SA_ST,
 
   // Section 11: Groups (12 endpoints; EP-GRP-07 removed and EP-GRP-11 added by D-113; EP-GRP-12 and 13 by D-129)
   'EP-GRP-01': SA_ST,

@@ -473,7 +473,7 @@ studentRoutes.delete(
   async (c) => {
     const id = parsePositiveId(c.req.param('id'));
     const req = parseWithSchema(deleteStudentRequestSchema, await readJsonBody(c));
-    await deleteBranchStudent(c.var.d1!, c.var.user!, c.var.client ?? null, id, req);
+    await deleteBranchStudent(c.var.d1!, c.var.user!, c.var.client ?? null, id, req, c.var.files ?? null);
     return c.body(null, 204);
   },
 );

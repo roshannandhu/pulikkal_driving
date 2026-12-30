@@ -64,16 +64,23 @@ describe('SCR-WA-TEMPLATES (F10-S08, F10-S09)', () => {
     fetchSpy.mockRestore();
   });
 
-  it('says on Payment received, and only there, that a PDF receipt is attached (D-134)', async () => {
+  it('shows on Payment received, and only there, the attached receipt PDF: the note and the document in the preview (D-134, D-138, T-PDF-08)', async () => {
+    const note = 'The receipt PDF (the same as Download PDF on the receipt) is attached to this message.';
     renderAt('/b/pulikkal/whatsapp/templates', 'owner@test');
     const textarea = (await screen.findByLabelText('Message text')) as HTMLTextAreaElement;
-    expect(screen.queryByText('A PDF receipt is attached to this message.')).not.toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wa-preview-attachment')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Payment received/ }));
     await waitFor(() => expect(textarea.value).toBe(TEMPLATE_DEFAULTS.payment_received));
-    expect(screen.getByText('A PDF receipt is attached to this message.')).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    // The preview names the file after the sample's receipt number, as WhatsApp shows a document.
+    const doc = await screen.findByTestId('wa-preview-attachment');
+    await waitFor(() => expect(doc).toHaveTextContent(/Receipt-[A-Z0-9]+-R-000042\.pdf/));
+    expect(doc).toHaveTextContent('PDF · 1 page');
     fireEvent.click(screen.getByRole('button', { name: /^Refund/ }));
     await waitFor(() => expect(textarea.value).toBe(TEMPLATE_DEFAULTS.refund_issued));
-    expect(screen.queryByText('A PDF receipt is attached to this message.')).not.toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wa-preview-attachment')).not.toBeInTheDocument();
   });
 
   it('shows read-only view with no Save button for staff', async () => {

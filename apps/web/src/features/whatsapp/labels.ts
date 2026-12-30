@@ -51,6 +51,15 @@ export const WA_STATUS_FILTER_CHIPS: Array<{ value: '' | OutboxStatus; label: st
   { value: 'skipped', label: 'Skipped' },
 ];
 
+/**
+ * D-138: the document block of a "Payment received" message in CMP-WaPreview, named after the receipt number
+ * in the text (`{prefix}-R-000123`, docs/03 section 5), or "Receipt.pdf" when the text has none.
+ */
+export function receiptAttachment(body: string): { fileName: string; caption: string } {
+  const receiptNo = /\b[A-Z0-9]+-R-\d{6}\b/.exec(body)?.[0];
+  return { fileName: receiptNo ? `Receipt-${receiptNo}.pdf` : 'Receipt.pdf', caption: 'PDF · 1 page' };
+}
+
 export function messageTypeLabel(kind: string): string {
   if (kind === 'announcement') return 'Announcement';
   return WA_TEMPLATE_LABELS[kind as WaTemplateKind] ?? kind;

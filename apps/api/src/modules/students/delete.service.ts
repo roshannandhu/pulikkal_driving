@@ -1,6 +1,7 @@
 import type { ClientKind, DeleteStudentRequest, User } from '@pulikkal/shared/types';
 import { AppError } from '../../lib/errors';
 import { nowISO } from '../../lib/time';
+import { receiptFileKey } from '../../wa/receipt-file';
 
 interface StudentForDeleteRow {
   id: number;
@@ -27,6 +28,7 @@ export async function deleteBranchStudent(
   client: ClientKind | null,
   studentId: number,
   req: DeleteStudentRequest,
+  files: R2Bucket | null = null,
 ): Promise<void> {
   const existing = await d1
     .prepare(
@@ -83,6 +85,14 @@ export async function deleteBranchStudent(
     )
     .bind(studentId)
     .first<DeleteAuditCountsRow>();
+
+  // D-138: the receipt files for WhatsApp go after the batch; their payment uids are read now.
+  const receiptUids = (
+    await d1
+      .prepare(`SELECT uid FROM payments WHERE student_id = ?1 AND kind = 'payment'`)
+      .bind(studentId)
+      .all<{ uid: string }>()
+  ).results.map((r) => r.uid);
 
   const at = nowISO();
   const reason = req.reason.trim();
@@ -173,5 +183,16 @@ export async function deleteBranchStudent(
 
   if ((results[9]?.meta?.changes ?? 0) === 0) {
     throw new AppError('NOT_FOUND', { entity: 'students' });
+  }
+
+  // docs/03 §3.3 note 5: a failure here is logged and the delete stands.
+  if (files && receiptUids.length > 0) {
+    try {
+      await files.delete(receiptUids.map(receiptFileKey));
+    } catch (err) {
+      console.error(
+        `[student.delete] receipt files of student ${studentId} not removed: ${err instanceof Error ? err.name : 'Error'}`,
+      );
+    }
   }
 }

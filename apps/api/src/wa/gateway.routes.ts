@@ -22,13 +22,14 @@ import { AppError, parseWithSchema } from '../lib/errors';
 import { parsePositiveId, readJsonBody } from '../lib/http';
 import { uid } from '../lib/ids';
 import { now } from '../lib/time';
-import { openBranchD1ByBinding } from '../middleware/branch';
+import { openBranchD1ByBinding, openBranchFilesByBinding } from '../middleware/branch';
 import { gatewayAuthMiddleware } from '../middleware/gateway-auth';
 import { registerRouteMetadata } from '../middleware/role';
 import { getBranchSettings } from '../modules/settings/service';
 import { prepareEnqueue } from './enqueue';
 import { ANY_HOUR_TEMPLATE_KINDS } from '@pulikkal/shared/templates';
 import { canSendNow, getAllSenderCounts, istDayHourMin } from './limits';
+import { findUploadedReceipt } from './receipt-file';
 import { buildReceiptPdf, receiptFileName } from './receipt-pdf';
 
 export const gatewayRoutes = new Hono<AppEnv>();
@@ -1068,9 +1069,9 @@ gatewayRoutes.put('/api/gateway/state/:sender_id', gatewayAuthMiddleware, async 
   return ok();
 });
 
-// EP-GW-05: GET /api/gateway/media/:uid (D-134, BR-WA-65, S32). The receipt PDF of a message the gateway holds a
-// lease for, in the branch named by the row. Drawn now, stored nowhere. Every refusal is 404, so the gateway
-// sends the text alone.
+// EP-GW-05: GET /api/gateway/media/:uid (D-134, D-138, BR-WA-65, S32). The receipt PDF of a message the gateway
+// holds a lease for, in the branch named by the row: the browser's upload (EP-PAY-16) when there is one, else the
+// D-134 drawing, stored nowhere. Every refusal is 404, so the gateway sends the text alone.
 registerRouteMetadata('EP-GW-05', 'GET', '/api/gateway/media/:uid', false);
 gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, async (c) => {
   const notFound = () => new AppError('NOT_FOUND', { entity: 'media' });
@@ -1083,6 +1084,7 @@ gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, async (c) =>
   )[0];
   const branchD1 = branch ? openBranchD1ByBinding(c.env, branch.db_binding) : null;
   if (!branchD1) throw notFound();
+  const files = branch ? openBranchFilesByBinding(c.env, branch.r2_binding) : null;
 
   const row = await branchD1
     .prepare('SELECT status, lease_token, attachment_kind, payment_uid FROM wa_outbox WHERE uid = ?1')
@@ -1092,14 +1094,22 @@ gatewayRoutes.get('/api/gateway/media/:uid', gatewayAuthMiddleware, async (c) =>
     throw notFound();
   }
 
+  const payment = await branchD1
+    .prepare('SELECT receipt_no, created_at FROM payments WHERE uid = ?1')
+    .bind(row.payment_uid)
+    .first<{ receipt_no: string; created_at: string }>();
+  if (!payment) throw notFound();
+  const headers = {
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="${receiptFileName(payment.receipt_no)}"`,
+    'Cache-Control': 'no-store',
+  };
+
+  // D-138: the app's own receipt, uploaded by the screen that saved the payment.
+  const uploaded = files ? await findUploadedReceipt(files, row.payment_uid, payment.created_at) : null;
+  if (uploaded) return new Response(uploaded.body, { status: 200, headers });
+
   const pdf = await buildReceiptPdf(branchD1, row.payment_uid);
   if (!pdf) throw notFound();
-  return new Response(pdf.bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${pdf.fileName}"`,
-      'Cache-Control': 'no-store',
-    },
-  });
+  return new Response(pdf.bytes, { status: 200, headers });
 });

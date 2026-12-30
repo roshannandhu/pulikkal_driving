@@ -1,4 +1,4 @@
-import { CheckCheck, Copy, ExternalLink } from 'lucide-react';
+import { CheckCheck, Copy, ExternalLink, FileText } from 'lucide-react';
 import { useEffect } from 'react';
 import { Badge } from './Badge';
 import { type BadgeDescriptor } from './badge-tones';
@@ -14,6 +14,8 @@ export interface WaPreviewProps {
   onCopy?: () => void;
   onMarkSent?: () => void;
   markSentLoading?: boolean;
+  /** A document sent with the text (D-138: the receipt PDF of "Payment received"). */
+  attachment?: { fileName: string; caption: string } | null;
   className?: string;
 }
 
@@ -31,6 +33,7 @@ export function WaPreview({
   onCopy,
   onMarkSent,
   markSentLoading = false,
+  attachment = null,
   className,
 }: WaPreviewProps) {
   useEffect(() => {
@@ -57,6 +60,18 @@ export function WaPreview({
         {/* Chat area */}
         <div className="ui-wa-chat-bg flex flex-col p-3.5">
           <div className="ml-auto max-w-[92%] rounded-[10px] rounded-br-[2px] bg-whatsapp-bubble px-3 py-2 text-text shadow-xs">
+            {attachment && (
+              <div
+                className="mb-2 flex items-center gap-2.5 rounded-[6px] bg-black/5 px-2.5 py-2"
+                data-testid="wa-preview-attachment"
+              >
+                <FileText className="h-7 w-7 shrink-0 text-red" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-medium leading-tight">{attachment.fileName}</p>
+                  <p className="text-[11px] leading-tight text-whatsapp-meta">{attachment.caption}</p>
+                </div>
+              </div>
+            )}
             <p
               lang="ml"
               className="whitespace-pre-wrap break-words font-ml text-[14px] leading-[1.7]"

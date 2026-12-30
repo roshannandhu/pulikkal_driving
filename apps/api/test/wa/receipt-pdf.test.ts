@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_TEST_CLOCK, resetTestClock, setTestClock } from '../../src/lib/time';
 import { prepareEnqueue } from '../../src/wa/enqueue';
 import { buildReceiptPdf } from '../../src/wa/receipt-pdf';
+import { receiptUploadWait } from '../../src/wa/receipt-file';
 import { authHeaders, seedTestDatabases, signInAs } from '../seed';
 
 // D-134: the receipt PDF of a payment_received message (BR-WA-65, docs/03 §3.9, docs/05 EP-GW-01 and
@@ -110,7 +111,10 @@ describe('Receipt PDF on payment_received (D-134)', () => {
   let arun: Session;
   let staffToken: Session;
 
+  const defaultWait = receiptUploadWait.maxWaitMs;
   beforeAll(async () => {
+    // D-138: these rows get no browser upload, so EP-GW-05 draws at once instead of waiting for one.
+    receiptUploadWait.maxWaitMs = 0;
     setTestClock(DEFAULT_TEST_CLOCK);
     await seedTestDatabases(env);
     staff = await signInAs('staff.a@test');
@@ -129,7 +133,10 @@ describe('Receipt PDF on payment_received (D-134)', () => {
       .run();
   });
   beforeEach(() => setTestClock(DEFAULT_TEST_CLOCK));
-  afterAll(() => resetTestClock());
+  afterAll(() => {
+    receiptUploadWait.maxWaitMs = defaultWait;
+    resetTestClock();
+  });
 
   it('T-PDF-01: the server draws a valid one-page A5 receipt with the figures of EP-PAY-04', async () => {
     const payment = await pay(staff, 2, {

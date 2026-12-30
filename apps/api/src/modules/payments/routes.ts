@@ -13,12 +13,13 @@ import {
 } from '@pulikkal/shared/schemas/payments';
 import { Hono } from 'hono';
 import type { AppEnv } from '../../env';
-import { parseWithSchema } from '../../lib/errors';
+import { AppError, parseWithSchema } from '../../lib/errors';
 import { parsePositiveId, readJsonBody } from '../../lib/http';
 import { branchMiddleware } from '../../middleware/branch';
 import { idempotencyMiddleware } from '../../middleware/idempotency';
 import { registerRouteMetadata, requireRole } from '../../middleware/role';
 import { sessionMiddleware } from '../../middleware/session';
+import { storeReceiptPdf } from '../../wa/receipt-file';
 import {
   approvePendingCollection,
   listPendingCollections,
@@ -223,6 +224,26 @@ paymentRoutes.post(
       req,
     );
     return c.json(result, 200);
+  },
+);
+
+// EP-PAY-16: POST /api/payments/:id/receipt-pdf (D-138). The browser's receipt PDF for the payment's WhatsApp.
+registerRouteMetadata('EP-PAY-16', 'POST', '/api/payments/:id/receipt-pdf', true);
+paymentRoutes.post(
+  '/api/payments/:id/receipt-pdf',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-PAY-16'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      throw new AppError('VALIDATION', { fields: { file: 'Expected multipart form data.' } });
+    }
+    await storeReceiptPdf(c.var.d1!, c.var.files!, id, formData);
+    return c.body(null, 204);
   },
 );
 

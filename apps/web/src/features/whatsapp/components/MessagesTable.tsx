@@ -11,7 +11,7 @@ import { toast } from '../../../components/ui/Toast';
 import { WaPreview } from '../../../components/ui/WaPreview';
 import { useIsOffline } from '../../../lib/app-status';
 import { useCancelWaMessage, useMarkWaMessageSent, useRetryWaMessage, useWaStatus } from '../api';
-import { messageTypeLabel, minutesToClockTime } from '../labels';
+import { messageTypeLabel, minutesToClockTime, receiptAttachment } from '../labels';
 
 export interface MessagesTableProps {
   slug: string;
@@ -289,6 +289,9 @@ export function MessagesTable({
             <WaPreview
               branchName={branchName}
               body={previewItem.body}
+              attachment={
+                previewItem.template_kind === 'payment_received' ? receiptAttachment(previewItem.body) : null
+              }
               statusBadge={previewBadge}
               manualLink={
                 previewCanManual && previewItem.target_type === 'phone'

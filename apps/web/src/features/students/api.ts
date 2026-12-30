@@ -17,6 +17,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../../lib/api';
 import { withIdempotencyRetry } from '../../lib/idempotency';
 import { queryKeys } from '../../lib/query-keys';
+import { sendReceiptForWhatsApp } from '../payments/receipt-upload';
 
 const THIRTY_SECONDS_MS = 30_000;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -70,8 +71,10 @@ export function useCreateStudent(slug: string) {
   return useMutation({
     mutationFn: (args: { body: CreateStudentRequest; idempotencyKey: string }) =>
       withIdempotencyRetry(() => api.epStu02(args.body, { idempotencyKey: args.idempotencyKey })),
-    onSuccess: () => {
+    onSuccess: (res) => {
       const bk = queryKeys.branch(slug);
+      // D-138: a first payment's receipt goes with its WhatsApp message.
+      void sendReceiptForWhatsApp(queryClient, slug, res.payment?.id, res.message);
       void queryClient.invalidateQueries({ queryKey: bk.students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
       void queryClient.invalidateQueries({ queryKey: bk.payments });
