@@ -102,7 +102,6 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () =>
     await discDialog.getByLabel('Discount', { exact: true }).fill('500');
     await discDialog.getByLabel(/Reason for the discount/).fill('Family discount');
     await expect(discDialog.getByTestId('fee-to-pay')).toContainText('₹9,000');
-    await discDialog.getByLabel('Instructor').selectOption({ label: 'Arun' });
     await dismissToasts(page);
     await discDialog.getByRole('button', { name: 'Save student' }).click();
 
@@ -303,7 +302,6 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () =>
     await addDialog.getByRole('radio', { name: 'Male', exact: true }).click();
     await addDialog.getByLabel(/Date of birth/).fill('2003-04-10');
     await addDialog.getByLabel(/Licence application number/).fill(`KL10D116${widthSuffix}`);
-    await addDialog.getByLabel('Instructor').selectOption({ label: 'Arun' });
     await dismissToasts(page);
     await addDialog.getByRole('button', { name: 'Save student' }).click();
     await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
@@ -591,7 +589,6 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () =>
     await cCreate.getByLabel(/WhatsApp number/i).fill(`98476${widthSuffix}033`);
     await cCreate.getByRole('radio', { name: 'Male', exact: true }).click();
     await cCreate.getByLabel(/Date of birth/).fill('2004-05-14');
-    await cCreate.getByLabel('Instructor').selectOption({ label: 'Arun' });
     await dismissToasts(page);
     await cCreate.getByRole('button', { name: 'Save student' }).click();
     await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);

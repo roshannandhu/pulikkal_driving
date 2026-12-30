@@ -175,7 +175,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     await switchUserReal(page, 'instructor.a@test');
     await expect(page.getByRole('heading', { name: /Arun|Dashboard/i }).first()).toBeVisible();
     await goInApp(page, '/b/pulikkal/my-students');
-    await expect(page.getByRole('heading', { name: /My students/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
 
     const bodyText = await page.locator('#main-content').innerText();
     const rupeeLines = bodyText
@@ -195,7 +195,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     }).toPass();
 
     await page.reload();
-    await expect(page.getByRole('heading', { name: /My students/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
     expect(Number(await page.getByLabel(`Class progress for ${classStuName}`).getAttribute('aria-valuenow'))).toBe(
       beforeVal + 1,
     );
@@ -250,7 +250,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     await switchUserReal(page, 'owner@test');
     await goInApp(page, '/b/pulikkal/staff/1');
     await expect(page.getByRole('heading', { name: 'What Arun may do' })).toBeVisible();
-    const collectSwitch = page.getByRole('switch', { name: 'Take fees from own students' });
+    const collectSwitch = page.getByRole('switch', { name: 'Take fees' });
     await expect(collectSwitch).toBeChecked();
     await collectSwitch.click();
     await expect(page.getByText('Taking fees is now off for Arun.').first()).toBeVisible();
@@ -291,8 +291,8 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     await switchUserReal(page, 'owner@test');
     await goInApp(page, '/b/pulikkal/staff/1');
     await expect(page.getByRole('heading', { name: 'What Arun may do' })).toBeVisible();
-    await page.getByRole('switch', { name: 'Take fees from own students' }).click();
-    await expect(page.getByRole('switch', { name: 'Take fees from own students' })).toBeChecked();
+    await page.getByRole('switch', { name: 'Take fees' }).click();
+    await expect(page.getByRole('switch', { name: 'Take fees' })).toBeChecked();
 
     // Allowed unbuilt B08 calls on /staff/1 (salary & alerts)
     const unexpectedErrors = errors.filter((e) => !e.includes('status of 404'));

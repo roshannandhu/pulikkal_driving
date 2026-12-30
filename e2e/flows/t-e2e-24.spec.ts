@@ -144,11 +144,11 @@ test('T-E2E-24: staff enter a paperwork job, move it to delivered, take and canc
   await goInApp(page, '/b/pulikkal');
   await expect(page.locator('#main-content').getByText('₹3,300').first()).toBeVisible();
 
-  // 8. An instructor who types the address lands on My students.
+  // 8. An instructor who types the address lands on Students (SCR-MY-STUDENTS).
   await switchUser(page, 'instructor.a@test');
   await goInApp(page, PAPERWORK);
   await expect(page).toHaveURL(/\/b\/pulikkal\/my-students$/);
-  await expect(page.getByRole('heading', { name: 'My students', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

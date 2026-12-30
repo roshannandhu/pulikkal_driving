@@ -290,7 +290,7 @@ test.describe('Android WebView shell 1:1 parity (D-127)', () => {
     await signInOnAppLogin(page, 'instructor.a');
     await expect(page).toHaveURL(/\/b\/pulikkal$/);
     await assertBottomNavVisibleAndUnclipped(page);
-    await expect(page.getByTestId('bottom-nav')).toContainText('My students');
+    await expect(page.getByTestId('bottom-nav')).toContainText('Students');
     await openPhoneProfileMenu(page);
     await expect(page.getByTestId('android-menu-notifications')).toBeVisible();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();

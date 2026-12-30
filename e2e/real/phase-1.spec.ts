@@ -109,7 +109,7 @@ test.describe('Phase 1 real API checks (P1-T05, P1-T16, P1-T17, P1-T19)', () => 
     await expect(page.getByRole('heading', { name: /Hello, Arun/i })).toBeVisible();
     if (width >= 1024) {
       const sidebar = page.getByTestId('desktop-sidebar');
-      await expect(sidebar.getByRole('link', { name: 'My students' })).toBeVisible();
+      await expect(sidebar.getByRole('link', { name: 'Students', exact: true })).toBeVisible();
       await expect(sidebar.getByRole('link', { name: 'Payments' })).toHaveCount(0);
     }
 

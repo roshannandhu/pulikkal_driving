@@ -117,7 +117,7 @@ test('T-E2E-30: staff delete a student after a reason and the typed code (D-120)
 test('T-E2E-30: an instructor has no "Delete student" (D-120)', async ({ page }) => {
   await signInBeforeLoad(page, 'instructor.a@test');
   await startFlow(page, null, '/b/pulikkal/my-students');
-  await expect(page.getByRole('heading', { name: /My students/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
   await expect(page.getByText('Delete student')).toHaveCount(0);
   // The staff profile is closed to an instructor.
   await goInApp(page, '/b/pulikkal/students/2');

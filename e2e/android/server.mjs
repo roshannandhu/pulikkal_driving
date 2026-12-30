@@ -141,7 +141,7 @@ export async function provision({ extra = {} } = {}) {
     for (const category of ['learning_licence', 'learning', 'licence_only']) {
       const r = await call(adminToken, 'POST', '/api/students', {
         write: true,
-        body: { category, name: 'ZZ And Walk', whatsapp: '9000000021', gender: 'male', dob: '2000-01-01', licence_class: code, enrol_date: today, instructor_staff_id: instructorStaff, confirm: ['DUPLICATE_PHONE'] },
+        body: { category, name: 'ZZ And Walk', whatsapp: '9000000021', gender: 'male', dob: '2000-01-01', licence_class: code, enrol_date: today, confirm: ['DUPLICATE_PHONE'] },
       });
       if (r.status === 200 || r.status === 201) {
         student = r.json?.student ?? r.json;

@@ -60,8 +60,8 @@ test("T-E2E-20: the date of birth is asked when a student is added; the learner'
   await tickRow(page, 1);
   await tickRow(page, 11);
   await bar.getByRole('button', { name: /Mark learner's test passed/i }).click();
+  // D-113: the dialog that marks a pass asks nothing about a group.
   const passed = page.getByRole('dialog');
-  await expect(passed.getByLabel(/WhatsApp group/)).toHaveValue('1');
   await passed.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(passed.getByText('Skipped', { exact: true })).toBeVisible();
   await expect(passed.getByText(/Nikhil Babu/)).toBeVisible();
@@ -69,7 +69,7 @@ test("T-E2E-20: the date of birth is asked when a student is added; the learner'
   await passed.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(passed).toBeHidden();
 
-  // 5. The instructor's short form asks the date of birth too.
+  // 5. The instructor's form asks the date of birth too.
   await switchUser(page, 'instructor.a@test');
   await goInApp(page, '/b/pulikkal/my-students');
   await page.getByRole('button', { name: 'Add student', exact: true }).click();
@@ -77,20 +77,23 @@ test("T-E2E-20: the date of birth is asked when a student is added; the learner'
   await add.getByLabel(/^Name/i).fill('Flow Twenty Two');
   await add.getByLabel(/WhatsApp number/i).fill('9847066022');
   await add.getByRole('radio', { name: 'Male', exact: true }).click();
-  await add.getByRole('button', { name: 'Save', exact: true }).click();
+  await add.getByRole('button', { name: 'Send for approval', exact: true }).click();
   await expect(add.getByText('Enter the date of birth.')).toBeVisible();
   await add.getByLabel(/Date of birth/).fill('2005-01-02');
-  await add.getByRole('button', { name: 'Save', exact: true }).click();
+  await add.getByRole('button', { name: 'Send for approval', exact: true }).click();
   await expect(add).toBeHidden();
-  await expect(page.getByText(/Flow Twenty Two added \(PLK-\d+\)/).first()).toBeVisible();
+  await expect(page.getByText(/Flow Twenty Two sent for approval\./).first()).toBeVisible();
 
-  // 6. That student has no application number: Learner's passed is refused, and the dialog stays open.
-  await page.getByRole('button', { name: /Flow Twenty Two — open class history/ }).click();
-  const drawer = page.getByRole('dialog', { name: /Flow Twenty Two/i });
-  await drawer.getByRole('button', { name: 'Update', exact: true }).click();
-  const progress = page.getByRole('dialog', { name: 'Progress of Flow Twenty Two' });
+  // 6. D-136: that student waits for the office, so the refusal is shown on A11 (Nikhil Babu), a current student
+  // with no application number whom Arun now reaches: Learner's passed is refused, and the dialog stays open.
+  await page.getByRole('button', { name: /Nikhil Babu — open class history/ }).click();
+  const drawer = page.getByRole('dialog', { name: /Nikhil Babu/i });
+  // D-116: "Update" is gone; any stage is "Change step by hand" under More.
+  await drawer.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Change step by hand' }).click();
+  const progress = page.getByRole('dialog', { name: 'Progress of Nikhil Babu' });
   await progress.getByLabel(/^Stage/).selectOption('learners_passed');
-  await progress.getByRole('button', { name: 'Save', exact: true }).click();
+  await progress.getByRole('button', { name: 'Save step', exact: true }).click();
   await expect(progress.getByText('Ask the office to add the application number.')).toBeVisible();
   await expect(progress).toBeVisible();
 
