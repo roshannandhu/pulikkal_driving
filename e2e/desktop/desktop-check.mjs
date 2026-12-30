@@ -214,7 +214,7 @@ try {
   }
 
   // ---- D-126: "Download Excel" on Past students saves every student the filters match ---------------
-  const pastName = '"Download Excel" on Past students saves pulikkal-past-students-<date>.xlsx in Downloads';
+  const pastName = `"Download Excel" on Past students saves ${TEST_BRANCH}-past-students-<date>.xlsx in Downloads`;
   if (student?.id) {
     const made = await api('PATCH', `/api/students/${student.id}`, {
       write: true,
@@ -228,8 +228,8 @@ try {
       check('the Past students screen lists the temporary student', (await page.getByText('ZZDESK-1').count()) > 0);
       const beforePast = downloadsNow();
       await pastExcel.first().click();
-      const file = await waitForNewFile(beforePast, /^pulikkal-past-students-\d{4}-\d{2}-\d{2}\.xlsx$/, 40000);
-      check(pastName, Boolean(file), `no new pulikkal-past-students-*.xlsx appeared (the page asked for: ${asked.join(', ') || 'nothing'})`);
+      const file = await waitForNewFile(beforePast, new RegExp(`^${TEST_BRANCH}-past-students-\\d{4}-\\d{2}-\\d{2}( \\(\\d+\\))?\\.xlsx$`), 40000);
+      check(pastName, Boolean(file), `no new ${TEST_BRANCH}-past-students-*.xlsx appeared (the page asked for: ${asked.join(', ') || 'nothing'})`);
       if (file) {
         const full = path.join(DOWNLOADS, file);
         createdFiles.push(full);
