@@ -24,6 +24,7 @@ import {
   type Payment,
   type PaymentStatus,
   type PendingCollection,
+  type PendingStudent,
   type Ref,
   type Reminder,
   type Role,
@@ -154,6 +155,8 @@ export interface BranchSeed {
   cashHandovers: CashHandover[];
   // D-133: the collections of instructors that wait for approval, and the decided ones.
   pendingCollections: StoredPendingCollection[];
+  // D-136: the students added by instructors that wait for approval, and the decided ones.
+  pendingStudents: PendingStudent[];
   categories: Category[];
   transactions: Transaction[];
   // D-110, D-108. The money of both is in `transactions`, as linked rows.
@@ -179,6 +182,7 @@ export interface BranchSeed {
   nextPaymentId: number;
   nextHandoverId: number;
   nextPendingCollectionId: number;
+  nextPendingStudentId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
@@ -2182,6 +2186,40 @@ export function buildSeedData(
     branch2Students,
   );
 
+  // docs/17 §2.5 (D-136): in `pulikkal` Arun has added one student who waits for approval, sent yesterday: a
+  // Learning + Licence boy, LMV, with ₹1,000 taken in cash. The `seed` data set has none (docs/13 §2).
+  function demoPendingStudents(staff: Staff[]): PendingStudent[] {
+    const inst = staff.find((x) => x.is_instructor && x.user_id !== null);
+    if (dataset !== 'demo' || !inst) return [];
+    const yesterday = addDays(today, -1);
+    return [
+      {
+        id: 1,
+        uid: 'plk-ps-1',
+        instructor: { id: inst.id, name: inst.name },
+        requested_at: `${yesterday}T09:15:00Z`,
+        form: {
+          category: 'learning_licence',
+          name: 'Nikhil Raj',
+          whatsapp: '9847011950',
+          gender: 'male',
+          dob: '2005-03-11',
+          licence_class: 'LMV',
+          enrol_date: yesterday,
+          address: 'Kizhisseri, Malappuram',
+          notes: 'Wants evening classes.',
+          payment: { amount_paise: 100000, method: 'cash' },
+        },
+        status: 'pending',
+        decided_at: null,
+        decided_by_name: null,
+        reject_reason: null,
+        student: null,
+      },
+    ];
+  }
+  const pulikkalPendingStudents = demoPendingStudents(pulikkalStaff);
+
   const pulikkalHandovers = addDemoInstructorCollections(
     'PLK',
     'Pulikkal Motor Driving School',
@@ -2248,6 +2286,7 @@ export function buildSeedData(
         payments: pulikkalLedger.payments,
         cashHandovers: pulikkalHandovers.cashHandovers,
         pendingCollections: pulikkalHandovers.pendingCollections,
+        pendingStudents: pulikkalPendingStudents,
         categories: pulikkalCategories,
         transactions: pulikkalTransactions,
         vehicleLogs: pulikkalRegister.vehicleLogs,
@@ -2272,6 +2311,7 @@ export function buildSeedData(
         nextPaymentId: pulikkalLedger.nextPaymentId,
         nextHandoverId: pulikkalHandovers.nextHandoverId,
         nextPendingCollectionId: pulikkalHandovers.pendingCollections.length + 1,
+        nextPendingStudentId: pulikkalPendingStudents.length + 1,
         nextCategoryId: pulikkalCategories.length + 1,
         nextTransactionId: pulikkalTransactions.length + 1,
         nextClassEntryId: pulikkalLedger.nextClassEntryId,
@@ -2293,6 +2333,7 @@ export function buildSeedData(
         payments: branch2Ledger.payments,
         cashHandovers: branch2Handovers.cashHandovers,
         pendingCollections: branch2Handovers.pendingCollections,
+        pendingStudents: [],
         categories: branch2Categories,
         transactions: branch2Transactions,
         vehicleLogs: [],
@@ -2317,6 +2358,7 @@ export function buildSeedData(
         nextPaymentId: branch2Ledger.nextPaymentId,
         nextHandoverId: branch2Handovers.nextHandoverId,
         nextPendingCollectionId: branch2Handovers.pendingCollections.length + 1,
+        nextPendingStudentId: 1,
         nextCategoryId: branch2Categories.length + 1,
         nextTransactionId: branch2Transactions.length + 1,
         nextClassEntryId: branch2Ledger.nextClassEntryId,
@@ -2349,6 +2391,7 @@ export function createEmptyBranchStore(branch: {
     payments: [],
     cashHandovers: [],
     pendingCollections: [],
+    pendingStudents: [],
     categories,
     transactions: [],
     vehicleLogs: [],
@@ -2380,6 +2423,7 @@ export function createEmptyBranchStore(branch: {
     nextPaymentId: 1,
     nextHandoverId: 1,
     nextPendingCollectionId: 1,
+    nextPendingStudentId: 1,
     nextCategoryId: categories.length + 1,
     nextTransactionId: 1,
     nextClassEntryId: 1,

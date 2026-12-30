@@ -108,13 +108,15 @@ const STUDENT_EVENT_ACTIONS = new Set([
   'student.classes_total_change',
 ]);
 
+// D-136: no "New student", "Extra classes added" or "Payment recorded" for an instructor (no student is
+// "mine"); a student added by an instructor goes to staff and every Super Admin, a rejection to its instructor.
 const BRANCH_EVENT_ACTIONS = [
   ...STUDENT_EVENT_ACTIONS,
   'payment.collect_request',
   'payment.collect',
   'payment.collect_reject',
-  'student.extra_classes',
-  'payment.create',
+  'student.request',
+  'student.reject',
   'refund.create',
   'payment.void',
   'student.delete',
@@ -163,59 +165,18 @@ export async function collectBranchEventPushes(options: {
     return { pushes: [], nextCursorKv: { key: cursorKey, value: String(highestId) } };
   }
 
-  // Look up current instructor_staff_id for student.extra_classes & payment.create.
-  const lookupStudentIds = Array.from(
-    new Set(
-      relevantRows
-        .filter(
-          (r) =>
-            (r.action === 'student.extra_classes' || r.action === 'payment.create') &&
-            r.student_id !== null,
-        )
-        .map((r) => r.student_id!),
-    ),
-  );
-  const studentInstructorById = new Map<number, number | null>();
-  if (lookupStudentIds.length > 0) {
-    const stRows = await branchD1
-      .prepare(
-        `SELECT id, instructor_staff_id
-           FROM students
-          WHERE id IN (SELECT value FROM json_each(?1))
-            AND status = 'active'
-            AND NOT (
-              (category IN ('learning_licence', 'licence_only') AND stage = 'licence_issued')
-              OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
-            )`,
-      )
-      .bind(JSON.stringify(lookupStudentIds))
-      .all<{ id: number; instructor_staff_id: number | null }>();
-    for (const s of stRows.results ?? []) {
-      studentInstructorById.set(s.id, s.instructor_staff_id);
-    }
-  }
-
+  // The instructors who made a request (D-133 collections, D-136 students) get its answer.
   const assignedStaffIds = new Set<number>();
   for (const r of relevantRows) {
-    if (STUDENT_EVENT_ACTIONS.has(r.action)) {
-      const after = parseJsonObject(r.after_json);
-      if (typeof after?.instructor_staff_id === 'number' && after.instructor_staff_id > 0) {
-        assignedStaffIds.add(after.instructor_staff_id);
-      }
-    } else if (
-      (r.action === 'student.extra_classes' || r.action === 'payment.create') &&
-      r.student_id !== null
-    ) {
-      const instStaffId = studentInstructorById.get(r.student_id);
-      if (typeof instStaffId === 'number' && instStaffId > 0) {
-        assignedStaffIds.add(instStaffId);
-      }
-    } else if (r.action === 'payment.collect' || r.action === 'payment.collect_reject') {
-      // D-133: the instructor who made the request, not the student's current instructor.
-      const requester = parseJsonObject(r.after_json)?.collected_by_staff_id;
-      if (typeof requester === 'number' && requester > 0) {
-        assignedStaffIds.add(requester);
-      }
+    const after = parseJsonObject(r.after_json);
+    const requester =
+      r.action === 'payment.collect' || r.action === 'payment.collect_reject'
+        ? after?.collected_by_staff_id
+        : r.action === 'student.reject'
+          ? after?.requested_by_staff_id
+          : null;
+    if (typeof requester === 'number' && requester > 0) {
+      assignedStaffIds.add(requester);
     }
   }
 
@@ -245,14 +206,23 @@ export async function collectBranchEventPushes(options: {
       if (stageItem) {
         addTargetEvent(acc, staffIds, 'staff', stageItem, inQuiet, [row.actor_id]);
       }
+      continue;
+    }
 
-      const instStaffId =
-        typeof after?.instructor_staff_id === 'number' ? after.instructor_staff_id : null;
-      if (instStaffId !== null) {
-        const receivers = instructorUsersByStaffId.get(instStaffId) ?? [];
-        addTargetEvent(acc, receivers, 'instructor', 'instructor_new_student', inQuiet, [
-          row.actor_id,
-        ]);
+    // D-136: a student added by an instructor waits for staff and every Super Admin; a rejection goes to the
+    // instructor who added the student, with no name and no reason (BR-PSH-03). An approval sends nothing.
+    if (row.action === 'student.request') {
+      addTargetEvent(acc, staffIds, 'staff', 'student_to_approve', inQuiet, [row.actor_id]);
+      addTargetEvent(acc, superAdminIds, 'super_admin', 'student_to_approve', inQuiet, [row.actor_id]);
+      continue;
+    }
+
+    if (row.action === 'student.reject') {
+      const requester =
+        typeof after?.requested_by_staff_id === 'number' ? after.requested_by_staff_id : null;
+      if (requester !== null) {
+        const receivers = instructorUsersByStaffId.get(requester) ?? [];
+        addTargetEvent(acc, receivers, 'instructor', 'student_rejected', inQuiet, [row.actor_id]);
       }
       continue;
     }
@@ -280,20 +250,6 @@ export async function collectBranchEventPushes(options: {
           inQuiet,
           [row.actor_id],
         );
-      }
-      continue;
-    }
-
-    if (row.action === 'student.extra_classes' || row.action === 'payment.create') {
-      const instStaffId =
-        row.student_id !== null ? (studentInstructorById.get(row.student_id) ?? null) : null;
-      if (instStaffId !== null) {
-        const receivers = instructorUsersByStaffId.get(instStaffId) ?? [];
-        const item: PushItemKey =
-          row.action === 'student.extra_classes'
-            ? 'instructor_extra_classes'
-            : 'instructor_payment_recorded';
-        addTargetEvent(acc, receivers, 'instructor', item, inQuiet, [row.actor_id]);
       }
       continue;
     }

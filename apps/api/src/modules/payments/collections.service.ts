@@ -1,13 +1,10 @@
 import { exceedsPaise, formatINR } from '@pulikkal/shared/money';
-import { categoryHasClasses, isPastStudent } from '@pulikkal/shared/student-rules';
 import type {
   ClientKind,
   EpPay09Request,
   EpPay13Query,
   EpPay15Request,
   PendingCollection,
-  StudentCategory,
-  StudentStage,
   User,
 } from '@pulikkal/shared/types';
 import type { BranchDb } from '../../db/client';
@@ -19,7 +16,7 @@ import { nowISO, todayBusinessDate } from '../../lib/time';
 import { RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
 import { findStaffPermissionRow } from '../classes/queries';
 import { getBranchSettings } from '../settings/service';
-import { computeStudentMoney } from '../students/mappers';
+import { assertInstructorReach, computeStudentMoney } from '../students/mappers';
 import { findStudentRawById } from '../students/queries';
 import { findCashHandoverByUid, findJoinedPaymentByUid } from './queries';
 
@@ -114,6 +111,17 @@ async function findPendingCollectionRow(d1: D1Database, id: number): Promise<Pen
   return rows[0] ?? null;
 }
 
+/** A request by its uid, as staff read it (the answer of EP-STU-24, D-136). */
+export async function findPendingCollectionByUid(d1: D1Database, requestUid: string): Promise<PendingCollection | null> {
+  const found = await d1
+    .prepare('SELECT id FROM pending_collections WHERE uid = ?1')
+    .bind(requestUid)
+    .first<{ id: number }>();
+  if (!found) return null;
+  const row = await findPendingCollectionRow(d1, found.id);
+  return row ? mapPendingCollection(row) : null;
+}
+
 /** The total of a student's requests that wait for approval. */
 async function waitingPaiseOf(d1: D1Database, studentId: number): Promise<number> {
   const row = await d1
@@ -161,30 +169,11 @@ export async function requestInstructorCollection(
     throw new AppError('NOT_FOUND', { entity: 'student' });
   }
 
-  if (actor.staff_id === null || student.instructor_staff_id !== actor.staff_id) {
-    throw new AppError('FORBIDDEN');
-  }
+  // BR-FEE-15, BR-STU-13 (D-136): any instructor of the branch, for any current student, of every type.
+  assertInstructorReach(actor, student);
 
-  const staffRow = await findStaffPermissionRow(db, actor.staff_id);
+  const staffRow = await findStaffPermissionRow(db, actor.staff_id!);
   if (!staffRow || staffRow.active !== 1 || staffRow.can_collect_fees !== 1) {
-    throw new AppError('FORBIDDEN');
-  }
-
-  const category = student.category as StudentCategory;
-  if (!categoryHasClasses(category)) {
-    throw new AppError('NOT_A_LEARNING_STUDENT');
-  }
-
-  if (student.status === 'archived') {
-    throw new AppError('STUDENT_ARCHIVED');
-  }
-
-  const isPast = isPastStudent({
-    category,
-    stage: student.stage as StudentStage,
-    classes: { total_classes: student.total_classes, completed_classes: student.completed_classes },
-  });
-  if (isPast) {
     throw new AppError('FORBIDDEN');
   }
 

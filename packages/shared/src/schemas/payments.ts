@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   createListResponseSchema,
+  groupPlacementSchema,
+  groupUnplacedReasonSchema,
   isoDateSchema,
   methodSchema,
   paymentKindSchema,
@@ -15,6 +17,7 @@ import {
   studentCategorySchema,
   studentMoneySchema,
   studentRowSchema,
+  studentSchema,
 } from './students';
 
 export { paymentKindSchema, paymentSchema };
@@ -361,5 +364,18 @@ export const epPay14ResponseSchema = z
     money: studentMoneySchema,
     handover: cashHandoverSchema.nullable(),
     message: messageResultSchema,
+  })
+  .strict();
+
+// EP-STU-24: POST /api/pending-students/:id/approve (Idem, D-136). It lives here because it carries a
+// PendingCollection (students.ts cannot import this file). `collection` is the request made for the money
+// the instructor took, null when none; it waits for EP-PAY-14.
+export const epStu24ResponseSchema = z
+  .object({
+    student: studentSchema,
+    message: messageResultSchema,
+    placement: groupPlacementSchema.nullable(),
+    unplaced: groupUnplacedReasonSchema.nullable(),
+    collection: pendingCollectionSchema.nullable(),
   })
   .strict();

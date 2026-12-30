@@ -23,6 +23,7 @@ import type {
   StudentStatus,
 } from '@pulikkal/shared/types';
 import type { auditLog, payments } from '../../db/branch.schema';
+import { AppError } from '../../lib/errors';
 
 export interface StudentJoinedRow {
   id: number;
@@ -128,6 +129,19 @@ export function computePastFlag(row: {
       ? null
       : { total_classes: row.total_classes, completed_classes: row.completed_classes };
   return isPastStudent({ category, stage, classes });
+}
+
+/**
+ * BR-STU-13 (D-136): an instructor reaches every current student of the branch, of every type: active and
+ * not a past student. A past or an archived student, or a user with no staff record, is FORBIDDEN.
+ */
+export function assertInstructorReach(
+  actor: { staff_id: number | null },
+  row: { status: string; category: string; stage: string; total_classes: number; completed_classes: number },
+): void {
+  if (actor.staff_id === null || row.status !== 'active' || computePastFlag(row)) {
+    throw new AppError('FORBIDDEN');
+  }
 }
 
 export function toInstructorRef(staffId: number | null, staffName: string | null): Ref | null {
@@ -252,12 +266,13 @@ export function toStudentListRow(row: StudentJoinedRow): StudentListRow {
 }
 
 export function toStudentLite(row: StudentJoinedRow, extraClassFeePaise: number): StudentLite {
-  const classes: ClassProgress = {
-    total_classes: row.total_classes,
-    hours_per_class: row.hours_per_class,
-    completed_classes: row.completed_classes,
-    class_status: computeClassStatus(row.completed_classes, row.total_classes),
-  };
+  // Null for a Licence Only student (D-136: instructors see those students too).
+  const classes = computeClassProgress(
+    row.category as StudentCategory,
+    row.total_classes,
+    row.hours_per_class,
+    row.completed_classes,
+  );
   return {
     id: row.id,
     code: row.code,

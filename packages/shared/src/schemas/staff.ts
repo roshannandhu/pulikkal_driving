@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { isoDateSchema, positiveIntIdSchema, roleSchema } from './common';
 import { studentCategorySchema } from './students';
 
-// The five switches of BR-STU-18 (D-093), as the apps see them. All off for a new instructor. Only the
-// Super Admin changes them. `add_students` lists the types whose switch is on.
+// The five switches of BR-STU-18 (D-093), as the apps see them. Taking fees and the three add-student types
+// are on for an instructor unless the Super Admin switches them off; extra classes are off until switched
+// on (D-136). Only the Super Admin changes them. `add_students` lists the types whose switch is on.
 export const instructorPermissionsSchema = z
   .object({
     collect_fees: z.boolean(),
@@ -31,11 +32,8 @@ export const staffSchema = z
   })
   .strict();
 
-export const staffListItemSchema = staffSchema
-  .extend({
-    students_assigned: z.number().int().min(0),
-  })
-  .strict();
+// D-136: "Students assigned" is gone (no student is given an instructor), so a list item is a Staff.
+export const staffListItemSchema = staffSchema;
 
 export const staffQuerySchema = z
   .object({

@@ -473,14 +473,11 @@ export function toStudentLite(branch: BranchStore, s: Student): StudentLite {
     learners_test_date: s.learners_test_date,
     learners_passed_on: s.learners_passed_on,
     test_date: s.test_date,
-    classes: s.classes ?? {
-      total_classes: 0,
-      hours_per_class: 0,
-      completed_classes: 0,
-      class_status: 'not_started',
-    },
+    // Null for a Licence Only student (D-136).
+    classes: s.classes,
     balance_paise: s.money.balance_paise,
-    extra_class_fee_paise: extraClassFee,
+    // 0 for Licence Only, which takes no classes (BR-STU-13).
+    extra_class_fee_paise: categoryHasClasses(s.category) ? extraClassFee : 0,
     pending_collection_paise: pendingCollectionPaise(branch, s.id),
   };
 }
@@ -610,18 +607,11 @@ export function instructorPermissionsOf(
 }
 
 /**
- * BR-STU-13: a student is in an instructor's list when the instructor is assigned, the student is
- * active, takes classes and is not a past student. Everything else answers FORBIDDEN to an instructor.
+ * BR-STU-13 (D-136): an instructor reaches every current student of the branch, of every type: active and
+ * not a past student. Everything else answers FORBIDDEN to an instructor.
  */
-export function isOwnStudent(
-  branch: BranchStore,
-  student: Student,
-  staffId: number | null,
-): boolean {
-  if (student.status !== 'active' || student.instructor === null) return false;
-  if (student.instructor.id !== staffId) return false;
-  const current = hydrateStudent(branch, student);
-  return categoryHasClasses(current.category) && !current.past;
+export function isCurrentStudent(branch: BranchStore, student: Student): boolean {
+  return student.status === 'active' && !hydrateStudent(branch, student).past;
 }
 
 /** BR-STU-05: the standard fee of a licence class for a type, or null when it is not offered (BR-STU-02). */

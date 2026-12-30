@@ -567,13 +567,15 @@ describe('Phase 2 Students (T-STU-01..10, 13..15, 17, 19..25, 27, 31..35, T-VAL,
     const instructor = await signInAs('instructor.a@test');
     const owner = await signInAs('owner@test');
 
-    // T-STU-15 & T-ROLE-10: Instructor list returns StudentLite (no money/notes/group/safety/dob/app_no) and only own current learning students
+    // T-STU-15 & T-ROLE-10: Instructor list returns StudentLite (no money/notes/group/safety/dob/app_no).
+    // T-ROLE-04 (D-136): every current student of pulikkal, A01 to A08 and A10 to A13, and no other.
     const instListRes = await SELF.fetch('http://example.com/api/students', {
       headers: authHeaders(instructor),
     });
     expect(instListRes.status).toBe(200);
     const instList = (await instListRes.json()) as { items: Record<string, unknown>[] };
     expect(instList.items.length, 'instructor student list').toBeGreaterThan(0);
+    expect(instList.items.map((s) => s.id as number).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13]);
     const firstLite = instList.items[0];
     expect(Object.keys(firstLite).sort()).toEqual([
       'alt_phone',
@@ -595,15 +597,16 @@ describe('Phase 2 Students (T-STU-01..10, 13..15, 17, 19..25, 27, 31..35, T-VAL,
       'whatsapp',
     ]);
 
-    // Instructor cannot view A07 (Suresh's student) or A14 (past)
+    // T-ROLE-03 (D-136): A07 (Suresh recorded) is a current student, so the instructor reads it; A09
+    // (archived) and A14 (past) are FORBIDDEN.
     const a7InstRes = await SELF.fetch('http://example.com/api/students/7', {
       headers: authHeaders(instructor),
     });
-    expect(a7InstRes.status).toBe(403);
-    const a14InstRes = await SELF.fetch('http://example.com/api/students/14', {
-      headers: authHeaders(instructor),
-    });
-    expect(a14InstRes.status).toBe(403);
+    expect(a7InstRes.status).toBe(200);
+    for (const id of [9, 14]) {
+      const out = await SELF.fetch(`http://example.com/api/students/${id}`, { headers: authHeaders(instructor) });
+      expect(out.status, `student ${id}`).toBe(403);
+    }
 
     // T-ROLE-07: Instructor cannot PATCH or archive or discount
     const instPatch = await SELF.fetch('http://example.com/api/students/1', {

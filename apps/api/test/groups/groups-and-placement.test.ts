@@ -321,55 +321,65 @@ describe('Phase 5 Groups & Enrolment Placement (D-113 · T-GRP-01, 05, 09, 11, 1
       .first<{ group_id: number }>();
     expect(memberAfterCat?.group_id).toBe(maleGroupId);
 
-    // T-GRP-33: EP-STU-19 instructor enrolment places in Dec batch and names instructor & group in dashboard audit.
-    const instrEnrolRes = await SELF.fetch('http://example.com/api/students/enrol', {
-      method: 'POST',
-      headers: authHeaders(instructor, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'instr-enrol-1',
-      }),
-      body: JSON.stringify({
-        category: 'learning_licence',
-        name: 'Arun Student',
-        whatsapp: '9847050201',
-        gender: 'male',
-        dob: '2004-05-14',
-        licence_class: 'LMV',
-      }),
+    // T-GRP-33 (D-136): EP-STU-19 places no one; the approval (EP-STU-24) places the boy in the Dec batch, and its
+    // audit row names the instructor and the group.
+    const approveForm = (name: string, whatsapp: string, enrol: string) => ({
+      category: 'learning_licence',
+      name,
+      whatsapp,
+      gender: 'male',
+      dob: '2004-05-14',
+      licence_class: 'LMV',
+      enrol_date: enrol,
     });
-    expect(instrEnrolRes.status).toBe(200);
-    const instrEnrolJson = (await instrEnrolRes.json()) as {
-      placement: { group: { id: number; name: string }; step: string } | null;
-      unplaced: string | null;
+    const requestAndApprove = async (
+      form: ReturnType<typeof approveForm>,
+      key: string,
+      who = instructor,
+      approver = staff,
+    ) => {
+      const sent = await SELF.fetch('http://example.com/api/students/enrol', {
+        method: 'POST',
+        headers: authHeaders(who, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': key }),
+        body: JSON.stringify(form),
+      });
+      expect(sent.status).toBe(200);
+      const pendingId = ((await sent.json()) as { pending_student: { id: number } }).pending_student.id;
+      const members = await env.DB_BRANCH_PULIKKAL.prepare(
+        `SELECT COUNT(*) AS n FROM group_members gm INNER JOIN students s ON s.id = gm.student_id WHERE s.whatsapp = ?1`,
+      )
+        .bind(form.whatsapp)
+        .first<{ n: number }>();
+      expect(members?.n).toBe(0);
+      const approved = await SELF.fetch(`http://example.com/api/pending-students/${pendingId}/approve`, {
+        method: 'POST',
+        headers: authHeaders(approver, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': `${key}-ok` }),
+        body: JSON.stringify(form),
+      });
+      expect(approved.status).toBe(200);
+      return (await approved.json()) as {
+        placement: { group: { id: number; name: string }; step: string } | null;
+        unplaced: string | null;
+      };
     };
+    const instrEnrolJson = await requestAndApprove(approveForm('Arun Student', '9847050201', '2026-12-20'), 'instr-enrol-1');
     expect(instrEnrolJson.placement).toEqual({
       group: { id: maleGroupId, name: 'Pulikkal Boys Dec 2026' },
       step: 'link_sent',
     });
     expect(instrEnrolJson.unplaced).toBeNull();
 
-    // Outside batch today -> unplaced='no_group', summary names `(in no group)`.
+    // Outside batch on the enrolment date -> unplaced='no_group', summary names `(in no group)`.
     setTestClock('2027-06-01T04:30:00Z');
     const instructorLater = await signInAs('instructor.a@test', 'web');
-    const instrLateRes = await SELF.fetch('http://example.com/api/students/enrol', {
-      method: 'POST',
-      headers: authHeaders(instructorLater, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'instr-enrol-late',
-      }),
-      body: JSON.stringify({
-        category: 'learning_licence',
-        name: 'Late Enrollee',
-        whatsapp: '9847050202',
-        gender: 'male',
-        dob: '2004-05-14',
-        licence_class: 'LMV',
-      }),
-    });
-    expect(instrLateRes.status).toBe(200);
-    expect(((await instrLateRes.json()) as { unplaced: string | null }).unplaced).toBe('no_group');
+    const staffLater = await signInAs('staff.a@test', 'web');
+    const late = await requestAndApprove(
+      approveForm('Late Enrollee', '9847050202', '2027-06-01'),
+      'instr-enrol-late',
+      instructorLater,
+      staffLater,
+    );
+    expect(late.unplaced).toBe('no_group');
 
     setTestClock(DEFAULT_TEST_CLOCK);
 
@@ -379,8 +389,8 @@ describe('Phase 5 Groups & Enrolment Placement (D-113 · T-GRP-01, 05, 09, 11, 1
       })
     ).json()) as { activity: Array<{ action: string; summary: string }> };
     const createLogs = dashJson.activity.filter((a) => a.action === 'student.create').map((a) => a.summary);
-    expect(createLogs.some((s) => s.includes('Arun added student Arun Student') && s.includes('Pulikkal Boys Dec 2026'))).toBe(true);
-    expect(createLogs.some((s) => s.includes('Arun added student Late Enrollee') && s.includes('in no group'))).toBe(true);
+    expect(createLogs.some((s) => s.includes('Arun Student, added by Arun') && s.includes('Pulikkal Boys Dec 2026'))).toBe(true);
+    expect(dashJson.activity.some((a) => a.action === 'student.request' && a.summary.includes('Arun Student'))).toBe(true);
 
     // T-GRP-34 & T-STU-11..12: EP-STU-07 and EP-STU-18 do NOT place or accept group IDs.
     const badPassRes = await SELF.fetch('http://example.com/api/students/learners-passed', {

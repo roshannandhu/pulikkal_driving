@@ -89,10 +89,13 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
       marked_today: number;
       almost_done: number;
       items: Record<string, unknown>[];
+      pending: unknown[];
     };
-    expect(inst.students).toBe(7); // A01, A02, A03, A04, A10, A12, A13
+    // D-136: every current student of pulikkal, A01 to A08 and A10 to A13.
+    expect(inst.students).toBe(12);
     expect(inst.marked_today).toBe(2);
     expect(inst.almost_done).toBe(2); // A03 (24/25) & A04 (25/25)
+    expect(inst.pending).toEqual([]);
     for (const item of inst.items) {
       expect(item).not.toHaveProperty('total_fee_paise');
       expect(item).not.toHaveProperty('discount_paise');
@@ -140,6 +143,7 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
             gender: 'male',
             dob: '2001-01-01',
             licence_class: 'LMV',
+            enrol_date: '2026-12-20',
           }),
         })
       ).status,
@@ -173,25 +177,25 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     });
     expect(rNullPassTest.status).toBe(409);
 
-    // Arun refused on Suresh's student (A07) and Licence Only (A05)
+    // T-ROLE-17 (D-136): any current student with a licence, A07 (Suresh recorded) and A05 (Licence Only) too.
     expect(
       (
         await SELF.fetch('http://localhost/api/students/7/stage', {
           method: 'POST',
           headers: authHeaders(arunCookie),
-          body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-10' }),
+          body: JSON.stringify({ stage: 'test_failed' }),
         })
       ).status,
-    ).toBe(403);
+    ).toBe(200);
     expect(
       (
         await SELF.fetch('http://localhost/api/students/5/stage', {
           method: 'POST',
           headers: authHeaders(arunCookie),
-          body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-10' }),
+          body: JSON.stringify({ stage: 'test_failed' }),
         })
       ).status,
-    ).toBe(403);
+    ).toBe(200);
 
     const rPass = await SELF.fetch('http://localhost/api/students/1/stage', {
       method: 'POST',
@@ -237,38 +241,50 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     ).json()) as { items: { id: number }[] };
     expect(arunListAfterIssued.items.some((s) => s.id === 3)).toBe(false);
 
-    // T-STU-30 + T-STU-31: EP-STU-19 with dob required, standard fee, Licence Only unassigned, APP_NO_REQUIRED
+    // T-STU-30 + T-STU-31 (D-136): EP-STU-19 writes a waiting student; the approval gives the code, the
+    // standard fee, no instructor, the placement, and the request for the money taken; APP_NO_REQUIRED stays.
+    const llForm = {
+      category: 'learning_licence',
+      name: 'Enrolled By Arun',
+      whatsapp: '9847088201',
+      gender: 'female',
+      dob: '2004-05-14',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
     const rEnrolLL = await SELF.fetch('http://localhost/api/students/enrol', {
       method: 'POST',
       headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-ll' }),
-      body: JSON.stringify({
-        category: 'learning_licence',
-        name: 'Enrolled By Arun',
-        whatsapp: '9847088201',
-        gender: 'female',
-        dob: '2004-05-14',
-        licence_class: 'LMV',
-        payment: { amount_paise: 200000, method: 'cash' },
-      }),
+      body: JSON.stringify({ ...llForm, payment: { amount_paise: 200000, method: 'cash' } }),
     });
     expect(rEnrolLL.status).toBe(200);
-    const dEnrolLL = (await rEnrolLL.json()) as Record<string, unknown> & {
-      student: { id: number };
-      balance_paise: number;
-      pending_collection: { uid: string; amount_paise: number; method: string } | null;
+    const dEnrolLL = (await rEnrolLL.json()) as {
+      pending_student: { id: number; name: string; payment: { amount_paise: number; method: string } | null };
     };
-    // D-133: the balance is the whole fee and the 2,000 is a request that waits for approval (no receipt).
-    expect(dEnrolLL.balance_paise).toBe(950000);
-    expect(dEnrolLL.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
-    expect(dEnrolLL.receipt).toBeUndefined();
-    expect(dEnrolLL.total_fee_paise).toBeUndefined();
-    expect(dEnrolLL.placement).toEqual({
+    expect(dEnrolLL.pending_student).toMatchObject({ name: 'Enrolled By Arun', payment: { amount_paise: 200000, method: 'cash' } });
+
+    const rApproveLL = await SELF.fetch(`http://localhost/api/pending-students/${dEnrolLL.pending_student.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(staffCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-ll-ok' }),
+      body: JSON.stringify(llForm),
+    });
+    expect(rApproveLL.status).toBe(200);
+    const approvedLL = (await rApproveLL.json()) as {
+      student: { id: number; instructor: unknown; money: { balance_paise: number; total_fee_paise: number } };
+      placement: unknown;
+      collection: { amount_paise: number; method: string } | null;
+    };
+    expect(approvedLL.student.money.total_fee_paise).toBe(950000);
+    expect(approvedLL.student.money.balance_paise).toBe(950000);
+    expect(approvedLL.student.instructor).toBeNull();
+    expect(approvedLL.collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    expect(approvedLL.placement).toEqual({
       group: { id: 2, name: 'Pulikkal Girls Dec 2026' },
       step: 'adding',
     });
 
     // Verify new student has no licence_app_no -> moving stage to learners_passed gives APP_NO_REQUIRED
-    const rNeedApp = await SELF.fetch(`http://localhost/api/students/${dEnrolLL.student.id}/stage`, {
+    const rNeedApp = await SELF.fetch(`http://localhost/api/students/${approvedLL.student.id}/stage`, {
       method: 'POST',
       headers: authHeaders(arunCookie),
       body: JSON.stringify({ stage: 'learners_passed', passed_on: '2026-12-20' }),
@@ -276,34 +292,32 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     expect(rNeedApp.status).toBe(422);
     expect(((await rNeedApp.json()) as { error: { code: string } }).error.code).toBe('APP_NO_REQUIRED');
 
-    // Duplicate phone confirm check on EP-STU-19
+    // D-136: the duplicate number is not asked of the instructor (a waiting student is saved) but of staff at
+    // approval, with CONFIRM_REQUIRED and then confirm.
+    const loForm = {
+      category: 'licence_only',
+      name: 'Licence Only Student',
+      whatsapp: '9847088201',
+      gender: 'male',
+      dob: '2000-01-01',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
     const rDup = await SELF.fetch('http://localhost/api/students/enrol', {
       method: 'POST',
       headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-dup' }),
-      body: JSON.stringify({
-        category: 'licence_only',
-        name: 'Dup Number',
-        whatsapp: '9847088201',
-        gender: 'male',
-        dob: '2000-01-01',
-        licence_class: 'LMV',
-      }),
+      body: JSON.stringify(loForm),
     });
-    expect(rDup.status).toBe(409);
-
-    const rDupConf = await SELF.fetch('http://localhost/api/students/enrol', {
-      method: 'POST',
-      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'stu-30-dup2' }),
-      body: JSON.stringify({
-        category: 'licence_only',
-        name: 'Licence Only Student',
-        whatsapp: '9847088201',
-        gender: 'male',
-        dob: '2000-01-01',
-        licence_class: 'LMV',
-        confirm: ['DUPLICATE_PHONE'],
-      }),
-    });
+    expect(rDup.status).toBe(200);
+    const dupId = ((await rDup.json()) as { pending_student: { id: number } }).pending_student.id;
+    const approveLo = (key: string, body: object) =>
+      SELF.fetch(`http://localhost/api/pending-students/${dupId}/approve`, {
+        method: 'POST',
+        headers: authHeaders(staffCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': key }),
+        body: JSON.stringify(body),
+      });
+    expect((await approveLo('stu-30-dup-1', loForm)).status).toBe(409);
+    const rDupConf = await approveLo('stu-30-dup-2', { ...loForm, confirm: ['DUPLICATE_PHONE'] });
     expect(rDupConf.status).toBe(200);
     const loId = ((await rDupConf.json()) as { student: { id: number } }).student.id;
     const loRow = await env.DB_BRANCH_PULIKKAL.prepare(
@@ -312,6 +326,11 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
       .bind(loId)
       .first<{ instructor_staff_id: number | null }>();
     expect(loRow?.instructor_staff_id).toBeNull();
+    // D-136: the Licence Only student is in every instructor's list.
+    const arunList = (await (
+      await SELF.fetch('http://localhost/api/students', { headers: authHeaders(arunCookie) })
+    ).json()) as { items: { id: number }[] };
+    expect(arunList.items.some((s) => s.id === loId)).toBe(true);
   });
 
   it('T-DSH-05, T-DSH-07, T-DSH-11, T-ISO-08: alerts, branch audit and Super Admin overview', async () => {
@@ -358,7 +377,8 @@ describe('Phase 3 Dashboards & Instructor Stage/Enrol (EP-DASH-01/02, EP-STU-18/
     ).json()) as { items: { code: string; count: number | null; link: string | null }[] };
     const staffCodes = staffAlerts.items.map((i) => i.code);
     expect(staffCodes).toContain('GROUP_TO_ADD');
-    expect(staffCodes).toContain('NO_INSTRUCTOR');
+    // D-136: NO_INSTRUCTOR is removed and never appears.
+    expect(staffCodes).not.toContain('NO_INSTRUCTOR');
     expect(staffCodes).toContain('TEST_SOON_DUE');
     expect(staffCodes).toContain('STUDENT_NO_GROUP');
     expect(staffCodes).toContain('WA_INVALID_NUMBERS');

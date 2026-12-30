@@ -3,17 +3,15 @@ import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
 import { exceedsPaise, feeAfterDiscount, feeBeforeDiscount, formatINR } from '@pulikkal/shared/money';
 import { cleanIndianPhone, isValidIndianPhone } from '@pulikkal/shared/phone';
 import {
-  canAddCategory,
   categoryHasClasses,
   categoryHasLicence,
   isCategoryOffered,
-  isPastStudent,
   needsAppNo,
   standardFeePaise,
 } from '@pulikkal/shared/student-rules';
+import { epStu24ResponseSchema } from '@pulikkal/shared/schemas/payments';
 import {
   createStudentResponseSchema,
-  enrolResponseSchema,
   instructorStageResponseSchema,
   learnersPassedResponseSchema,
 } from '@pulikkal/shared/schemas/students';
@@ -22,7 +20,6 @@ import type {
   ClientKind,
   CreateStudentRequest,
   DiscountRequest,
-  EnrolRequest,
   GroupMismatch,
   InstructorStageRequest,
   LearnersPassedRequest,
@@ -50,8 +47,7 @@ import {
 import { uid } from '../../lib/ids';
 import { diffDays, nowISO, todayBusinessDate } from '../../lib/time';
 import { CODE_TOKEN, RECEIPT_TOKEN, prepareEnqueue } from '../../wa/enqueue';
-import { prepareCollectRequestAudit } from '../payments/collections.service';
-import { findStaffPermissionRow } from '../classes/queries';
+import { findPendingCollectionByUid } from '../payments/collections.service';
 import {
   findActiveMatchingGroupForEnrolment,
   incrementSenderAddsToday,
@@ -59,6 +55,8 @@ import {
 } from '../groups/placement';
 import { getBranchSettings } from '../settings/service';
 import {
+  assertInstructorReach,
+  computePastFlag,
   toPublicAuditEntry,
   toPublicPayment,
   toSearchResultItem,
@@ -70,11 +68,10 @@ import {
 import {
   extraClassFeeForCategory,
   findActiveDuplicatePhones,
-  findInstructorStaffById,
   findStudentJoinedById,
   findStudentRawById,
   findStudentsRawByIds,
-  listInstructorStudents,
+  listCurrentStudents,
   listPastFolders,
   listStaffStudents,
   listStudentHistory,
@@ -101,7 +98,7 @@ export function validateCalendarDate(
   }
 }
 
-function normalizeRequiredPhone(raw: string, field = 'whatsapp'): string {
+export function normalizeRequiredPhone(raw: string, field = 'whatsapp'): string {
   const cleaned = cleanIndianPhone(raw);
   if (!isValidIndianPhone(cleaned)) {
     throw new AppError('VALIDATION', {
@@ -111,7 +108,7 @@ function normalizeRequiredPhone(raw: string, field = 'whatsapp'): string {
   return cleaned;
 }
 
-function normalizeOptionalPhone(raw: string | null | undefined, field: string): string | null {
+export function normalizeOptionalPhone(raw: string | null | undefined, field: string): string | null {
   if (raw === undefined || raw === null) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -124,14 +121,15 @@ export async function searchBranchStudents(
   query: SearchQuery,
 ) {
   if (actor.role === 'instructor') {
+    // BR-STU-13 (D-136): the current students of the branch only.
     if (actor.staff_id === null) return { items: [] };
-    const rows = await searchStudents(db, query.q, actor.staff_id);
+    const rows = await searchStudents(db, query.q, true);
     return { items: rows.map(toSearchResultItem) };
   }
   if (actor.role !== 'super_admin' && actor.role !== 'staff') {
     throw new AppError('FORBIDDEN');
   }
-  const rows = await searchStudents(db, query.q, null);
+  const rows = await searchStudents(db, query.q, false);
   return { items: rows.map(toSearchResultItem) };
 }
 
@@ -149,7 +147,7 @@ export async function listBranchStudents(
     }
     const [settings, result] = await Promise.all([
       getBranchSettings(db),
-      listInstructorStudents(db, actor.staff_id, query.q, limit, offset),
+      listCurrentStudents(db, query.q, limit, offset),
     ]);
     const items = result.rows.map((row) =>
       toStudentLite(
@@ -186,15 +184,8 @@ export async function getBranchStudentDetail(db: BranchDb, actor: User, studentI
   const student = toStudent(row);
 
   if (actor.role === 'instructor') {
-    if (
-      actor.staff_id === null ||
-      row.status !== 'active' ||
-      row.instructor_staff_id !== actor.staff_id ||
-      !categoryHasClasses(student.category) ||
-      student.past
-    ) {
-      throw new AppError('FORBIDDEN');
-    }
+    // BR-STU-13 (D-136): any current student of the branch, of every type.
+    assertInstructorReach(actor, row);
     const settings = await getBranchSettings(db);
     return {
       student: toStudentLite(
@@ -210,6 +201,23 @@ export async function getBranchStudentDetail(db: BranchDb, actor: User, studentI
   return { student };
 }
 
+/**
+ * D-136: what the approval of a student added by an instructor adds to the batch of EP-STU-02 (EP-STU-24,
+ * BR-STU-23): the money they took becomes a collection request, and the waiting row is marked approved.
+ */
+export interface StudentApproval {
+  pendingId: number;
+  instructorStaffId: number;
+  instructorName: string;
+  requestedAt: string;
+  payment: { amount_paise: number; method: 'cash' | 'upi'; reference?: string } | null;
+}
+
+/**
+ * EP-STU-02, and with `approval` EP-STU-24 (D-136): one batch writes the counter, the student with its code,
+ * the group placement, the welcome and the audit row; an approval adds the collection request and the
+ * decision of the waiting row (docs/03 §3.3).
+ */
 export async function createBranchStudent(
   db: BranchDb,
   centralD1: D1Database,
@@ -219,6 +227,7 @@ export async function createBranchStudent(
   client: ClientKind | null,
   idem: IdempotencyContext | undefined,
   req: CreateStudentRequest,
+  approval: StudentApproval | null = null,
 ) {
   const today = todayBusinessDate();
   const minEnrolDate = addDays(today, -365);
@@ -266,24 +275,13 @@ export async function createBranchStudent(
       throw new AppError('AMOUNT_EXCEEDS_BALANCE');
     }
   }
-
-  const takesClasses = categoryHasClasses(req.category);
-  let instructorId: number | null = req.instructor_staff_id ?? null;
-  if (instructorId !== null) {
-    if (!takesClasses) {
-      throw new AppError('VALIDATION', {
-        fields: { instructor_staff_id: 'Licence Only students cannot have an instructor.' },
-      });
-    }
-    const inst = await findInstructorStaffById(db, instructorId);
-    if (!inst || inst.active !== 1 || inst.is_instructor !== 1) {
-      throw new AppError('VALIDATION', {
-        fields: { instructor_staff_id: 'Choose an active instructor.' },
-      });
-    }
-  } else {
-    instructorId = null;
+  // BR-STU-23: the money the instructor took must fit the fee after the discount.
+  if (approval?.payment && exceedsPaise(approval.payment.amount_paise, totalFeePaise)) {
+    throw new AppError('AMOUNT_EXCEEDS_BALANCE');
   }
+
+  // BR-STU-05 (D-136): no student is given an instructor.
+  const takesClasses = categoryHasClasses(req.category);
 
   if (!req.confirm?.includes('DUPLICATE_PHONE')) {
     const dupes = await findActiveDuplicatePhones(db, whatsapp);
@@ -342,7 +340,7 @@ export async function createBranchStudent(
         req.licence_class,
         licenceAppNo,
         req.enrol_date,
-        instructorId,
+        null,
         totalFeePaise,
         discount,
         discountReason,
@@ -428,13 +426,17 @@ export async function createBranchStudent(
         actor.id,
         actor.name,
         actor.role,
-        groupPlacement.group ? `Added student ${req.name} (${groupPlacement.group.name})` : `Added student ${req.name}`,
+        approval
+          ? `Approved student ${req.name}, added by ${approval.instructorName} (${groupPlacement.group ? groupPlacement.group.name : 'in no group'})`
+          : groupPlacement.group
+            ? `Added student ${req.name} (${groupPlacement.group.name})`
+            : `Added student ${req.name}`,
         JSON.stringify({
           category: req.category,
           licence_class: req.licence_class,
           total_fee_paise: totalFeePaise,
-          ...(instructorId !== null ? { instructor_staff_id: instructorId } : {}),
           ...(discount > 0 ? { discount_paise: discount, discount_reason: discountReason } : {}),
+          ...(approval ? { added_by: approval.instructorName } : {}),
         }),
         client,
         studentUid,
@@ -511,6 +513,45 @@ export async function createBranchStudent(
     statements.push(enqueueResult.statement);
   }
 
+  // D-136 (docs/03 §3.3): the money the instructor took waits as a collection request in their name, dated
+  // when they sent it, with no `payment.collect_request` row of its own; then the waiting row is decided.
+  // That update has no status guard on purpose: `pending_students_guard` refuses it when someone decided the
+  // row in the meantime, and the whole batch rolls back (no counter step, no second student).
+  const collectionUid = approval?.payment ? uid() : null;
+  if (approval) {
+    if (approval.payment && collectionUid) {
+      const ref = approval.payment.reference?.trim() ? approval.payment.reference.trim() : null;
+      statements.push(
+        d1
+          .prepare(
+            `INSERT INTO pending_collections (
+               uid, student_id, instructor_staff_id, amount_paise, method, reference, requested_at
+             )
+             SELECT ?1, (SELECT id FROM students WHERE uid = ?2), ?3, ?4, ?5, ?6, ?7`,
+          )
+          .bind(
+            collectionUid,
+            studentUid,
+            approval.instructorStaffId,
+            approval.payment.amount_paise,
+            approval.payment.method,
+            ref,
+            approval.requestedAt,
+          ),
+      );
+    }
+    statements.push(
+      d1
+        .prepare(
+          `UPDATE pending_students
+              SET status = 'approved', decided_at = ?1, decided_by_name = ?2,
+                  student_id = (SELECT id FROM students WHERE uid = ?3)
+            WHERE id = ?4`,
+        )
+        .bind(at, actor.name, studentUid, approval.pendingId),
+    );
+  }
+
   if (idem) {
     statements.push(
       d1
@@ -522,7 +563,15 @@ export async function createBranchStudent(
     );
   }
 
-  await d1.batch(statements);
+  try {
+    await d1.batch(statements);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/\bPENDING_STUDENT_IMMUTABLE\b/.test(msg)) {
+      throw new AppError('WRONG_STATUS');
+    }
+    rethrowTriggerAppError(err);
+  }
   if (groupPlacement.addQueuedIncrement > 0 && branch.wa_sender_id !== null) {
     await incrementSenderAddsToday(centralD1, branch.wa_sender_id, groupPlacement.addQueuedIncrement);
   }
@@ -552,17 +601,32 @@ export async function createBranchStudent(
     }
   }
 
+  const placement =
+    groupPlacement.group && groupPlacement.step
+      ? {
+          group: { id: groupPlacement.group.id, name: groupPlacement.group.name },
+          step: groupPlacement.step,
+        }
+      : null;
+
+  if (approval) {
+    const collection = collectionUid ? await findPendingCollectionByUid(d1, collectionUid) : null;
+    const approvalBody = epStu24ResponseSchema.parse({
+      student,
+      message: enqueueResult.result,
+      placement,
+      unplaced: groupPlacement.unplaced,
+      collection,
+    });
+    await storeIdempotencySummary(d1, idem, approvalBody);
+    return approvalBody;
+  }
+
   const responseBody = createStudentResponseSchema.parse({
     student,
     payment,
     message: enqueueResult.result,
-    placement:
-      groupPlacement.group && groupPlacement.step
-        ? {
-            group: { id: groupPlacement.group.id, name: groupPlacement.group.name },
-            step: groupPlacement.step,
-          }
-        : null,
+    placement,
     unplaced: groupPlacement.unplaced,
   });
 
@@ -769,33 +833,6 @@ export async function updateBranchStudent(
     before.category = fromCategory;
     after.category = req.category;
     nextCategory = req.category;
-  }
-
-  if (req.instructor_staff_id !== undefined) {
-    if (req.instructor_staff_id === null) {
-      if (nextInstructorStaffId !== null) {
-        before.instructor_staff_id = existing.instructor_staff_id;
-        after.instructor_staff_id = null;
-        nextInstructorStaffId = null;
-      }
-    } else {
-      if (!categoryHasClasses(nextCategory)) {
-        throw new AppError('VALIDATION', {
-          fields: { instructor_staff_id: 'Licence Only students cannot have an instructor.' },
-        });
-      }
-      const inst = await findInstructorStaffById(db, req.instructor_staff_id);
-      if (!inst || inst.active !== 1 || inst.is_instructor !== 1) {
-        throw new AppError('VALIDATION', {
-          fields: { instructor_staff_id: 'Choose an active instructor.' },
-        });
-      }
-      if (req.instructor_staff_id !== existing.instructor_staff_id) {
-        before.instructor_staff_id = existing.instructor_staff_id;
-        after.instructor_staff_id = req.instructor_staff_id;
-        nextInstructorStaffId = req.instructor_staff_id;
-      }
-    }
   }
 
   if (
@@ -1448,28 +1485,13 @@ export async function setInstructorStudentStage(
   if (!existing) {
     throw new AppError('NOT_FOUND', { entity: 'student' });
   }
-  if (actor.staff_id === null || existing.instructor_staff_id !== actor.staff_id) {
-    throw new AppError('FORBIDDEN');
-  }
+  // BR-STU-17 (D-136): any instructor of the branch, for a current student; past or archived is FORBIDDEN.
+  assertInstructorReach(actor, existing);
   const category = existing.category as StudentCategory;
   if (!categoryHasLicence(category)) {
     throw new AppError('VALIDATION', {
       fields: { stage: 'Learning students do not have licence stages.' },
     });
-  }
-  if (existing.status === 'archived') {
-    throw new AppError('STUDENT_ARCHIVED');
-  }
-
-  const wasPast = isPastStudent({
-    category,
-    stage: existing.stage as StudentStage,
-    classes: categoryHasClasses(category)
-      ? { total_classes: existing.total_classes, completed_classes: existing.completed_classes }
-      : null,
-  });
-  if (wasPast) {
-    throw new AppError('FORBIDDEN');
   }
 
   const today = todayBusinessDate();
@@ -1611,313 +1633,12 @@ export async function setInstructorStudentStage(
     updated.category as StudentCategory,
   );
   const studentLite = toStudentLite(updated, extraClassFeePaise);
-  const past = isPastStudent({
-    category: studentLite.category,
-    stage: studentLite.stage,
-    classes: categoryHasClasses(studentLite.category)
-      ? {
-          total_classes: studentLite.classes.total_classes,
-          completed_classes: studentLite.classes.completed_classes,
-        }
-      : null,
-  });
+  const past = computePastFlag(updated);
 
   return instructorStageResponseSchema.parse({
     student: studentLite,
     past,
   });
-}
-
-export async function enrolInstructorStudent(
-  db: BranchDb,
-  centralD1: D1Database,
-  d1: D1Database,
-  branch: BranchContext,
-  actor: User,
-  client: ClientKind | null,
-  idem: IdempotencyContext | undefined,
-  req: EnrolRequest,
-) {
-  if (actor.staff_id === null) {
-    throw new AppError('FORBIDDEN');
-  }
-  const staffRow = await findStaffPermissionRow(db, actor.staff_id);
-  if (!staffRow || staffRow.active !== 1 || staffRow.is_instructor !== 1) {
-    throw new AppError('FORBIDDEN');
-  }
-  const perms = {
-    add_students: [
-      ...(staffRow.can_add_learning_licence === 1 ? (['learning_licence'] as const) : []),
-      ...(staffRow.can_add_learning === 1 ? (['learning'] as const) : []),
-      ...(staffRow.can_add_licence_only === 1 ? (['licence_only'] as const) : []),
-    ],
-  };
-  if (!canAddCategory(perms, req.category)) {
-    throw new AppError('FORBIDDEN');
-  }
-
-  const today = todayBusinessDate();
-  validateCalendarDate(req.dob, 'dob', { maxToday: today, label: 'Date of birth' });
-  const whatsapp = normalizeRequiredPhone(req.whatsapp, 'whatsapp');
-
-  const settings = await getBranchSettings(db);
-  const licenceClassItem = settings.licence_classes.find((c) => c.code === req.licence_class);
-  if (!licenceClassItem || !isCategoryOffered(licenceClassItem, req.category)) {
-    throw new AppError('VALIDATION', {
-      fields: { licence_class: 'Selected licence class is not offered for this type.' },
-    });
-  }
-
-  const totalFeePaise = standardFeePaise(licenceClassItem, req.category);
-  if (req.payment) {
-    if (req.payment.amount_paise < 100) {
-      throw new AppError('VALIDATION', {
-        fields: { 'payment.amount_paise': 'Minimum payment is ₹1.' },
-      });
-    }
-    if (exceedsPaise(req.payment.amount_paise, totalFeePaise)) {
-      throw new AppError('AMOUNT_EXCEEDS_BALANCE');
-    }
-  }
-
-  if (!req.confirm?.includes('DUPLICATE_PHONE')) {
-    const dupes = await findActiveDuplicatePhones(db, whatsapp);
-    if (dupes.length > 0) {
-      throw new AppError('CONFIRM_REQUIRED', {
-        confirm: [
-          {
-            code: 'DUPLICATE_PHONE',
-            message: `Another active student already uses ${whatsapp}.`,
-            data: { students: dupes },
-          },
-        ],
-      });
-    }
-  }
-
-  const takesClasses = categoryHasClasses(req.category);
-  const instructorId = takesClasses ? actor.staff_id : null;
-  const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
-  const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
-  const studentUid = uid();
-  // D-133: the payment taken now is a request that waits for approval, not a payment.
-  const requestUid = req.payment ? uid() : null;
-  const at = nowISO();
-
-  const statements: D1PreparedStatement[] = [
-    d1.prepare("UPDATE counters SET value = value + 1 WHERE name = 'student'"),
-    d1
-      .prepare(
-        `INSERT INTO students (
-          uid, code, category, name, whatsapp, gender, dob,
-          licence_class, stage, enrol_date, instructor_staff_id,
-          total_fee_paise, discount_paise, discount_reason,
-          total_classes, hours_per_class,
-          created_at, created_by, created_by_name
-        )
-        SELECT
-          ?1,
-          printf('%s-%05d', ?2, (SELECT value FROM counters WHERE name = 'student')),
-          ?3, ?4, ?5, ?6, ?7,
-          ?8, 'enrolled', ?9, ?10,
-          ?11, 0, NULL,
-          ?12, ?13,
-          ?14, ?15, ?16`,
-      )
-      .bind(
-        studentUid,
-        branch.code_prefix,
-        req.category,
-        req.name.trim(),
-        whatsapp,
-        req.gender,
-        req.dob,
-        req.licence_class,
-        today,
-        instructorId,
-        totalFeePaise,
-        totalClasses,
-        hoursPerClass,
-        at,
-        actor.id,
-        staffRow.name,
-      ),
-  ];
-
-  if (req.payment && requestUid) {
-    const ref = req.payment.reference?.trim() ? req.payment.reference.trim() : null;
-    statements.push(
-      d1
-        .prepare(
-          `INSERT INTO pending_collections (
-             uid, student_id, instructor_staff_id, amount_paise, method, reference, requested_at
-           )
-           SELECT ?1, (SELECT id FROM students WHERE uid = ?2), ?3, ?4, ?5, ?6, ?7`,
-        )
-        .bind(
-          requestUid,
-          studentUid,
-          actor.staff_id,
-          req.payment.amount_paise,
-          req.payment.method,
-          ref,
-          at,
-        ),
-    );
-  }
-
-  const groupPlacement = await prepareEnrolmentGroupPlacement({
-    d1,
-    centralD1,
-    waSenderId: branch.wa_sender_id,
-    gender: req.gender,
-    enrolDate: today,
-    student: {
-      uid: studentUid,
-      name: req.name.trim(),
-      whatsapp,
-      wa_blocked: 0,
-      wa_invalid: 0,
-    },
-    branchName: settings.profile.name,
-    branchPhone: settings.profile.phone,
-    actor: { id: actor.id, name: staffRow.name },
-    today,
-    at,
-  });
-
-  statements.push(
-    ...groupPlacement.statements,
-    d1
-      .prepare(
-        `INSERT INTO audit_log (
-          at, actor_id, actor_name, actor_role, action, entity, entity_id, student_id,
-          summary, before_json, after_json, client
-        )
-        SELECT
-          ?1, ?2, ?3, ?4, 'student.create', 'students', s.id, s.id,
-          ?5, NULL, ?6, ?7
-        FROM students s WHERE s.uid = ?8`,
-      )
-      .bind(
-        at,
-        actor.id,
-        staffRow.name,
-        actor.role,
-        `${staffRow.name} added student ${req.name.trim()} (${groupPlacement.group ? groupPlacement.group.name : 'in no group'})`,
-        JSON.stringify({
-          category: req.category,
-          licence_class: req.licence_class,
-          total_fee_paise: totalFeePaise,
-          ...(instructorId !== null ? { instructor_staff_id: instructorId } : {}),
-        }),
-        client,
-        studentUid,
-      ),
-  );
-
-  if (req.payment && requestUid) {
-    statements.push(
-      prepareCollectRequestAudit(d1, {
-        at,
-        actorId: actor.id,
-        actorName: staffRow.name,
-        actorRole: actor.role,
-        summary: `${staffRow.name} sent ${formatINR(req.payment.amount_paise)} from ${req.name.trim()} for approval`,
-        client,
-        requestUid,
-      }),
-    );
-  }
-
-  // BR-WA-40, D-133: the welcome reports the whole fee as unpaid; `payment_received` is queued by the approval.
-  const enqueueResult = await (settings.welcome.send_on_enrol
-    ? prepareEnqueue({
-        d1,
-        waSenderId: branch.wa_sender_id,
-        kind: 'welcome',
-        student: {
-          id: null,
-          uid: studentUid,
-          name: req.name.trim(),
-          code: CODE_TOKEN,
-          whatsapp,
-          wa_blocked: false,
-          wa_invalid: false,
-        },
-        values: {
-          student_name: req.name.trim(),
-          student_code: CODE_TOKEN,
-          branch_name: settings.profile.name,
-          branch_phone: settings.profile.phone,
-          total_fee_paise: totalFeePaise,
-          total_paid_paise: 0,
-          balance_paise: totalFeePaise,
-          mock_test_link: settings.welcome.mock_test_link,
-        },
-        dedupeKey: `welcome:${studentUid}`,
-        actor: { id: actor.id, name: staffRow.name },
-        relatedType: 'student',
-        at,
-      })
-    : Promise.resolve({ result: 'off' as const, outboxUid: null, statement: null }));
-
-  if (enqueueResult.statement) {
-    statements.push(enqueueResult.statement);
-  }
-
-  if (idem) {
-    statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, studentUid, at));
-  }
-
-  try {
-    await d1.batch(statements);
-  } catch (err) {
-    rethrowTriggerAppError(err);
-  }
-  if (groupPlacement.addQueuedIncrement > 0 && branch.wa_sender_id !== null) {
-    await incrementSenderAddsToday(centralD1, branch.wa_sender_id, groupPlacement.addQueuedIncrement);
-  }
-
-  const createdStudent = await d1
-    .prepare('SELECT id, code, name, category, total_fee_paise, paid_paise FROM students WHERE uid = ?1')
-    .bind(studentUid)
-    .first<{
-      id: number;
-      code: string;
-      name: string;
-      category: string;
-      total_fee_paise: number;
-      paid_paise: number;
-    }>();
-  if (!createdStudent) {
-    throw new AppError('INTERNAL');
-  }
-
-  const responseBody = enrolResponseSchema.parse({
-    student: {
-      id: createdStudent.id,
-      code: createdStudent.code,
-      name: createdStudent.name,
-      category: createdStudent.category as StudentCategory,
-    },
-    balance_paise: Math.max(0, createdStudent.total_fee_paise - createdStudent.paid_paise),
-    pending_collection:
-      req.payment && requestUid
-        ? { uid: requestUid, amount_paise: req.payment.amount_paise, method: req.payment.method }
-        : null,
-    message: enqueueResult.result,
-    placement:
-      groupPlacement.group && groupPlacement.step
-        ? {
-            group: { id: groupPlacement.group.id, name: groupPlacement.group.name },
-            step: groupPlacement.step,
-          }
-        : null,
-    unplaced: groupPlacement.unplaced,
-  });
-  await storeIdempotencySummary(d1, idem, responseBody);
-  return responseBody;
 }
 
 // EP-STU-07: POST /api/students/learners-passed (Idem)

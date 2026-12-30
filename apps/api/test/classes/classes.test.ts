@@ -91,7 +91,6 @@ describe('Phase 3 Classes (EP-CLS-01..03, EP-STU-04 total_classes Â· T-CLS-01.
         dob: '2001-01-01',
         licence_class: 'LMV',
         enrol_date: '2026-12-20',
-        instructor_staff_id: 1,
       }),
     });
     expect(rTodayStu.status).toBe(200);
@@ -103,13 +102,15 @@ describe('Phase 3 Classes (EP-CLS-01..03, EP-STU-04 total_classes Â· T-CLS-01.
     });
     expect(rArunBeforeEnrol.status).toBe(400);
 
-    // Staff completes on enrol_date (2026-12-01) and rejects day before (2026-11-30)
+    // Staff completes on enrol_date (2026-12-01) and rejects day before (2026-11-30). D-136: with no instructor
+    // chosen the row has none (there is no assigned instructor to default to).
     const rStaffEnrol = await SELF.fetch('http://localhost/api/students/1/classes', {
       method: 'POST',
       headers: authHeaders(staffCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'cls-02-staff-1' }),
       body: JSON.stringify({ action: 'complete', class_date: '2026-12-01' }),
     });
     expect(rStaffEnrol.status).toBe(200);
+    expect(((await rStaffEnrol.json()) as { entry: { instructor: unknown } }).entry.instructor).toBeNull();
 
     const rStaffBefore = await SELF.fetch('http://localhost/api/students/1/classes', {
       method: 'POST',
@@ -395,7 +396,8 @@ describe('Phase 3 Classes (EP-CLS-01..03, EP-STU-04 total_classes Â· T-CLS-01.
     const arunCookie = await signInAs('instructor.a@test');
     const ownerCookie = await signInAs('owner@test');
 
-    // T-ROLE-05: Arun cannot correct own student or tap Suresh's student (A07)
+    // T-ROLE-06: Arun cannot correct. T-ROLE-05 (D-136): Arun marks a class for A07 (Suresh recorded), saved
+    // with his own staff ID; A14 (past) is FORBIDDEN with no row.
     expect(
       (
         await SELF.fetch('http://localhost/api/students/1/classes', {
@@ -405,15 +407,27 @@ describe('Phase 3 Classes (EP-CLS-01..03, EP-STU-04 total_classes Â· T-CLS-01.
         })
       ).status,
     ).toBe(403);
+    const rA07 = await SELF.fetch('http://localhost/api/students/7/classes', {
+      method: 'POST',
+      headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'role-05-2' }),
+      body: JSON.stringify({ action: 'complete' }),
+    });
+    expect(rA07.status).toBe(200);
+    expect(((await rA07.json()) as { entry: { instructor: { id: number } | null } }).entry.instructor?.id).toBe(1);
+    const a14Before = await env.DB_BRANCH_PULIKKAL.prepare('SELECT COUNT(*) AS n FROM class_log WHERE student_id = 14')
+      .first<{ n: number }>();
     expect(
       (
-        await SELF.fetch('http://localhost/api/students/7/classes', {
+        await SELF.fetch('http://localhost/api/students/14/classes', {
           method: 'POST',
-          headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'role-05-2' }),
+          headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'role-05-3' }),
           body: JSON.stringify({ action: 'complete' }),
         })
       ).status,
     ).toBe(403);
+    const a14After = await env.DB_BRANCH_PULIKKAL.prepare('SELECT COUNT(*) AS n FROM class_log WHERE student_id = 14')
+      .first<{ n: number }>();
+    expect(a14After?.n).toBe(a14Before?.n);
 
     // T-ROLE-06: Arun cannot type fee_per_class_paise or call EP-CLS-03 with switch off
     expect(

@@ -1,12 +1,11 @@
 import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
-import { categoryHasClasses, isPastStudent } from '@pulikkal/shared/student-rules';
+import { categoryHasClasses } from '@pulikkal/shared/student-rules';
 import type {
   ClassEntryKind,
   ClientKind,
   EpCls02Request,
   EpCls03Request,
   StudentCategory,
-  StudentStage,
   User,
 } from '@pulikkal/shared/types';
 import type { BranchDb } from '../../db/client';
@@ -17,7 +16,7 @@ import { uid } from '../../lib/ids';
 import { nowISO, todayBusinessDate } from '../../lib/time';
 import { prepareEnqueue } from '../../wa/enqueue';
 import { getBranchSettings } from '../settings/service';
-import { computeClassProgress } from '../students/mappers';
+import { assertInstructorReach, computeClassProgress } from '../students/mappers';
 import {
   extraClassFeeForCategory,
   findInstructorStaffById,
@@ -30,27 +29,6 @@ import {
   listStudentClassEntries,
 } from './queries';
 
-function assertInstructorOwnsLearningStudent(
-  actor: User,
-  student: typeof import('../../db/branch.schema').students.$inferSelect,
-): void {
-  if (actor.staff_id === null || student.instructor_staff_id !== actor.staff_id) {
-    throw new AppError('FORBIDDEN');
-  }
-}
-
-function isStudentCurrentlyPast(
-  student: typeof import('../../db/branch.schema').students.$inferSelect,
-): boolean {
-  const category = student.category as StudentCategory;
-  return isPastStudent({
-    category,
-    stage: student.stage as StudentStage,
-    classes: categoryHasClasses(category)
-      ? { total_classes: student.total_classes, completed_classes: student.completed_classes }
-      : null,
-  });
-}
 
 export async function getStudentClassLog(
   db: BranchDb,
@@ -64,10 +42,8 @@ export async function getStudentClassLog(
   }
 
   if (actor.role === 'instructor') {
-    assertInstructorOwnsLearningStudent(actor, existing);
-    if (existing.status !== 'active' || isStudentCurrentlyPast(existing)) {
-      throw new AppError('FORBIDDEN');
-    }
+    // BR-STU-13 (D-136): any current student of the branch.
+    assertInstructorReach(actor, existing);
   }
 
   const progress = computeClassProgress(
@@ -99,7 +75,8 @@ export async function recordStudentClassAction(
   }
 
   if (actor.role === 'instructor') {
-    assertInstructorOwnsLearningStudent(actor, existing);
+    // BR-CLS-02, BR-CLS-04 (D-136): any instructor, for a current student of the branch.
+    assertInstructorReach(actor, existing);
     if (req.action === 'correct' || req.instructor_staff_id !== undefined) {
       throw new AppError('FORBIDDEN');
     }
@@ -112,10 +89,6 @@ export async function recordStudentClassAction(
 
   if (existing.status === 'archived') {
     throw new AppError('STUDENT_ARCHIVED');
-  }
-
-  if (actor.role === 'instructor' && isStudentCurrentlyPast(existing)) {
-    throw new AppError('FORBIDDEN');
   }
 
   const today = todayBusinessDate();
@@ -171,8 +144,8 @@ export async function recordStudentClassAction(
     throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
   }
 
-  let instructorStaffId: number | null =
-    actor.role === 'instructor' ? actor.staff_id! : existing.instructor_staff_id;
+  // BR-CLS-02 (D-136): the tapping instructor; for staff the instructor they chose, or none (no default).
+  let instructorStaffId: number | null = actor.role === 'instructor' ? actor.staff_id! : null;
   if (req.instructor_staff_id !== undefined) {
     const inst = await findInstructorStaffById(db, req.instructor_staff_id);
     if (!inst || inst.active !== 1 || inst.is_instructor !== 1) {
@@ -348,7 +321,8 @@ export async function addExtraStudentClasses(
   }
 
   if (actor.role === 'instructor') {
-    assertInstructorOwnsLearningStudent(actor, existing);
+    // BR-CLS-11 (D-136): any instructor, for a current student of the branch, while the switch is on.
+    assertInstructorReach(actor, existing);
     if (req.fee_per_class_paise !== undefined) {
       throw new AppError('FORBIDDEN');
     }
@@ -365,10 +339,6 @@ export async function addExtraStudentClasses(
 
   if (existing.status === 'archived') {
     throw new AppError('STUDENT_ARCHIVED');
-  }
-
-  if (actor.role === 'instructor' && isStudentCurrentlyPast(existing)) {
-    throw new AppError('FORBIDDEN');
   }
 
   const nextTotalClasses = existing.total_classes + req.count;

@@ -82,6 +82,7 @@ describe('dashboard schemas (P3-T01)', () => {
         marked_this_month: 14,
         almost_done: 2,
         items: [],
+        pending: [],
       }).success,
     ).toBe(true);
 
@@ -92,8 +93,29 @@ describe('dashboard schemas (P3-T01)', () => {
         marked_this_month: 14,
         almost_done: 2,
         items: [],
+        pending: [],
         fee_income_paise: 100000,
       }).success,
+    ).toBe(false);
+  });
+
+  it('EP-DASH-02 carries the waiting students of this instructor, with no phone, notes or fee (D-136)', () => {
+    const waiting = {
+      id: 4,
+      name: 'Rahul Kumar',
+      category: 'learning_licence',
+      licence_class: 'LMV',
+      requested_at: '2026-12-19T04:30:00Z',
+      payment: { amount_paise: 100000, method: 'cash' },
+    };
+    const base = { students: 12, marked_today: 0, marked_this_month: 3, almost_done: 1, items: [] };
+    expect(epDash02ResponseSchema.safeParse({ ...base, pending: [waiting] }).success).toBe(true);
+    expect(epDash02ResponseSchema.safeParse(base).success).toBe(false);
+    expect(
+      epDash02ResponseSchema.safeParse({ ...base, pending: [{ ...waiting, whatsapp: '9847011223' }] }).success,
+    ).toBe(false);
+    expect(
+      epDash02ResponseSchema.safeParse({ ...base, pending: [{ ...waiting, notes: 'Pays on Monday' }] }).success,
     ).toBe(false);
   });
 });

@@ -10,14 +10,13 @@ export type PushItemKey =
   | 'wa_paused'
   | 'wa_failed'
   | 'collection_to_approve'
+  | 'student_to_approve'
   | 'tests_tomorrow_staff'
   | 'fees_overdue'
   | 'groups_not_joined'
-  | 'instructor_new_student'
-  | 'instructor_extra_classes'
-  | 'instructor_payment_recorded'
   | 'collection_approved'
   | 'collection_rejected'
+  | 'student_rejected'
   | 'instructor_test_tomorrow'
   | 'daily_summary'
   | 'refund_recorded'
@@ -82,6 +81,13 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     title: 'Collection to approve',
     body: (n) => `${unit(n, 'collection', 'collections')}. Open the app.`,
   },
+  // D-136: a student added by an instructor waits; the dashboard's "To approve" list holds them.
+  student_to_approve: {
+    channel: 'students',
+    path: '/(staff)/(tabs)',
+    title: 'Student to approve',
+    body: (n) => `${unit(n, 'student', 'students')}. Open the app.`,
+  },
   tests_tomorrow_staff: {
     channel: 'students',
     path: '/(staff)/(tabs)',
@@ -101,24 +107,6 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     body: (n) =>
       `${n === 1 ? '1 student has' : `${n} students have`} not joined their WhatsApp group. Open the app.`,
   },
-  instructor_new_student: {
-    channel: 'students',
-    path: '/(instructor)/(tabs)',
-    title: 'New student',
-    body: (n) => `${unit(n, 'student', 'students')} given to you. Open the app.`,
-  },
-  instructor_extra_classes: {
-    channel: 'students',
-    path: '/(instructor)/(tabs)',
-    title: 'Extra classes added',
-    body: (n) => `${n} of your students. Open the app.`,
-  },
-  instructor_payment_recorded: {
-    channel: 'money',
-    path: '/(instructor)/(tabs)',
-    title: 'Payment recorded',
-    body: (n) => `${n} of your students. Open the app.`,
-  },
   collection_approved: {
     channel: 'money',
     path: '/(instructor)/(tabs)',
@@ -131,11 +119,19 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     title: 'Collection rejected',
     body: (n) => `${unit(n, 'collection', 'collections')}. Open the app.`,
   },
+  // D-136: the student the instructor added was rejected; the reason is not in the push.
+  student_rejected: {
+    channel: 'students',
+    path: '/(instructor)/(tabs)',
+    title: 'Student rejected',
+    body: (n) => `${unit(n, 'student', 'students')}. Open the app.`,
+  },
+  // D-136: the branch's current students with a driving test tomorrow.
   instructor_test_tomorrow: {
     channel: 'students',
     path: '/(instructor)/(tabs)',
     title: 'Test tomorrow',
-    body: (n) => `${n} of your students. Open the app.`,
+    body: (n) => `${unit(n, 'student', 'students')}. Open the app.`,
   },
   daily_summary: {
     channel: 'summary',

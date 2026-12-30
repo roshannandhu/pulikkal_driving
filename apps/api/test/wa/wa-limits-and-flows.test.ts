@@ -233,7 +233,8 @@ describe('Phase 4 WA Limits, Estimate, Automations & Concurrent Pulls (T-WA-04, 
     expect(extraHttpRes.status, `extraHttpRes: ${JSON.stringify(extraRes)}`).toBe(200);
     expect(extraRes.message).toBe('queued');
 
-    // Refund queues refund_issued with resolved receipt_no; instructor enrol (EP-STU-19) queues welcome.
+    // Refund queues refund_issued with resolved receipt_no. D-136: an instructor's student (EP-STU-19) waits and
+    // queues nothing; the welcome is queued when staff approve it (EP-STU-24).
     const refundRes = await SELF.fetch('http://example.com/api/students/2/refunds', {
       method: 'POST',
       headers: authHeaders(staffA, { 'Content-Type': 'application/json', 'Idempotency-Key': 'ref-wa-1' }),
@@ -242,20 +243,30 @@ describe('Phase 4 WA Limits, Estimate, Automations & Concurrent Pulls (T-WA-04, 
     expect(refundRes.status).toBe(200);
     expect(((await refundRes.json()) as { message: string }).message).toBe('queued');
 
+    const enrolForm = {
+      category: 'learning_licence',
+      name: 'Enrolled By Arun',
+      whatsapp: '9847222205',
+      gender: 'male',
+      dob: '2002-02-02',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
     const enrolRes = await SELF.fetch('http://example.com/api/students/enrol', {
       method: 'POST',
       headers: authHeaders(instA, { 'Content-Type': 'application/json', 'Idempotency-Key': 'enrol-wa-1' }),
-      body: JSON.stringify({
-        category: 'learning_licence',
-        name: 'Enrolled By Arun',
-        whatsapp: '9847222205',
-        gender: 'male',
-        dob: '2002-02-02',
-        licence_class: 'LMV',
-      }),
+      body: JSON.stringify(enrolForm),
     });
     expect(enrolRes.status).toBe(200);
-    expect(((await enrolRes.json()) as { message: string }).message).toBe('queued');
+    const enrolJson = (await enrolRes.json()) as { message?: string; pending_student: { id: number } };
+    expect(enrolJson.message).toBeUndefined();
+    const approveRes = await SELF.fetch(`http://example.com/api/pending-students/${enrolJson.pending_student.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(staffA, { 'Content-Type': 'application/json', 'Idempotency-Key': 'enrol-wa-1-ok' }),
+      body: JSON.stringify(enrolForm),
+    });
+    expect(approveRes.status).toBe(200);
+    expect(((await approveRes.json()) as { message: string }).message).toBe('queued');
 
     // Opening mode import queues 0 welcomes even if send_welcome=true is attempted.
     const openImpRes = await SELF.fetch('http://example.com/api/students/bulk/commit', {

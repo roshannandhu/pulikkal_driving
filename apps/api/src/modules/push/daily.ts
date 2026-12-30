@@ -5,7 +5,7 @@ import { countOverdueDues } from '../payments/queries';
 import { getSystemKvMap } from './kv';
 import {
   findActiveBranchStaffIds,
-  findActiveInstructorUsersByStaffIds,
+  findActiveBranchInstructorIds,
   findActiveSuperAdminIds,
   findActiveVehicleIncharges,
 } from './receivers';
@@ -87,34 +87,22 @@ export async function collectBranchDailyPushes(options: {
   if (testsDue) {
     kvUpdates.push({ key: testsKey, value: today });
     const tomorrow = addDays(today, 1);
-    const rowsRes = await branchD1
+    // D-136: one count, the branch's current students with a driving test tomorrow, for staff and for every
+    // active instructor of the branch.
+    const countRow = await branchD1
       .prepare(
-        `SELECT instructor_staff_id, COUNT(*) AS cnt
+        `SELECT COUNT(*) AS cnt
            FROM students
           WHERE status = 'active'
             AND test_date = ?1
             AND NOT (
               (category IN ('learning_licence', 'licence_only') AND stage = 'licence_issued')
               OR (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
-            )
-          GROUP BY instructor_staff_id`,
+            )`,
       )
       .bind(tomorrow)
-      .all<{ instructor_staff_id: number | null; cnt: number }>();
-
-    const rows = rowsRes.results ?? [];
-    let totalCount = 0;
-    const byInstructor = new Map<number, number>();
-    for (const row of rows) {
-      const cnt = Number(row.cnt ?? 0);
-      totalCount += cnt;
-      if (row.instructor_staff_id !== null && cnt > 0) {
-        byInstructor.set(
-          row.instructor_staff_id,
-          (byInstructor.get(row.instructor_staff_id) ?? 0) + cnt,
-        );
-      }
-    }
+      .first<{ cnt: number }>();
+    const totalCount = Number(countRow?.cnt ?? 0);
 
     if (totalCount > 0) {
       for (const userId of await getStaffIds()) {
@@ -125,22 +113,13 @@ export async function collectBranchDailyPushes(options: {
           branchSlug,
         });
       }
-      if (byInstructor.size > 0) {
-        const instUsers = await findActiveInstructorUsersByStaffIds(
-          centralD1,
-          branchId,
-          Array.from(byInstructor.keys()),
-        );
-        for (const [instStaffId, cnt] of byInstructor.entries()) {
-          for (const userId of instUsers.get(instStaffId) ?? []) {
-            pushes.push({
-              userId,
-              spec: PUSH_TEXT.instructor_test_tomorrow,
-              count: cnt,
-              branchSlug,
-            });
-          }
-        }
+      for (const userId of await findActiveBranchInstructorIds(centralD1, branchId)) {
+        pushes.push({
+          userId,
+          spec: PUSH_TEXT.instructor_test_tomorrow,
+          count: totalCount,
+          branchSlug,
+        });
       }
     }
   }

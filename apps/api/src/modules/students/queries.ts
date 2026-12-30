@@ -244,17 +244,15 @@ export async function listActiveInstructorsMap(db: BranchDb): Promise<Map<string
 export async function searchStudents(
   db: BranchDb,
   q: string,
-  instructorStaffId: number | null,
+  currentOnly: boolean,
 ): Promise<StudentJoinedRow[]> {
   const conds: SQL[] = [];
   const searchCond = buildSearchCondition(q);
   if (searchCond) conds.push(searchCond);
 
-  if (instructorStaffId !== null) {
-    // BR-STU-13: own active students who take classes and are not past students.
+  if (currentOnly) {
+    // BR-STU-13 (D-136): an instructor finds the current students of the branch, of every type.
     conds.push(eq(students.status, 'active'));
-    conds.push(eq(students.instructor_staff_id, instructorStaffId));
-    conds.push(inArray(students.category, ['learning_licence', 'learning']));
     conds.push(NOT_PAST_SQL);
   }
 
@@ -269,19 +267,14 @@ export async function searchStudents(
     .limit(8);
 }
 
-export async function listInstructorStudents(
+/** BR-STU-13 (D-136): every current student of the branch (active and not past), of every type. */
+export async function listCurrentStudents(
   db: BranchDb,
-  instructorStaffId: number,
   q: string | undefined,
   limit: number,
   offset: number,
 ): Promise<{ rows: StudentJoinedRow[]; hasMore: boolean }> {
-  const conds: SQL[] = [
-    eq(students.status, 'active'),
-    eq(students.instructor_staff_id, instructorStaffId),
-    inArray(students.category, ['learning_licence', 'learning']),
-    NOT_PAST_SQL,
-  ];
+  const conds: SQL[] = [eq(students.status, 'active'), NOT_PAST_SQL];
   if (q) {
     const searchCond = buildSearchCondition(q);
     if (searchCond) conds.push(searchCond);

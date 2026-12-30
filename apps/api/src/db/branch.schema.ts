@@ -163,6 +163,20 @@ export const pendingCollections = sqliteTable('pending_collections', {
   payment_id: integer('payment_id'),
 });
 
+// D-136 (docs/03 section 3.3): a student added by an instructor that waits for approval.
+export const pendingStudents = sqliteTable('pending_students', {
+  id: integer('id').primaryKey(),
+  uid: text('uid').notNull(),
+  instructor_staff_id: integer('instructor_staff_id').notNull(),
+  form_json: text('form_json').notNull(),
+  requested_at: text('requested_at').notNull(),
+  status: text('status').notNull().default('pending'),
+  decided_at: text('decided_at'),
+  decided_by_name: text('decided_by_name'),
+  reject_reason: text('reject_reason'),
+  student_id: integer('student_id'),
+});
+
 export const classLog = sqliteTable('class_log', {
   id: integer('id').primaryKey(),
   uid: text('uid').notNull(),
@@ -393,6 +407,7 @@ export const BRANCH_TABLES = {
   cashHandovers,
   cashHandoverItems,
   pendingCollections,
+  pendingStudents,
   classLog,
   groups,
   groupMembers,

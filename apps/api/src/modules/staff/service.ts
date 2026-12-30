@@ -14,17 +14,8 @@ import { insertBranchAuditQuery } from '../../lib/audit';
 import { AppError } from '../../lib/errors';
 import { uid } from '../../lib/ids';
 import { nowISO } from '../../lib/time';
-import {
-  buildInstructorPermissions,
-  toPublicStaff,
-  toPublicStaffListItem,
-  toStaffLoginInfo,
-} from './mappers';
-import {
-  findCentralUserLogin,
-  findStaffById,
-  listStaffWithAssignedCounts,
-} from './queries';
+import { buildInstructorPermissions, toPublicStaff, toStaffLoginInfo } from './mappers';
+import { findCentralUserLogin, findStaffById, listStaffRows } from './queries';
 
 function parseBoolFilter(raw: '0' | '1' | 'true' | 'false' | undefined): number | undefined {
   if (raw === undefined) return undefined;
@@ -42,13 +33,11 @@ function normalizeAndValidatePhone(raw: string): string {
 }
 
 export async function listStaff(db: BranchDb, query: StaffQuery) {
-  const rows = await listStaffWithAssignedCounts(db, {
+  const rows = await listStaffRows(db, {
     active: parseBoolFilter(query.active),
     isInstructor: parseBoolFilter(query.instructors),
   });
-  return {
-    items: rows.map((item) => toPublicStaffListItem(item.row, item.students_assigned)),
-  };
+  return { items: rows.map(toPublicStaff) };
 }
 
 export async function createStaff(
@@ -70,11 +59,12 @@ export async function createStaff(
         phone,
         designation: req.designation,
         is_instructor: req.is_instructor ? 1 : 0,
-        can_collect_fees: 0,
+        // BR-STU-18 (D-136): a new instructor may take fees and add the three types; extra classes stay off.
+        can_collect_fees: req.is_instructor ? 1 : 0,
         can_add_extra_classes: 0,
-        can_add_learning_licence: 0,
-        can_add_learning: 0,
-        can_add_licence_only: 0,
+        can_add_learning_licence: req.is_instructor ? 1 : 0,
+        can_add_learning: req.is_instructor ? 1 : 0,
+        can_add_licence_only: req.is_instructor ? 1 : 0,
         monthly_salary_paise: req.monthly_salary_paise,
         join_date: req.join_date ?? null,
         address: req.address ?? null,
@@ -195,6 +185,15 @@ export async function updateStaff(
   let nextCanAddLL = existing.can_add_learning_licence;
   let nextCanAddL = existing.can_add_learning;
   let nextCanAddLO = existing.can_add_licence_only;
+
+  // BR-STU-18 (D-136): a staff member who becomes an instructor gets the default switches, unless the
+  // request says what they may do.
+  if (existing.is_instructor === 0 && nextIsInstructor === 1 && req.permissions === undefined) {
+    nextCanCollect = 1;
+    nextCanAddLL = 1;
+    nextCanAddL = 1;
+    nextCanAddLO = 1;
+  }
 
   const permChanged = req.permissions !== undefined;
   const beforePerms = buildInstructorPermissions(existing);

@@ -74,7 +74,16 @@ const NEW_BY_INSTRUCTOR = {
   gender: 'male',
   dob: '2004-05-14',
   licence_class: 'LMV',
+  enrol_date: '2026-12-20',
 };
+
+/** D-136: an instructor's student waits; staff approve the form as sent. Returns the new student's id. */
+async function addByInstructorAndApprove(): Promise<number> {
+  const sent = await call('POST', '/api/students/enrol', { body: NEW_BY_INSTRUCTOR, as: ARUN });
+  const pendingId = (sent.body as { pending_student: { id: number } }).pending_student.id;
+  const approved = await call('POST', `/api/pending-students/${pendingId}/approve`, { body: NEW_BY_INSTRUCTOR });
+  return (approved.body as { student: { id: number } }).student.id;
+}
 
 beforeEach(() => {
   setStoreClock(TEST_CLOCK);
@@ -128,9 +137,13 @@ describe('date of birth (BR-STU-02, BR-STU-07, BR-STU-19, D-105)', () => {
     expect((enrolRefused.body as ErrorBody).error.fields).toHaveProperty('dob');
     expect(students()).toHaveLength(17);
 
+    // D-136: the instructor's student waits, with the dob in the form; the approval stores it.
     const enrolled = await call('POST', '/api/students/enrol', { body: NEW_BY_INSTRUCTOR, as: ARUN });
     expect(enrolled.status).toBe(200);
-    const id = (enrolled.body as { student: { id: number } }).student.id;
+    expect(students()).toHaveLength(17);
+    const waiting = (await call('GET', '/api/pending-students')).body as { items: { form: { dob: string } }[] };
+    expect(waiting.items[0]?.form.dob).toBe('2004-05-14');
+    const id = await addByInstructorAndApprove();
     expect(await student(id)).toMatchObject({ dob: '2004-05-14', licence_app_no: null });
   });
 
@@ -265,8 +278,8 @@ describe('application number before the tests (BR-STU-20, D-105)', () => {
   });
 
   it('T-STU-34: an instructor is refused too, and cannot send the number', async () => {
-    const enrolled = await call('POST', '/api/students/enrol', { body: NEW_BY_INSTRUCTOR, as: ARUN });
-    const id = (enrolled.body as { student: { id: number } }).student.id;
+    // S: a student Arun added and staff approved (D-136).
+    const id = await addByInstructorAndApprove();
     const before = await student(id);
     const stage = (body: object) => call('POST', `/api/students/${id}/stage`, { body, as: ARUN });
 
@@ -279,7 +292,7 @@ describe('application number before the tests (BR-STU-20, D-105)', () => {
       expect(code(refused)).toBe('APP_NO_REQUIRED');
     }
     expect(await student(id)).toEqual(before);
-    // D-113: the enrolment placed the student; the pass does not touch groups.
+    // D-113: the approval placed the student; the pass does not touch groups.
     expect(before.group?.name).toContain('Boys');
     // The body has no field for the number: only the office adds it.
     expect((await stage({ stage: 'learners_passed', passed_on: '2026-12-20', licence_app_no: 'KL10' })).status).toBe(400);
@@ -438,7 +451,7 @@ describe('test lists (BR-DSH-08, D-107)', () => {
     expect(body.tests.learners.map((s) => s.id)).toEqual([7]);
   });
 
-  it('T-DSH-15: gives the instructor the three dates on every own student, and no money but the two fields', async () => {
+  it('T-DSH-15: gives the instructor the three dates on every current student, and no money but the allowed fields', async () => {
     const res = await call('GET', '/api/dashboard/instructor', { as: ARUN });
     expect(res.status).toBe(200);
     const items = (res.body as { items: Record<string, unknown>[] }).items;
@@ -448,9 +461,9 @@ describe('test lists (BR-DSH-08, D-107)', () => {
       }
     }
     expect(items.find((s) => s.id === 12)?.learners_test_date).toBe('2026-12-21');
-    // A07 is Suresh's and A05 has no instructor.
-    expect(items.map((s) => s.id)).not.toContain(7);
-    expect(items.map((s) => s.id)).not.toContain(5);
+    // D-136: A07 (recorded under Suresh) and A05 (Licence Only, no classes) are in the list too.
+    expect(items.map((s) => s.id)).toContain(7);
+    expect(items.find((s) => s.id === 5)?.classes).toBeNull();
     const withoutAllowed = JSON.stringify(res.body)
       .replaceAll('balance_paise', '')
       .replaceAll('extra_class_fee_paise', '')

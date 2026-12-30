@@ -1,14 +1,14 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
-import { staff, students } from '../../db/branch.schema';
+import { and, asc, eq } from 'drizzle-orm';
+import { staff } from '../../db/branch.schema';
 import { users } from '../../db/central.schema';
 import type { BranchDb, CentralDb } from '../../db/client';
 
 export type StaffDbRow = typeof staff.$inferSelect;
 
-export async function listStaffWithAssignedCounts(
+export async function listStaffRows(
   db: BranchDb,
   filters: { active?: number; isInstructor?: number },
-): Promise<Array<{ row: StaffDbRow; students_assigned: number }>> {
+): Promise<StaffDbRow[]> {
   const conditions = [];
   if (filters.active !== undefined) {
     conditions.push(eq(staff.active, filters.active));
@@ -17,32 +17,12 @@ export async function listStaffWithAssignedCounts(
     conditions.push(eq(staff.is_instructor, filters.isInstructor));
   }
 
-  const rows = await db
+  // D-136: "Students assigned" is gone (no student is given an instructor).
+  return db
     .select()
     .from(staff)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(staff.id));
-
-  const counts = await db
-    .select({
-      instructor_staff_id: students.instructor_staff_id,
-      count: sql<number>`COUNT(*)`,
-    })
-    .from(students)
-    .where(eq(students.status, 'active'))
-    .groupBy(students.instructor_staff_id);
-
-  const countMap = new Map<number, number>();
-  for (const c of counts) {
-    if (c.instructor_staff_id !== null) {
-      countMap.set(c.instructor_staff_id, Number(c.count));
-    }
-  }
-
-  return rows.map((row) => ({
-    row,
-    students_assigned: countMap.get(row.id) ?? 0,
-  }));
 }
 
 export async function findStaffById(db: BranchDb, id: number): Promise<StaffDbRow | null> {

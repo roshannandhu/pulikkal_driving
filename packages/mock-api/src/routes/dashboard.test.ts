@@ -52,7 +52,7 @@ describe('mock dashboard routes (F09-S05)', () => {
     expect(body2.month.fee_income_paise).toBe(body1.month.fee_income_paise + 100000);
   });
 
-  it('returns 6-month trend in demo, and EP-DASH-02 for an instructor carries no money but balance_paise and extra_class_fee_paise (D-073)', async () => {
+  it('returns 6-month trend in demo, and EP-DASH-02 for an instructor carries no money but the allowed fields (D-073, D-136)', async () => {
     controls.set({ data: 'demo', speed: 'instant', offline: false, failNext: null });
     const dash = await handle({
       method: 'GET',
@@ -69,13 +69,20 @@ describe('mock dashboard routes (F09-S05)', () => {
       headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
     });
     expect(inst.status).toBe(200);
-    // D-073: the only money fields an instructor's student carries are these two.
+    // D-073: the only money fields an instructor's student carries are these; D-136 adds the money the
+    // instructor took with a student who waits for approval.
     const withoutAllowed = JSON.stringify(inst.body)
       .replaceAll('balance_paise', '')
       .replaceAll('extra_class_fee_paise', '')
-        .replaceAll('pending_collection_paise', '');
+      .replaceAll('pending_collection_paise', '')
+      .replaceAll('amount_paise', '');
     expect(withoutAllowed).not.toContain('_paise');
-    // A01, A02, A03, A04, A10, A12 and A13; A14 and A16 are past students and left out (BR-STU-13).
-    expect((inst.body as { students: number }).students).toBe(7);
+    // D-136: every current student of the branch, A01 to A08 and A10 to A13; A09 is archived and A14 to
+    // A16 are past students, all left out (BR-STU-13).
+    expect((inst.body as { students: number }).students).toBe(12);
+    // The demo has one student Arun added who waits for approval, with ₹1,000 cash taken.
+    const pending = (inst.body as { pending: { name: string; payment: { amount_paise: number } | null }[] }).pending;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.payment?.amount_paise).toBe(100000);
   });
 });

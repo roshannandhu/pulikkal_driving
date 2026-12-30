@@ -4,10 +4,12 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import { auditLog, students } from '../../db/branch.schema';
 import type { BranchDb } from '../../db/client';
 import { toStudentRow, type StudentJoinedRow } from '../students/mappers';
-import { listInstructorStudents } from '../students/queries';
+import { listCurrentStudents } from '../students/queries';
 
 export const VISIBLE_ACTIVITY_ACTIONS: readonly string[] = [
   'student.create',
+  'student.request',
+  'student.reject',
   'student.archive',
   'student.delete',
   'student.learners_passed',
@@ -384,7 +386,8 @@ export async function getInstructorClassCounts(
   };
 }
 
-export async function listInstructorDashboardStudents(db: BranchDb, staffId: number) {
-  const res = await listInstructorStudents(db, staffId, '', 500, 0);
+/** BR-DSH-04 (D-136): every current student of the branch. */
+export async function listInstructorDashboardStudents(db: BranchDb) {
+  const res = await listCurrentStudents(db, '', 500, 0);
   return res.rows;
 }

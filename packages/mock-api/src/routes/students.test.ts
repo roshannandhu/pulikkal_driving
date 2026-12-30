@@ -55,7 +55,6 @@ describe('F08-S05 & F08-S06 student routes', () => {
           licence_app_no: 'KL10/101/2026',
           licence_class: 'LMV',
           enrol_date: '2026-12-20',
-          instructor_staff_id: 1,
           initial_payment: { amount_paise: 200000, method: 'upi', reference: 'UPI123' },
         },
       });
@@ -143,7 +142,7 @@ describe('F08-S05 & F08-S06 student routes', () => {
     }
   });
 
-  it('supports instructor isolation (own students only, money only as balance_paise and extra_class_fee_paise, FORBIDDEN on others)', async () => {
+  it('gives an instructor every current student (D-136), money only as the allowed fields, FORBIDDEN on past and archived', async () => {
     const instList = await handle({
       method: 'GET',
       path: '/api/students',
@@ -158,14 +157,24 @@ describe('F08-S05 & F08-S06 student routes', () => {
         .replaceAll('pending_collection_paise', '');
     expect(json).not.toContain('_paise');
 
-    // A07 belongs to Suresh (id 2) -> FORBIDDEN for Arun (staff_id 1)
+    // BR-STU-13 (D-136): every current student of pulikkal, A01 to A08 and A10 to A13, Licence Only included.
+    const ids = (instList.body as { items: { id: number }[] }).items.map((s) => s.id).sort((a, b) => a - b);
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13]);
+
+    // A07 is recorded under Suresh, which limits nothing now: Arun reads it as StudentLite.
     const other = await handle({
       method: 'GET',
       path: '/api/students/7',
       query: {},
       headers: INST_HEADERS,
     });
-    expect(other.status).toBe(403);
+    expect(other.status).toBe(200);
+
+    // A09 (archived) and A14 (past) answer FORBIDDEN.
+    for (const id of [9, 14]) {
+      const out = await handle({ method: 'GET', path: `/api/students/${id}`, query: {}, headers: INST_HEADERS });
+      expect(out.status).toBe(403);
+    }
 
     // A02 belongs to Arun -> allowed as StudentLite
     const own = await handle({

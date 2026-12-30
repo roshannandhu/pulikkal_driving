@@ -462,11 +462,12 @@ describe('the chip of a student and of a member (BR-GRP-17, T-GRP-49, D-129)', (
       expect.arrayContaining([[1, 'in_group'], [5, 'adding'], [7, 'link_sent'], [12, 'to_add']]),
     );
 
-    // The instructor's list has no group (StudentLite), and a student outside his list is FORBIDDEN.
+    // The instructor's list has no group (StudentLite), and a past student (A14) is FORBIDDEN (D-136).
     const own = ((await call('GET', '/api/students', undefined, INSTRUCTOR)).body as { items: Record<string, unknown>[] }).items;
     expect(own.length).toBeGreaterThan(0);
     expect(own.every((r) => !('group' in r))).toBe(true);
-    expect((await call('GET', '/api/students/7', undefined, INSTRUCTOR)).status).toBe(403);
+    expect((await call('GET', '/api/students/14', undefined, INSTRUCTOR)).status).toBe(403);
+    expect((await call('GET', '/api/students/7', undefined, INSTRUCTOR)).body.student).not.toHaveProperty('group');
     expect((await call('GET', '/api/students/2', undefined, INSTRUCTOR)).body.student).not.toHaveProperty('group');
   });
 });

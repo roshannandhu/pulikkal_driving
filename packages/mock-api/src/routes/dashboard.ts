@@ -13,7 +13,7 @@ import {
   type NowFigures,
 } from '@pulikkal/shared';
 import { controls } from '../controls';
-import { hasNotJoined, hydrateStudent, isOwnStudent, toStudentLite, toStudentRow } from '../derive';
+import { hasNotJoined, hydrateStudent, isCurrentStudent, toStudentLite, toStudentRow } from '../derive';
 import type { BranchStore, MockStore } from '../store';
 import { computeSalaryMonth } from './staff';
 import type { RouteEntry } from './types';
@@ -245,6 +245,21 @@ export function computeBranchAlerts(
     });
   }
 
+  // BR-STU-23, BR-DSH-07, D-136: students added by instructors that wait for approval.
+  const studentsToApprove = branch.pendingStudents.filter((p) => p.status === 'pending').length;
+  if (studentsToApprove > 0) {
+    alerts.push({
+      code: 'STUDENTS_TO_APPROVE',
+      level: 'warning',
+      count: studentsToApprove,
+      message:
+        studentsToApprove === 1
+          ? '1 student added by an instructor is waiting for your approval.'
+          : `${studentsToApprove} students added by instructors are waiting for your approval.`,
+      link: `/b/${branch.slug}`,
+    });
+  }
+
   // D-116: the licence steps the office acts on. Each count clears when the office acts.
   const current = branch.students.filter((s) => s.status === 'active');
   const testFailed = current.filter((s) => s.stage === 'test_failed').length;
@@ -388,8 +403,9 @@ export const dashboardRoutes: RouteEntry[] = [
       const today = todayIST(now);
       const thisMonth = monthOf(today);
 
+      // BR-DSH-04, D-136: every current student of the branch.
       const items = branch!.students
-        .filter((s) => isOwnStudent(branch!, s, user?.staff_id ?? null))
+        .filter((s) => isCurrentStudent(branch!, s))
         .map((s) => hydrateStudent(branch!, s))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((s) => toStudentLite(branch!, s));
@@ -403,8 +419,23 @@ export const dashboardRoutes: RouteEntry[] = [
       }
 
       const almost_done = items.filter(
-        (s) => s.classes.class_status === 'almost' || s.classes.class_status === 'completed',
+        (s) => s.classes?.class_status === 'almost' || s.classes?.class_status === 'completed',
       ).length;
+
+      // D-136: the students this instructor added that wait for approval, oldest first.
+      const pending = branch!.pendingStudents
+        .filter((p) => p.status === 'pending' && p.instructor.id === user?.staff_id)
+        .sort((a, z) => a.id - z.id)
+        .map((p) => ({
+          id: p.id,
+          name: p.form.name,
+          category: p.form.category,
+          licence_class: p.form.licence_class,
+          requested_at: p.requested_at,
+          payment: p.form.payment
+            ? { amount_paise: p.form.payment.amount_paise, method: p.form.payment.method }
+            : null,
+        }));
 
       return {
         students: items.length,
@@ -412,6 +443,7 @@ export const dashboardRoutes: RouteEntry[] = [
         marked_this_month: Math.max(0, marked_this_month),
         almost_done,
         items,
+        pending,
       };
     },
   },

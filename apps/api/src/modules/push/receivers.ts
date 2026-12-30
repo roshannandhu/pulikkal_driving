@@ -21,6 +21,25 @@ export async function findActiveBranchStaffIds(
   return (rows.results ?? []).map((r) => r.id);
 }
 
+/** D-136: every active instructor user of a branch (the daily "Test tomorrow"). */
+export async function findActiveBranchInstructorIds(
+  centralD1: D1Database,
+  branchId: number,
+): Promise<number[]> {
+  const rows = await centralD1
+    .prepare(
+      `SELECT id
+         FROM users
+        WHERE role = 'instructor'
+          AND branch_id = ?1
+          AND active = 1
+        ORDER BY id ASC`,
+    )
+    .bind(branchId)
+    .all<{ id: number }>();
+  return (rows.results ?? []).map((r) => r.id);
+}
+
 export async function findActiveInstructorUsersByStaffIds(
   centralD1: D1Database,
   branchId: number,

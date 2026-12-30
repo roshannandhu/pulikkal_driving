@@ -63,7 +63,7 @@ export async function computeBranchAlerts(
   const weekBack = addDays(today, -6);
   const cutoff24h = new Date(currentNow.getTime() - DAY_MS).toISOString();
 
-  const [senderRow, lastPullKv, outboxStats, studentStats, groupToAdd, wrongGender, reconcileRow, collectionsRow] =
+  const [senderRow, lastPullKv, outboxStats, studentStats, groupToAdd, wrongGender, reconcileRow, collectionsRow, pendingStudentsRow] =
     await Promise.all([
       branch.wa_sender_id !== null
         ? centralD1
@@ -107,12 +107,6 @@ export async function computeBranchAlerts(
                                 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.student_id = students.id)
                                THEN 1 ELSE 0 END), 0) AS student_no_group_no_gender,
              COALESCE(SUM(CASE WHEN status = 'active'
-                                AND category IN ('learning_licence','learning')
-                                AND NOT (category = 'learning_licence' AND stage = 'licence_issued')
-                                AND NOT (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes)
-                                AND instructor_staff_id IS NULL
-                               THEN 1 ELSE 0 END), 0) AS no_instructor,
-             COALESCE(SUM(CASE WHEN status = 'active'
                                 AND category IN ('learning_licence','licence_only')
                                 AND stage = 'test_failed'
                                THEN 1 ELSE 0 END), 0) AS test_failed,
@@ -135,7 +129,6 @@ export async function computeBranchAlerts(
           test_soon_due: number;
           student_no_group: number;
           student_no_group_no_gender: number;
-          no_instructor: number;
           test_failed: number;
           test_passed: number;
           licence_issued_recent: number;
@@ -170,6 +163,9 @@ export async function computeBranchAlerts(
         : Promise.resolve(null),
       branchD1
         .prepare("SELECT COUNT(*) AS n FROM pending_collections WHERE status = 'pending'")
+        .first<{ n: number }>(),
+      branchD1
+        .prepare("SELECT COUNT(*) AS n FROM pending_students WHERE status = 'pending'")
         .first<{ n: number }>(),
     ]);
 
@@ -311,17 +307,6 @@ export async function computeBranchAlerts(
     });
   }
 
-  const noInstructor = Number(studentStats?.no_instructor ?? 0);
-  if (noInstructor > 0) {
-    alerts.push({
-      code: 'NO_INSTRUCTOR',
-      level: 'info',
-      count: noInstructor,
-      message: `${noInstructor} current ${noInstructor === 1 ? 'student has' : 'students have'} no instructor assigned.`,
-      link: `/b/${slug}/students`,
-    });
-  }
-
   // BR-FEE-19, BR-DSH-07, D-133: collections of instructors that wait for approval.
   const toApprove = Number(collectionsRow?.n ?? 0);
   if (toApprove > 0) {
@@ -334,6 +319,21 @@ export async function computeBranchAlerts(
           ? '1 collection is waiting for your approval.'
           : `${toApprove} collections are waiting for your approval.`,
       link: `/b/${slug}/payments`,
+    });
+  }
+
+  // BR-STU-23, BR-DSH-07, D-136: students added by instructors that wait for approval.
+  const studentsToApprove = Number(pendingStudentsRow?.n ?? 0);
+  if (studentsToApprove > 0) {
+    alerts.push({
+      code: 'STUDENTS_TO_APPROVE',
+      level: 'warning',
+      count: studentsToApprove,
+      message:
+        studentsToApprove === 1
+          ? '1 student added by an instructor is waiting for your approval.'
+          : `${studentsToApprove} students added by instructors are waiting for your approval.`,
+      link: `/b/${slug}`,
     });
   }
 

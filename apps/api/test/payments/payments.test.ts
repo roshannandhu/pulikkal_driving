@@ -505,7 +505,8 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
     ).toBe(400);
     expect(
       (
-        await SELF.fetch('http://localhost/api/students/7/collect', {
+        // T-FEE-23 (D-136): A14 is a past student, out of every instructor's reach.
+        await SELF.fetch('http://localhost/api/students/14/collect', {
           method: 'POST',
           headers: authHeaders(arunCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'col-bad-5' }),
           body: JSON.stringify({ amount_paise: 10000, method: 'cash' }),
@@ -646,7 +647,7 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
     expect(a13After.student.discount_paise).toBe(50000);
     expect(a13After.student.money.total_fee_paise).toBe(750000);
 
-    // T-FEE-28: switch can_collect_fees off -> EP-PAY-09 403, EP-STU-19 with cash 200
+    // T-FEE-28: switch can_collect_fees off -> EP-PAY-09 403, EP-STU-19 with cash 200 (a waiting student, D-136)
     await SELF.fetch('http://localhost/api/staff/1', {
       method: 'PATCH',
       headers: authHeaders(ownerCookie, { 'Content-Type': 'application/json', 'X-Branch': 'pulikkal' }),
@@ -672,25 +673,25 @@ describe('Phase 3 Payments, Receipts, Dues, Instructor Collection & Cash Handove
         gender: 'male',
         dob: '2003-04-01',
         licence_class: 'LMV',
+        enrol_date: '2026-12-20',
         payment: { amount_paise: 200000, method: 'cash' },
       }),
     });
     expect(rEnrolCash.status).toBe(200);
-    // D-133: the payment with a new student needs no switch and is a waiting request, not a payment.
+    // D-133, D-136: the money taken with a new student needs no switch; the student waits with the payment in
+    // its form, and nothing else is written.
     const enrolled = (await rEnrolCash.json()) as {
-      student: { id: number };
-      balance_paise: number;
-      pending_collection: { uid: string; amount_paise: number; method: string } | null;
+      pending_student: { id: number; payment: { amount_paise: number; method: string } | null };
     };
-    expect(enrolled.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    expect(enrolled.pending_student.payment).toEqual({ amount_paise: 200000, method: 'cash' });
     expect(enrolled).not.toHaveProperty('receipt');
     const enrolRows = await env.DB_BRANCH_PULIKKAL.prepare(
-      `SELECT (SELECT COUNT(*) FROM payments WHERE student_id = ?1) AS payments,
-              (SELECT COUNT(*) FROM pending_collections WHERE student_id = ?1 AND status = 'pending') AS requests,
-              (SELECT total_fee_paise - paid_paise FROM students WHERE id = ?1) AS balance`,
+      `SELECT (SELECT COUNT(*) FROM students WHERE whatsapp = '9847055111') AS students,
+              (SELECT COUNT(*) FROM pending_students WHERE id = ?1 AND status = 'pending') AS waiting,
+              (SELECT json_extract(form_json, '$.payment.amount_paise') FROM pending_students WHERE id = ?1) AS taken`,
     )
-      .bind(enrolled.student.id)
+      .bind(enrolled.pending_student.id)
       .first<Record<string, number>>();
-    expect(enrolRows).toEqual({ payments: 0, requests: 1, balance: enrolled.balance_paise });
+    expect(enrolRows).toEqual({ students: 0, waiting: 1, taken: 200000 });
   });
 });

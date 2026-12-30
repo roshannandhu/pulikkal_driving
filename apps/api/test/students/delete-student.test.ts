@@ -69,7 +69,6 @@ async function createStudentForTest(
     name: string;
     whatsapp: string;
     category?: 'learning_licence' | 'learning' | 'licence_only';
-    instructor_staff_id?: number | null;
     enrol_date?: string;
     initial_payment?: { amount_paise: number; method: 'cash' | 'upi' | 'bank' };
     idemKey: string;
@@ -90,9 +89,6 @@ async function createStudentForTest(
       address: '12 Private Lane, Pulikkal',
       licence_class: 'LMV',
       enrol_date: opts.enrol_date ?? '2026-12-20',
-      ...(opts.instructor_staff_id !== undefined
-        ? { instructor_staff_id: opts.instructor_staff_id }
-        : {}),
       ...(opts.initial_payment ? { initial_payment: opts.initial_payment } : {}),
     }),
   });
@@ -126,7 +122,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
       name: 'B15 Full Delete Target',
       whatsapp: '9847815001',
       category: 'learning_licence',
-      instructor_staff_id: 1,
       initial_payment: { amount_paise: 200000, method: 'upi' },
       idemKey: 'del-t40-stu-1',
     });
@@ -557,7 +552,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     const stu = await createStudentForTest(staffA, {
       name: 'Guarded Delete Student',
       whatsapp: '9847815010',
-      instructor_staff_id: 1,
       idemKey: 'del-t41-stu',
     });
 
@@ -662,7 +656,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     const stuVoidOnly = await createStudentForTest(staffA, {
       name: 'Void Unblocks Delete',
       whatsapp: '9847815011',
-      instructor_staff_id: 1,
       idemKey: 'del-t43-stu-void',
     });
     const cv = await oldCashCollection(stuVoidOnly.id, 30000);
@@ -774,7 +767,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     const unhandedStu = await createStudentForTest(staffA, {
       name: 'Direct Batch Unhanded Student',
       whatsapp: '9847815022',
-      instructor_staff_id: 1,
       idemKey: 'del-t44-unhanded',
     });
     const unhandedCollect = await oldCashCollection(unhandedStu.id, 30000);
@@ -827,7 +819,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     const raceStu = await createStudentForTest(staffA, {
       name: 'Concurrent Race Student',
       whatsapp: '9847815023',
-      instructor_staff_id: 1,
       idemKey: 'del-t44-race-stu',
     });
     const meRes = await SELF.fetch('http://example.com/api/me', { headers: authHeaders(staffA) });
@@ -960,7 +951,6 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
       name: 'B15 Report Delta Class Student',
       whatsapp: '9847815032',
       category: 'learning',
-      instructor_staff_id: 1,
       enrol_date: '2026-12-19',
       initial_payment: { amount_paise: 100000, method: 'cash' },
       idemKey: 'del-t45-rep-cls',
@@ -1271,8 +1261,8 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     }
   });
 
-  it('matches T-MOCK-07 shared/error/permission contracts (144 endpoints, 62 errors)', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(144);
+  it('matches T-MOCK-07 shared/error/permission contracts (147 endpoints, 62 errors)', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(147);
     expect(Object.keys(ERRORS)).toHaveLength(62);
     expect(PERMISSIONS['EP-STU-22']).toEqual(['super_admin', 'staff']);
     expect(ERRORS.CASH_NOT_HANDED_OVER.status).toBe(409);

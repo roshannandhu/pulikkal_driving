@@ -71,7 +71,7 @@ export const PERMISSIONS = {
   'EP-DASH-03': SA_ST,
   'EP-DASH-04': SA_ST_IN,
 
-  // Section 8: Students (18 endpoints; EP-STU-11 to 13 were withdrawn by D-101)
+  // Section 8: Students (21 endpoints; EP-STU-11 to 13 were withdrawn by D-101; EP-STU-23 to 25 by D-136)
   'EP-STU-01': SA_ST_IN,
   'EP-STU-02': SA_ST,
   'EP-STU-03': SA_ST_IN,
@@ -91,6 +91,9 @@ export const PERMISSIONS = {
   // EP-STU-20 removed by D-113.
   'EP-STU-21': SA_ST,
   'EP-STU-22': SA_ST,
+  'EP-STU-23': SA_ST,
+  'EP-STU-24': SA_ST,
+  'EP-STU-25': SA_ST,
 
   // Section 9: Classes (3 endpoints)
   'EP-CLS-01': SA_ST_IN,

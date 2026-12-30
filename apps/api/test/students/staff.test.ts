@@ -31,21 +31,28 @@ describe('Phase 2 Staff (EP-STF-01..04 · T-SAL-08, T-ROLE-03, T-ROLE-11)', () =
       }),
     });
     expect(createRes.status).toBe(200);
-    const created = (await createRes.json()) as { id: number; phone: string };
+    const created = (await createRes.json()) as {
+      id: number;
+      phone: string;
+      permissions: { collect_fees: boolean; add_extra_classes: boolean; add_students: string[] };
+    };
     expect(created.phone).toBe('9847011299');
+    // T-ROLE-26 (D-136): a new instructor may take fees and add the three types; extra classes stay off.
+    expect(created.permissions).toEqual({
+      collect_fees: true,
+      add_extra_classes: false,
+      add_students: ['learning_licence', 'learning', 'licence_only'],
+    });
 
-    // List staff and verify Arun's students_assigned count (active current students assigned to Arun = 6: A01,A02,A03,A04,A10,A12,A13 = 7 total minus A14,A16 past? Let's verify exact count >= 1 and list works)
+    // T-SAL-08 (D-136): the list items carry no "students assigned".
     const listRes = await SELF.fetch('http://example.com/api/staff?active=1&instructors=1', {
       headers: authHeaders(staff),
     });
     expect(listRes.status).toBe(200);
-    const listBody = (await listRes.json()) as {
-      items: { id: number; name: string; students_assigned: number }[];
-    };
+    const listBody = (await listRes.json()) as { items: Record<string, unknown>[] };
     const arun = listBody.items.find((x) => x.id === 1);
     expect(arun).toBeDefined();
-    // Arun is assigned to A01, A02, A03, A04, A10, A12, A13 (current) + A14, A16 (past) -> check query matches non-archived or non-past
-    expect(arun!.students_assigned).toBeGreaterThanOrEqual(7);
+    expect(arun).not.toHaveProperty('students_assigned');
 
     // Staff detail shows login email for Arun and null for Suresh
     const arunDetailRes = await SELF.fetch('http://example.com/api/staff/1', {

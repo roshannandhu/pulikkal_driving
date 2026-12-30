@@ -5,6 +5,7 @@ import type {
   CashHandover,
   Category,
   Payment,
+  PendingStudent,
   Staff,
   Student,
   StudentRef,
@@ -57,6 +58,7 @@ export interface BranchStore {
   payments: Payment[];
   cashHandovers: CashHandover[];
   pendingCollections: StoredPendingCollection[];
+  pendingStudents: PendingStudent[];
   categories: Category[];
   transactions: Transaction[];
   vehicleLogs: VehicleLog[];
@@ -81,6 +83,7 @@ export interface BranchStore {
   nextPaymentId: number;
   nextHandoverId: number;
   nextPendingCollectionId: number;
+  nextPendingStudentId: number;
   nextCategoryId: number;
   nextTransactionId: number;
   nextClassEntryId: number;
@@ -111,6 +114,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     payments: structuredClone(b.payments),
     cashHandovers: structuredClone(b.cashHandovers),
     pendingCollections: structuredClone(b.pendingCollections),
+    pendingStudents: structuredClone(b.pendingStudents),
     categories: structuredClone(b.categories),
     transactions: structuredClone(b.transactions),
     vehicleLogs: structuredClone(b.vehicleLogs),
@@ -134,6 +138,7 @@ function cloneBranchSeed(b: BranchSeed): BranchStore {
     nextPaymentId: b.nextPaymentId,
     nextHandoverId: b.nextHandoverId,
     nextPendingCollectionId: b.nextPendingCollectionId,
+    nextPendingStudentId: b.nextPendingStudentId,
     nextCategoryId: b.nextCategoryId,
     nextTransactionId: b.nextTransactionId,
     nextClassEntryId: b.nextClassEntryId,

@@ -361,6 +361,7 @@ describe('typed API client (P0-T08)', () => {
           marked_this_month: 0,
           almost_done: 0,
           items: [],
+          pending: [],
         });
       }
       return jsonResponse({
@@ -1037,14 +1038,16 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     expect(JSON.parse(String(init.body))).toEqual({ stage: 'licence_issued', licence_no: 'KL1' });
   });
 
-  it('EP-STU-19 posts a new student by an instructor with its key', async () => {
+  it('EP-STU-19 posts a new student by an instructor with its key; the answer is the waiting entry (D-136)', async () => {
     const fetchMock = mock({
-      student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
-      balance_paise: 750000,
-      pending_collection: { uid: 'pc-40', amount_paise: 200000, method: 'cash' },
-      message: 'queued',
-      placement: null,
-      unplaced: 'no_group',
+      pending_student: {
+        id: 4,
+        name: 'Rahul Kumar',
+        category: 'learning_licence',
+        licence_class: 'LMV',
+        requested_at: '2026-12-20T04:30:00Z',
+        payment: { amount_paise: 200000, method: 'cash' },
+      },
     });
     const client = createApiClient({ client: 'android', fetch: fetchMock, validateResponses: true });
     const body = {
@@ -1054,14 +1057,53 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       gender: 'male' as const,
       dob: '2004-05-14',
       licence_class: 'LMV',
+      enrol_date: '2026-12-20',
       payment: { amount_paise: 200000, method: 'cash' as const },
     };
     const answer = await client.epStu19(body, { idempotencyKey: key });
-    expect(answer.pending_collection?.amount_paise).toBe(200000);
+    expect(answer.pending_student.payment?.amount_paise).toBe(200000);
     const [url, init] = call(fetchMock);
     expect(url).toBe('/api/students/enrol');
     expect(JSON.parse(String(init.body))).toEqual(body);
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(key);
+  });
+
+  it('EP-STU-23 to 25 list, approve and reject students added by instructors (D-136)', async () => {
+    const pending = {
+      id: 4,
+      uid: 'ps-4',
+      instructor: { id: 1, name: 'Arun' },
+      requested_at: '2026-12-19T04:30:00Z',
+      form: {
+        category: 'learning_licence',
+        name: 'Rahul Kumar',
+        whatsapp: '9847011223',
+        gender: 'male',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-19',
+      },
+      status: 'pending',
+      decided_at: null,
+      decided_by_name: null,
+      reject_reason: null,
+      student: null,
+    };
+    const listMock = mock({ items: [pending], next_cursor: null });
+    const client = createApiClient({ client: 'web', fetch: listMock, validateResponses: true });
+    const list = await client.epStu23({ status: 'pending' });
+    expect(list.items[0]?.form.name).toBe('Rahul Kumar');
+    expect(call(listMock)[0]).toBe('/api/pending-students?status=pending');
+
+    const rejectMock = mock({
+      pending_student: { ...pending, status: 'rejected', decided_at: '2026-12-20T05:00:00Z', decided_by_name: 'Priya', reject_reason: 'Duplicate entry' },
+    });
+    const rejectClient = createApiClient({ client: 'web', fetch: rejectMock, validateResponses: true });
+    const rejected = await rejectClient.epStu25(4, { reason: 'Duplicate entry' }, { idempotencyKey: key });
+    expect(rejected.pending_student.status).toBe('rejected');
+    const [url, init] = call(rejectMock);
+    expect(url).toBe('/api/pending-students/4/reject');
+    expect(JSON.parse(String(init.body))).toEqual({ reason: 'Duplicate entry' });
   });
 
   it('EP-GRP-09 marks members as added', async () => {

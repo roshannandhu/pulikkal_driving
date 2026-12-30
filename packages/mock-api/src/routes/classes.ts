@@ -19,7 +19,7 @@ import {
   enqueueMockOutbox,
   findStudentRaw,
   instructorPermissionsOf,
-  isOwnStudent,
+  isCurrentStudent,
   toStudentRef,
   type StoredClassEntry,
 } from '../derive';
@@ -70,7 +70,8 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
-        if (!isOwnStudent(branch!, student, user.staff_id)) {
+        // BR-STU-13, D-136: any current student of the branch.
+        if (!isCurrentStudent(branch!, student)) {
           throw new MockHttpError({
             status: errorStatus('FORBIDDEN'),
             code: 'FORBIDDEN',
@@ -112,7 +113,7 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
-        if (req.action === 'correct' || !isOwnStudent(branch!, student, user.staff_id)) {
+        if (req.action === 'correct' || !isCurrentStudent(branch!, student)) {
           throw new MockHttpError({
             status: errorStatus('FORBIDDEN'),
             code: 'FORBIDDEN',
@@ -147,13 +148,14 @@ export const classRoutes: RouteEntry[] = [
       const countAfter = Math.max(0, Math.min(currentProgress.total_classes, prevCount + delta));
       const classDate = req.class_date ?? todayIST(now);
 
-      const instructor =
-        req.instructor_staff_id != null
-          ? (() => {
-              const st = branch!.staff.find((x) => x.id === req.instructor_staff_id);
-              return st ? { id: st.id, name: st.name } : student.instructor;
-            })()
-          : student.instructor;
+      // BR-CLS-02 (D-136): the tapping instructor; for staff the instructor they chose, or none.
+      const chosenId = user?.role === 'instructor' ? user.staff_id : (req.instructor_staff_id ?? null);
+      const chosen = chosenId !== null ? branch!.staff.find((x) => x.id === chosenId) : undefined;
+      const instructor = chosen
+        ? { id: chosen.id, name: chosen.name }
+        : user?.role === 'instructor'
+          ? { id: user.staff_id ?? 0, name: user.name }
+          : null;
 
       const row: StoredClassEntry = {
         id: branch!.nextClassEntryId++,
@@ -218,9 +220,9 @@ export const classRoutes: RouteEntry[] = [
         });
       }
       if (user?.role === 'instructor') {
-        // BR-CLS-11, BR-STU-18: an own student, no fee typed, and the instructor's switch on.
+        // BR-CLS-11, BR-STU-18: a current student of the branch, no fee typed, and the instructor's switch on.
         if (
-          !isOwnStudent(branch!, student, user.staff_id) ||
+          !isCurrentStudent(branch!, student) ||
           req.fee_per_class_paise !== undefined ||
           !instructorPermissionsOf(branch!, user).add_extra_classes
         ) {

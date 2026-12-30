@@ -6,6 +6,9 @@ import {
   deleteStudentRequestSchema,
   discountRequestSchema,
   enrolRequestSchema,
+  epStu23QuerySchema,
+  epStu24RequestSchema,
+  epStu25RequestSchema,
   instructorStageRequestSchema,
   learnersPassedRequestSchema,
   learnersTestDateRequestSchema,
@@ -26,9 +29,14 @@ import { listStudentMessages } from '../../wa/outbox';
 import { commitBulkStudents, validateBulkStudents } from './import.service';
 import { deleteBranchStudent } from './delete.service';
 import {
+  approvePendingStudent,
+  listPendingStudents,
+  rejectPendingStudent,
+  requestInstructorStudent,
+} from './pending.service';
+import {
   archiveBranchStudent,
   createBranchStudent,
-  enrolInstructorStudent,
   getBranchPastFolders,
   getBranchStudentDetail,
   getBranchStudentHistory,
@@ -219,7 +227,45 @@ studentRoutes.post(
   idempotencyMiddleware('EP-STU-19'),
   async (c) => {
     const req = parseWithSchema(enrolRequestSchema, await readJsonBody(c));
-    const result = await enrolInstructorStudent(
+    // D-136: the student waits for approval; only the waiting row is written.
+    const result = await requestInstructorStudent(
+      c.var.db!,
+      c.var.d1!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-STU-23: GET /api/pending-students (BR-STU-23, D-136)
+registerRouteMetadata('EP-STU-23', 'GET', '/api/pending-students', true);
+studentRoutes.get(
+  '/api/pending-students',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-23'),
+  async (c) => {
+    const query = parseWithSchema(epStu23QuerySchema, c.req.query());
+    const result = await listPendingStudents(c.var.d1!, query);
+    return c.json(result, 200);
+  },
+);
+
+// EP-STU-24: POST /api/pending-students/:id/approve (Idem; D-136)
+registerRouteMetadata('EP-STU-24', 'POST', '/api/pending-students/:id/approve', true);
+studentRoutes.post(
+  '/api/pending-students/:id/approve',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-24'),
+  idempotencyMiddleware('EP-STU-24'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(epStu24RequestSchema, await readJsonBody(c));
+    const result = await approvePendingStudent(
       c.var.db!,
       c.env.DB_CENTRAL,
       c.var.d1!,
@@ -227,6 +273,30 @@ studentRoutes.post(
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,
+      id,
+      req,
+    );
+    return c.json(result, 200);
+  },
+);
+
+// EP-STU-25: POST /api/pending-students/:id/reject (Idem; D-136)
+registerRouteMetadata('EP-STU-25', 'POST', '/api/pending-students/:id/reject', true);
+studentRoutes.post(
+  '/api/pending-students/:id/reject',
+  sessionMiddleware,
+  branchMiddleware,
+  requireRole('EP-STU-25'),
+  idempotencyMiddleware('EP-STU-25'),
+  async (c) => {
+    const id = parsePositiveId(c.req.param('id'));
+    const req = parseWithSchema(epStu25RequestSchema, await readJsonBody(c));
+    const result = await rejectPendingStudent(
+      c.var.d1!,
+      c.var.user!,
+      c.var.client ?? null,
+      c.var.idempotency,
+      id,
       req,
     );
     return c.json(result, 200);

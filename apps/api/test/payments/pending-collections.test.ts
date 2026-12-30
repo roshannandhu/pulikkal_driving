@@ -338,23 +338,28 @@ describe('Collections that wait for approval (D-133)', () => {
     expect((await get(staff, '/api/pending-collections?status=waiting')).status).toBe(400);
   });
 
-  it('T-FEE-36, T-STU-30: a student added by an instructor with money taken now gets a request, and one payment_received at approval', async () => {
-    const enrol = await post(arun, '/api/students/enrol', {
+  it('T-FEE-36, T-STU-30: a student added by an instructor waits; its approval makes the request, and EP-PAY-14 one payment_received (D-136)', async () => {
+    const form = {
       category: 'learning_licence',
       name: 'Collected At Enrolment',
       whatsapp: '9847055222',
       gender: 'male',
       dob: '2003-04-01',
       licence_class: 'LMV',
-      payment: { amount_paise: 200000, method: 'cash' },
-    });
+      enrol_date: '2026-12-20',
+    };
+    const enrol = await post(arun, '/api/students/enrol', { ...form, payment: { amount_paise: 200000, method: 'cash' } });
     expect(enrol.status).toBe(200);
-    const studentId = enrol.body.student.id as number;
-    // The whole fee: no receipt, and nothing about money but the balance and the request.
-    expect(enrol.body.balance_paise).toBe(950000);
-    expect(enrol.body.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
+    // D-136: only the waiting entry; no student, no receipt, no fee.
+    expect(Object.keys(enrol.body)).toEqual(['pending_student']);
+    expect(enrol.body.pending_student.payment).toEqual({ amount_paise: 200000, method: 'cash' });
     expect(JSON.stringify(enrol.body)).not.toContain('total_fee_paise');
-    expect(enrol.body).not.toHaveProperty('receipt');
+    expect(await one<{ n: number }>(pulikkal(), "SELECT COUNT(*) AS n FROM students WHERE whatsapp = '9847055222'")).toEqual({ n: 0 });
+
+    const approval = await post(staff, `/api/pending-students/${enrol.body.pending_student.id}/approve`, form);
+    expect(approval.status).toBe(200);
+    const studentId = approval.body.student.id as number;
+    expect(approval.body.collection).toMatchObject({ amount_paise: 200000, method: 'cash', status: 'pending' });
 
     const rows = () =>
       one<Json>(
@@ -366,7 +371,8 @@ describe('Collections that wait for approval (D-133)', () => {
                 (SELECT COUNT(*) FROM audit_log WHERE student_id = ${studentId} AND action = 'payment.collect_request') AS request_audits,
                 (SELECT paid_paise FROM students WHERE id = ${studentId}) AS paid`,
       );
-    expect(await rows()).toEqual({ payments: 0, waiting: 1, welcome: 1, received: 0, request_audits: 1, paid: 0 });
+    // The approval's collection writes no `payment.collect_request` row of its own (docs/03 §3.3).
+    expect(await rows()).toEqual({ payments: 0, waiting: 1, welcome: 1, received: 0, request_audits: 0, paid: 0 });
     // BR-WA-40: the welcome reports the whole fee as unpaid.
     const welcome = await one<{ body: string }>(
       pulikkal(),
@@ -381,7 +387,7 @@ describe('Collections that wait for approval (D-133)', () => {
     expect(approved.body.money.balance_paise).toBe(750000);
     expect(approved.body.payment.collected_by).toMatchObject({ id: 1 });
     expect(approved.body.handover).toMatchObject({ amount_paise: 200000 });
-    expect(await rows()).toEqual({ payments: 1, waiting: 0, welcome: 1, received: 1, request_audits: 1, paid: 200000 });
+    expect(await rows()).toEqual({ payments: 1, waiting: 0, welcome: 1, received: 1, request_audits: 0, paid: 200000 });
   });
 
   it('T-FEE-37: a waiting request blocks the delete; decided ones go with the student, other students keep theirs', async () => {

@@ -134,6 +134,8 @@ export async function deleteBranchStudent(
       d1.prepare(`DELETE FROM group_members WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM safety_class_attendance WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM wa_outbox WHERE student_id = ?1`).bind(studentId),
+      // 7a D-136: the approved waiting row the student came from (it points at the student).
+      d1.prepare(`DELETE FROM pending_students WHERE student_id = ?1`).bind(studentId),
       d1.prepare(`DELETE FROM students WHERE id = ?1 AND deleting = 1`).bind(studentId),
       d1
         .prepare(
@@ -169,7 +171,7 @@ export async function deleteBranchStudent(
     throw err;
   }
 
-  if ((results[8]?.meta?.changes ?? 0) === 0) {
+  if ((results[9]?.meta?.changes ?? 0) === 0) {
     throw new AppError('NOT_FOUND', { entity: 'students' });
   }
 }

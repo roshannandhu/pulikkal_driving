@@ -210,18 +210,22 @@ describe('student types and the standard fee (BR-STU-02, BR-STU-05, D-090, D-095
         student: { money: { total_fee_paise: number }; classes: unknown; instructor: unknown };
       }).student;
     };
-    const ll = await make('learning_licence', '9847012301', { instructor_staff_id: 1 });
-    const l = await make('learning', '9847012302', { instructor_staff_id: 1 });
-    const lo = await make('licence_only', '9847012303', { instructor_staff_id: 1 });
+    const ll = await make('learning_licence', '9847012301');
+    const l = await make('learning', '9847012302');
+    const lo = await make('licence_only', '9847012303');
     expect(ll.money.total_fee_paise).toBe(950000);
     expect(l.money.total_fee_paise).toBe(700000);
     expect(lo.money.total_fee_paise).toBe(350000);
     expect(ll.classes).toMatchObject({ total_classes: 25, hours_per_class: 4 });
     expect(l.classes).not.toBeNull();
     expect(lo.classes).toBeNull();
-    // BR-STU-05: only a type with classes has an instructor.
-    expect(ll.instructor).toEqual({ id: 1, name: 'Arun' });
+    // BR-STU-05 (D-136): no student is given an instructor, and the form has no field for one.
+    expect(ll.instructor).toBeNull();
     expect(lo.instructor).toBeNull();
+    const withInstructor = await call('POST', '/api/students', {
+      body: { ...base, whatsapp: '9847012304', category: 'learning', instructor_staff_id: 1 },
+    });
+    expect(withInstructor.status).toBe(400);
   });
 
   it('refuses a fee in the body, a class that is not offered for the type, and a discount above the standard fee', async () => {
@@ -452,11 +456,12 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect((await call('POST', '/api/students/2/extra-classes', { body: { count: 1 }, as: STAFF })).status).toBe(200);
   });
 
-  it('lets an instructor set the stage of an own student, and refuses another instructor’s and a Licence Only student', async () => {
+  it('lets an instructor set the stage of any current student with a licence (T-ROLE-17, D-136)', async () => {
     const stage = (id: number, body: object) => call('POST', `/api/students/${id}/stage`, { body, as: ARUN });
     expect((await stage(2, { stage: 'test_failed' })).status).toBe(200);
-    expect((await stage(7, { stage: 'test_failed' })).status).toBe(403);
-    expect((await stage(5, { stage: 'test_failed' })).status).toBe(403);
+    // A07 is recorded under Suresh and A05 is Licence Only: both are current students of the branch.
+    expect((await stage(7, { stage: 'test_failed' })).status).toBe(200);
+    expect((await stage(5, { stage: 'test_failed' })).status).toBe(200);
 
     // A01 has no pass date: the date is needed. The pass does not touch groups (D-113).
     expect((await stage(1, { stage: 'learners_passed' })).status).toBe(400);
@@ -485,8 +490,9 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect(own.map((s) => s.id)).not.toContain(3);
     expect((await call('GET', '/api/students/3', { as: ARUN })).status).toBe(403);
     expect((await call('POST', '/api/students/3/classes', { body: { action: 'complete' }, as: ARUN })).status).toBe(403);
+    // D-136: the branch's 12 current students less A03.
     const dash = (await call('GET', '/api/dashboard/instructor', { as: ARUN })).body as { students: number };
-    expect(dash.students).toBe(6);
+    expect(dash.students).toBe(11);
   });
 
   it('does not let staff or the owner use the instructor-only actions', async () => {
@@ -495,7 +501,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
     expect((await call('POST', '/api/students/enrol', { body: {}, as: OWNER })).status).toBe(403);
   });
 
-  it('adds a student for an instructor at the standard fee; the money taken now waits for approval (D-133)', async () => {
+  it('keeps a student added by an instructor waiting; the approval makes the student and the request (T-STU-30, D-136)', async () => {
     const res = await call('POST', '/api/students/enrol', {
       as: ARUN,
       body: {
@@ -505,62 +511,84 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
         gender: 'male',
         dob: '2004-05-14',
         licence_class: 'LMV',
+        enrol_date: '2026-12-20',
+        notes: 'Pays the rest on Monday',
         payment: { amount_paise: 200000, method: 'cash' },
       },
     });
     expect(res.status).toBe(200);
-    const answer = res.body as {
-      student: { id: number; code: string; category: string };
-      balance_paise: number;
-      pending_collection: { uid: string; amount_paise: number; method: string } | null;
-      message: string;
-    };
-    // The whole fee: the payment is a request until staff approve it, and has no receipt.
-    expect(answer.balance_paise).toBe(950000);
-    expect(answer.pending_collection).toMatchObject({ amount_paise: 200000, method: 'cash' });
-    expect(answer).not.toHaveProperty('receipt');
-    expect(answer.message).toBe('queued');
-    expect(JSON.stringify(answer)).not.toContain('total_fee_paise');
-
-    const detail = (await call('GET', `/api/students/${answer.student.id}`)).body as {
-      student: {
-        enrol_date: string;
-        instructor: { name: string } | null;
-        discount_paise: number;
-        money: { total_fee_paise: number };
-        stage: string;
-      };
-    };
-    expect(detail.student).toMatchObject({
-      enrol_date: '2026-12-20',
-      instructor: { name: 'Arun' },
-      discount_paise: 0,
-      stage: 'enrolled',
+    const answer = res.body as { pending_student: { id: number; name: string; payment: unknown } };
+    expect(answer.pending_student).toMatchObject({
+      name: 'Rahul Kumar',
+      category: 'learning_licence',
+      licence_class: 'LMV',
+      payment: { amount_paise: 200000, method: 'cash' },
     });
-    expect(detail.student.money.total_fee_paise).toBe(950000);
-    expect((await list({}, ARUN)).map((s) => s.id)).toContain(answer.student.id);
-
-    const cash = (await call('GET', '/api/cash-with-instructors')).body as { items: unknown[] };
-    expect(cash.items).toHaveLength(0);
-    const waiting = (await call('GET', '/api/pending-collections')).body as {
-      items: Array<{ id: number; student: { id: number }; instructor: { name: string }; amount_paise: number }>;
-    };
-    expect(waiting.items).toHaveLength(1);
-    expect(waiting.items[0]).toMatchObject({ instructor: { name: 'Arun' }, amount_paise: 200000 });
-    expect(waiting.items[0].student.id).toBe(answer.student.id);
+    // The instructor never gets the notes back, and nothing else is made: no student, code or request.
+    expect(JSON.stringify(answer)).not.toContain('Pays the rest');
+    expect(Object.keys(answer)).toEqual(['pending_student']);
+    const staffList = async () => (await list({ q: 'Rahul Kumar' })).map((s) => s.id);
+    expect(await staffList()).toEqual([]);
     const outbox = async () =>
       ((await call('GET', '/api/wa/outbox')).body as { items: Array<{ template_kind: string }> }).items;
-    expect((await outbox()).filter((i) => i.template_kind === 'welcome')).toHaveLength(1);
-    expect((await outbox()).filter((i) => i.template_kind === 'payment_received')).toHaveLength(0);
+    expect((await outbox()).filter((i) => i.template_kind === 'welcome')).toHaveLength(0);
+    const collections = async () =>
+      ((await call('GET', '/api/pending-collections')).body as {
+        items: Array<{ id: number; student: { id: number }; instructor: { name: string }; amount_paise: number; requested_at: string }>;
+      }).items;
+    expect(await collections()).toHaveLength(0);
+    const home = (await call('GET', '/api/dashboard/instructor', { as: ARUN })).body as {
+      pending: Array<{ name: string }>;
+    };
+    expect(home.pending.map((p) => p.name)).toEqual(['Rahul Kumar']);
 
-    // The approval makes the payment, the hand-over and the one payment_received message.
-    const approved = await call('POST', `/api/pending-collections/${waiting.items[0].id}/approve`, {});
+    // Staff read the form and approve it with a discount.
+    const waiting = (await call('GET', '/api/pending-students')).body as {
+      items: Array<{ id: number; requested_at: string; form: { notes?: string }; instructor: { name: string } }>;
+    };
+    expect(waiting.items).toHaveLength(1);
+    expect(waiting.items[0]).toMatchObject({ instructor: { name: 'Arun' }, form: { notes: 'Pays the rest on Monday' } });
+    expect((await call('GET', '/api/pending-students', { as: ARUN })).status).toBe(403);
+    const approved = await call('POST', `/api/pending-students/${waiting.items[0].id}/approve`, {
+      body: {
+        category: 'learning_licence',
+        name: 'Rahul K',
+        whatsapp: '9847055555',
+        gender: 'male',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-20',
+        discount_paise: 50000,
+        discount_reason: 'Family discount',
+      },
+    });
     expect(approved.status).toBe(200);
-    expect((approved.body as { money: { balance_paise: number } }).money.balance_paise).toBe(750000);
+    const body = approved.body as {
+      student: { id: number; code: string; name: string; instructor: unknown; money: { total_fee_paise: number; balance_paise: number } };
+      message: string;
+      collection: { id: number; amount_paise: number; instructor: { name: string }; requested_at: string } | null;
+    };
+    expect(body.student).toMatchObject({ name: 'Rahul K', instructor: null });
+    expect(body.student.money.total_fee_paise).toBe(900000);
+    expect(body.student.money.balance_paise).toBe(900000);
+    expect(body.message).toBe('queued');
+    expect(body.collection).toMatchObject({ amount_paise: 200000, instructor: { name: 'Arun' } });
+    expect(body.collection?.requested_at).toBe(waiting.items[0].requested_at);
+    expect((await outbox()).filter((i) => i.template_kind === 'welcome')).toHaveLength(1);
+    expect((await call('GET', '/api/pending-students')).body).toMatchObject({ items: [] });
+    // A second decision answers WRONG_STATUS.
+    const again = await call('POST', `/api/pending-students/${waiting.items[0].id}/reject`, { body: { reason: 'Too late now' } });
+    expect(again.status).toBe(409);
+    expect((await list({}, ARUN)).map((s) => s.id)).toContain(body.student.id);
+
+    // The money becomes a payment only through EP-PAY-14.
+    const approvedMoney = await call('POST', `/api/pending-collections/${body.collection!.id}/approve`, {});
+    expect(approvedMoney.status).toBe(200);
+    expect((approvedMoney.body as { money: { balance_paise: number } }).money.balance_paise).toBe(700000);
     expect((await outbox()).filter((i) => i.template_kind === 'payment_received')).toHaveLength(1);
   });
 
-  it('gives a Licence Only student no instructor, so the instructor does not see the student afterwards', async () => {
+  it('shows a Licence Only student added by an instructor in every instructor list once approved (D-136)', async () => {
     const res = await call('POST', '/api/students/enrol', {
       as: ARUN,
       body: {
@@ -570,15 +598,31 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
         gender: 'female',
         dob: '2004-05-14',
         licence_class: 'LMV',
+        enrol_date: '2026-12-20',
       },
     });
     expect(res.status).toBe(200);
-    const answer = res.body as { student: { id: number }; balance_paise: number; pending_collection: unknown };
-    expect(answer.balance_paise).toBe(350000);
-    expect(answer.pending_collection).toBeNull();
-    expect((await list({}, ARUN)).map((s) => s.id)).not.toContain(answer.student.id);
-    expect((await call('GET', `/api/students/${answer.student.id}`, { as: ARUN })).status).toBe(403);
-    expect((await call('GET', `/api/students/${answer.student.id}`)).status).toBe(200);
+    const pendingId = (res.body as { pending_student: { id: number; payment: unknown } }).pending_student.id;
+    expect((res.body as { pending_student: { payment: unknown } }).pending_student.payment).toBeNull();
+    const approved = await call('POST', `/api/pending-students/${pendingId}/approve`, {
+      body: {
+        category: 'licence_only',
+        name: 'Anju Das',
+        whatsapp: '9847055556',
+        gender: 'female',
+        dob: '2004-05-14',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-20',
+      },
+    });
+    expect(approved.status).toBe(200);
+    const student = (approved.body as { student: { id: number }; collection: unknown });
+    expect(student.collection).toBeNull();
+    const own = await list({}, ARUN);
+    const lite = own.find((s) => s.id === student.student.id) as { classes: unknown } | undefined;
+    expect(lite).toBeDefined();
+    expect(lite?.classes).toBeNull();
+    expect((await call('GET', `/api/students/${student.student.id}`, { as: ARUN })).status).toBe(200);
   });
 
   it('refuses a type whose switch is off, a payment above the fee, and a payment by bank', async () => {
@@ -589,6 +633,7 @@ describe('what an instructor may do (BR-STU-17, BR-STU-18, BR-STU-19, D-092 to D
       gender: 'male',
       dob: '2004-05-14',
       licence_class: 'LMV',
+      enrol_date: '2026-12-20',
     };
     await ownerSets({ permissions: { add_students: ['learning_licence'] } });
     expect((await call('POST', '/api/students/enrol', { body, as: ARUN })).status).toBe(403);

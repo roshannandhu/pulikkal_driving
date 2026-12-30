@@ -21,7 +21,7 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
     resetTestClock();
   });
 
-  it('T-DSH-07: all 17 alert codes appear under their conditions, RECONCILE_MISMATCH is owner-only, and GROUP_FAILED never appears', async () => {
+  it('T-DSH-07: the alert codes appear under their conditions (D-136: NO_INSTRUCTOR never), RECONCILE_MISMATCH is owner-only, and GROUP_FAILED never appears', async () => {
     const owner = await signInAs('owner@test');
     const staffA = await signInAs('staff.a@test');
 
@@ -36,7 +36,7 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
     expect(b2Alerts.map((a) => a.code)).toContain('WA_NO_SENDER');
     for (const a of b2Alerts) seenCodes.add(a.code);
 
-    // 2. pulikkal baseline has WA_GATEWAY_OFFLINE, WA_INVALID_NUMBERS, TEST_SOON_DUE, STUDENT_NO_GROUP, NO_INSTRUCTOR
+    // 2. pulikkal baseline has WA_GATEWAY_OFFLINE, WA_INVALID_NUMBERS, TEST_SOON_DUE, STUDENT_NO_GROUP (D-136: no NO_INSTRUCTOR)
     // Add conditions for WA_DISCONNECTED, WA_PAUSED, WA_FAILED, WA_EXPIRED, WA_QUEUE_LONG, GROUP_TO_ADD,
     // GROUP_WRONG_GENDER, TEST_FAILED, TEST_PASSED, LICENCE_ISSUED_RECENT, RECONCILE_MISMATCH.
     // D-129: the seed's A04 was sent the link and has not joined, so since D-129 she raises GROUP_TO_ADD by herself.
@@ -130,8 +130,10 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
     expect(ownerCodes).toContain('RECONCILE_MISMATCH');
     expect(ownerCodes).not.toContain('GROUP_FAILED');
 
-    // Ordering check: TEST_FAILED, TEST_PASSED, LICENCE_ISSUED_RECENT appear after NO_INSTRUCTOR and before RECONCILE_MISMATCH
-    const idxNoInst = ownerCodes.indexOf('NO_INSTRUCTOR');
+    // Ordering check: TEST_FAILED, TEST_PASSED, LICENCE_ISSUED_RECENT appear after STUDENT_NO_GROUP and before
+    // RECONCILE_MISMATCH. D-136: NO_INSTRUCTOR is removed and never appears.
+    expect(ownerCodes).not.toContain('NO_INSTRUCTOR');
+    const idxNoInst = ownerCodes.indexOf('STUDENT_NO_GROUP');
     const idxFailed = ownerCodes.indexOf('TEST_FAILED');
     const idxPassed = ownerCodes.indexOf('TEST_PASSED');
     const idxIssued = ownerCodes.indexOf('LICENCE_ISSUED_RECENT');
@@ -144,7 +146,9 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
 
     for (const code of ownerCodes) seenCodes.add(code);
 
-    const expected17 = [
+    // D-136: NO_INSTRUCTOR is removed. COLLECTIONS_TO_APPROVE (T-DSH-19) and STUDENTS_TO_APPROVE (T-DSH-20) are
+    // proved in their own tests, so this test sees 16 of the 18 codes.
+    const expected16 = [
       'WA_NO_SENDER',
       'WA_DISCONNECTED',
       'WA_GATEWAY_OFFLINE',
@@ -157,14 +161,13 @@ describe('Stage B13 / D-116: three staff alerts, stage labels in activity log, a
       'STUDENT_NO_GROUP',
       'GROUP_TO_ADD',
       'GROUP_WRONG_GENDER',
-      'NO_INSTRUCTOR',
       'TEST_FAILED',
       'TEST_PASSED',
       'LICENCE_ISSUED_RECENT',
       'RECONCILE_MISMATCH',
     ];
-    expect(Array.from(seenCodes).sort()).toEqual(expected17.sort());
-    expect(seenCodes.size).toBe(17);
+    expect(Array.from(seenCodes).sort()).toEqual(expected16.sort());
+    expect(seenCodes.size).toBe(16);
   });
 
   it('T-DSH-17: three D-116 alerts appear with exact text/links/levels, clear on action/date/archive, obey IST midnight, isolate branches, and refuse instructor/VI', async () => {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { auditEntrySchema, monthSchema } from './common';
-import { studentLiteSchema, studentRowSchema } from './students';
+import { pendingStudentLiteSchema, studentLiteSchema, studentRowSchema } from './students';
 
 export const previousMonthFiguresSchema = z
   .object({
@@ -69,7 +69,8 @@ export const epDash01ResponseSchema = z
   })
   .strict();
 
-// Instructor dashboard (BR-DSH-04): strictly no money fields anywhere.
+// Instructor dashboard (BR-DSH-04, D-136): every current student of the branch, the classes this instructor
+// marked, and the students this instructor added that wait for approval (oldest first).
 export const epDash02ResponseSchema = z
   .object({
     students: z.number().int().min(0),
@@ -77,6 +78,7 @@ export const epDash02ResponseSchema = z
     marked_this_month: z.number().int().min(0),
     almost_done: z.number().int().min(0),
     items: z.array(studentLiteSchema),
+    pending: z.array(pendingStudentLiteSchema),
   })
   .strict();
 

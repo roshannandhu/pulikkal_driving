@@ -739,7 +739,11 @@ describe('D-129 stage B16 part 1 (T-GRP-39 to 51, 53; T-GRP-20, 25; T-DSH-12)', 
     for (const item of own.json.items) expect(item).not.toHaveProperty('group');
     const ownDetail = await call<{ student: Record<string, unknown> }>(instructor, 'GET', '/api/students/1');
     expect(ownDetail.json.student).not.toHaveProperty('group');
-    const other = await call<ApiError>(instructor, 'GET', '/api/students/5');
+    // D-136: an instructor reaches every current student (A05 too) but never a past one (A14).
+    const reached = await call<{ student: Record<string, unknown> }>(instructor, 'GET', '/api/students/5');
+    expect(reached.status).toBe(200);
+    expect(reached.json.student).not.toHaveProperty('group');
+    const other = await call<ApiError>(instructor, 'GET', '/api/students/14');
     expect([other.status, other.json.error.code]).toEqual([403, 'FORBIDDEN']);
   });
 

@@ -92,6 +92,15 @@ function parsePositiveId(raw: string): number {
   return Number(raw);
 }
 
+/** BR-STU-18, D-136: taking fees and the three add-student types on, extra classes off. */
+function INSTRUCTOR_DEFAULT_PERMISSIONS(): Staff['permissions'] {
+  return {
+    collect_fees: true,
+    add_extra_classes: false,
+    add_students: ['learning_licence', 'learning', 'licence_only'],
+  };
+}
+
 export const staffRoutes: RouteEntry[] = [
   {
     ep: 'EP-STF-01',
@@ -112,12 +121,7 @@ export const staffRoutes: RouteEntry[] = [
       const items = branch!.staff
         .filter((s) => (activeFilter === undefined ? true : s.active === activeFilter))
         .filter((s) => (instructorsFilter === undefined ? true : s.is_instructor === instructorsFilter))
-        .map((s) => ({
-          ...s,
-          students_assigned: branch!.students.filter(
-            (st) => st.status === 'active' && st.instructor?.id === s.id,
-          ).length,
-        }));
+        .map((s) => structuredClone(s));
 
       return { items };
     },
@@ -153,8 +157,10 @@ export const staffRoutes: RouteEntry[] = [
         notes: req.notes ?? null,
         user_id: null,
         active: true,
-        // BR-STU-18: a new instructor starts with every switch off.
-        permissions: { collect_fees: false, add_extra_classes: false, add_students: [] },
+        // BR-STU-18, D-136: a new instructor may take fees and add the three types; extra classes stay off.
+        permissions: req.is_instructor
+          ? INSTRUCTOR_DEFAULT_PERMISSIONS()
+          : { collect_fees: false, add_extra_classes: false, add_students: [] },
       };
       branch!.staff.push(staff);
 
@@ -238,7 +244,14 @@ export const staffRoutes: RouteEntry[] = [
       }
       if (req.name !== undefined) staff.name = req.name;
       if (req.designation !== undefined) staff.designation = req.designation;
-      if (req.is_instructor !== undefined) staff.is_instructor = req.is_instructor;
+      if (req.is_instructor !== undefined) {
+        // BR-STU-18, D-136: a staff member who becomes an instructor gets the default switches, unless the
+        // request says what they may do.
+        if (req.is_instructor && !staff.is_instructor && req.permissions === undefined) {
+          staff.permissions = INSTRUCTOR_DEFAULT_PERMISSIONS();
+        }
+        staff.is_instructor = req.is_instructor;
+      }
       if (req.monthly_salary_paise !== undefined) {
         staff.monthly_salary_paise = req.monthly_salary_paise;
       }

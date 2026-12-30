@@ -110,8 +110,9 @@ export const studentSchema = z
   })
   .strict();
 
-// Instructor shape (BR-STU-13): no notes, group or safety. Money only as the balance and the fee of
-// one extra class of the student's licence class (D-073).
+// Instructor shape (BR-STU-13): every current student of the branch, of every type (D-136). No notes,
+// group or safety. Money only as the balance and the fee of one extra class of the student's licence
+// class (D-073).
 export const studentLiteSchema = z
   .object({
     id: positiveIntIdSchema,
@@ -128,11 +129,12 @@ export const studentLiteSchema = z
     // Whether setting "Learner's passed" records a pass now, and so places the student (BR-GRP-12, D-103).
     learners_passed_on: isoDateSchema.nullable(),
     test_date: isoDateSchema.nullable(),
-    classes: classProgressSchema,
+    // Null for a Licence Only student (D-136: instructors see those students too).
+    classes: classProgressSchema.nullable(),
     balance_paise: z.number().int().min(0),
     extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
-    // D-133: the total of this student's collection requests that wait for approval, 0 when none.
-    // The balance does not yet include them.
+    // D-133: the total of this student's collection requests that wait for approval, whoever sent them
+    // (D-136), 0 when none. The balance does not yet include them.
     pending_collection_paise: z.number().int().min(0),
   })
   .strict();
@@ -240,25 +242,33 @@ function requireReasonWithDiscount(
 
 // D-095: the fee is not sent. The server takes the standard fee of the licence class and type and
 // subtracts the discount. D-105: the date of birth is required; the application number is not.
+// D-136: no instructor is given to a student, so the form has no `instructor_staff_id`.
+const studentFormFields = {
+  category: studentCategorySchema,
+  name: z.string().trim().min(2).max(80),
+  whatsapp: z.string().trim().min(10).max(20),
+  gender: studentGenderSchema,
+  dob: isoDateSchema,
+  licence_class: z.string().trim().min(2).max(12),
+  enrol_date: isoDateSchema,
+  discount_paise: z.number().int().min(0).max(100_000_000).optional(),
+  discount_reason: discountReasonSchema.optional(),
+  alt_phone: z.string().trim().max(20).optional(),
+  address: z.string().trim().max(300).optional(),
+  licence_app_no: z.string().trim().max(60).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  confirm: z.array(z.string().min(1)).optional(),
+};
+
 export const createStudentRequestSchema = z
-  .object({
-    category: studentCategorySchema,
-    name: z.string().trim().min(2).max(80),
-    whatsapp: z.string().trim().min(10).max(20),
-    gender: studentGenderSchema,
-    dob: isoDateSchema,
-    licence_class: z.string().trim().min(2).max(12),
-    enrol_date: isoDateSchema,
-    discount_paise: z.number().int().min(0).max(100_000_000).optional(),
-    discount_reason: discountReasonSchema.optional(),
-    alt_phone: z.string().trim().max(20).optional(),
-    address: z.string().trim().max(300).optional(),
-    licence_app_no: z.string().trim().max(60).optional(),
-    instructor_staff_id: positiveIntIdSchema.nullable().optional(),
-    notes: z.string().trim().max(1000).optional(),
-    initial_payment: initialPaymentRequestSchema.optional(),
-    confirm: z.array(z.string().min(1)).optional(),
-  })
+  .object({ ...studentFormFields, initial_payment: initialPaymentRequestSchema.optional() })
+  .strict()
+  .superRefine((data, ctx) => requireReasonWithDiscount(data, ctx, 'discount_reason'));
+
+// EP-STU-24 (D-136): the whole student form, filled from the instructor's form and corrected by staff:
+// the body of EP-STU-02 without `initial_payment` (the money the instructor took becomes a collection).
+export const epStu24RequestSchema = z
+  .object(studentFormFields)
   .strict()
   .superRefine((data, ctx) => requireReasonWithDiscount(data, ctx, 'discount_reason'));
 
@@ -311,7 +321,6 @@ export const updateStudentRequestSchema = z
     stage: studentStageSchema.optional(),
     licence_no: licenceNoSchema.nullable().optional(),
     licence_issued_on: isoDateSchema.nullable().optional(),
-    instructor_staff_id: positiveIntIdSchema.nullable().optional(),
     notes: z.string().trim().max(1000).nullable().optional(),
     wa_blocked: z.boolean().optional(),
     category: studentCategorySchema.optional(),
@@ -555,7 +564,7 @@ export const discountRequestSchema = z
   .strict()
   .superRefine((data, ctx) => requireReasonWithDiscount(data, ctx, 'reason'));
 
-// EP-STU-18: An instructor sets the stage of an own student (BR-STU-17, D-092).
+// EP-STU-18: An instructor sets the stage of a current student of the branch (BR-STU-17, D-092, D-136).
 export const instructorStageRequestSchema = z
   .object({
     stage: studentStageSchema,
@@ -575,7 +584,9 @@ export const instructorStageResponseSchema = z
   })
   .strict();
 
-// EP-STU-19: An instructor adds a student (BR-STU-19, D-094). The fee is the standard fee.
+// EP-STU-19: An instructor adds a student (BR-STU-19, D-094, D-136). `InstructorEnrolForm`: the staff form
+// without the discount, an instructor or `confirm`; the money taken now is cash or UPI. The student waits
+// for approval: the body is stored as sent in pending_students.form_json (docs/03 §3.3).
 export const enrolPaymentMethodSchema = z.enum(['cash', 'upi']);
 
 export const enrolRequestSchema = z
@@ -586,6 +597,11 @@ export const enrolRequestSchema = z
     gender: studentGenderSchema,
     dob: isoDateSchema,
     licence_class: z.string().trim().min(2).max(12),
+    enrol_date: isoDateSchema,
+    alt_phone: z.string().trim().max(20).optional(),
+    address: z.string().trim().max(300).optional(),
+    licence_app_no: z.string().trim().max(60).optional(),
+    notes: z.string().trim().max(1000).optional(),
     payment: z
       .object({
         amount_paise: z.number().int().positive(),
@@ -594,36 +610,80 @@ export const enrolRequestSchema = z
       })
       .strict()
       .optional(),
-    confirm: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+// What an instructor sees of a student they added that waits (EP-STU-19, EP-DASH-02): never the phones,
+// address, date of birth, application number or notes of the form, and never another instructor's.
+export const pendingStudentLiteSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    name: z.string().min(1),
+    category: studentCategorySchema,
+    licence_class: z.string().min(1),
+    requested_at: z.string().min(1),
+    // The money they took, waiting.
+    payment: z
+      .object({ amount_paise: z.number().int().positive(), method: enrolPaymentMethodSchema })
+      .strict()
+      .nullable(),
   })
   .strict();
 
 export const enrolResponseSchema = z
   .object({
-    student: z
-      .object({
-        id: positiveIntIdSchema,
-        code: z.string().min(1),
-        name: z.string().min(1),
-        category: studentCategorySchema,
-      })
-      .strict(),
-    // D-133: the whole fee. The payment taken now is a request that waits for approval.
-    balance_paise: z.number().int().min(0),
-    pending_collection: z
-      .object({
-        uid: z.string().min(1),
-        amount_paise: z.number().int().positive(),
-        method: enrolPaymentMethodSchema,
-      })
-      .strict()
-      .nullable(),
-    message: messageResultSchema,
-    // The student is placed in a group in the same batch (BR-GRP-03, D-113).
-    placement: groupPlacementSchema.nullable(),
-    unplaced: groupUnplacedReasonSchema.nullable(),
+    pending_student: pendingStudentLiteSchema,
   })
   .strict();
+
+// A student added by an instructor (D-136, BR-STU-23). Staff and the Super Admin only: an instructor
+// never receives this type.
+export const pendingStudentStatusSchema = z.enum(['pending', 'approved', 'rejected']);
+
+export const pendingStudentSchema = z
+  .object({
+    id: positiveIntIdSchema,
+    uid: z.string().min(1),
+    instructor: refSchema,
+    requested_at: z.string().min(1),
+    // The instructor's form as sent; staff fill the approval form from it.
+    form: enrolRequestSchema,
+    status: pendingStudentStatusSchema,
+    decided_at: z.string().nullable(),
+    decided_by_name: z.string().nullable(),
+    reject_reason: z.string().nullable(),
+    // Set when approved.
+    student: z.object({ id: positiveIntIdSchema, code: z.string().min(1) }).strict().nullable(),
+  })
+  .strict();
+
+// EP-STU-23: GET /api/pending-students, a list (docs/05 §1).
+export const epStu23QuerySchema = z
+  .object({
+    status: z.enum(['pending', 'approved', 'rejected', 'all']).optional(),
+    instructor_staff_id: z.string().regex(/^[1-9]\d*$/).optional(),
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .refine((v) => {
+        const n = Number(v);
+        return n >= 1 && n <= 200;
+      }, 'Limit must be between 1 and 200')
+      .optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const epStu23ResponseSchema = createListResponseSchema(pendingStudentSchema);
+
+// EP-STU-25: POST /api/pending-students/:id/reject (Idem)
+export const epStu25RequestSchema = z
+  .object({
+    reason: z.string().trim().min(5, 'Give a reason of at least 5 characters.').max(200),
+  })
+  .strict();
+
+export const epStu25ResponseSchema = z.object({ pending_student: pendingStudentSchema }).strict();
 
 // What an instructor who may add students sees in the settings (BR-STU-19): one row for each active
 // licence class and each type they may add.

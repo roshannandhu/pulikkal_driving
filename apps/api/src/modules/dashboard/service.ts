@@ -4,6 +4,7 @@ import type { BranchDb } from '../../db/client';
 import { todayBusinessDate } from '../../lib/time';
 import { getBranchSettings } from '../settings/service';
 import { toStudentLite } from '../students/mappers';
+import { listInstructorPendingStudents } from '../students/pending.service';
 import { extraClassFeeForCategory } from '../students/queries';
 import {
   getBranchNowStats,
@@ -88,16 +89,20 @@ export async function getInstructorDashboard(db: BranchDb, d1: D1Database, actor
       marked_this_month: 0,
       almost_done: 0,
       items: [],
+      pending: [],
     };
   }
 
   const today = todayBusinessDate();
   const thisMonth = monthOf(today);
 
-  const [rows, settings, counts] = await Promise.all([
-    listInstructorDashboardStudents(db, actor.staff_id),
+  // BR-DSH-04 (D-136): every current student of the branch, the classes this instructor marked, and the
+  // students this instructor added that wait for approval.
+  const [rows, settings, counts, pending] = await Promise.all([
+    listInstructorDashboardStudents(db),
     getBranchSettings(db),
     getInstructorClassCounts(d1, actor.staff_id, today, thisMonth),
+    listInstructorPendingStudents(d1, actor.staff_id),
   ]);
 
   const items = rows.map((row) =>
@@ -112,7 +117,7 @@ export async function getInstructorDashboard(db: BranchDb, d1: D1Database, actor
   );
 
   const almostDone = items.filter(
-    (s) => s.classes.class_status === 'almost' || s.classes.class_status === 'completed',
+    (s) => s.classes?.class_status === 'almost' || s.classes?.class_status === 'completed',
   ).length;
 
   return {
@@ -121,5 +126,6 @@ export async function getInstructorDashboard(db: BranchDb, d1: D1Database, actor
     marked_this_month: counts.marked_this_month,
     almost_done: almostDone,
     items,
+    pending,
   };
 }

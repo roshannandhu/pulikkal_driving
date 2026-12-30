@@ -8,6 +8,11 @@ import {
   duplicatePhoneConfirmItemSchema,
   enrolRequestSchema,
   enrolResponseSchema,
+  epStu23QuerySchema,
+  epStu23ResponseSchema,
+  epStu24RequestSchema,
+  epStu25RequestSchema,
+  epStu25ResponseSchema,
   instructorStageRequestSchema,
   instructorStageResponseSchema,
   learnersTestDateRequestSchema,
@@ -203,6 +208,7 @@ describe('date of birth, application number and learner\'s test date (D-105, D-1
     gender: 'male' as const,
     dob: '2004-05-14',
     licence_class: 'LMV',
+    enrol_date: '2026-12-20',
   };
 
   it('requires dob when a student is added by hand, and never the application number (T-STU-31)', () => {
@@ -219,8 +225,8 @@ describe('date of birth, application number and learner\'s test date (D-105, D-1
       expect(schema.safeParse({ ...body, dob: null }).success).toBe(false);
       expect(schema.safeParse({ ...body, dob: '14-05-2004' }).success).toBe(false);
     }
-    // The instructor's short form cannot carry the application number: only the office adds it.
-    expect(enrolRequestSchema.safeParse({ ...enrol, licence_app_no: 'KL10/1/2026' }).success).toBe(false);
+    // D-136: the instructor sends the staff form, so the application number may come with it (optional).
+    expect(enrolRequestSchema.safeParse({ ...enrol, licence_app_no: 'KL10/1/2026' }).success).toBe(true);
   });
 
   it('does not ask for dob on an edit or in an import row (T-STU-32)', () => {
@@ -488,39 +494,83 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
     expect(instructorStageResponseSchema.safeParse({ student: lite, past: false, placement: null, unplaced: null }).success).toBe(false);
   });
 
-  it('validates the instructor enrolment (EP-STU-19): cash or UPI only, no fee, no discount', () => {
-    const base = { category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const, dob: '2004-05-14', licence_class: 'LMV' };
+  it('validates the instructor enrolment (EP-STU-19, T-STU-54): the staff form without discount, instructor or confirm', () => {
+    const base = {
+      category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const,
+      dob: '2004-05-14', licence_class: 'LMV', enrol_date: '2026-12-20',
+    };
+    const full = {
+      ...base, alt_phone: '9847011224', address: 'Manjeri', licence_app_no: 'KL/2026/1', notes: 'Pays the rest on Monday',
+      payment: { amount_paise: 150000, method: 'upi' as const, reference: 'UPI-77' },
+    };
+    expect(enrolRequestSchema.safeParse(full).success).toBe(true);
     expect(enrolRequestSchema.safeParse(base).success).toBe(true);
-    expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'cash' } }).success).toBe(true);
-    expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'bank' } }).success).toBe(false);
     expect(enrolRequestSchema.safeParse({ ...base, discount_paise: 100 }).success).toBe(false);
+    expect(enrolRequestSchema.safeParse({ ...base, instructor_staff_id: 1 }).success).toBe(false);
+    expect(enrolRequestSchema.safeParse({ ...base, confirm: ['DUPLICATE_PHONE'] }).success).toBe(false);
+    expect(enrolRequestSchema.safeParse({ ...base, payment: { amount_paise: 200000, method: 'bank' } }).success).toBe(false);
     expect(enrolRequestSchema.safeParse({ ...base, total_fee_paise: 100 }).success).toBe(false);
+    const { enrol_date: _date, ...noDate } = base;
+    expect(enrolRequestSchema.safeParse(noDate).success).toBe(false);
+
+    const waiting = {
+      id: 4, name: 'Rahul Kumar', category: 'learning_licence', licence_class: 'LMV',
+      requested_at: '2026-12-20T04:30:00Z', payment: { amount_paise: 150000, method: 'upi' },
+    };
+    expect(enrolResponseSchema.safeParse({ pending_student: waiting }).success).toBe(true);
+    expect(enrolResponseSchema.safeParse({ pending_student: { ...waiting, payment: null } }).success).toBe(true);
+    // The waiting entry never carries the form's phones, notes, code or a fee.
+    expect(enrolResponseSchema.safeParse({ pending_student: { ...waiting, whatsapp: '9847011223' } }).success).toBe(false);
+    expect(enrolResponseSchema.safeParse({ pending_student: { ...waiting, code: 'PLK-00031' } }).success).toBe(false);
+  });
+
+  it('parses the three approval endpoints (EP-STU-23 to 25, T-STU-54) and refuses an instructor on EP-STU-02', () => {
+    const form = {
+      category: 'learning_licence' as const, name: 'Rahul Kumar', whatsapp: '9847011223', gender: 'male' as const,
+      dob: '2004-05-14', licence_class: 'LMV', enrol_date: '2026-12-20',
+    };
+    const pending = {
+      id: 4, uid: 'ps-4', instructor: { id: 1, name: 'Arun' }, requested_at: '2026-12-20T04:30:00Z', form,
+      status: 'pending', decided_at: null, decided_by_name: null, reject_reason: null, student: null,
+    };
+    expect(epStu23ResponseSchema.safeParse({ items: [pending], next_cursor: null }).success).toBe(true);
     expect(
-      enrolResponseSchema.safeParse({
-        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'learning_licence' },
-        balance_paise: 750000,
-        pending_collection: { uid: 'pc-40', amount_paise: 200000, method: 'cash' },
-        message: 'queued',
-        placement: null,
-        unplaced: null,
+      epStu23ResponseSchema.safeParse({
+        items: [{ ...pending, status: 'approved', decided_at: 'x', decided_by_name: 'Priya', student: { id: 31, code: 'PLK-00031' } }],
+        next_cursor: null,
       }).success,
     ).toBe(true);
+    expect(epStu23QuerySchema.safeParse({ status: 'all', instructor_staff_id: '1' }).success).toBe(true);
+    expect(epStu23QuerySchema.safeParse({ status: 'waiting' }).success).toBe(false);
+
+    expect(epStu24RequestSchema.safeParse({ ...form, discount_paise: 50000, discount_reason: 'Family discount' }).success).toBe(true);
+    expect(epStu24RequestSchema.safeParse({ ...form, discount_paise: 50000 }).success).toBe(false);
     expect(
-      enrolResponseSchema.safeParse({
-        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only' },
-        balance_paise: 350000,
-        pending_collection: null,
-        message: 'off',
-        placement: { group: { id: 3, name: 'Pulikkal Boys Dec 2026' }, step: 'adding' },
-        unplaced: null,
-      }).success,
-    ).toBe(true);
-    expect(
-      enrolResponseSchema.safeParse({
-        student: { id: 31, code: 'PLK-00031', name: 'Rahul Kumar', category: 'licence_only', total_fee_paise: 1 },
-        balance_paise: 350000, pending_collection: null, message: 'off',
-      }).success,
+      epStu24RequestSchema.safeParse({ ...form, initial_payment: { amount_paise: 100000, method: 'cash' } }).success,
     ).toBe(false);
+    expect(epStu24RequestSchema.safeParse({ ...form, confirm: ['DUPLICATE_PHONE'] }).success).toBe(true);
+
+    expect(epStu25RequestSchema.safeParse({ reason: 'Dupl' }).success).toBe(false);
+    expect(epStu25RequestSchema.safeParse({ reason: 'x'.repeat(201) }).success).toBe(false);
+    expect(epStu25RequestSchema.safeParse({ reason: 'Duplicate entry' }).success).toBe(true);
+    expect(
+      epStu25ResponseSchema.safeParse({
+        pending_student: { ...pending, status: 'rejected', decided_at: 'x', decided_by_name: 'Priya', reject_reason: 'Duplicate entry' },
+      }).success,
+    ).toBe(true);
+
+    expect(createStudentRequestSchema.safeParse({ ...form, instructor_staff_id: 1 }).success).toBe(false);
+    expect(updateStudentRequestSchema.safeParse({ instructor_staff_id: 1 }).success).toBe(false);
+  });
+
+  it('gives a Licence Only student to an instructor with no classes (StudentLite, D-136)', () => {
+    const lite = {
+      id: 5, code: 'PLK-00005', category: 'licence_only', name: 'Jaya', whatsapp: '9847011005',
+      alt_phone: null, gender: 'female', licence_class: 'LMV', stage: 'enrolled',
+      learners_test_date: null, learners_passed_on: null, test_date: null,
+      classes: null, balance_paise: 350000, extra_class_fee_paise: 0, pending_collection_paise: 0,
+    };
+    expect(studentLiteSchema.safeParse(lite).success).toBe(true);
   });
 });
 

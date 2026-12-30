@@ -86,7 +86,7 @@ describe('mock class routes (F09-S03)', () => {
     expect(forbidden.status).toBe(403);
     expect((forbidden.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
 
-    // Instructor trying another instructor's student A07 -> 403 FORBIDDEN
+    // D-136: any instructor reaches every current student. A07 (Suresh recorded) is saved in Arun's name.
     const otherInst = await handle({
       method: 'POST',
       path: '/api/students/7/classes',
@@ -94,7 +94,18 @@ describe('mock class routes (F09-S03)', () => {
       headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
       body: { action: 'complete' },
     });
-    expect(otherInst.status).toBe(403);
+    expect(otherInst.status).toBe(200);
+    expect((otherInst.body as { entry: { instructor: { name: string } | null } }).entry.instructor?.name).toBe('Arun');
+
+    // A past student (A14) is out of reach: 403 FORBIDDEN.
+    const past = await handle({
+      method: 'POST',
+      path: '/api/students/14/classes',
+      query: {},
+      headers: { Authorization: 'Bearer mock.instructor.a@test', 'X-Branch': 'pulikkal' },
+      body: { action: 'complete' },
+    });
+    expect(past.status).toBe(403);
   });
 
   it('EP-CLS-03 adds extra classes and fee, queues extra_classes message, and forbids instructor fee override (D-073)', async () => {
@@ -143,6 +154,7 @@ describe('mock class routes (F09-S03)', () => {
     });
     expect(override.status).toBe(403);
 
+    // D-136: A07 (Suresh recorded) is a current student, so Arun may add a class; A14 (past) may not.
     const otherInst = await handle({
       method: 'POST',
       path: '/api/students/7/extra-classes',
@@ -150,7 +162,15 @@ describe('mock class routes (F09-S03)', () => {
       headers: instHeaders,
       body: { count: 1 },
     });
-    expect(otherInst.status).toBe(403);
+    expect(otherInst.status).toBe(200);
+    const pastStudent = await handle({
+      method: 'POST',
+      path: '/api/students/14/extra-classes',
+      query: {},
+      headers: instHeaders,
+      body: { count: 1 },
+    });
+    expect(pastStudent.status).toBe(403);
 
     // StudentLite carries real balance_paise and extra_class_fee_paise
     const instList = await handle({

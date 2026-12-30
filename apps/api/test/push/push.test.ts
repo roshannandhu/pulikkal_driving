@@ -575,7 +575,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     await initAllCursorsToCurrentMax();
 
     // 1. Trigger staff & instructor events with known named students and amounts.
-    // Arun student #1 Rahul Kumar assigned (new student + payment), #3 licence issued, #4 extra classes + overdue fee.
+    // Student #1 Rahul Kumar (payment), #3 licence issued, #4 extra classes + overdue fee.
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET test_date = '2026-12-19' WHERE id = 4").run();
     await env.DB_BRANCH_PULIKKAL.prepare(
       `INSERT INTO wa_outbox (uid, job, template_kind, target_type, target, student_id, body, priority, send_after, status, dedupe_key, created_at, created_by_name)
@@ -583,7 +583,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     ).run();
     await env.DB_CENTRAL.prepare('UPDATE wa_senders SET paused = 1 WHERE id = 1').run();
 
-    // Create new student for Arun (#inst 1) + 1 student for staff events (licence_issued, test_failed, test_passed).
+    // Create a new student (no instructor since D-136) + staff events (licence_issued, test_failed, test_passed).
     await SELF.fetch('http://example.com/api/students', {
       method: 'POST',
       headers: authHeaders(staffA2, {
@@ -599,7 +599,6 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         dob: '2001-01-01',
         licence_class: 'LMV',
         enrol_date: '2026-12-20',
-        instructor_staff_id: 1,
       }),
     });
     expect(
@@ -706,6 +705,40 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         })
       ).status,
     ).toBe(200);
+    // D-136: Arun adds a student (EP-STU-19, "Student to approve" to staff and the Super Admin) and staff reject it
+    // ("Student rejected" to Arun).
+    const t09Req = await SELF.fetch('http://example.com/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(instructorA, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 't09-req',
+      }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Kiran Waiting',
+        whatsapp: '9847998866',
+        gender: 'male',
+        dob: '2001-01-01',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-20',
+      }),
+    });
+    expect(t09Req.status).toBe(200);
+    const t09PendingId = ((await t09Req.json()) as { pending_student: { id: number } }).pending_student.id;
+    expect(
+      (
+        await SELF.fetch(`http://example.com/api/pending-students/${t09PendingId}/reject`, {
+          method: 'POST',
+          headers: authHeaders(staffA2, {
+            'X-Branch': 'pulikkal',
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 't09-req-reject',
+          }),
+          body: JSON.stringify({ reason: 'Not joining this month' }),
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (
         await SELF.fetch('http://example.com/api/students/2/refunds', {
@@ -804,10 +837,9 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
       ['Collection rejected', '1 collection. Open the app.'],
       ['Driving tests tomorrow', '2 students. Open the app.'],
       ['Fees overdue', '1 student. Open the app.'],
-      ['New student', '1 student given to you. Open the app.'],
-      ['Extra classes added', '1 of your students. Open the app.'],
-      ['Payment recorded', '1 of your students. Open the app.'],
-      ['Test tomorrow', '1 of your students. Open the app.'],
+      ['Student to approve', '1 student. Open the app.'],
+      ['Student rejected', '1 student. Open the app.'],
+      ['Test tomorrow', '2 students. Open the app.'],
       ['Daily summary', "Today's figures of both branches are ready. Open the app."],
       ['Refund recorded', '1 refund. Open the app.'],
       ['Payment cancelled', '1 payment. Open the app.'],
@@ -957,7 +989,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     ]);
   });
 
-  it('T-PSH-11: instructors receive only own-student New student, Extra classes added, and Payment recorded; nothing for their own request', async () => {
+  it('T-PSH-11 (D-136): an instructor is told only "Student rejected" for a student they added; New student, Extra classes added and Payment recorded are never sent', async () => {
     const staffA = await signInAs('staff.a@test', 'android');
     const arun = await signInAs('instructor.a@test', 'android');
     const suresh = await signInAs('instructor.a2@test', 'android');
@@ -968,50 +1000,62 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     await registerToken(staffA, tStaffA);
     await registerToken(arun, tArun);
     await registerToken(suresh, tSuresh);
+
+    // Arun adds a student before the cursors are set, so its "Student to approve" is not part of this scan (T-PSH-19).
+    const requested = await SELF.fetch('http://example.com/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(arun, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': 't11-req' }),
+      body: JSON.stringify({
+        category: 'learning_licence',
+        name: 'Waiting Student',
+        whatsapp: '9847998855',
+        gender: 'male',
+        dob: '2001-01-01',
+        licence_class: 'LMV',
+        enrol_date: '2026-12-20',
+      }),
+    });
+    expect(requested.status).toBe(200);
+    const pendingId = ((await requested.json()) as { pending_student: { id: number } }).pending_student.id;
     await initAllCursorsToCurrentMax();
 
-    // Staff assigns student #8 to Arun (staff 1), adds extra classes to Arun's #1, records payment for #1 & Suresh's #7; Arun sends cash on #2 for approval (D-133).
-    await SELF.fetch('http://example.com/api/students/8', {
-      method: 'PATCH',
-      headers: authHeaders(staffA, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ instructor_staff_id: 1 }),
-    });
-    await SELF.fetch('http://example.com/api/students/1/extra-classes', {
+    // Staff add a student, add extra classes for A02 and record payments for A02 and A07; Arun sends cash on A02 for
+    // approval (D-133); staff reject the student Arun added.
+    const staffPost = (path: string, key: string, body: unknown) =>
+      SELF.fetch(`http://example.com${path}`, {
+        method: 'POST',
+        headers: authHeaders(staffA, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': key }),
+        body: JSON.stringify(body),
+      });
+    expect(
+      (
+        await staffPost('/api/students', 't11-stu', {
+          category: 'learning_licence',
+          name: 'Office Student',
+          whatsapp: '9847998844',
+          gender: 'female',
+          dob: '2001-01-01',
+          licence_class: 'LMV',
+          enrol_date: '2026-12-20',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await staffPost('/api/students/2/extra-classes', 't11-ext', { count: 1 })).status).toBe(200);
+    for (const id of [2, 7]) {
+      const paid = await staffPost(`/api/students/${id}/payments`, `t11-p${id}`, {
+        amount_paise: 100000,
+        method: 'cash',
+        paid_on: '2026-12-20',
+      });
+      expect(paid.status).toBe(200);
+    }
+    const collected = await SELF.fetch('http://example.com/api/students/2/collect', {
       method: 'POST',
-      headers: authHeaders(staffA, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 't11-ext',
-      }),
-      body: JSON.stringify({ count: 1 }),
-    });
-    await SELF.fetch('http://example.com/api/students/1/payments', {
-      method: 'POST',
-      headers: authHeaders(staffA, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 't11-p1',
-      }),
-      body: JSON.stringify({ amount_paise: 100000, method: 'cash', paid_on: '2026-12-20' }),
-    });
-    await SELF.fetch('http://example.com/api/students/7/payments', {
-      method: 'POST',
-      headers: authHeaders(staffA, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 't11-p7',
-      }),
-      body: JSON.stringify({ amount_paise: 100000, method: 'cash', paid_on: '2026-12-20' }),
-    });
-    await SELF.fetch('http://example.com/api/students/2/collect', {
-      method: 'POST',
-      headers: authHeaders(arun, {
-        'X-Branch': 'pulikkal',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 't11-col',
-      }),
+      headers: authHeaders(arun, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': 't11-col' }),
       body: JSON.stringify({ amount_paise: 100000, method: 'cash' }),
     });
+    expect(collected.status).toBe(200);
+    expect((await staffPost(`/api/pending-students/${pendingId}/reject`, 't11-reject', { reason: 'Not joining this month' })).status).toBe(200);
 
     const stub = makeStubPushFetch();
     await runScheduledWaHousekeeping(env, new Date(DEFAULT_TEST_CLOCK), { pushFetch: stub.fetchFn });
@@ -1020,39 +1064,14 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(msgs.filter((m) => m.to === tArun)).toEqual([
       {
         to: tArun,
-        title: 'New student',
-        body: '1 student given to you. Open the app.',
+        title: 'Student rejected',
+        body: '1 student. Open the app.',
         data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'students' },
         channelId: 'students',
         sound: 'default',
       },
-      {
-        to: tArun,
-        title: 'Extra classes added',
-        body: '1 of your students. Open the app.',
-        data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'students' },
-        channelId: 'students',
-        sound: 'default',
-      },
-      {
-        to: tArun,
-        title: 'Payment recorded',
-        body: '1 of your students. Open the app.',
-        data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'money' },
-        channelId: 'money',
-        sound: 'default',
-      },
     ]);
-    expect(msgs.filter((m) => m.to === tSuresh)).toEqual([
-      {
-        to: tSuresh,
-        title: 'Payment recorded',
-        body: '1 of your students. Open the app.',
-        data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'money' },
-        channelId: 'money',
-        sound: 'default',
-      },
-    ]);
+    expect(msgs.filter((m) => m.to === tSuresh)).toEqual([]);
     expect(msgs.filter((m) => m.to === tStaffA)).toEqual([
       {
         to: tStaffA,
@@ -1063,8 +1082,8 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         sound: 'default',
       },
     ]);
-    // No message to an instructor holds an amount, and the old "Cash to receive" is never sent.
-    expect(JSON.stringify(msgs)).not.toMatch(/Cash to receive|1,000|100000/);
+    // No message to an instructor holds an amount; the removed items and the old "Cash to receive" are never sent.
+    expect(JSON.stringify(msgs)).not.toMatch(/Cash to receive|New student|Extra classes added|Payment recorded|1,000|100000/);
   });
 
   it('T-PSH-17: "Collection to approve" goes to the staff of the branch and every Super Admin, once for the scan', async () => {
@@ -1184,6 +1203,152 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(JSON.stringify(msgs)).not.toMatch(/SECRET-REASON|1,000|100000|50000/);
   });
 
+  it('T-PSH-19 (D-136): "Student to approve" goes to the staff of the branch and every Super Admin, once for the scan; the approval adds no "Collection to approve"', async () => {
+    const sessions = {
+      staffA: await signInAs('staff.a@test', 'android'),
+      staffA2: await signInAs('staff.a2@test', 'android'),
+      staffB: await signInAs('staff.b@test', 'android'),
+      owner: await signInAs('owner@test', 'android'),
+      arun: await signInAs('instructor.a@test', 'android'),
+    };
+    for (const [name, session] of Object.entries(sessions)) {
+      await registerToken(session, `ExponentPushToken[t19-${name}]`);
+    }
+    await initAllCursorsToCurrentMax();
+
+    const form = (name: string, whatsapp: string) => ({
+      category: 'learning_licence',
+      name,
+      whatsapp,
+      gender: 'male',
+      dob: '2001-01-01',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    });
+    const forms = [form('Waiting One', '9847998801'), form('Waiting Two', '9847998802')];
+    const ids: number[] = [];
+    for (const [i, f] of forms.entries()) {
+      const res = await SELF.fetch('http://example.com/api/students/enrol', {
+        method: 'POST',
+        headers: authHeaders(sessions.arun, {
+          'X-Branch': 'pulikkal',
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `t19-req-${i}`,
+        }),
+        // The first comes with ₹1,000 Arun took.
+        body: JSON.stringify(i === 0 ? { ...f, payment: { amount_paise: 100000, method: 'cash' } } : f),
+      });
+      expect(res.status).toBe(200);
+      ids.push(((await res.json()) as { pending_student: { id: number } }).pending_student.id);
+    }
+
+    const stub = makeStubPushFetch();
+    await runScheduledWaHousekeeping(env, new Date(DEFAULT_TEST_CLOCK), { pushFetch: stub.fetchFn });
+    const msgs = stub.allMessages();
+    const expected = (to: string) => ({
+      to,
+      title: 'Student to approve',
+      body: '2 students. Open the app.',
+      data: { path: '/(staff)/(tabs)', branch: 'pulikkal', channel: 'students' },
+      channelId: 'students',
+      sound: 'default',
+    });
+    for (const name of ['staffA', 'staffA2', 'owner']) {
+      const to = `ExponentPushToken[t19-${name}]`;
+      expect(msgs.filter((m) => m.to === to)).toEqual([expected(to)]);
+    }
+    expect(msgs.filter((m) => m.to === 'ExponentPushToken[t19-staffB]')).toEqual([]);
+    expect(msgs.filter((m) => m.to === 'ExponentPushToken[t19-arun]')).toEqual([]);
+    expect(JSON.stringify(msgs)).not.toMatch(/Waiting|PLK-|9847|1,000|100000/);
+
+    // staff.a approves the first: its collection waits for EP-PAY-14 (BR-STU-23) but writes no
+    // `payment.collect_request`, so the next scan sends no "Collection to approve", and nothing to Arun.
+    const approved = await SELF.fetch(`http://example.com/api/pending-students/${ids[0]}/approve`, {
+      method: 'POST',
+      headers: authHeaders(sessions.staffA, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 't19-approve',
+      }),
+      body: JSON.stringify(forms[0]),
+    });
+    expect(approved.status).toBe(200);
+    expect(((await approved.json()) as { collection: { amount_paise: number } | null }).collection?.amount_paise).toBe(100000);
+    const after = makeStubPushFetch();
+    await runScheduledWaHousekeeping(env, new Date('2026-12-20T04:35:00.000Z'), { pushFetch: after.fetchFn });
+    expect(after.allMessages().some((m) => m.title === 'Collection to approve')).toBe(false);
+    expect(after.allMessages().filter((m) => m.to === 'ExponentPushToken[t19-arun]')).toEqual([]);
+  });
+
+  it('T-PSH-20 (D-136): "Student rejected" goes to the instructor who added the student, and nobody else', async () => {
+    const staffA = await signInAs('staff.a@test', 'android');
+    const arun = await signInAs('instructor.a@test', 'android');
+    const suresh = await signInAs('instructor.a2@test', 'android');
+    const tStaffA = 'ExponentPushToken[t20-staffa]';
+    const tArun = 'ExponentPushToken[t20-arun]';
+    const tSuresh = 'ExponentPushToken[t20-suresh]';
+    await registerToken(staffA, tStaffA);
+    await registerToken(arun, tArun);
+    await registerToken(suresh, tSuresh);
+
+    // Arun adds through the endpoint; Suresh's waiting student (his switches are off in the seed) is written directly.
+    const arunForm = {
+      category: 'learning_licence',
+      name: 'Rejected Student',
+      whatsapp: '9847998803',
+      gender: 'male',
+      dob: '2001-01-01',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
+    const sent = await SELF.fetch('http://example.com/api/students/enrol', {
+      method: 'POST',
+      headers: authHeaders(arun, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': 't20-req' }),
+      body: JSON.stringify(arunForm),
+    });
+    expect(sent.status).toBe(200);
+    const arunPending = ((await sent.json()) as { pending_student: { id: number } }).pending_student.id;
+    const sureshForm = { ...arunForm, name: 'Approved Student', whatsapp: '9847998804' };
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      `INSERT INTO pending_students (uid, instructor_staff_id, form_json, requested_at)
+       VALUES ('t20-suresh', 2, ?1, '2026-12-20T04:30:00Z')`,
+    )
+      .bind(JSON.stringify(sureshForm))
+      .run();
+    const sureshPending = (await env.DB_BRANCH_PULIKKAL.prepare("SELECT id FROM pending_students WHERE uid = 't20-suresh'").first<{
+      id: number;
+    }>())!.id;
+    // The requests themselves are not part of this scan.
+    await initAllCursorsToCurrentMax();
+
+    const decide = (path: string, key: string, body: unknown) =>
+      SELF.fetch(`http://example.com/api/pending-students/${path}`, {
+        method: 'POST',
+        headers: authHeaders(staffA, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json', 'Idempotency-Key': key }),
+        body: JSON.stringify(body),
+      });
+    expect((await decide(`${arunPending}/reject`, 't20-reject', { reason: 'SECRET-REASON not in the push' })).status).toBe(200);
+    expect((await decide(`${sureshPending}/approve`, 't20-approve', sureshForm)).status).toBe(200);
+
+    const stub = makeStubPushFetch();
+    await runScheduledWaHousekeeping(env, new Date(DEFAULT_TEST_CLOCK), { pushFetch: stub.fetchFn });
+    const msgs = stub.allMessages();
+    expect(msgs.filter((m) => m.to === tArun)).toEqual([
+      {
+        to: tArun,
+        title: 'Student rejected',
+        body: '1 student. Open the app.',
+        data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'students' },
+        channelId: 'students',
+        sound: 'default',
+      },
+    ]);
+    // Nothing for the approval, and the staff member who decided is not told.
+    expect(msgs.filter((m) => m.to === tSuresh)).toEqual([]);
+    expect(msgs.filter((m) => m.to === tStaffA)).toEqual([]);
+    expect(JSON.stringify(msgs)).not.toMatch(/SECRET-REASON|Rejected Student|Approved Student|PLK-/);
+  });
+
   it('T-PSH-12: daily schedules (08:55, 09:00, 18:00, 20:00, 21:05 IST and UTC-midnight IST boundary)', async () => {
     const owner = await signInAs('owner@test', 'android');
     const staffA = await signInAs('staff.a@test', 'android');
@@ -1195,13 +1360,13 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     await registerToken(staffA, 'ExponentPushToken[t12-staffa]');
     await registerToken(staffB, 'ExponentPushToken[t12-staffb]');
     await registerToken(arun, 'ExponentPushToken[t12-arun]');
+    await registerToken(await signInAs('instructor.a2@test', 'android'), 'ExponentPushToken[t12-suresh]');
     await registerToken(ravi, 'ExponentPushToken[t12-ravi]');
     await initAllCursorsToCurrentMax();
 
     // Two overdue students in pulikkal (#1 and #2), none in branch2.
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET test_date = '2026-12-19' WHERE id IN (1, 2)").run();
-    // Ensure Arun's #3 also has test tomorrow (`2026-12-21`) in addition to #5; keep branch2 without tomorrow tests.
-    await env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET test_date = '2026-12-21' WHERE id = 3").run();
+    // A05 has its test tomorrow (`2026-12-21`, seed); keep branch2 without tomorrow tests.
     await env.DB_BRANCH_BRANCH2.prepare('UPDATE students SET test_date = NULL WHERE id = 5').run();
 
     // 08:55 IST (2026-12-20T03:25:00Z): nothing yet.
@@ -1228,8 +1393,10 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     await runScheduledWaHousekeeping(env, new Date('2026-12-20T12:30:00.000Z'), { pushFetch: stub1800.fetchFn });
     expect(stub1800.allMessages().map((m) => [m.to, m.title, m.body])).toEqual(
       expect.arrayContaining([
-        ['ExponentPushToken[t12-staffa]', 'Driving tests tomorrow', '2 students. Open the app.'],
-        ['ExponentPushToken[t12-arun]', 'Test tomorrow', '1 of your students. Open the app.'],
+        ['ExponentPushToken[t12-staffa]', 'Driving tests tomorrow', '1 student. Open the app.'],
+        // D-136: every active instructor of the branch, with the branch's count.
+        ['ExponentPushToken[t12-arun]', 'Test tomorrow', '1 student. Open the app.'],
+        ['ExponentPushToken[t12-suresh]', 'Test tomorrow', '1 student. Open the app.'],
         ['ExponentPushToken[t12-ravi]', 'Vehicle log', 'No entry for today yet. Open the app.'],
       ]),
     );
@@ -1364,7 +1531,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(cCursor?.value).toBe(String(maxCentral?.m));
   });
 
-  it('T-PSH-14: strict push schemas & 144 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
+  it('T-PSH-14: strict push schemas & 147 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(10) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(200) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(9) }).success).toBe(false);
@@ -1375,12 +1542,12 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(pushTokenDeleteRequestSchema.safeParse({ token: 't'.repeat(10), extra: 1 }).success).toBe(false);
 
     const allIds = Object.keys(PERMISSIONS) as EndpointId[];
-    expect(allIds).toHaveLength(144);
+    expect(allIds).toHaveLength(147);
     expect(PERMISSIONS['EP-PUSH-01']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
     expect(PERMISSIONS['EP-PUSH-02']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
   });
 
-  it('T-PSH-BR: deactivated/moved users receive nothing from pulikkal, past students are skipped, multi-field EP-STU-04 fires both pushes, and central quiet hours roll over', async () => {
+  it('T-PSH-BR: deactivated/moved users receive nothing from pulikkal, past students are left out of "Test tomorrow", and central quiet hours roll over', async () => {
     const owner = await signInAs('owner@test', 'android');
     const staffA = await signInAs('staff.a@test', 'android');
     const staffA2 = await signInAs('staff.a2@test', 'android');
@@ -1426,7 +1593,8 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
       ).status,
     ).toBe(200);
 
-    // Multi-field EP-STU-04 PATCH assigning student #8 to Arun AND marking test_failed; payment & test tomorrow for past student #14 skipped for Arun.
+    // EP-STU-04 marks #8 test_failed (that push goes to staff, who are switched off or moved); past student #14 gets a
+    // test tomorrow and a payment, and neither reaches Arun.
     await env.DB_BRANCH_PULIKKAL.prepare("UPDATE students SET test_date = '2026-12-21' WHERE id = 14").run();
     const adminSignedStaff = owner; // super_admin acts so neither deactivated staff.a nor moved staff.a2 is actor
     expect(
@@ -1434,11 +1602,11 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         await SELF.fetch('http://example.com/api/students/8', {
           method: 'PATCH',
           headers: authHeaders(adminSignedStaff, { 'X-Branch': 'pulikkal', 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ instructor_staff_id: 1, stage: 'test_failed' }),
+          body: JSON.stringify({ stage: 'test_failed' }),
         })
       ).status,
     ).toBe(200);
-    // Past student #14 balance payment -> Arun should NOT get Payment recorded or Test tomorrow for a past student.
+    // Past student #14 balance payment: no instructor push exists for payments since D-136.
     expect(
       (
         await SELF.fetch('http://example.com/api/students/14/payments', {
@@ -1463,11 +1631,12 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     );
     const msgs1 = stub1.allMessages();
     expect(msgs1.filter((m) => m.to === tStaffA || m.to === tStaffA2)).toEqual([]);
+    // D-136: the 18:00 "Test tomorrow" counts A05 (current) and leaves out past #14.
     expect(msgs1.filter((m) => m.to === tArun)).toEqual([
       {
         to: tArun,
-        title: 'New student',
-        body: '1 student given to you. Open the app.',
+        title: 'Test tomorrow',
+        body: '1 student. Open the app.',
         data: { path: '/(instructor)/(tabs)', branch: 'pulikkal', channel: 'students' },
         channelId: 'students',
         sound: 'default',

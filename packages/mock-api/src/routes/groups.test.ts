@@ -258,47 +258,36 @@ describe('mock group routes (F11-S03, D-113)', () => {
     expect(await memberOf(2, feb.student.id)).toBeUndefined();
   });
 
-  it('T-GRP-33 an instructor enrolment places the student and names the instructor and the group for staff', async () => {
-    const res = await call('POST', '/api/students/enrol', {
-      headers: INSTRUCTOR_HEADERS,
-      body: {
-        category: 'learning_licence',
-        name: 'Rahul Kumar',
-        whatsapp: '9847055555',
-        gender: 'male',
-        dob: '2004-05-14',
-        licence_class: 'LMV',
-      },
-    });
+  it('T-GRP-33 an instructor request places no one; the approval places the student and names the instructor (D-136)', async () => {
+    const boy = {
+      category: 'learning_licence',
+      name: 'Rahul Kumar',
+      whatsapp: '9847055555',
+      gender: 'male',
+      dob: '2004-05-14',
+      licence_class: 'LMV',
+      enrol_date: '2026-12-20',
+    };
+    const res = await call('POST', '/api/students/enrol', { headers: INSTRUCTOR_HEADERS, body: boy });
     expect(res.status).toBe(200);
-    const body = res.body as Placed;
-    // EP-STU-19 uses today (2026-12-20) as the enrolment date.
+    // The request places no one and queues nothing.
+    expect(await members(1)).toHaveLength(1);
+    expect(await outboxInvites()).toEqual([]);
+
+    const pendingId = (res.body as { pending_student: { id: number } }).pending_student.id;
+    const approved = await call('POST', `/api/pending-students/${pendingId}/approve`, { body: boy });
+    expect(approved.status).toBe(200);
+    const body = approved.body as Placed;
     expect(body.placement).toEqual({ group: { id: 1, name: 'Pulikkal Boys Dec 2026' }, step: 'adding' });
     expect(body.unplaced).toBeNull();
 
     const dash = (await call('GET', '/api/dashboard')).body as { activity: Array<{ action: string; summary: string }> };
-    const line = dash.activity.find((a) => a.action === 'student.create');
-    expect(line?.summary).toContain('Arun added student Rahul Kumar');
-    expect(line?.summary).toContain('Pulikkal Boys Dec 2026');
-
-    // After the batch ends nothing covers today: the summary says so.
-    setStoreClock(() => new Date('2027-03-01T04:30:00Z'));
-    const late = await call('POST', '/api/students/enrol', {
-      headers: INSTRUCTOR_HEADERS,
-      body: {
-        category: 'learning_licence',
-        name: 'Late Joiner',
-        whatsapp: '9847055556',
-        gender: 'male',
-        dob: '2004-05-14',
-        licence_class: 'LMV',
-      },
-    });
-    expect((late.body as Placed).placement).toBeNull();
-    expect((late.body as Placed).unplaced).toBe('no_group');
-    const dash2 = (await call('GET', '/api/dashboard')).body as { activity: Array<{ summary: string }> };
-    expect(dash2.activity[0].summary).toContain('Arun added student Late Joiner');
-    expect(dash2.activity[0].summary).toContain('in no group');
+    const created = dash.activity.findIndex((a) => a.action === 'student.create');
+    const requested = dash.activity.findIndex((a) => a.action === 'student.request');
+    expect(dash.activity[created]?.summary).toContain('added by Arun');
+    expect(dash.activity[created]?.summary).toContain('Pulikkal Boys Dec 2026');
+    // Newest first: the approval comes after the request.
+    expect(created).toBeLessThan(requested);
 
     // An instructor never reads groups.
     expect((await call('GET', '/api/groups', { headers: INSTRUCTOR_HEADERS })).status).toBe(403);

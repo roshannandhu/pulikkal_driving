@@ -110,8 +110,9 @@ describe('mock payment and dues routes (F09-S04)', () => {
     const get = (path: string, headers: Record<string, string>, query: Record<string, string> = {}) =>
       handle({ method: 'GET', path, query, headers });
 
-    // A07 belongs to Suresh (staff_id 2) -> Arun gets 403
-    expect((await post('/api/students/7/collect', instHeaders, { amount_paise: 50000, method: 'cash' })).status).toBe(403);
+    // D-136: A14 is a past student, out of every instructor's reach -> 403 (A07, recorded under Suresh, is
+    // reachable now: T-MOCK-12).
+    expect((await post('/api/students/14/collect', instHeaders, { amount_paise: 50000, method: 'cash' })).status).toBe(403);
 
     // Arun sends ₹2,000 in cash from A02 for approval: the balance stays 5,000 (D-133).
     const cashCollect = await post('/api/students/2/collect', instHeaders, { amount_paise: 200000, method: 'cash' });

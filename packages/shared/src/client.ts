@@ -75,6 +75,7 @@ import {
   epPay13ResponseSchema,
   epPay14ResponseSchema,
   epPay15ResponseSchema,
+  epStu24ResponseSchema,
   paymentsListResponseSchema,
   receiptResponseSchema,
   recordPaymentResponseSchema,
@@ -119,6 +120,8 @@ import {
   testDateResponseSchema,
   learnersTestDateResponseSchema,
   enrolResponseSchema,
+  epStu23ResponseSchema,
+  epStu25ResponseSchema,
   instructorStageResponseSchema,
   pastFoldersResponseSchema,
 } from './schemas/students';
@@ -201,6 +204,12 @@ import type {
   EpPay13Response,
   EpPay14Response,
   EpPay15Request,
+  EpStu23Query,
+  EpStu23Response,
+  EpStu24Request,
+  EpStu24Response,
+  EpStu25Request,
+  EpStu25Response,
   EpPay15Response,
   EpDash01Query,
   EpDash01Response,
@@ -1074,6 +1083,44 @@ export function createApiClient(options: ApiClientOptions) {
         path: '/api/students/enrol',
         body,
         schema: enrolResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-STU-23: the students added by instructors that wait for approval (BR-STU-23, D-136).
+    epStu23(query?: EpStu23Query, requestOptions?: RequestOptions): Promise<EpStu23Response> {
+      return request({
+        method: 'GET',
+        path: '/api/pending-students',
+        query,
+        schema: epStu23ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-STU-24: approve one with the corrected form and the discount. Idem.
+    epStu24(
+      id: number,
+      body: EpStu24Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpStu24Response> {
+      return request({
+        method: 'POST',
+        path: `/api/pending-students/${id}/approve`,
+        body,
+        schema: epStu24ResponseSchema,
+        requestOptions,
+      });
+    },
+    // EP-STU-25: reject one with a reason. Idem.
+    epStu25(
+      id: number,
+      body: EpStu25Request,
+      requestOptions?: RequestOptions,
+    ): Promise<EpStu25Response> {
+      return request({
+        method: 'POST',
+        path: `/api/pending-students/${id}/reject`,
+        body,
+        schema: epStu25ResponseSchema,
         requestOptions,
       });
     },

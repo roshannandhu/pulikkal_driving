@@ -2,7 +2,6 @@ import type {
   InstructorPermissions,
   Role,
   Staff,
-  StaffListItem,
   StaffLoginInfo,
   StudentCategory,
 } from '@pulikkal/shared/types';
@@ -41,13 +40,6 @@ export function toPublicStaff(row: StaffDbRow): Staff {
     user_id: row.user_id,
     active: row.active === 1,
     permissions: buildInstructorPermissions(row),
-  };
-}
-
-export function toPublicStaffListItem(row: StaffDbRow, studentsAssigned: number): StaffListItem {
-  return {
-    ...toPublicStaff(row),
-    students_assigned: studentsAssigned,
   };
 }
 

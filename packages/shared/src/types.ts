@@ -145,6 +145,7 @@ import type {
   epPay14ResponseSchema,
   epPay15RequestSchema,
   epPay15ResponseSchema,
+  epStu24ResponseSchema,
   pendingCollectionSchema,
   cashHandoverSchema,
   cashWithInstructorSchema,
@@ -242,6 +243,14 @@ import type {
   enrolOptionSchema,
   enrolRequestSchema,
   enrolResponseSchema,
+  epStu23QuerySchema,
+  epStu23ResponseSchema,
+  epStu24RequestSchema,
+  epStu25RequestSchema,
+  epStu25ResponseSchema,
+  pendingStudentLiteSchema,
+  pendingStudentSchema,
+  pendingStudentStatusSchema,
   instructorStageRequestSchema,
   instructorStageResponseSchema,
   pastFoldersResponseSchema,
@@ -691,6 +700,17 @@ export type InstructorStageRequest = z.infer<typeof instructorStageRequestSchema
 export type InstructorStageResponse = z.infer<typeof instructorStageResponseSchema>;
 export type EnrolRequest = z.infer<typeof enrolRequestSchema>;
 export type EnrolResponse = z.infer<typeof enrolResponseSchema>;
+// D-136: students added by instructors wait for approval.
+export type InstructorEnrolForm = EnrolRequest;
+export type PendingStudentLite = z.infer<typeof pendingStudentLiteSchema>;
+export type PendingStudentStatus = z.infer<typeof pendingStudentStatusSchema>;
+export type PendingStudent = z.infer<typeof pendingStudentSchema>;
+export type EpStu23Query = z.infer<typeof epStu23QuerySchema>;
+export type EpStu23Response = z.infer<typeof epStu23ResponseSchema>;
+export type EpStu24Request = z.infer<typeof epStu24RequestSchema>;
+export type EpStu24Response = z.infer<typeof epStu24ResponseSchema>;
+export type EpStu25Request = z.infer<typeof epStu25RequestSchema>;
+export type EpStu25Response = z.infer<typeof epStu25ResponseSchema>;
 export type EnrolOption = z.infer<typeof enrolOptionSchema>;
 export type InstructorPermissions = z.infer<typeof instructorPermissionsSchema>;
 export type EpGrp09Request = z.infer<typeof epGrp09RequestSchema>;
