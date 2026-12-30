@@ -109,7 +109,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
         }
       }
     }
-  }, 90_000);
+  }, 240_000); // CI: every route for four roles takes over 90 s on the GitHub runner since D-133/D-136
 
   it('T-ROLE-18 lets a Vehicle In-charge reach /api/me, logout, password/username, and vehicle log only, refusing every other registered route', async () => {
     const session = await signInAs('vehicle.a@test', 'web');
@@ -164,7 +164,7 @@ describe('Role matrix (T-ROLE-01, T-ROLE-02, T-ROLE-09, T-ROLE-18)', () => {
       headers: authHeaders(session),
     });
     expect(logout.status).toBe(204);
-  }, 90_000);
+  }, 240_000);
 
   it('T-ROLE-12 refuses gateway routes without valid GATEWAY_SECRET (including signed-in user sessions)', async () => {
     const owner = await signInAs('owner@test', 'web');
