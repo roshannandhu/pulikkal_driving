@@ -1,4 +1,5 @@
 import { ApiError, formatDate, type OutboxItem } from '@pulikkal/shared';
+import { isAnyHourTemplateKind, isWithinSendingHours } from '@pulikkal/shared/templates';
 import { CheckCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -9,8 +10,8 @@ import { Dialog } from '../../../components/ui/Dialog';
 import { toast } from '../../../components/ui/Toast';
 import { WaPreview } from '../../../components/ui/WaPreview';
 import { useIsOffline } from '../../../lib/app-status';
-import { useCancelWaMessage, useMarkWaMessageSent, useRetryWaMessage } from '../api';
-import { messageTypeLabel } from '../labels';
+import { useCancelWaMessage, useMarkWaMessageSent, useRetryWaMessage, useWaStatus } from '../api';
+import { messageTypeLabel, minutesToClockTime } from '../labels';
 
 export interface MessagesTableProps {
   slug: string;
@@ -35,6 +36,15 @@ export function MessagesTable({
   const retryMutation = useRetryWaMessage(slug);
   const cancelMutation = useCancelWaMessage(slug);
   const markSentMutation = useMarkWaMessageSent(slug);
+  // D-137: a waiting message that is not a money message goes only in the sending hours; say when.
+  const sendingHours = useWaStatus(slug, false).data?.sender ?? null;
+  const sendsAtText = (row: OutboxItem): string | null =>
+    row.status === 'pending' &&
+    sendingHours &&
+    !isAnyHourTemplateKind(row.template_kind) &&
+    !isWithinSendingHours(sendingHours, new Date())
+      ? `Sends at ${minutesToClockTime(sendingHours.send_from_min)}`
+      : null;
 
   const [previewItem, setPreviewItem] = useState<OutboxItem | null>(null);
 
@@ -206,11 +216,13 @@ export function MessagesTable({
         const title = row.last_error
           ? `${row.attempts} attempt${row.attempts === 1 ? '' : 's'} · ${row.last_error}`
           : `${row.attempts} attempt${row.attempts === 1 ? '' : 's'}`;
+        const sendsAt = sendsAtText(row);
         return (
-          <span title={title} className="inline-flex">
+          <span title={title} className="inline-flex flex-col items-start gap-0.5">
             <Badge tone={desc.tone} dot>
               {desc.label}
             </Badge>
+            {sendsAt && <span className="text-[12px] text-muted">{sendsAt}</span>}
           </span>
         );
       },

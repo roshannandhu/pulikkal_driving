@@ -160,3 +160,25 @@ describe('Template renderer (P4-T02)', () => {
     expect(withoutFee).not.toContain('\n\n\n');
   });
 });
+
+describe('sending hours and money messages (D-137, BR-WA-34)', () => {
+  it('lets only the three money messages out at any hour', async () => {
+    const { ANY_HOUR_TEMPLATE_KINDS, isAnyHourTemplateKind } = await import('./templates');
+    expect([...ANY_HOUR_TEMPLATE_KINDS]).toEqual(['payment_received', 'payment_cancelled', 'refund_issued']);
+    expect(isAnyHourTemplateKind('refund_issued')).toBe(true);
+    expect(isAnyHourTemplateKind('welcome')).toBe(false);
+    expect(isAnyHourTemplateKind('fee_reminder')).toBe(false);
+    expect(isAnyHourTemplateKind('add_member')).toBe(false);
+  });
+
+  it('reads the sending hours in IST, from inclusive to exclusive', async () => {
+    const { isWithinSendingHours, istMinuteOfDay } = await import('./templates');
+    const hours = { send_from_min: 480, send_to_min: 1260 };
+    expect(istMinuteOfDay(new Date('2026-12-20T02:29:00Z'))).toBe(7 * 60 + 59);
+    expect(isWithinSendingHours(hours, new Date('2026-12-20T02:29:00Z'))).toBe(false); // 07:59 IST
+    expect(isWithinSendingHours(hours, new Date('2026-12-20T02:30:00Z'))).toBe(true); // 08:00
+    expect(isWithinSendingHours(hours, new Date('2026-12-20T15:29:00Z'))).toBe(true); // 20:59
+    expect(isWithinSendingHours(hours, new Date('2026-12-20T15:30:00Z'))).toBe(false); // 21:00
+    expect(isWithinSendingHours(hours, new Date('2026-12-20T20:25:00Z'))).toBe(false); // 01:55 the next day
+  });
+});

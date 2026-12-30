@@ -31,6 +31,27 @@ describe('SCR-WA-LOG (F10-S10)', () => {
     expect(await screen.findByText('This message is no longer waiting.')).toBeInTheDocument();
   });
 
+  it('says when a waiting message goes out: outside the sending hours a welcome shows "Sends at 8:00 AM" (D-137)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-20T16:30:00Z')); // 22:00 IST
+      const night = renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
+      await screen.findByText('Test number');
+      const waiting = (await screen.findAllByText('Waiting')).find((el) => el.closest('tr'))!;
+      const row = within(waiting.closest('tr')!);
+      expect(await row.findByText('Sends at 8:00 AM')).toBeInTheDocument();
+      night.unmount();
+
+      vi.setSystemTime(new Date('2026-12-20T04:30:00Z')); // 10:00 IST: inside the hours, no note
+      renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
+      await screen.findByText('Test number');
+      const dayWaiting = (await screen.findAllByText('Waiting')).find((el) => el.closest('tr'))!;
+      expect(within(dayWaiting.closest('tr')!).queryByText(/Sends at/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers Connect WhatsApp to staff and the owner when no sender is linked (D-097)', async () => {
     controls.set({ data: 'empty', speed: 'instant', offline: false, failNext: null });
     const { unmount } = renderAt('/b/pulikkal/whatsapp', 'owner@test');

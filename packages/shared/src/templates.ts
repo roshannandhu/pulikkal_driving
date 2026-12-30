@@ -84,6 +84,27 @@ const TEMPLATE_VARIABLES: Record<TemplateKind, readonly string[]> = {
 
 export const ANNOUNCEMENT_VARIABLES = ['student_name', 'branch_name', 'branch_phone'] as const;
 
+/**
+ * D-137, BR-WA-34: the money messages are handed to the gateway at any hour; every other message (and every
+ * group add or check) waits for the sender's sending hours, `send_from_min` to `send_to_min` IST.
+ */
+export const ANY_HOUR_TEMPLATE_KINDS = ['payment_received', 'payment_cancelled', 'refund_issued'] as const;
+
+export function isAnyHourTemplateKind(kind: string): boolean {
+  return (ANY_HOUR_TEMPLATE_KINDS as readonly string[]).includes(kind);
+}
+
+/** Minutes after midnight IST of a moment. */
+export function istMinuteOfDay(at: Date): number {
+  const ist = new Date(at.getTime() + 330 * 60_000);
+  return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+
+export function isWithinSendingHours(hours: { send_from_min: number; send_to_min: number }, at: Date): boolean {
+  const minute = istMinuteOfDay(at);
+  return minute >= hours.send_from_min && minute < hours.send_to_min;
+}
+
 const VARIABLE_TOKEN_RE = /\{([a-zA-Z0-9_]+)\}/g;
 
 const METHOD_FOR_MESSAGE: Record<'cash' | 'upi' | 'bank' | 'other', string> = {

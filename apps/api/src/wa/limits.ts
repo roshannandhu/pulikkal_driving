@@ -1,4 +1,5 @@
 import { todayIST } from '@pulikkal/shared/dates';
+import { isWithinSendingHours } from '@pulikkal/shared/templates';
 import type { Estimate } from '@pulikkal/shared/types';
 
 const IST_OFFSET_MS = 330 * 60_000;
@@ -36,22 +37,28 @@ function istDayStartUtcMs(day: string): number {
   return Date.parse(`${day}T00:00:00.000Z`) - IST_OFFSET_MS;
 }
 
+/**
+ * Whether the sender may be handed jobs now, and how many. Outside the sending hours the answer is still
+ * "allowed", with `anyHourOnly`: only the money messages of ANY_HOUR_TEMPLATE_KINDS may be handed out (D-137).
+ * The hour and day caps count them as usual.
+ */
 export function canSendNow(
   sender: SenderLimitConfig,
   sentThisHour: number,
   sentToday: number,
   leasedCount: number,
   at: Date,
-): { allowed: boolean; remaining: number; reason?: 'paused' | 'disconnected' | 'hours' | 'hour_cap' | 'day_cap' } {
+): {
+  allowed: boolean;
+  remaining: number;
+  anyHourOnly?: boolean;
+  reason?: 'paused' | 'disconnected' | 'hours' | 'hour_cap' | 'day_cap';
+} {
   if (sender.paused === 1) {
     return { allowed: false, remaining: 0, reason: 'paused' };
   }
   if (sender.status !== 'connected') {
     return { allowed: false, remaining: 0, reason: 'disconnected' };
-  }
-  const { minOfDay } = istDayHourMin(at);
-  if (minOfDay < sender.send_from_min || minOfDay >= sender.send_to_min) {
-    return { allowed: false, remaining: 0, reason: 'hours' };
   }
   const hourRemaining = sender.per_hour - (sentThisHour + leasedCount);
   if (hourRemaining <= 0) {
@@ -61,10 +68,11 @@ export function canSendNow(
   if (dayRemaining <= 0) {
     return { allowed: false, remaining: 0, reason: 'day_cap' };
   }
-  return {
-    allowed: true,
-    remaining: Math.min(hourRemaining, dayRemaining),
-  };
+  const remaining = Math.min(hourRemaining, dayRemaining);
+  if (!isWithinSendingHours(sender, at)) {
+    return { allowed: true, remaining, anyHourOnly: true, reason: 'hours' };
+  }
+  return { allowed: true, remaining };
 }
 
 /**
