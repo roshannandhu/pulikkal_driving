@@ -373,7 +373,7 @@ describe('Web screens back navigation (D-114)', () => {
 
   it('SCR-MY-STUDENTS: stores search filter in ?q= URL param with replace so Back preserves it', async () => {
     const { router } = renderAt('/b/pulikkal/my-students', 'instructor.a@test');
-    await screen.findByRole('heading', { name: 'My students' });
+    await screen.findByRole('heading', { name: 'Students', level: 1 });
 
     const searchInput = within(screen.getByRole('main')).getByLabelText('Search students');
     fireEvent.change(searchInput, { target: { value: 'Ameer' } });

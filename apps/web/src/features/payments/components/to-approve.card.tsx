@@ -1,4 +1,13 @@
-import { ApiError, formatDate, formatINR, type MessageResult, type PendingCollection } from '@pulikkal/shared';
+import {
+  ApiError,
+  formatDate,
+  formatINR,
+  studentCategoryLabel,
+  studentMarkVariant,
+  type MessageResult,
+  type PendingCollection,
+  type PendingStudent,
+} from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '../../../components/ui/Badge';
@@ -6,6 +15,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Dialog } from '../../../components/ui/Dialog';
+import { LPlate } from '../../../components/ui/LPlate';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
@@ -28,9 +38,20 @@ const ALREADY_DECIDED = 'Someone has already decided this one.';
 
 /**
  * "To approve" on SCR-PAYMENTS (docs/09, BR-FEE-19, D-133): the collections instructors have sent for
- * approval, oldest first, with Approve and Reject. Drawn only while there is one.
+ * approval, oldest first, with Approve and Reject. Drawn only while there is one. On SCR-DASH (D-136) it also
+ * holds the students instructors added, whose Approve and Reject the dashboard handles.
  */
-export function ToApproveCard({ slug }: { slug: string }) {
+export function ToApproveCard({
+  slug,
+  students = [],
+  onApproveStudent,
+  onRejectStudent,
+}: {
+  slug: string;
+  students?: PendingStudent[];
+  onApproveStudent?: (student: PendingStudent) => void;
+  onRejectStudent?: (student: PendingStudent) => void;
+}) {
   const isOffline = useIsOffline();
   const query = usePendingCollections(slug);
   const approveMutation = useApproveCollection(slug);
@@ -51,7 +72,12 @@ export function ToApproveCard({ slug }: { slug: string }) {
   }, [rejectTarget]);
 
   const items = query.data?.items ?? [];
-  if (items.length === 0) return null;
+  if (items.length === 0 && students.length === 0) return null;
+  // One list, oldest first by the moment each was sent (docs/09 SCR-DASH, Row A2).
+  const rows = [
+    ...items.map((item) => ({ kind: 'collection' as const, at: item.requested_at, item })),
+    ...students.map((student) => ({ kind: 'student' as const, at: student.requested_at, student })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
 
   async function approve(target: PendingCollection) {
     const name = target.student.name;
@@ -112,7 +138,8 @@ export function ToApproveCard({ slug }: { slug: string }) {
       handleApiError(err, {
         ruleMessages: { WRONG_STATUS: ALREADY_DECIDED },
         onRuleError: (msg) => toast.error(msg),
-        onFieldErrors: (fields) => setReasonError(fields.reason ?? Object.values(fields)[0] ?? null),
+        onFieldErrors: (fields) =>
+          setReasonError(fields.reason ?? Object.values(fields)[0] ?? null),
       });
     }
   }
@@ -123,51 +150,113 @@ export function ToApproveCard({ slug }: { slug: string }) {
         <CardHeader>
           <CardTitle as="h2">
             <span className="inline-flex items-center gap-2">
-              To approve <Badge tone="danger">{items.length}</Badge>
+              To approve <Badge tone="danger">{items.length + students.length}</Badge>
             </span>
           </CardTitle>
         </CardHeader>
         <CardBody className="divide-y divide-border p-0">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              data-testid={`to-approve-${item.id}`}
-              className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
-            >
-              <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
-                <p className="tabular text-[20px] font-bold leading-[1.2] text-text md:text-[16px]">
-                  {formatINR(item.amount_paise)}
-                </p>
-                <p className="min-w-0">
-                  <Link
-                    to={`/b/${slug}/students/${item.student.id}`}
-                    className="inline-flex min-h-[44px] max-w-full items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
+          {rows.map((row) => {
+            if (row.kind === 'student') {
+              const s = row.student;
+              return (
+                <div
+                  key={`student-${s.id}`}
+                  data-testid={`to-approve-student-${s.id}`}
+                  className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
+                >
+                  <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="truncate text-[16px] font-semibold text-text">
+                        {s.form.name}
+                      </span>
+                      <LPlate size={20} variant={studentMarkVariant(s.form.category)} />
+                      <span>
+                        {studentCategoryLabel(s.form.category)} · {s.form.licence_class}
+                      </span>
+                    </p>
+                    <p className="tabular">
+                      Added by <span className="font-medium text-text">{s.instructor.name}</span>
+                      {' · '}
+                      {formatDate(s.requested_at)}, {formatEstimateFinishTime(s.requested_at)}
+                    </p>
+                    {s.form.payment && (
+                      <p className="tabular font-medium text-text">
+                        {formatINR(s.form.payment.amount_paise)}{' '}
+                        {s.form.payment.method === 'cash' ? 'cash' : 'UPI'} taken
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid shrink-0 grid-cols-2 gap-2 md:flex">
+                    <Button
+                      variant="primary"
+                      disabled={isOffline}
+                      onClick={() => onApproveStudent?.(s)}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      variant="danger-outline"
+                      disabled={isOffline}
+                      onClick={() => onRejectStudent?.(s)}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              );
+            }
+            const item = row.item;
+            return (
+              <div
+                key={item.id}
+                data-testid={`to-approve-${item.id}`}
+                className="flex flex-col gap-3 px-5 py-3 md:flex-row md:items-center md:justify-between"
+              >
+                <div className="min-w-0 space-y-1 text-[13px] text-text-secondary">
+                  <p className="tabular text-[20px] font-bold leading-[1.2] text-text md:text-[16px]">
+                    {formatINR(item.amount_paise)}
+                  </p>
+                  <p className="min-w-0">
+                    <Link
+                      to={`/b/${slug}/students/${item.student.id}`}
+                      className="inline-flex min-h-[44px] max-w-full items-center font-semibold text-text hover:text-red hover:underline md:min-h-0"
+                    >
+                      <span className="truncate">{item.student.name}</span>
+                    </Link>{' '}
+                    <span className="tabular text-text-muted">{item.student.code}</span>
+                  </p>
+                  <p>
+                    Collected by{' '}
+                    <span className="font-medium text-text">{item.instructor.name}</span>
+                    {' · '}
+                    {PAYMENT_METHOD_LABELS[item.method]}
+                    {item.reference ? ` (${item.reference})` : ''}
+                  </p>
+                  <p className="tabular">
+                    Requested {formatDate(item.requested_at)},{' '}
+                    {formatEstimateFinishTime(item.requested_at)}
+                    {' · '}Balance now {formatINR(item.balance_paise)}
+                  </p>
+                </div>
+                <div className="grid shrink-0 grid-cols-2 gap-2 md:flex">
+                  <Button
+                    variant="primary"
+                    disabled={isOffline}
+                    onClick={() => setApproveTarget(item)}
                   >
-                    <span className="truncate">{item.student.name}</span>
-                  </Link>{' '}
-                  <span className="tabular text-text-muted">{item.student.code}</span>
-                </p>
-                <p>
-                  Collected by <span className="font-medium text-text">{item.instructor.name}</span>
-                  {' · '}
-                  {PAYMENT_METHOD_LABELS[item.method]}
-                  {item.reference ? ` (${item.reference})` : ''}
-                </p>
-                <p className="tabular">
-                  Requested {formatDate(item.requested_at)}, {formatEstimateFinishTime(item.requested_at)}
-                  {' · '}Balance now {formatINR(item.balance_paise)}
-                </p>
+                    Approve
+                  </Button>
+                  <Button
+                    variant="danger-outline"
+                    disabled={isOffline}
+                    onClick={() => setRejectTarget(item)}
+                  >
+                    Reject
+                  </Button>
+                </div>
               </div>
-              <div className="grid shrink-0 grid-cols-2 gap-2 md:flex">
-                <Button variant="primary" disabled={isOffline} onClick={() => setApproveTarget(item)}>
-                  Approve
-                </Button>
-                <Button variant="danger-outline" disabled={isOffline} onClick={() => setRejectTarget(item)}>
-                  Reject
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </CardBody>
       </Card>
 
@@ -212,7 +301,11 @@ export function ToApproveCard({ slug }: { slug: string }) {
         }
         footer={
           <>
-            <Button variant="ghost" disabled={rejectMutation.isPending} onClick={() => setRejectTarget(null)}>
+            <Button
+              variant="ghost"
+              disabled={rejectMutation.isPending}
+              onClick={() => setRejectTarget(null)}
+            >
               Go back
             </Button>
             <Button
@@ -241,8 +334,8 @@ export function ToApproveCard({ slug }: { slug: string }) {
               error={reasonError ?? undefined}
             />
             <p className="text-[13px] text-text-secondary">
-              Nothing is recorded and the student is not told. {rejectTarget.instructor.name} will be told it
-              was rejected.
+              Nothing is recorded and the student is not told. {rejectTarget.instructor.name} will
+              be told it was rejected.
             </p>
           </div>
         )}

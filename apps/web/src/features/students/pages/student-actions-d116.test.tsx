@@ -93,13 +93,13 @@ describe('the three cards and More of the staff profile (D-116)', () => {
     expect(licence.getByRole('button', { name: 'Test failed' })).toBeInTheDocument();
   }, 30_000);
 
-  it('+1 class on the card saves a class of today', async () => {
+  it('+1 class on the card saves a class of today, with no instructor (D-136)', async () => {
     const main = await openProfile(2, 'Rahul Menon');
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fireEvent.click(within(main.getByTestId('card-classes')).getByRole('button', { name: '+1 class' }));
     expect(await screen.findByText('Class 13 of 25 saved for Rahul Menon.')).toBeInTheDocument();
     expect(bodies(fetchSpy, 'POST', '/api/students/2/classes')).toEqual([
-      { action: 'complete', class_date: todayIST(), instructor_staff_id: 1 },
+      { action: 'complete', class_date: todayIST() },
     ]);
     expect(await main.findByText('13 of 25')).toBeInTheDocument();
   }, 30_000);

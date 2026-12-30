@@ -1,20 +1,18 @@
 import {
+  addDays,
   ApiError,
   cleanIndianPhone,
   exceedsPaise,
   formatINR,
   isValidIndianPhone,
-  studentCategoryLabel,
   todayIST,
   type CollectFeeMethod,
-  type ConfirmItem,
   type EnrolOption,
-  type EnrolRequest,
+  type InstructorEnrolForm,
   type StudentCategory,
 } from '@pulikkal/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
-import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
@@ -22,14 +20,14 @@ import { MoneyField } from '../../../components/ui/MoneyField';
 import { PhoneField } from '../../../components/ui/PhoneField';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
+import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
-import { toastEnrolOutcome } from '../../groups/enrol-outcome';
 import { PaymentQr } from '../../settings/components/PaymentQr';
 import { TypeCards } from '../../students/components/type-cards';
-import { DOB_MESSAGE, duplicatePhoneMessages } from '../../students/labels';
+import { DOB_MESSAGE } from '../../students/labels';
 import { useEnrolStudent } from '../api';
 
 export interface AddStudentDialogProps {
@@ -49,10 +47,11 @@ const GENDER_OPTIONS = [
   { value: 'male', label: 'Male' },
   { value: 'female', label: 'Female' },
 ];
+const PHONE_MESSAGE = 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9.';
 
 /**
- * "Add student" for an instructor (docs/09 SCR-MY-STUDENTS, BR-STU-19, D-094): a short form at the
- * standard fee, with the money taken now, which stays "with the instructor" until handed in.
+ * "Add student" for an instructor (docs/09 SCR-MY-STUDENTS, BR-STU-19, D-094, D-136): the office's add form
+ * without the discount. Nothing is saved as a student: it waits until the office approves it.
  */
 export function AddStudentDialog({
   slug,
@@ -63,6 +62,8 @@ export function AddStudentDialog({
 }: AddStudentDialogProps) {
   const isOffline = useIsOffline();
   const mutation = useEnrolStudent(slug);
+  const today = todayIST();
+  const minEnrolDate = addDays(today, -365);
 
   // The types in the order of docs/07 section 8, each once; the first is chosen (D-090).
   const types = useMemo(() => {
@@ -77,12 +78,16 @@ export function AddStudentDialog({
   const [gender, setGender] = useState('');
   const [dob, setDob] = useState('');
   const [licenceClass, setLicenceClass] = useState('');
+  const [enrolDate, setEnrolDate] = useState(today);
+  const [altPhone, setAltPhone] = useState('');
+  const [appNo, setAppNo] = useState('');
+  const [address, setAddress] = useState('');
+  const [notes, setNotes] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
   const [method, setMethod] = useState<CollectFeeMethod>('cash');
   const [reference, setReference] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ruleError, setRuleError] = useState<string | null>(null);
-  const [confirmItems, setConfirmItems] = useState<ConfirmItem[] | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,12 +97,16 @@ export function AddStudentDialog({
     setGender('');
     setDob('');
     setLicenceClass('');
+    setEnrolDate(todayIST());
+    setAltPhone('');
+    setAppNo('');
+    setAddress('');
+    setNotes('');
     setAmount(null);
     setMethod('cash');
     setReference('');
     setErrors({});
     setRuleError(null);
-    setConfirmItems(null);
   }, [open, types]);
 
   const classOptions = useMemo(
@@ -117,63 +126,63 @@ export function AddStudentDialog({
 
   function validate(): Record<string, string> {
     const next: Record<string, string> = {};
-    if (name.trim().length < 2) next.name = 'Enter the name (2 to 80 characters).';
-    if (!isValidIndianPhone(cleanIndianPhone(phone))) {
-      next.whatsapp = 'Enter a valid 10-digit Indian mobile number.';
-    }
+    const trimmed = name.trim();
+    if (trimmed.length < 2 || trimmed.length > 80)
+      next.name = "Enter the student's name (2 to 80 characters).";
+    if (!isValidIndianPhone(cleanIndianPhone(phone))) next.whatsapp = PHONE_MESSAGE;
+    if (altPhone.trim() && !isValidIndianPhone(cleanIndianPhone(altPhone)))
+      next.alt_phone = PHONE_MESSAGE;
     if (!gender) next.gender = 'Choose Male or Female.';
     if (!dob) next.dob = DOB_MESSAGE;
     if (!chosen) next.licence_class = 'Choose a licence class.';
+    if (!enrolDate || enrolDate > today)
+      next.enrol_date = 'The enrolment date cannot be after today.';
+    else if (enrolDate < minEnrolDate)
+      next.enrol_date = 'The enrolment date cannot be more than 365 days back.';
     if (amount !== null && (amount < 100 || exceedsPaise(amount, fee))) {
       next.amount = `Enter an amount from ₹1 up to the fee of ${formatINR(fee)}.`;
     }
     return next;
   }
 
-  async function save(confirmed?: string[]) {
+  async function send() {
     const invalid = validate();
     setErrors(invalid);
     setRuleError(null);
     if (Object.keys(invalid).length > 0 || !category || !chosen) return;
 
-    const body: EnrolRequest = {
+    const body: InstructorEnrolForm = {
       category,
       name: name.trim(),
       whatsapp: cleanIndianPhone(phone),
       gender: gender as 'male' | 'female',
       dob,
       licence_class: chosen.licence_class,
+      enrol_date: enrolDate,
+      ...(altPhone.trim() ? { alt_phone: cleanIndianPhone(altPhone) } : {}),
+      ...(address.trim() ? { address: address.trim() } : {}),
+      ...(appNo.trim() ? { licence_app_no: appNo.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
       ...(taking
         ? {
             payment: {
               amount_paise: amount,
               method,
-              ...(method === 'upi' && reference.trim() ? { reference: reference.trim() } : {}),
+              ...(reference.trim() ? { reference: reference.trim() } : {}),
             },
           }
         : {}),
-      ...(confirmed ? { confirm: confirmed } : {}),
     };
     try {
-      const res = await sendWithKey(keys, 'enrol', body, (key) =>
+      await sendWithKey(keys, 'enrol', body, (key) =>
         mutation.mutateAsync({ body, idempotencyKey: key }),
       );
-      // D-133: the money taken now is a request that waits for approval: no receipt, no message line.
-      const sent = res.pending_collection
-        ? ` ${formatINR(res.pending_collection.amount_paise)} sent for approval.`
-        : '';
       toast.success(
-        `${res.student.name} added (${res.student.code}). Balance ${formatINR(res.balance_paise)}.${sent}`,
+        `${body.name} sent for approval. The office will check and add them.` +
+          (body.payment ? ` ${formatINR(body.payment.amount_paise)} waits for approval too.` : ''),
       );
-      // D-113: the group the student went to; nothing was asked.
-      toastEnrolOutcome(res, res.student.name, 'instructor', todayIST());
-      setConfirmItems(null);
       onOpenChange(false);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'CONFIRM_REQUIRED' && err.confirm?.length) {
-        setConfirmItems(err.confirm);
-        return;
-      }
       if (err instanceof ApiError && err.code === 'FORBIDDEN') {
         setRuleError('You are not allowed to do this. Ask the office.');
         return;
@@ -189,52 +198,42 @@ export function AddStudentDialog({
   }
 
   return (
-    <>
-      <Dialog
-        open={open}
-        onOpenChange={onOpenChange}
-        size="md"
-        title="Add student"
-        footer={
-          <>
-            <Button
-              variant="ghost"
-              disabled={mutation.isPending}
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              loading={mutation.isPending}
-              disabled={isOffline || !category}
-              onClick={() => void save()}
-            >
-              Save
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          {ruleError && (
-            <div
-              role="alert"
-              className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
-            >
-              {ruleError}
-            </div>
-          )}
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title="Add student"
+      footer={
+        <>
+          <Button variant="ghost" disabled={mutation.isPending} onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={mutation.isPending}
+            disabled={isOffline || !category}
+            onClick={() => void send()}
+          >
+            Send for approval
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {ruleError && (
+          <div
+            role="alert"
+            className="rounded-sm border border-red-border bg-red-soft px-3 py-2 text-[13px] font-medium text-danger-text"
+          >
+            {ruleError}
+          </div>
+        )}
 
-          {category && (
-            <TypeCards value={category} onChange={setCategory} offered={() => true} only={types} />
-          )}
-          {category === 'licence_only' && (
-            <p className="rounded-sm bg-subtle px-3 py-2 text-[13px] text-text-secondary">
-              The office looks after {studentCategoryLabel('licence_only')} students. This student
-              will not be in your list.
-            </p>
-          )}
+        {category && (
+          <TypeCards value={category} onChange={setCategory} offered={() => true} only={types} />
+        )}
 
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Input
             label="Name"
             required
@@ -266,7 +265,7 @@ export function AddStudentDialog({
           <DateField
             label="Date of birth"
             required
-            max={todayIST()}
+            max={today}
             value={dob}
             onChange={setDob}
             error={errors.dob}
@@ -279,60 +278,89 @@ export function AddStudentDialog({
             options={classOptions.map((o) => ({ value: o.licence_class, label: o.label }))}
             error={errors.licence_class}
           />
-
-          <p className="tabular text-[14px] font-semibold text-text" data-testid="standard-fee">
-            Fee {formatINR(fee)}
-          </p>
-          <MoneyField
-            label="Amount taken now"
-            help="Optional. Up to the fee."
-            value={amount}
-            onChange={(v) => {
-              setAmount(v);
-              if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
-            }}
-            error={errors.amount || undefined}
+          <DateField
+            label="Enrolment date"
+            required
+            min={minEnrolDate}
+            max={today}
+            value={enrolDate}
+            onChange={setEnrolDate}
+            error={errors.enrol_date}
           />
-          {taking && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <p className="text-[13px] font-semibold text-text">Method</p>
-                <SegmentedControl
-                  aria-label="Payment method"
-                  fullWidth
-                  value={method}
-                  onChange={(v) => setMethod(v as CollectFeeMethod)}
-                  options={METHOD_OPTIONS}
-                />
-              </div>
-              {method === 'upi' && (
-                <>
-                  <PaymentQr slug={slug} width={220} />
-                  <Input
-                    label="UPI reference"
-                    placeholder="Optional"
-                    maxLength={60}
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value)}
-                  />
-                </>
-              )}
-            </div>
-          )}
+          <div className="md:col-span-2">
+            <p className="tabular text-[14px] font-semibold text-text" data-testid="standard-fee">
+              Fee {formatINR(fee)}
+            </p>
+            <p className="text-[13px] text-text-secondary">
+              The office may give a discount when it approves.
+            </p>
+          </div>
+          <PhoneField
+            label="Alternative phone"
+            value={altPhone}
+            onChange={setAltPhone}
+            error={errors.alt_phone}
+          />
+          <Input
+            label="Licence application number"
+            placeholder="Optional"
+            value={appNo}
+            onChange={(e) => setAppNo(e.target.value)}
+            error={errors.licence_app_no}
+          />
+          <div className="md:col-span-2">
+            <Textarea
+              label="Address"
+              rows={2}
+              placeholder="Optional"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </div>
+          <div className="md:col-span-2">
+            <Textarea
+              label="Notes"
+              rows={2}
+              help="Only the office reads this."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
         </div>
-      </Dialog>
 
-      <ConfirmDialog
-        open={confirmItems !== null}
-        onOpenChange={(next) => {
-          if (!next) setConfirmItems(null);
-        }}
-        softRules={confirmItems ? duplicatePhoneMessages(confirmItems) : undefined}
-        loading={mutation.isPending}
-        onConfirm={() => {
-          if (confirmItems) void save(confirmItems.map((i) => i.code));
-        }}
-      />
-    </>
+        <MoneyField
+          label="Amount taken now"
+          help="Optional. Up to the fee."
+          value={amount}
+          onChange={(v) => {
+            setAmount(v);
+            if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
+          }}
+          error={errors.amount || undefined}
+        />
+        {taking && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[13px] font-semibold text-text">Method</p>
+              <SegmentedControl
+                aria-label="Payment method"
+                fullWidth
+                value={method}
+                onChange={(v) => setMethod(v as CollectFeeMethod)}
+                options={METHOD_OPTIONS}
+              />
+            </div>
+            {method === 'upi' && <PaymentQr slug={slug} width={220} />}
+            <Input
+              label="Reference"
+              placeholder="Optional"
+              maxLength={60}
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+            />
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }

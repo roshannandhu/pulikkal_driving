@@ -21,10 +21,6 @@ import { useSalaryOverview, useStaffList } from '../api';
 import { PaySalaryDialog } from '../components/pay-salary.dialog';
 import { StaffDialog } from '../components/staff.dialog';
 
-interface MergedRow extends SalaryOverviewItem {
-  students_assigned: number;
-}
-
 /**
  * SCR-STAFF (docs/09 §5, P6-T10 part 1): Staff list and monthly salary summary.
  */
@@ -37,22 +33,15 @@ export function StaffPage() {
   const activeParam = searchParams.get('active') ?? '1';
 
   const [staffDialogOpen, setStaffDialogOpen] = useState(false);
-  const [payTarget, setPayTarget] = useState<MergedRow | null>(null);
+  const [payTarget, setPayTarget] = useState<SalaryOverviewItem | null>(null);
 
   const staffQuery = useStaffList(slug, {
     ...(activeParam === 'all' ? {} : { active: activeParam === '0' ? '0' : '1' }),
   });
   const salaryQuery = useSalaryOverview(slug, month);
 
-  const rows = useMemo<MergedRow[]>(() => {
-    const assignedMap = new Map(
-      (staffQuery.data?.items ?? []).map((s) => [s.id, s.students_assigned]),
-    );
-    return (salaryQuery.data?.items ?? []).map((item) => ({
-      ...item,
-      students_assigned: assignedMap.get(item.staff.id) ?? 0,
-    }));
-  }, [staffQuery.data, salaryQuery.data]);
+  // D-136: no "Students assigned" column; the rows are the salary overview's.
+  const rows = salaryQuery.data?.items ?? [];
 
   const totals = salaryQuery.data?.totals ?? {
     payable_paise: 0,
@@ -73,7 +62,7 @@ export function StaffPage() {
     );
   }
 
-  const columns: DataTableColumn<MergedRow>[] = [
+  const columns: DataTableColumn<SalaryOverviewItem>[] = [
     {
       id: 'name',
       header: 'Staff',
@@ -131,15 +120,6 @@ export function StaffPage() {
         >
           {formatINR(r.pending_paise)}
         </span>
-      ),
-    },
-    {
-      id: 'students',
-      header: 'Students',
-      cardRole: 'hidden',
-      align: 'right',
-      cell: (r) => (
-        <span className="tabular">{r.staff.is_instructor ? r.students_assigned : '—'}</span>
       ),
     },
     {
@@ -253,11 +233,7 @@ export function StaffPage() {
         <DataTable columns={columns} rows={rows} getRowId={(r) => String(r.staff.id)} />
       )}
 
-      <StaffDialog
-        slug={slug}
-        open={staffDialogOpen}
-        onOpenChange={setStaffDialogOpen}
-      />
+      <StaffDialog slug={slug} open={staffDialogOpen} onOpenChange={setStaffDialogOpen} />
 
       <PaySalaryDialog
         slug={slug}

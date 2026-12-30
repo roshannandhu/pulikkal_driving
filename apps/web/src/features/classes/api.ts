@@ -82,11 +82,7 @@ export function useCollectFee(slug: string) {
   const keys = queryKeys.branch(slug);
 
   return useMutation({
-    mutationFn: (vars: {
-      studentId: number;
-      body: EpPay09Request;
-      idempotencyKey: string;
-    }) =>
+    mutationFn: (vars: { studentId: number; body: EpPay09Request; idempotencyKey: string }) =>
       withIdempotencyRetry(() =>
         api.epPay09(vars.studentId, vars.body, { idempotencyKey: vars.idempotencyKey }),
       ),
@@ -109,11 +105,7 @@ export function useAddExtraClasses(slug: string) {
   const keys = queryKeys.branch(slug);
 
   return useMutation({
-    mutationFn: (vars: {
-      studentId: number;
-      body: EpCls03Request;
-      idempotencyKey: string;
-    }) =>
+    mutationFn: (vars: { studentId: number; body: EpCls03Request; idempotencyKey: string }) =>
       withIdempotencyRetry(() =>
         api.epCls03(vars.studentId, vars.body, { idempotencyKey: vars.idempotencyKey }),
       ),
@@ -161,19 +153,14 @@ export function useSetProgress(slug: string) {
  */
 export function useEnrolStudent(slug: string) {
   const queryClient = useQueryClient();
-  const keys = queryKeys.branch(slug);
 
   return useMutation({
     mutationFn: (vars: { body: EnrolRequest; idempotencyKey: string }) =>
       withIdempotencyRetry(() => api.epStu19(vars.body, { idempotencyKey: vars.idempotencyKey })),
     onError: refreshMeOnForbidden(queryClient),
+    // D-136: the request writes only the waiting record, which the instructor's dashboard lists.
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: keys.payments });
-      void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
-      void queryClient.invalidateQueries({ queryKey: keys.cash });
-      void queryClient.invalidateQueries({ queryKey: keys.wa });
     },
   });
 }

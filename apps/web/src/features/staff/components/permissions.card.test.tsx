@@ -12,7 +12,7 @@ describe('What an instructor may do (F20, D-093)', () => {
     expect(await screen.findByRole('heading', { name: 'What Arun may do' })).toBeInTheDocument();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-    fireEvent.click(await screen.findByRole('switch', { name: 'Take fees from own students' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Take fees' }));
     await waitFor(() => {
       const call = fetchSpy.mock.calls.find(
         ([u, init]) => String(u).endsWith('/api/staff/1') && init?.method === 'PATCH',
@@ -49,11 +49,11 @@ describe('What an instructor may do (F20, D-093)', () => {
     expect(screen.getAllByText('On').length).toBeGreaterThanOrEqual(5);
   });
 
-  it('a new instructor starts with every switch off (Suresh)', async () => {
+  it('Suresh, whose switches the owner turned off, shows every switch off (D-136: a new instructor starts with them on)', async () => {
     renderAt('/b/pulikkal/staff/2', 'owner@test');
     expect(await screen.findByRole('heading', { name: 'What Suresh may do' })).toBeInTheDocument();
     for (const name of [
-      'Take fees from own students',
+      'Take fees',
       'Add extra classes',
       'Learning + Licence',
       'Learning',

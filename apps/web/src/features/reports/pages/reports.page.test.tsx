@@ -32,6 +32,6 @@ describe('SCR-REPORTS grid (F12-S13)', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/b/pulikkal/my-students');
     });
-    expect(await screen.findByRole('heading', { name: /My students/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Students', level: 1 })).toBeInTheDocument();
   });
 });

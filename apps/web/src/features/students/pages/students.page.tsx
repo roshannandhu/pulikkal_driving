@@ -49,7 +49,7 @@ import { AddToGroupDialog } from '../../groups/components/add-to-group.dialog';
 import { GroupChip } from '../../groups/components/GroupChip';
 import { RemindManyDialog } from '../../payments/components/remind-many.dialog';
 import { useSettings } from '../../settings/api';
-import { useStaff, useStudents } from '../api';
+import { useStudents } from '../api';
 import { LearnersPassedDialog } from '../components/learners-passed.dialog';
 import { useMoveToGroupPrompt } from '../components/move-to-group.prompt';
 import { StudentFormDialog } from '../components/student-form.dialog';
@@ -63,7 +63,6 @@ const FILTER_KEYS = [
   'category',
   'payment',
   'stage',
-  'instructor_id',
   'group_id',
   'learners',
   'safety',
@@ -101,15 +100,14 @@ export function StudentsPage() {
     const search = searchParams.get('q');
     if (search) q.q = search;
     const cat = searchParams.get('category');
-    if (cat === 'learning_licence' || cat === 'learning' || cat === 'licence_only') q.category = cat;
+    if (cat === 'learning_licence' || cat === 'learning' || cat === 'licence_only')
+      q.category = cat;
     const payment = searchParams.get('payment');
     if (payment === 'due' || payment === 'paid' || payment === 'pending' || payment === 'partial') {
       q.payment = payment;
     }
     const stage = searchParams.get('stage');
     if (stage && STAGE_ORDER.includes(stage as StudentStage)) q.stage = stage as StudentStage;
-    const inst = searchParams.get('instructor_id');
-    if (inst) q.instructor_id = inst;
     const grp = searchParams.get('group_id');
     if (grp) q.group_id = grp;
     const learners = searchParams.get('learners');
@@ -138,7 +136,6 @@ export function StudentsPage() {
   }, [filterKeyString]);
 
   const studentsQuery = useStudents(slug, filters);
-  const instructorsQuery = useStaff(slug, { instructors: '1' });
   const groupsQuery = useGroups(slug, false);
   const settingsQuery = useSettings(slug);
   const movePrompt = useMoveToGroupPrompt(slug);
@@ -379,15 +376,6 @@ export function StudentsPage() {
     },
   ];
 
-  const instructorOptions = [
-    { value: '', label: 'All instructors' },
-    { value: 'none', label: 'Not assigned' },
-    ...(instructorsQuery.data?.items ?? []).map((s) => ({
-      value: String(s.id),
-      label: s.name,
-    })),
-  ];
-
   const groupOptions = [
     { value: '', label: 'All groups' },
     { value: 'none', label: 'Passed with no group' },
@@ -401,7 +389,10 @@ export function StudentsPage() {
     () => [...selectedIds].map(Number).filter((n) => Number.isFinite(n) && n > 0),
     [selectedIds],
   );
-  const tickedPassedStudents = useMemo(() => tickedStudentIds.map((id) => ({ id })), [tickedStudentIds]);
+  const tickedPassedStudents = useMemo(
+    () => tickedStudentIds.map((id) => ({ id })),
+    [tickedStudentIds],
+  );
 
   const filterControls = (
     <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
@@ -426,13 +417,6 @@ export function StudentsPage() {
           { value: '', label: 'All stages' },
           ...STAGE_ORDER.map((s) => ({ value: s, label: STAGE_LABELS[s] })),
         ]}
-        wrapperClassName="md:w-[160px]"
-      />
-      <Select
-        label="Instructor"
-        value={filters.instructor_id ?? ''}
-        onChange={(v) => updateFilter('instructor_id', v)}
-        options={instructorOptions}
         wrapperClassName="md:w-[160px]"
       />
       <Select
@@ -564,11 +548,7 @@ export function StudentsPage() {
           >
             Import
           </Button>
-          <Button
-            variant="primary"
-            icon={<Plus className="h-4 w-4" />}
-            onClick={openNewDialog}
-          >
+          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openNewDialog}>
             Add student
           </Button>
         </div>

@@ -45,21 +45,21 @@ describe('branch-url helpers', () => {
 });
 
 describe('nav-config role visibility', () => {
-  it('gives instructor ONLY Home and My students (no money, WA, reports, or settings)', () => {
+  it('gives instructor ONLY Home and Students (no money, WA, reports, or settings; D-136 label)', () => {
     const sections = getSidebarSections({
       area: 'branch',
       role: 'instructor',
       slug: 'pulikkal',
     });
     const labels = sections.flatMap((s) => s.items.map((i) => i.label));
-    expect(labels).toEqual(['Home', 'My students']);
+    expect(labels).toEqual(['Home', 'Students']);
 
     const bottom = getBottomNavItems({
       area: 'branch',
       role: 'instructor',
       slug: 'pulikkal',
     });
-    expect(bottom.map((b) => b.label)).toEqual(['Home', 'My students', 'More']);
+    expect(bottom.map((b) => b.label)).toEqual(['Home', 'Students', 'More']);
   });
 
   it('gives the Vehicle In-charge ONLY Vehicle log, and nothing to a role it does not name (D-109)', () => {
@@ -216,7 +216,7 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
       expect(within(sidebar).queryByText('Payments')).not.toBeInTheDocument();
       expect(within(sidebar).queryByText('Dues')).not.toBeInTheDocument();
       expect(within(sidebar).queryByText('Settings')).not.toBeInTheDocument();
-      expect(within(sidebar).getByText('My students')).toBeInTheDocument();
+      expect(within(sidebar).getByText('Students')).toBeInTheDocument();
       app.unmount();
     }
   });

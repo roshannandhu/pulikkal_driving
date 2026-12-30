@@ -34,6 +34,9 @@ export const queryKeys = {
     studentClasses: (id: number) => ['b', slug, 'students', id, 'classes'] as const,
     studentHistory: (id: number) => ['b', slug, 'students', id, 'history'] as const,
     studentMessages: (id: number) => ['b', slug, 'students', id, 'messages'] as const,
+    // D-136: the students instructors added that wait for approval (EP-STU-23).
+    pendingStudents: ['b', slug, 'pending-students'] as const,
+    pendingStudentsList: (status: string) => ['b', slug, 'pending-students', status] as const,
 
     payments: ['b', slug, 'payments'] as const,
     paymentsList: (filters: Record<string, unknown> = {}) =>

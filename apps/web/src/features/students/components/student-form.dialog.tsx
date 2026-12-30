@@ -1,5 +1,6 @@
 import {
   addDays,
+  ApiError,
   balanceAfter,
   categoryHasClasses,
   categoryHasLicence,
@@ -7,6 +8,7 @@ import {
   DEFAULT_STUDENT_CATEGORY,
   exceedsPaise,
   feeAfterDiscount,
+  formatDate,
   formatINR,
   isCategoryOffered,
   isValidIndianPhone,
@@ -17,8 +19,10 @@ import {
   todayIST,
   type ConfirmItem,
   type CreateStudentRequest,
+  type EpStu24Request,
   type GroupMismatch,
   type Method,
+  type PendingStudent,
   type Student,
   type StudentCategory,
   type StudentGender,
@@ -41,18 +45,18 @@ import { Select } from '../../../components/ui/Select';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
+import { useQueryClient } from '@tanstack/react-query';
 import { toastEnrolOutcome } from '../../groups/enrol-outcome';
+import { formatEstimateFinishTime } from '../../whatsapp/labels';
+import { queryKeys } from '../../../lib/query-keys';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
-import { useCreateStudent, useStaff, useStudent, useUpdateStudent } from '../api';
-import {
-  DOB_MESSAGE,
-  duplicatePhoneMessages,
-  STUDENT_FORM_RULE_MESSAGES,
-} from '../labels';
+import { useApprovePendingStudent, useCreateStudent, useStudent, useUpdateStudent } from '../api';
+import { DOB_MESSAGE, duplicatePhoneMessages, STUDENT_FORM_RULE_MESSAGES } from '../labels';
 import { staysInGroupText } from './move-to-group.prompt';
+import { ALREADY_DECIDED } from './reject-student.dialog';
 import { TypeCards } from './type-cards';
 
 interface StudentFormValues {
@@ -61,7 +65,6 @@ interface StudentFormValues {
   gender: StudentGender | '';
   licence_class: string;
   enrol_date: string;
-  instructor_staff_id: string;
   alt_phone: string;
   dob: string;
   licence_app_no: string;
@@ -87,8 +90,13 @@ export interface StudentFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   slug: string;
-  mode: 'create' | 'edit';
+  /** `approve` (D-136): the add form filled with a waiting student's details, sent to EP-STU-24. */
+  mode: 'create' | 'edit' | 'approve';
   studentId?: number | null;
+  /** The waiting student in the approve mode (EP-STU-23). */
+  pending?: PendingStudent | null;
+  /** "Reject" of the approve mode: the page opens its reject dialog. */
+  onReject?: () => void;
   onSaved?: (student: Student) => void;
   /**
    * A gender edit left the student in a group of the other gender and a group of the new gender covers
@@ -110,7 +118,6 @@ function emptyValues(totalClasses: number, today: string): StudentFormValues {
     gender: '',
     licence_class: '',
     enrol_date: today,
-    instructor_staff_id: '',
     alt_phone: '',
     dob: '',
     licence_app_no: '',
@@ -145,6 +152,8 @@ export function StudentFormDialog({
   slug,
   mode,
   studentId = null,
+  pending = null,
+  onReject,
   onSaved,
   onGroupMismatch,
   replaceOnCreate = true,
@@ -153,15 +162,22 @@ export function StudentFormDialog({
   const navigate = useNavigate();
   const isOffline = useIsOffline();
 
+  const queryClient = useQueryClient();
   const settingsQuery = useSettings(slug);
-  const instructorsQuery = useStaff(slug, { instructors: '1', active: '1' });
   const studentQuery = useStudent(slug, mode === 'edit' && open ? studentId : null);
   const createMutation = useCreateStudent(slug);
   const updateMutation = useUpdateStudent(slug, studentId ?? 0);
+  const approveMutation = useApprovePendingStudent(slug);
+  // Adding and approving share the add form (D-136).
+  const isAdd = mode !== 'edit';
 
   // A new student starts as Learning + Licence, the usual choice (D-090).
   const [category, setCategory] = useState<StudentCategory | null>(
-    mode === 'create' ? DEFAULT_STUDENT_CATEGORY : null,
+    mode === 'create'
+      ? DEFAULT_STUDENT_CATEGORY
+      : mode === 'approve'
+        ? (pending?.form.category ?? null)
+        : null,
   );
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [confirmItems, setConfirmItems] = useState<ConfirmItem[] | null>(null);
@@ -192,8 +208,11 @@ export function StudentFormDialog({
   const activeClasses = (settings?.licence_classes ?? []).filter((c) => c.active);
   const classDefaults = settings?.class_defaults ?? { total_classes: 25, hours_per_class: 4 };
   // A type with classes is offered for a licence class only where its fee is above 0 (BR-STU-02).
-  const classOptions = activeClasses.filter((c) => (category ? isCategoryOffered(c, category) : true));
-  const typeOffered = (c: StudentCategory) => activeClasses.some((item) => isCategoryOffered(item, c));
+  const classOptions = activeClasses.filter((c) =>
+    category ? isCategoryOffered(c, category) : true,
+  );
+  const typeOffered = (c: StudentCategory) =>
+    activeClasses.some((item) => isCategoryOffered(item, c));
 
   // Reset form state whenever dialog opens or switches mode
   useEffect(() => {
@@ -206,8 +225,25 @@ export function StudentFormDialog({
       setCategory(DEFAULT_STUDENT_CATEGORY);
       reset(emptyValues(classDefaults.total_classes, today));
     }
+    if (mode === 'approve' && pending) {
+      const form = pending.form;
+      setCategory(form.category);
+      reset({
+        ...emptyValues(classDefaults.total_classes, today),
+        name: form.name,
+        whatsapp: form.whatsapp,
+        gender: form.gender,
+        dob: form.dob,
+        licence_class: form.licence_class,
+        enrol_date: form.enrol_date,
+        alt_phone: form.alt_phone ?? '',
+        address: form.address ?? '',
+        licence_app_no: form.licence_app_no ?? '',
+        notes: form.notes ?? '',
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mode, studentId]);
+  }, [open, mode, studentId, pending?.id]);
 
   // Populate fields when editing
   useEffect(() => {
@@ -221,7 +257,6 @@ export function StudentFormDialog({
       licence_class: existingStudent.licence_class,
       enrol_date: existingStudent.enrol_date,
       total_fee_paise: existingStudent.money.total_fee_paise,
-      instructor_staff_id: existingStudent.instructor ? String(existingStudent.instructor.id) : '',
       alt_phone: existingStudent.alt_phone ?? '',
       dob: existingStudent.dob ?? '',
       licence_app_no: existingStudent.licence_app_no ?? '',
@@ -249,7 +284,7 @@ export function StudentFormDialog({
 
   // Pick a default licence class once settings load, and again when the type no longer offers it
   useEffect(() => {
-    if (mode !== 'create' || !category || classOptions.length === 0) return;
+    if (!isAdd || !category || classOptions.length === 0) return;
     if (!classOptions.some((c) => c.code === watchedClass)) {
       setValue('licence_class', classOptions[0].code, { shouldDirty: false });
     }
@@ -273,7 +308,6 @@ export function StudentFormDialog({
   function handleSelectCategory(next: StudentCategory) {
     setCategory(next);
     setRuleError(null);
-    if (!categoryHasClasses(next)) setValue('instructor_staff_id', '', { shouldDirty: false });
   }
 
   async function executeCreate(payload: CreateStudentRequest) {
@@ -294,7 +328,9 @@ export function StudentFormDialog({
             ? 'No WhatsApp number is linked to this branch, so no message was sent.'
             : undefined;
       toast.success(
-        msgLine ? `Student ${result.student.code} saved. ${msgLine}` : `Student ${result.student.code} saved.`,
+        msgLine
+          ? `Student ${result.student.code} saved. ${msgLine}`
+          : `Student ${result.student.code} saved.`,
       );
       // D-113: the group the student went to; nothing was asked.
       toastEnrolOutcome(result, result.student.name, 'staff', payload.enrol_date);
@@ -322,6 +358,64 @@ export function StudentFormDialog({
           setConfirmItems(items);
         },
         onRuleError: (msg) => {
+          setRuleError(msg);
+        },
+      });
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  /** EP-STU-24 (D-136, docs/09 SCR-STUDENT-FORM, approve mode). */
+  async function executeApprove(payload: EpStu24Request) {
+    if (!pending || submittingRef.current) return;
+    submittingRef.current = true;
+    setRuleError(null);
+    const instructor = pending.instructor.name;
+    const taken = pending.form.payment?.amount_paise ?? 0;
+    try {
+      const result = await sendWithKey(keys, `approve:${pending.id}`, payload, (key) =>
+        approveMutation.mutateAsync({ id: pending.id, body: payload, idempotencyKey: key }),
+      );
+      const msgLine =
+        result.message === 'queued'
+          ? ' Welcome message queued.'
+          : result.message === 'no_sender'
+            ? ' No WhatsApp number is linked to this branch, so no message was sent.'
+            : '';
+      const collectionLine = result.collection
+        ? ` ${formatINR(result.collection.amount_paise)} from ${instructor} now waits in To approve.`
+        : '';
+      toast.success(`Student ${result.student.code} saved.${msgLine}${collectionLine}`);
+      toastEnrolOutcome(result, result.student.name, 'staff', payload.enrol_date);
+      setConfirmItems(null);
+      setPendingCreatePayload(null);
+      onOpenChange(false);
+      onSaved?.(result.student);
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === 'WRONG_STATUS' || err.code === 'NOT_FOUND')) {
+        toast.error(ALREADY_DECIDED);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).pendingStudents });
+        setConfirmItems(null);
+        onOpenChange(false);
+        return;
+      }
+      handleApiError(err, {
+        ruleMessages: {
+          ...STUDENT_FORM_RULE_MESSAGES,
+          AMOUNT_EXCEEDS_BALANCE: `The fee after the discount is less than the ${formatINR(taken)} ${instructor} took. Lower the discount, or reject.`,
+        },
+        onFieldErrors: (fields) => {
+          for (const [k, msg] of Object.entries(fields)) {
+            setError(k as keyof StudentFormValues, { message: msg });
+          }
+        },
+        onConfirmRequired: (items) => {
+          setPendingCreatePayload(payload);
+          setConfirmItems(items);
+        },
+        onRuleError: (msg) => {
+          setConfirmItems(null);
           setRuleError(msg);
         },
       });
@@ -365,7 +459,7 @@ export function StudentFormDialog({
     }
     // D-105: asked for when a student is added; an old student without one is saved, and a date of
     // birth that is set cannot be emptied.
-    if (!values.dob && (mode === 'create' || existingStudent?.dob)) {
+    if (!values.dob && (isAdd || existingStudent?.dob)) {
       setError('dob', { message: DOB_MESSAGE });
       hasClientError = true;
     }
@@ -374,7 +468,7 @@ export function StudentFormDialog({
       hasClientError = true;
     }
 
-    if (mode === 'create') {
+    if (isAdd) {
       if (values.enrol_date > today) {
         setError('enrol_date', { message: 'The enrolment date cannot be after today.' });
         hasClientError = true;
@@ -394,7 +488,7 @@ export function StudentFormDialog({
         setError('discount_reason', { message: REASON_MESSAGE });
         hasClientError = true;
       }
-      if (values.first_amount_paise !== null) {
+      if (mode === 'create' && values.first_amount_paise !== null) {
         if (values.first_amount_paise < 100 || exceedsPaise(values.first_amount_paise, feeToPay)) {
           setError('first_amount_paise', {
             message: 'Enter an amount from ₹1 up to the fee to pay.',
@@ -422,11 +516,10 @@ export function StudentFormDialog({
         ...(cleanedAlt ? { alt_phone: cleanedAlt } : {}),
         ...(values.address.trim() ? { address: values.address.trim() } : {}),
         ...(values.licence_app_no.trim() ? { licence_app_no: values.licence_app_no.trim() } : {}),
-        ...(categoryHasClasses(category) && values.instructor_staff_id
-          ? { instructor_staff_id: Number(values.instructor_staff_id) }
-          : {}),
         ...(values.notes.trim() ? { notes: values.notes.trim() } : {}),
-        ...(values.first_amount_paise !== null && values.first_amount_paise >= 100
+        ...(mode === 'create' &&
+        values.first_amount_paise !== null &&
+        values.first_amount_paise >= 100
           ? {
               initial_payment: {
                 amount_paise: values.first_amount_paise,
@@ -439,7 +532,13 @@ export function StudentFormDialog({
           : {}),
       };
 
-      await executeCreate(payload);
+      if (mode === 'approve') {
+        // No fee and no payment are sent: the money the instructor took is on the waiting record.
+        const { initial_payment: _none, ...approveBody } = payload;
+        await executeApprove(approveBody);
+      } else {
+        await executeCreate(payload);
+      }
       return;
     }
 
@@ -500,12 +599,6 @@ export function StudentFormDialog({
     const prevNotes = existingStudent.notes ?? '';
     if (values.notes.trim() !== prevNotes) patch.notes = values.notes.trim() || null;
     if (category !== existingStudent.category) patch.category = category;
-    const prevInst = existingStudent.instructor ? String(existingStudent.instructor.id) : '';
-    if (categoryHasClasses(category) && values.instructor_staff_id !== prevInst) {
-      patch.instructor_staff_id = values.instructor_staff_id
-        ? Number(values.instructor_staff_id)
-        : null;
-    }
     if (categoryHasLicence(category)) {
       if (licenceNo !== (existingStudent.licence_no ?? '')) patch.licence_no = licenceNo || null;
       if (values.licence_issued_on !== (existingStudent.licence_issued_on ?? '')) {
@@ -537,7 +630,11 @@ export function StudentFormDialog({
       if (!mismatch?.suggested) {
         toast.success(
           mismatch
-            ? staysInGroupText(result.student.name, mismatch.current.name, result.student.enrol_date)
+            ? staysInGroupText(
+                result.student.name,
+                mismatch.current.name,
+                result.student.enrol_date,
+              )
             : 'Saved.',
         );
       }
@@ -563,9 +660,23 @@ export function StudentFormDialog({
     }
   }
 
-  const isBusy = isSubmitting || createMutation.isPending || updateMutation.isPending;
-  const dialogTitle = mode === 'create' ? 'Add student' : 'Edit student';
-  const showFooterForm = category !== null && (mode === 'create' || existingStudent !== null);
+  const isBusy =
+    isSubmitting ||
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    approveMutation.isPending;
+  const dialogTitle =
+    mode === 'create'
+      ? 'Add student'
+      : mode === 'approve'
+        ? `Approve ${pending?.form.name ?? ''}`
+        : 'Edit student';
+  const dialogDescription =
+    mode === 'approve' && pending
+      ? `Added by ${pending.instructor.name} on ${formatDate(pending.requested_at)}, ${formatEstimateFinishTime(pending.requested_at)}`
+      : undefined;
+  const showFooterForm = category !== null && (isAdd || existingStudent !== null);
+  const taken = mode === 'approve' ? (pending?.form.payment ?? null) : null;
   const balancePreview = balanceAfter(feeToPay, watchedFirstAmount ?? 0);
   const takesClasses = category !== null && categoryHasClasses(category);
   const hasLicence = category !== null && categoryHasLicence(category);
@@ -576,11 +687,21 @@ export function StudentFormDialog({
         open={open}
         onOpenChange={onOpenChange}
         title={dialogTitle}
+        description={dialogDescription}
         size="lg"
         dirty={isDirty}
         footer={
           showFooterForm ? (
             <ButtonGroup className="flex-col-reverse items-stretch md:flex-row md:items-center md:justify-end">
+              {mode === 'approve' && (
+                <Button
+                  variant="danger-outline"
+                  disabled={isBusy || isOffline}
+                  onClick={() => onReject?.()}
+                >
+                  Reject
+                </Button>
+              )}
               <Button variant="ghost" disabled={isBusy} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
@@ -589,9 +710,13 @@ export function StudentFormDialog({
                 form="student-form"
                 variant="primary"
                 loading={isBusy}
-                disabled={isOffline || (mode === 'create' && activeClasses.length === 0)}
+                disabled={isOffline || (isAdd && activeClasses.length === 0)}
               >
-                {mode === 'create' ? 'Save student' : 'Save changes'}
+                {mode === 'create'
+                  ? 'Save student'
+                  : mode === 'approve'
+                    ? 'Approve student'
+                    : 'Save changes'}
               </Button>
             </ButtonGroup>
           ) : undefined
@@ -599,9 +724,11 @@ export function StudentFormDialog({
       >
         {mode === 'edit' && studentQuery.isLoading ? (
           <Skeleton shape="text" />
-        ) : mode === 'create' && settings && activeClasses.length === 0 ? (
+        ) : isAdd && settings && activeClasses.length === 0 ? (
           <div className="space-y-3 py-4 text-center">
-            <p className="text-[14px] text-text-secondary">Add a licence class in Settings first.</p>
+            <p className="text-[14px] text-text-secondary">
+              Add a licence class in Settings first.
+            </p>
             <Link
               to={`/b/${slug}/settings`}
               className="inline-flex min-h-[44px] items-center justify-center rounded-sm bg-black px-4 text-[14px] font-semibold text-white"
@@ -619,7 +746,7 @@ export function StudentFormDialog({
             onSubmit={handleSubmit(onSubmit)}
             className="space-y-5"
           >
-            {mode === 'create' ? (
+            {isAdd ? (
               <TypeCards
                 value={category}
                 onChange={handleSelectCategory}
@@ -720,7 +847,7 @@ export function StudentFormDialog({
                 render={({ field }) => (
                   <DateField
                     label="Date of birth"
-                    required={mode === 'create'}
+                    required={isAdd}
                     value={field.value}
                     onChange={field.onChange}
                     max={today}
@@ -765,7 +892,7 @@ export function StudentFormDialog({
                 )}
               />
 
-              {mode === 'create' ? (
+              {isAdd ? (
                 <div className="space-y-4 md:col-span-2">
                   <p className="tabular text-[14px] font-medium text-text-secondary">
                     Standard fee{' '}
@@ -849,27 +976,6 @@ export function StudentFormDialog({
                   {existingStudent.discount_reason ? ` (${existingStudent.discount_reason})` : ''}.
                   Change it from the profile.
                 </p>
-              )}
-
-              {takesClasses && (
-                <Controller
-                  name="instructor_staff_id"
-                  control={control}
-                  render={({ field }) => (
-                    <Select
-                      label="Instructor"
-                      value={field.value}
-                      onChange={field.onChange}
-                      options={[
-                        { value: '', label: 'Not assigned' },
-                        ...(instructorsQuery.data?.items ?? []).map((s) => ({
-                          value: String(s.id),
-                          label: s.name,
-                        })),
-                      ]}
-                    />
-                  )}
-                />
               )}
 
               {mode === 'edit' && takesClasses && existingStudent?.classes && (
@@ -971,12 +1077,7 @@ export function StudentFormDialog({
                   name="address"
                   control={control}
                   render={({ field }) => (
-                    <Textarea
-                      {...field}
-                      label="Address"
-                      rows={2}
-                      placeholder="Optional"
-                    />
+                    <Textarea {...field} label="Address" rows={2} placeholder="Optional" />
                   )}
                 />
               </div>
@@ -996,6 +1097,18 @@ export function StudentFormDialog({
                 />
               </div>
             </div>
+
+            {/* D-136: the money the instructor took replaces the first payment in the approve mode. */}
+            {taken && pending && (
+              <p
+                className="rounded-md border border-border bg-subtle p-4 text-[14px] text-text"
+                data-testid="taken-line"
+              >
+                {pending.instructor.name} took {formatINR(taken.amount_paise)}{' '}
+                {taken.method === 'cash' ? 'in cash' : 'by UPI'}. After you approve, it waits in To
+                approve like any collection.
+              </p>
+            )}
 
             {/* First payment section (create only) */}
             {mode === 'create' && (
@@ -1074,6 +1187,11 @@ export function StudentFormDialog({
         onConfirm={() => {
           if (!pendingCreatePayload || !confirmItems) return;
           const codes = confirmItems.map((i) => i.code);
+          if (mode === 'approve') {
+            const { initial_payment: _none, ...approveBody } = pendingCreatePayload;
+            void executeApprove({ ...approveBody, confirm: codes });
+            return;
+          }
           void executeCreate({
             ...pendingCreatePayload,
             confirm: codes,

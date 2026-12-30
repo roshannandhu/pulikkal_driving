@@ -88,7 +88,7 @@ export function useInstructorClassActions(slug: string) {
           ruleMessages: {
             CLASS_COUNT_OUT_OF_RANGE: 'All classes are already completed for this student.',
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
-            FORBIDDEN: 'This student is not assigned to you.',
+            FORBIDDEN: 'This student is no longer in the current list. Ask the office.',
           },
           onConfirmRequired: (items) => {
             if (items.some((i) => i.code === 'SAME_DAY_CLASS')) {
@@ -142,7 +142,9 @@ export function useInstructorClassActions(slug: string) {
     runReduce,
     isReducing: markMutation.isPending,
     handleCourseCompleteToast: (student: StudentLite) => {
-      toast.success(`${student.name} has completed all ${student.classes.total_classes} classes.`);
+      toast.success(
+        `${student.name} has completed all ${student.classes?.total_classes ?? 0} classes.`,
+      );
     },
   };
 }
@@ -206,7 +208,7 @@ export function MyStudentsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[28px] font-bold uppercase leading-[1.1] tracking-[0.02em] text-text md:text-[32px]">
-          My students
+          Students
         </h1>
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
@@ -263,7 +265,7 @@ export function MyStudentsPage() {
         ) : (
           <EmptyState
             icon={<Users className="h-6 w-6" />}
-            message="No students are assigned to you yet. Ask the office to assign students."
+            message="No current students in this branch yet."
           />
         )
       ) : (
@@ -296,8 +298,8 @@ export function MyStudentsPage() {
             if (!open) actions.setReduceStudent(null);
           }}
           studentName={actions.reduceStudent.name}
-          completedClasses={actions.reduceStudent.classes.completed_classes}
-          totalClasses={actions.reduceStudent.classes.total_classes}
+          completedClasses={actions.reduceStudent.classes?.completed_classes ?? 0}
+          totalClasses={actions.reduceStudent.classes?.total_classes ?? 0}
           submitting={actions.isReducing}
           onConfirm={(note) => actions.runReduce(actions.reduceStudent!, note)}
         />
@@ -334,9 +336,7 @@ export function MyStudentsPage() {
             if (!open) actions.setCollectStudent(null);
           }}
           slug={slug}
-          student={
-            items.find((s) => s.id === actions.collectStudent?.id) ?? actions.collectStudent
-          }
+          student={items.find((s) => s.id === actions.collectStudent?.id) ?? actions.collectStudent}
         />
       )}
 

@@ -1,8 +1,4 @@
-import {
-  cleanIndianPhone,
-  isValidIndianPhone,
-  type Staff,
-} from '@pulikkal/shared';
+import { cleanIndianPhone, isValidIndianPhone, type Staff } from '@pulikkal/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -208,14 +204,13 @@ export function StaffDialog({ slug, open, editing = null, onOpenChange }: StaffD
             <div className="flex items-end pb-1">
               <Switch
                 label="Is an instructor"
+                description="An instructor can take fees and add students for approval. The owner can switch these off."
                 checked={isInstructor}
                 onCheckedChange={setIsInstructor}
               />
             </div>
           </div>
-          {isEdit && (
-            <Switch label="Active" checked={active} onCheckedChange={setActive} />
-          )}
+          {isEdit && <Switch label="Active" checked={active} onCheckedChange={setActive} />}
           <Textarea
             label="Address"
             value={address}

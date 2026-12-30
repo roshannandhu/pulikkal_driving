@@ -63,7 +63,7 @@ export function PermissionsCard({
         {canEdit ? (
           <>
             <Switch
-              label="Take fees from own students"
+              label="Take fees"
               checked={permissions.collect_fees}
               disabled={disabled}
               stateLabels={['Off', 'On']}
@@ -98,7 +98,7 @@ export function PermissionsCard({
           <>
             <dl className="space-y-2 text-[14px]">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-text">Take fees from own students</dt>
+                <dt className="text-text">Take fees</dt>
                 <dd className="font-semibold text-text">{onOff(permissions.collect_fees)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">

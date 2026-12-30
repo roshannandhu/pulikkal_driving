@@ -53,7 +53,7 @@ export interface BottomNavItem {
 
 /**
  * Exact sidebar configuration from docs/09 §4.1.
- * Instructors see ONLY Home and My students — zero money, WhatsApp, report, or settings items.
+ * Instructors see ONLY Home and Students (D-136: the label was "My students") — zero money, WhatsApp, report, or settings items.
  * A Vehicle In-charge sees ONLY Vehicle log (D-109). Every role is named; any other gets nothing.
  */
 export function getSidebarSections(args: {
@@ -70,7 +70,12 @@ export function getSidebarSections(args: {
       { id: 'admin-overview', label: 'Overview', path: '/admin', icon: LayoutDashboard },
       { id: 'admin-branches', label: 'Branches', path: '/admin/branches', icon: Building2 },
       { id: 'admin-users', label: 'Users', path: '/admin/users', icon: UserCheck },
-      { id: 'admin-whatsapp', label: 'WhatsApp numbers', path: '/admin/whatsapp', icon: Smartphone },
+      {
+        id: 'admin-whatsapp',
+        label: 'WhatsApp numbers',
+        path: '/admin/whatsapp',
+        icon: Smartphone,
+      },
       { id: 'admin-audit', label: 'Activity log', path: '/admin/audit', icon: Activity },
     ];
     const branchItems: NavItem[] = branches.map((b) => ({
@@ -97,7 +102,7 @@ export function getSidebarSections(args: {
         id: 'instructor',
         items: [
           { id: 'home', label: 'Home', path: base, icon: LayoutDashboard },
-          { id: 'my-students', label: 'My students', path: `${base}/my-students`, icon: Car },
+          { id: 'my-students', label: 'Students', path: `${base}/my-students`, icon: Car },
         ],
       },
     ];
@@ -233,7 +238,7 @@ export function getBottomNavItems(args: {
   if (role === 'instructor') {
     return [
       { id: 'home', label: 'Home', path: base, icon: LayoutDashboard },
-      { id: 'my-students', label: 'My students', path: `${base}/my-students`, icon: Car },
+      { id: 'my-students', label: 'Students', path: `${base}/my-students`, icon: Car },
       { id: 'more', label: 'More', icon: Users, isMore: true },
     ];
   }
@@ -260,13 +265,11 @@ export function getBottomNavItems(args: {
  * Active-item check: exact match for /admin and /b/:slug;
  * longest matching prefix for nested routes so /students/import highlights Import, not Students.
  */
-export function isNavItemActive(
-  pathname: string,
-  itemPath: string,
-  allPaths: string[],
-): boolean {
-  const cleanPath = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-  const cleanItem = itemPath.endsWith('/') && itemPath.length > 1 ? itemPath.slice(0, -1) : itemPath;
+export function isNavItemActive(pathname: string, itemPath: string, allPaths: string[]): boolean {
+  const cleanPath =
+    pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+  const cleanItem =
+    itemPath.endsWith('/') && itemPath.length > 1 ? itemPath.slice(0, -1) : itemPath;
 
   const isRootItem = cleanItem === '/admin' || /^\/b\/[^/]+$/.test(cleanItem);
   if (isRootItem) {

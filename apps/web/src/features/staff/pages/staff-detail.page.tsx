@@ -10,16 +10,9 @@ import {
   type SalaryMonth,
   type Transaction,
 } from '@pulikkal/shared';
-import {
-  ChevronDown,
-  ChevronUp,
-  Pencil,
-  Users,
-  Wallet,
-  XCircle,
-} from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Wallet, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { ExportExcelButton } from '../../../components/export/ExportExcelButton';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -43,12 +36,7 @@ import { useUpdateTransaction } from '../../money/api';
 import { CancelTxnDialog } from '../../money/components/cancel-txn.dialog';
 import { METHOD_LABELS } from '../../money/labels';
 import { useCashHandovers, useCashWithInstructors } from '../../payments/api';
-import {
-  useStaffDetail,
-  useStaffList,
-  useStaffSalaryYear,
-  useUpdateSalaryPayable,
-} from '../api';
+import { useStaffDetail, useStaffSalaryYear, useUpdateSalaryPayable } from '../api';
 import { PaySalaryDialog } from '../components/pay-salary.dialog';
 import { PermissionsCard } from '../components/permissions.card';
 import { StaffDialog } from '../components/staff.dialog';
@@ -106,7 +94,6 @@ export function StaffDetailPage() {
   const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
 
   const detailQuery = useStaffDetail(slug, staffId);
-  const staffListQuery = useStaffList(slug);
   const salaryQuery = useStaffSalaryYear(slug, staffId, year);
   const isInstructor = Boolean(detailQuery.data?.staff.is_instructor);
   const cashQuery = useCashWithInstructors(slug, isInstructor);
@@ -159,12 +146,9 @@ export function StaffDetailPage() {
   }
 
   const { staff, login } = detailQuery.data;
-  const studentsAssigned =
-    staffListQuery.data?.items.find((i) => i.id === staff.id)?.students_assigned ?? 0;
 
   const months = salaryQuery.data?.months ?? [];
-  const currentMonthSummary =
-    months.find((m) => m.month === currentMonth) ??
+  const currentMonthSummary = months.find((m) => m.month === currentMonth) ??
     months[months.length - 1] ?? {
       month: currentMonth,
       payable_paise: staff.monthly_salary_paise,
@@ -177,7 +161,10 @@ export function StaffDetailPage() {
 
   const yearOptions = (() => {
     const nowY = Number(currentYear);
-    const minY = Math.min(nowY - 2, staff.join_date ? Number(staff.join_date.slice(0, 4)) : nowY - 1);
+    const minY = Math.min(
+      nowY - 2,
+      staff.join_date ? Number(staff.join_date.slice(0, 4)) : nowY - 1,
+    );
     const opts: { value: string; label: string }[] = [];
     for (let y = nowY + 1; y >= minY; y -= 1) {
       opts.push({ value: String(y), label: String(y) });
@@ -280,7 +267,11 @@ export function StaffDetailPage() {
             <Button variant="primary" onClick={() => setPayOpen(true)}>
               Pay
             </Button>
-            <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditStaffOpen(true)}>
+            <Button
+              variant="secondary"
+              icon={<Pencil className="h-4 w-4" />}
+              onClick={() => setEditStaffOpen(true)}
+            >
               Edit
             </Button>
             <ExportExcelButton
@@ -293,114 +284,98 @@ export function StaffDetailPage() {
         </CardBody>
       </Card>
 
-      {staff.is_instructor && (() => {
-        const withNowPaise =
-          cashQuery.data?.items.find((i) => i.instructor.id === staff.id)?.amount_paise ?? 0;
-        const handovers = handoversQuery.data?.items ?? [];
-        const handoverColumns: DataTableColumn<CashHandover>[] = [
-          {
-            id: 'received_on',
-            header: 'Received on',
-            cardRole: 'subtitle',
-            cell: (r) => (
-              <span className="tabular whitespace-nowrap text-[13px] text-text">
-                {formatDate(r.received_on)}
-              </span>
-            ),
-          },
-          {
-            id: 'amount',
-            header: 'Amount',
-            align: 'right',
-            cardRole: 'value',
-            cell: (r) => (
-              <span className="tabular whitespace-nowrap text-[14px] font-bold text-text">
-                {formatINR(r.amount_paise)}
-                {(r.deleted_paise ?? 0) > 0 && (
-                  <span className="block text-[12px] font-normal text-text-secondary">
-                    Deleted students: {formatINR(r.deleted_paise ?? 0)}
-                  </span>
-                )}
-              </span>
-            ),
-          },
-          {
-            id: 'count',
-            header: 'Receipts',
-            align: 'right',
-            cardRole: 'meta',
-            cell: (r) => <span className="tabular text-[13px] text-text-secondary">{r.count}</span>,
-          },
-          {
-            id: 'note',
-            header: 'Note',
-            cardRole: 'meta',
-            cell: (r) => (
-              <span className="text-[13px] text-text-secondary">{r.note ?? '—'}</span>
-            ),
-          },
-          {
-            id: 'created_by',
-            header: 'Recorded by',
-            cardRole: 'meta',
-            cell: (r) => (
-              <span className="text-[13px] text-text-secondary">{r.created_by_name}</span>
-            ),
-          },
-        ];
+      {staff.is_instructor &&
+        (() => {
+          const withNowPaise =
+            cashQuery.data?.items.find((i) => i.instructor.id === staff.id)?.amount_paise ?? 0;
+          const handovers = handoversQuery.data?.items ?? [];
+          const handoverColumns: DataTableColumn<CashHandover>[] = [
+            {
+              id: 'received_on',
+              header: 'Received on',
+              cardRole: 'subtitle',
+              cell: (r) => (
+                <span className="tabular whitespace-nowrap text-[13px] text-text">
+                  {formatDate(r.received_on)}
+                </span>
+              ),
+            },
+            {
+              id: 'amount',
+              header: 'Amount',
+              align: 'right',
+              cardRole: 'value',
+              cell: (r) => (
+                <span className="tabular whitespace-nowrap text-[14px] font-bold text-text">
+                  {formatINR(r.amount_paise)}
+                  {(r.deleted_paise ?? 0) > 0 && (
+                    <span className="block text-[12px] font-normal text-text-secondary">
+                      Deleted students: {formatINR(r.deleted_paise ?? 0)}
+                    </span>
+                  )}
+                </span>
+              ),
+            },
+            {
+              id: 'count',
+              header: 'Receipts',
+              align: 'right',
+              cardRole: 'meta',
+              cell: (r) => (
+                <span className="tabular text-[13px] text-text-secondary">{r.count}</span>
+              ),
+            },
+            {
+              id: 'note',
+              header: 'Note',
+              cardRole: 'meta',
+              cell: (r) => <span className="text-[13px] text-text-secondary">{r.note ?? '—'}</span>,
+            },
+            {
+              id: 'created_by',
+              header: 'Recorded by',
+              cardRole: 'meta',
+              cell: (r) => (
+                <span className="text-[13px] text-text-secondary">{r.created_by_name}</span>
+              ),
+            },
+          ];
 
-        return (
-          <div className="space-y-4">
-            <Card className="max-w-sm">
-              <CardBody className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Users className="h-5 w-5 text-text-muted" aria-hidden="true" />
-                  <span className="text-[14px] font-medium text-text">
-                    {`Students assigned: ${studentsAssigned}`}
-                  </span>
-                </div>
-                <Link
-                  to={`/b/${slug}/students?instructor_id=${staff.id}`}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[13px] font-semibold text-red hover:underline md:min-h-0 md:min-w-0"
-                >
-                  View
-                </Link>
-              </CardBody>
-            </Card>
+          return (
+            <div className="space-y-4">
+              <PermissionsCard
+                slug={slug}
+                staffId={staff.id}
+                name={staff.name}
+                permissions={staff.permissions}
+                canEdit={isOwner}
+              />
 
-            <PermissionsCard
-              slug={slug}
-              staffId={staff.id}
-              name={staff.name}
-              permissions={staff.permissions}
-              canEdit={isOwner}
-            />
-
-            <Card>
-              <CardHeader>
-                <CardTitle as="h2">Cash handed in</CardTitle>
-              </CardHeader>
-              <CardBody className="space-y-3">
-                <p className="tabular text-[14px] font-semibold text-text">
-                  With {staff.name} now: {formatINR(withNowPaise)}
-                </p>
-                {handoversQuery.isLoading ? (
-                  <Skeleton shape="text" />
-                ) : handovers.length === 0 ? (
-                  <p className="text-[14px] text-text-muted">No cash handed in yet.</p>
-                ) : (
-                  <DataTable
-                    columns={handoverColumns}
-                    rows={handovers}
-                    getRowId={(r) => String(r.id)}
-                    aria-label="Cash handed in"
-                  />
-                )}
-              </CardBody>
-            </Card>
-          </div>
-        );
-      })()}
+              <Card>
+                <CardHeader>
+                  <CardTitle as="h2">Cash handed in</CardTitle>
+                </CardHeader>
+                <CardBody className="space-y-3">
+                  <p className="tabular text-[14px] font-semibold text-text">
+                    With {staff.name} now: {formatINR(withNowPaise)}
+                  </p>
+                  {handoversQuery.isLoading ? (
+                    <Skeleton shape="text" />
+                  ) : handovers.length === 0 ? (
+                    <p className="text-[14px] text-text-muted">No cash handed in yet.</p>
+                  ) : (
+                    <DataTable
+                      columns={handoverColumns}
+                      rows={handovers}
+                      getRowId={(r) => String(r.id)}
+                      aria-label="Cash handed in"
+                    />
+                  )}
+                </CardBody>
+              </Card>
+            </div>
+          );
+        })()}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="font-display text-[20px] font-bold uppercase tracking-[0.02em] text-text">
@@ -444,7 +419,9 @@ export function StaffDetailPage() {
                     <div className="flex flex-wrap items-center gap-4 text-[13px] tabular">
                       <div className="flex items-center gap-1">
                         <span className="text-text-muted">Payable</span>
-                        <span className="font-semibold text-text">{formatINR(sm.payable_paise)}</span>
+                        <span className="font-semibold text-text">
+                          {formatINR(sm.payable_paise)}
+                        </span>
                         <IconButton
                           variant="ghost"
                           size="sm"
@@ -481,7 +458,9 @@ export function StaffDetailPage() {
                   {expanded && (
                     <div className="border-t border-border pt-3">
                       {sm.payments.length === 0 ? (
-                        <p className="text-[13px] text-text-muted">No payments recorded for this month.</p>
+                        <p className="text-[13px] text-text-muted">
+                          No payments recorded for this month.
+                        </p>
                       ) : (
                         <div className="divide-y divide-border">
                           {sm.payments.map((tx) => (
@@ -492,13 +471,19 @@ export function StaffDetailPage() {
                               <div className="space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-medium text-text">
-                                    {tx.salary_kind ? SALARY_KIND_LABELS[tx.salary_kind] : 'Payment'}
+                                    {tx.salary_kind
+                                      ? SALARY_KIND_LABELS[tx.salary_kind]
+                                      : 'Payment'}
                                   </span>
                                   <span className="text-text-muted">{formatDate(tx.txn_date)}</span>
-                                  <span className="text-text-muted">{METHOD_LABELS[tx.method]}</span>
+                                  <span className="text-text-muted">
+                                    {METHOD_LABELS[tx.method]}
+                                  </span>
                                   {tx.voided_at && <Badge tone="danger">Cancelled</Badge>}
                                 </div>
-                                {tx.note && <p className="text-[12px] text-text-muted">{tx.note}</p>}
+                                {tx.note && (
+                                  <p className="text-[12px] text-text-muted">{tx.note}</p>
+                                )}
                                 {tx.void_reason && (
                                   <p className="text-[12px] text-danger-text">{`Cancelled: ${tx.void_reason}`}</p>
                                 )}
@@ -646,7 +631,13 @@ export function StaffDetailPage() {
           <MoneyField label="Amount" required value={txnAmountPaise} onChange={setTxnAmountPaise} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DateField label="Date" required value={txnDate} onChange={setTxnDate} />
-            <DateField label="Month" variant="month" required value={txnMonth} onChange={setTxnMonth} />
+            <DateField
+              label="Month"
+              variant="month"
+              required
+              value={txnMonth}
+              onChange={setTxnMonth}
+            />
           </div>
           <SegmentedControl
             aria-label="Payment method"
@@ -655,7 +646,12 @@ export function StaffDetailPage() {
             onChange={(v) => setTxnMethod(v as Method)}
             fullWidth
           />
-          <Textarea label="Note" value={txnNote} onChange={(e) => setTxnNote(e.target.value)} maxLength={500} />
+          <Textarea
+            label="Note"
+            value={txnNote}
+            onChange={(e) => setTxnNote(e.target.value)}
+            maxLength={500}
+          />
         </div>
       </Dialog>
 

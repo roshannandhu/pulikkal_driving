@@ -40,9 +40,8 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
   const today = todayIST();
 
   const [classDate, setClassDate] = useState(today);
-  const [instructorId, setInstructorId] = useState(
-    student.instructor ? String(student.instructor.id) : '',
-  );
+  // D-136: who taught is chosen here; empty by default (no assigned instructor).
+  const [instructorId, setInstructorId] = useState('');
   const [lastDirection, setLastDirection] = useState<'up' | 'down' | null>(null);
   const [completedCourse, setCompletedCourse] = useState(false);
   const [reduceOpen, setReduceOpen] = useState(false);

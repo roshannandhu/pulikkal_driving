@@ -8,7 +8,17 @@ import {
   type Student,
   type StudentStage,
 } from '@pulikkal/shared';
-import { Archive, BadgePercent, BellOff, Calendar, ListChecks, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import {
+  Archive,
+  BadgePercent,
+  BellOff,
+  Calendar,
+  ListChecks,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -194,15 +204,14 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
   const backStage = previousStage(student.stage);
 
   // ---- Classes -------------------------------------------------------------------------------
-  // ponytail: +1 and −1 of today with the student's own instructor; the Classes tab keeps the
-  // date and instructor pickers. Fold the two together if a third place needs them.
+  // ponytail: +1 and −1 of today with no instructor (D-136); the Classes tab keeps the date and
+  // instructor pickers. Fold the two together if a third place needs them.
 
   async function handlePlusOne(confirm?: string[]) {
     if (locked || markMutation.isPending) return;
     const body = {
       action: 'complete' as const,
       class_date: todayIST(),
-      ...(student.instructor ? { instructor_staff_id: student.instructor.id } : {}),
       ...(confirm ? { confirm } : {}),
     };
     try {
@@ -233,7 +242,6 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
       action: 'reduce' as const,
       note,
       class_date: todayIST(),
-      ...(student.instructor ? { instructor_staff_id: student.instructor.id } : {}),
     };
     const res = await sendWithKey(keys, 'reduce:' + student.id, body, (key) =>
       markMutation.mutateAsync({ studentId: student.id, body, idempotencyKey: key }),

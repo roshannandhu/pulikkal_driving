@@ -52,7 +52,7 @@ describe('Alerts bell and AlertsDrawer (F12-S12)', () => {
 
   it('hides the alerts bell from instructors', async () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
-    expect(await screen.findByRole('heading', { name: /My students/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Students', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Alerts/i })).not.toBeInTheDocument();
   });
 

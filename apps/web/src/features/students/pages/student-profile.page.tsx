@@ -232,7 +232,6 @@ export function StudentProfilePage() {
                   ['Gender', student.gender ? GENDER_LABELS[student.gender] : '—'],
                   ['Date of birth', student.dob ? formatDate(student.dob) : '—'],
                   ['Enrolment date', formatDate(student.enrol_date)],
-                  ['Instructor', student.instructor?.name ?? '—'],
                   ['Licence application no.', student.licence_app_no ?? '—'],
                   ...(categoryHasLicence(student.category)
                     ? [
@@ -400,8 +399,8 @@ export function StudentProfilePage() {
                   />
                   {student.group?.wrong_gender && student.gender && (
                     <p className="text-[13px] text-text-secondary">
-                      {student.name} is {student.gender === 'male' ? 'a boy' : 'a girl'} and this is a{' '}
-                      {student.gender === 'male' ? 'Girls' : 'Boys'} group.
+                      {student.name} is {student.gender === 'male' ? 'a boy' : 'a girl'} and this is
+                      a {student.gender === 'male' ? 'Girls' : 'Boys'} group.
                     </p>
                   )}
                   {!student.group && student.gender === null && (
@@ -656,11 +655,9 @@ export function StudentProfilePage() {
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 <span>Enrolled {formatDate(student.enrol_date)}</span>
-                {student.instructor && <span>Instructor: {student.instructor.name}</span>}
               </div>
             </div>
           </div>
-
         </CardBody>
       </Card>
 

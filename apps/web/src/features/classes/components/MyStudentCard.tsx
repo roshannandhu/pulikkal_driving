@@ -32,7 +32,8 @@ export interface MyStudentCardProps {
 
 /**
  * Student card shared by SCR-MY-STUDENTS and SCR-DASH-INSTRUCTOR (docs/09 §5, D-073).
- * The only money shown is the student's balance line when above 0.
+ * The only money shown is the student's balance line when above 0. A Licence Only student (D-136: `classes`
+ * is null) has no ring, no hours and no class buttons.
  */
 export function MyStudentCard({
   student,
@@ -48,7 +49,12 @@ export function MyStudentCard({
   onAddExtraClass,
   onCourseCompleteToast,
 }: MyStudentCardProps) {
-  const { completed_classes, total_classes, hours_per_class } = student.classes;
+  const classes = student.classes;
+  const { completed_classes, total_classes, hours_per_class } = classes ?? {
+    completed_classes: 0,
+    total_classes: 0,
+    hours_per_class: 0,
+  };
   const hoursDone = completed_classes * hours_per_class;
   const classesLeft = Math.max(0, total_classes - completed_classes);
   const isComplete = completed_classes >= total_classes && total_classes > 0;
@@ -56,7 +62,7 @@ export function MyStudentCard({
   const stageBadge = STAGE_BADGE[student.stage];
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-hidden" data-testid={`my-student-${student.id}`}>
       <CardBody className="flex flex-col gap-4 p-4">
         <div
           role="button"
@@ -70,23 +76,25 @@ export function MyStudentCard({
           }}
           className="flex cursor-pointer items-center gap-4 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
         >
-          <ClassTick
-            size="md"
-            completed={completed_classes}
-            total={total_classes}
-            lastDirection={lastDirection}
-            completedCourse={completedCourse}
-            alreadyComplete={resolvedAlreadyComplete}
-            onCourseCompleteToast={
-              onCourseCompleteToast ? () => onCourseCompleteToast(student) : undefined
-            }
-            label={`Class progress for ${student.name}`}
-            className="shrink-0"
-          />
+          {classes && (
+            <ClassTick
+              size="md"
+              completed={completed_classes}
+              total={total_classes}
+              lastDirection={lastDirection}
+              completedCourse={completedCourse}
+              alreadyComplete={resolvedAlreadyComplete}
+              onCourseCompleteToast={
+                onCourseCompleteToast ? () => onCourseCompleteToast(student) : undefined
+              }
+              label={`Class progress for ${student.name}`}
+              className="shrink-0"
+            />
+          )}
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <LPlate size={16} variant={studentMarkVariant(student.category)} />
+              <LPlate size={classes ? 16 : 20} variant={studentMarkVariant(student.category)} />
               <span className="truncate text-[16px] font-bold leading-[1.25] text-text">
                 {student.name}
                 <span className="sr-only"> — open class history</span>
@@ -110,9 +118,11 @@ export function MyStudentCard({
               </div>
             )}
 
-            <p className="tabular text-[13px] text-text-secondary">
-              {hoursDone} h done · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left
-            </p>
+            {classes && (
+              <p className="tabular text-[13px] text-text-secondary">
+                {hoursDone} h done · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left
+              </p>
+            )}
 
             {student.test_date && (
               <p className="tabular flex items-center gap-1 text-[12px] font-medium text-text-secondary">
@@ -129,42 +139,44 @@ export function MyStudentCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-1">
-          <Button
-            variant="secondary"
-            size="lg"
-            disabled={isBusy || isOffline || completed_classes <= 0}
-            onClick={() => onReduce(student)}
-            className="min-h-[48px] w-24 shrink-0"
-            aria-label={`−1 class for ${student.name}`}
-          >
-            −1
-          </Button>
-          {isComplete && onAddExtraClass ? (
+        {classes && (
+          <div className="flex items-center gap-2 pt-1">
             <Button
-              variant="primary"
+              variant="secondary"
               size="lg"
-              disabled={isOffline}
-              onClick={() => onAddExtraClass(student)}
-              className="min-h-[48px] flex-1"
-              aria-label={`Add extra classes for ${student.name}`}
+              disabled={isBusy || isOffline || completed_classes <= 0}
+              onClick={() => onReduce(student)}
+              className="min-h-[48px] w-24 shrink-0"
+              aria-label={`−1 class for ${student.name}`}
             >
-              Add extra classes
+              −1
             </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="lg"
-              loading={isBusy}
-              disabled={isOffline || isComplete}
-              onClick={() => onPlusOne(student)}
-              className="min-h-[48px] flex-1"
-              aria-label={`+1 class for ${student.name}`}
-            >
-              +1 class
-            </Button>
-          )}
-        </div>
+            {isComplete && onAddExtraClass ? (
+              <Button
+                variant="primary"
+                size="lg"
+                disabled={isOffline}
+                onClick={() => onAddExtraClass(student)}
+                className="min-h-[48px] flex-1"
+                aria-label={`Add extra classes for ${student.name}`}
+              >
+                Add extra classes
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="lg"
+                loading={isBusy}
+                disabled={isOffline || isComplete}
+                onClick={() => onPlusOne(student)}
+                className="min-h-[48px] flex-1"
+                aria-label={`+1 class for ${student.name}`}
+              >
+                +1 class
+              </Button>
+            )}
+          </div>
+        )}
       </CardBody>
     </Card>
   );

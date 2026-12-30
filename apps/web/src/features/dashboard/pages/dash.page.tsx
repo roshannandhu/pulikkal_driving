@@ -5,6 +5,7 @@ import {
   monthOf,
   percentChange,
   todayIST,
+  type PendingStudent,
 } from '@pulikkal/shared';
 import {
   Banknote,
@@ -16,7 +17,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
 import { Badge } from '../../../components/ui/Badge';
@@ -33,6 +34,10 @@ import { useIsOffline } from '../../../lib/app-status';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useMe } from '../../auth/api';
 import { useRemindStudent } from '../../payments/api';
+import { ToApproveCard } from '../../payments/components/to-approve.card';
+import { usePendingStudents } from '../../students/api';
+import { RejectStudentDialog } from '../../students/components/reject-student.dialog';
+import { StudentFormDialog } from '../../students/components/student-form.dialog';
 import { formatReminderToast } from '../../whatsapp/labels';
 import { useDashboard } from '../api';
 import { TestsCard } from '../components/TestsCard';
@@ -94,6 +99,26 @@ export function DashPage() {
         toast.error('Could not send reminder. Try again.');
       }
     }
+  }
+
+  // "To approve" (D-136): the students instructors added; the approve form opens with `?approve=<id>`.
+  const pendingQuery = usePendingStudents(slug);
+  const waiting = pendingQuery.data?.items ?? [];
+  const approveId = Number(searchParams.get('approve') ?? '') || null;
+  const approveTarget = approveId ? (waiting.find((p) => p.id === approveId) ?? null) : null;
+  const [rejectTarget, setRejectTarget] = useState<PendingStudent | null>(null);
+  const formKeys = useRef<IdempotencyKeys>(new Map());
+
+  function setApprove(id: number | null) {
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (id) params.set('approve', String(id));
+        else params.delete('approve');
+        return params;
+      },
+      { replace: true },
+    );
   }
 
   const currentMonth = monthOf(todayIST());
@@ -188,6 +213,14 @@ export function DashPage() {
           </Button>
         </div>
       </div>
+
+      {/* Row A2: what waits for the office's approval, above every other card (D-136). */}
+      <ToApproveCard
+        slug={slug}
+        students={waiting}
+        onApproveStudent={(s) => setApprove(s.id)}
+        onRejectStudent={setRejectTarget}
+      />
 
       {dashQuery.isLoading ? (
         <div className="space-y-4">
@@ -384,6 +417,26 @@ export function DashPage() {
           </div>
         </>
       ) : null}
+
+      <StudentFormDialog
+        open={approveTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setApprove(null);
+        }}
+        slug={slug}
+        mode="approve"
+        pending={approveTarget}
+        onReject={() => setRejectTarget(approveTarget)}
+        keys={formKeys.current}
+      />
+      <RejectStudentDialog
+        slug={slug}
+        target={rejectTarget}
+        onOpenChange={(open) => {
+          if (!open) setRejectTarget(null);
+        }}
+        onDone={() => setApprove(null)}
+      />
     </div>
   );
 }

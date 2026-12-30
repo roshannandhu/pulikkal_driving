@@ -116,13 +116,13 @@ describe('SCR-STUDENT-FORM (F08-S12, F08-S13, F20)', () => {
     ).toBeInTheDocument();
   });
 
-  it('Licence Only has no instructor', async () => {
+  it('has no Instructor field for any type (D-136: no assigned instructor)', async () => {
     renderAt('/b/pulikkal/students?new=1', 'staff.a@test');
     await screen.findByRole('radio', { name: 'Learning + Licence' });
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByLabelText('Instructor')).toBeInTheDocument();
-    fireEvent.click(dialog.getByRole('radio', { name: 'Licence Only' }));
-    await waitFor(() => expect(dialog.queryByLabelText('Instructor')).not.toBeInTheDocument());
+    expect(dialog.queryByLabelText('Instructor')).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Learning' }));
+    expect(dialog.queryByLabelText('Instructor')).not.toBeInTheDocument();
   });
 
   it('fills fields in edit mode, requires fee reason, and shows FEE_BELOW_PAID error inside dialog', async () => {

@@ -26,29 +26,51 @@ async function ownerPatchesArun(permissions: Record<string, unknown>) {
 describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
   setupMockApp('seed');
 
-  it('adds a student at the standard fee and records the money taken now (EP-STU-19)', async () => {
+  it("sends a student for approval with the office's form minus the discount (EP-STU-19, D-136)", async () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
     fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
 
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add student' }));
     // The three types in the usual order, Learning + Licence chosen first (D-090).
     expect(dialog.getByRole('radio', { name: 'Learning + Licence' })).toBeChecked();
     expect(dialog.getByRole('radio', { name: 'Learning' })).not.toBeChecked();
     expect(dialog.getByRole('radio', { name: 'Licence Only' })).not.toBeChecked();
     expect(await dialog.findByTestId('standard-fee')).toHaveTextContent('₹9,500');
+    expect(
+      dialog.getByText('The office may give a discount when it approves.'),
+    ).toBeInTheDocument();
+    // Every field of the office's form but the discount and the instructor (docs/09 SCR-MY-STUDENTS).
+    for (const label of [
+      /Enrolment date/,
+      /Alternative phone/,
+      /Licence application number/,
+      /^Address/,
+      /^Notes/,
+    ]) {
+      expect(dialog.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(dialog.queryByLabelText(/Discount/)).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText(/Instructor/)).not.toBeInTheDocument();
 
     fireEvent.change(dialog.getByLabelText(/^Name/i), { target: { value: 'Kiran Nair' } });
-    fireEvent.change(dialog.getByLabelText(/WhatsApp number/i), { target: { value: '9847077777' } });
+    fireEvent.change(dialog.getByLabelText(/WhatsApp number/i), {
+      target: { value: '9847077777' },
+    });
     fireEvent.click(dialog.getByRole('radio', { name: 'Male' }));
+    fireEvent.change(dialog.getByLabelText(/^Notes/), {
+      target: { value: 'Pays the rest on Monday' },
+    });
     fireEvent.change(dialog.getByLabelText(/Amount taken now/i), { target: { value: '2000' } });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    // D-105: the short form asks the date of birth and saves nothing without it.
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    // D-105: the form asks the date of birth and sends nothing without it.
+    fireEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
     expect(await dialog.findByText('Enter the date of birth.')).toBeInTheDocument();
-    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/api/students/enrol'))).toBe(false);
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/api/students/enrol'))).toBe(
+      false,
+    );
     fireEvent.change(dialog.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
 
     await waitFor(() => {
       const post = fetchSpy.mock.calls.find(
@@ -62,16 +84,24 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
         gender: 'male',
         dob: '2004-05-14',
         licence_class: 'LMV',
+        enrol_date: todayIST(),
+        notes: 'Pays the rest on Monday',
         payment: { amount_paise: 200000, method: 'cash' },
       });
       const headers = new Headers(post![1]?.headers);
       expect(headers.get('Idempotency-Key')).toBeTruthy();
     });
+    // D-136: no code, no balance and no group sentence; the money waits too.
     expect(
-      // D-133: the whole fee is still owed, and the money taken now waits for approval (no receipt).
-      await screen.findByText(/^Kiran Nair added \(PLK-\d+\)\. Balance ₹9,500\. ₹2,000 sent for approval\.$/),
+      await screen.findByText(
+        'Kiran Nair sent for approval. The office will check and add them. ₹2,000 waits for approval too.',
+      ),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // No student is saved until the office approves: the list has no card for Kiran Nair.
+    expect(
+      screen.getAllByTestId(/^my-student-/).some((el) => el.textContent?.includes('Kiran Nair')),
+    ).toBe(false);
   }, 30_000);
 
   async function addKiran() {
@@ -80,46 +110,46 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.queryByLabelText(/group/i)).not.toBeInTheDocument();
     fireEvent.change(dialog.getByLabelText(/^Name/i), { target: { value: 'Kiran Nair' } });
-    fireEvent.change(dialog.getByLabelText(/WhatsApp number/i), { target: { value: '9847077778' } });
+    fireEvent.change(dialog.getByLabelText(/WhatsApp number/i), {
+      target: { value: '9847077778' },
+    });
     fireEvent.click(dialog.getByRole('radio', { name: 'Male' }));
     fireEvent.change(dialog.getByLabelText(/Date of birth/), { target: { value: '2004-05-14' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText(/^Kiran Nair sent for approval\./)).toBeInTheDocument();
   }
 
-  it('puts the new student in the group of their gender and says so (D-113)', async () => {
+  it('a request places no one, so the instructor reads no group sentence (D-113, D-136)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date('2026-12-20T05:00:00Z'));
       await addKiran();
-      expect(
-        await screen.findByText('Kiran Nair is being added to Pulikkal Boys Dec 2026.'),
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/is being added to|The office will place/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   }, 30_000);
 
-  it('warns the instructor that the office will place a student when no group covers today (D-113)', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date('2027-03-10T05:00:00Z'));
-      await addKiran();
-      expect(
-        await screen.findByText('No WhatsApp group covers today. The office will place Kiran Nair in a group.'),
-      ).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
+  it('shows the waiting student under "Waiting for approval" on Home (SCR-DASH-INSTRUCTOR, D-136)', async () => {
+    await addKiran();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    renderAt('/b/pulikkal', 'instructor.a@test');
+    const waiting = within(await screen.findByTestId('waiting-card'));
+    expect(waiting.getByRole('heading', { name: 'Waiting for approval' })).toBeInTheDocument();
+    expect(waiting.getByText('Kiran Nair')).toBeInTheDocument();
+    expect(waiting.getByText(/^Sent /)).toBeInTheDocument();
+    expect(waiting.queryByRole('button')).not.toBeInTheDocument();
   }, 30_000);
 
-  it('Licence Only shows the note that the office looks after those students', async () => {
+  it('offers Licence Only with no note: instructors see those students now (D-136)', async () => {
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
     fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('radio', { name: 'Licence Only' }));
+    expect(dialog.getByRole('radio', { name: 'Licence Only' })).toBeChecked();
     expect(
-      await dialog.findByText(/The office looks after Licence Only students\. This student will not be in your list/),
-    ).toBeInTheDocument();
+      dialog.queryByText(/The office looks after Licence Only students/),
+    ).not.toBeInTheDocument();
   });
 
   it('sets the stage of an own student, asks the licence number, and the student leaves the list (EP-STU-18)', async () => {
@@ -133,7 +163,9 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Progress of Rahul Menon' }));
     fireEvent.change(dialog.getByLabelText(/^Stage/), { target: { value: 'licence_issued' } });
     expect(await dialog.findByText('Rahul Menon will leave your list.')).toBeInTheDocument();
-    fireEvent.change(dialog.getByLabelText('Licence number'), { target: { value: 'KL10 2026 00099' } });
+    fireEvent.change(dialog.getByLabelText('Licence number'), {
+      target: { value: 'KL10 2026 00099' },
+    });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fireEvent.click(dialog.getByRole('button', { name: 'Save step' }));
@@ -151,7 +183,9 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     });
     expect(await screen.findByText('Progress saved for Rahul Menon.')).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /\+1 class for Rahul Menon/ })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('button', { name: /\+1 class for Rahul Menon/ }),
+      ).not.toBeInTheDocument(),
     );
   }, 30_000);
 

@@ -109,12 +109,14 @@ export function MyStudentDrawer({
   onAddExtraClass,
   keys,
 }: MyStudentDrawerProps) {
-  const classLogQuery = useClassLog(slug, student?.id ?? null, Boolean(student));
+  // D-136: a Licence Only student has no classes, so no EP-CLS-01.
+  const classLogQuery = useClassLog(slug, student?.id ?? null, Boolean(student?.classes));
   const progressMutation = useSetProgress(slug);
   /** The open step dialog; `step` is null for "Change step by hand". */
-  const [dialog, setDialog] = useState<{ step: LicenceStep | null; before: LicenceSnapshot } | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<{
+    step: LicenceStep | null;
+    before: LicenceSnapshot;
+  } | null>(null);
   const [goBackOpen, setGoBackOpen] = useState(false);
   /** The student whose step the server refused for the missing application number (BR-STU-20). */
   const [appNoMissingId, setAppNoMissingId] = useState<number | null>(null);
@@ -285,25 +287,27 @@ export function MyStudentDrawer({
             )}
           </dl>
 
-          <div className="space-y-3">
-            <h3 className="text-[14px] font-bold text-text">Class history</h3>
-            {classLogQuery.isLoading ? (
-              <Skeleton shape="text" />
-            ) : classLogQuery.isError ? (
-              <EmptyState
-                icon={<CalendarCheck className="h-6 w-6" />}
-                message="Could not load class history."
-                primaryAction={{
-                  label: 'Try again',
-                  onClick: () => void classLogQuery.refetch(),
-                }}
-              />
-            ) : classLogQuery.data && classLogQuery.data.items.length > 0 ? (
-              <Timeline items={toClassTimelineItems(classLogQuery.data.items)} />
-            ) : (
-              <p className="text-[13px] text-text-muted">No classes marked yet.</p>
-            )}
-          </div>
+          {student.classes && (
+            <div className="space-y-3">
+              <h3 className="text-[14px] font-bold text-text">Class history</h3>
+              {classLogQuery.isLoading ? (
+                <Skeleton shape="text" />
+              ) : classLogQuery.isError ? (
+                <EmptyState
+                  icon={<CalendarCheck className="h-6 w-6" />}
+                  message="Could not load class history."
+                  primaryAction={{
+                    label: 'Try again',
+                    onClick: () => void classLogQuery.refetch(),
+                  }}
+                />
+              ) : classLogQuery.data && classLogQuery.data.items.length > 0 ? (
+                <Timeline items={toClassTimelineItems(classLogQuery.data.items)} />
+              ) : (
+                <p className="text-[13px] text-text-muted">No classes marked yet.</p>
+              )}
+            </div>
+          )}
           <ProgressDialog
             slug={slug}
             student={student}

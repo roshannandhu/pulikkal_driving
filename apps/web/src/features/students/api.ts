@@ -4,6 +4,8 @@ import type {
   CreateStudentRequest,
   DeleteStudentRequest,
   DiscountRequest,
+  EpStu24Request,
+  EpStu25Request,
   LearnersPassedRequest,
   LearnersTestDateRequest,
   StaffQuery,
@@ -67,9 +69,7 @@ export function useCreateStudent(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (args: { body: CreateStudentRequest; idempotencyKey: string }) =>
-      withIdempotencyRetry(() =>
-        api.epStu02(args.body, { idempotencyKey: args.idempotencyKey }),
-      ),
+      withIdempotencyRetry(() => api.epStu02(args.body, { idempotencyKey: args.idempotencyKey })),
     onSuccess: () => {
       const bk = queryKeys.branch(slug);
       void queryClient.invalidateQueries({ queryKey: bk.students });
@@ -77,6 +77,58 @@ export function useCreateStudent(slug: string) {
       void queryClient.invalidateQueries({ queryKey: bk.payments });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dues'] });
       void queryClient.invalidateQueries({ queryKey: bk.wa });
+    },
+  });
+}
+
+/** EP-STU-23 (D-136): the waiting students, refetched with the dashboard (every 60 s). */
+export function usePendingStudents(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.branch(slug).pendingStudentsList('pending'),
+    queryFn: () => api.epStu23({ status: 'pending' }),
+    enabled: Boolean(slug) && enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+/** EP-STU-24 (D-136): what an approval changes (docs/09 section 2.2). */
+export function useApprovePendingStudent(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: EpStu24Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu24(vars.id, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      for (const queryKey of [
+        bk.pendingStudents,
+        bk.students,
+        ['b', slug, 'dashboard'],
+        bk.alerts,
+        bk.groups,
+        bk.wa,
+        bk.collections,
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+  });
+}
+
+/** EP-STU-25 (D-136). */
+export function useRejectPendingStudent(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; body: EpStu25Request; idempotencyKey: string }) =>
+      withIdempotencyRetry(() =>
+        api.epStu25(vars.id, vars.body, { idempotencyKey: vars.idempotencyKey }),
+      ),
+    onSuccess: () => {
+      const bk = queryKeys.branch(slug);
+      for (const queryKey of [bk.pendingStudents, ['b', slug, 'dashboard'], bk.alerts]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
   });
 }
@@ -202,9 +254,7 @@ export function useMarkLearnersPassed(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { body: LearnersPassedRequest; idempotencyKey: string }) =>
-      withIdempotencyRetry(() =>
-        api.epStu07(vars.body, { idempotencyKey: vars.idempotencyKey }),
-      ),
+      withIdempotencyRetry(() => api.epStu07(vars.body, { idempotencyKey: vars.idempotencyKey })),
     onSuccess: () => {
       const bk = queryKeys.branch(slug);
       void queryClient.invalidateQueries({ queryKey: bk.students });
@@ -219,9 +269,7 @@ export function useSetTestDate(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { body: TestDateRequest; idempotencyKey: string }) =>
-      withIdempotencyRetry(() =>
-        api.epStu08(vars.body, { idempotencyKey: vars.idempotencyKey }),
-      ),
+      withIdempotencyRetry(() => api.epStu08(vars.body, { idempotencyKey: vars.idempotencyKey })),
     onSuccess: () => {
       const bk = queryKeys.branch(slug);
       void queryClient.invalidateQueries({ queryKey: bk.students });
@@ -236,9 +284,7 @@ export function useSetLearnersTestDate(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: { body: LearnersTestDateRequest; idempotencyKey: string }) =>
-      withIdempotencyRetry(() =>
-        api.epStu21(vars.body, { idempotencyKey: vars.idempotencyKey }),
-      ),
+      withIdempotencyRetry(() => api.epStu21(vars.body, { idempotencyKey: vars.idempotencyKey })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.branch(slug).students });
       void queryClient.invalidateQueries({ queryKey: ['b', slug, 'dashboard'] });

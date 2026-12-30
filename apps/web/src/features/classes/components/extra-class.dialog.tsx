@@ -22,7 +22,13 @@ export interface ExtraClassDialogProps {
  * Instructor "Extra classes for {name}" dialog (docs/09 SCR-MY-STUDENTS, BR-CLS-11, D-073).
  * Instructors cannot change fee_per_class_paise; only `{ count }` is sent.
  */
-export function ExtraClassDialog({ open, onOpenChange, slug, student, keys }: ExtraClassDialogProps) {
+export function ExtraClassDialog({
+  open,
+  onOpenChange,
+  slug,
+  student,
+  keys,
+}: ExtraClassDialogProps) {
   const isOffline = useIsOffline();
   const addMutation = useAddExtraClasses(slug);
   const inFlightRef = useRef(false);
@@ -46,7 +52,7 @@ export function ExtraClassDialog({ open, onOpenChange, slug, student, keys }: Ex
         count: parsedCount,
         feePerClassPaise: student.extra_class_fee_paise,
         balancePaise: student.balance_paise,
-        totalClasses: student.classes.total_classes,
+        totalClasses: student.classes?.total_classes ?? 0,
       })
     : null;
 

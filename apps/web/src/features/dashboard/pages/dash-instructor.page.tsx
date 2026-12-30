@@ -1,10 +1,19 @@
-import { todayIST, upcomingTests } from '@pulikkal/shared';
+import {
+  formatDate,
+  formatINR,
+  studentCategoryLabel,
+  studentMarkVariant,
+  todayIST,
+  upcomingTests,
+} from '@pulikkal/shared';
 import { CalendarCheck, CheckCircle2, Gauge, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
+import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { LPlate } from '../../../components/ui/LPlate';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { StatCard } from '../../../components/ui/StatCard';
@@ -20,8 +29,8 @@ import { useInstructorDashboard } from '../api';
 import { TestsCard } from '../components/TestsCard';
 
 /**
- * SCR-DASH-INSTRUCTOR (docs/09 §5): Instructor home with counts and +1/-1 cards.
- * Strictly zero money, notes, documents, or messages.
+ * SCR-DASH-INSTRUCTOR (docs/09 §5): Instructor home with counts and +1/-1 cards, and the students this
+ * instructor added that wait for approval (D-136). No notes, documents or messages.
  */
 export function DashInstructorPage() {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -36,8 +45,8 @@ export function DashInstructorPage() {
   const sortedItems = useMemo(() => {
     const raw = dashQuery.data?.items ?? [];
     return [...raw].sort((a, b) => {
-      const aDone = a.classes.class_status === 'completed' ? 1 : 0;
-      const bDone = b.classes.class_status === 'completed' ? 1 : 0;
+      const aDone = a.classes?.class_status === 'completed' ? 1 : 0;
+      const bDone = b.classes?.class_status === 'completed' ? 1 : 0;
       if (aDone !== bDone) return aDone - bDone;
       return a.name.localeCompare(b.name);
     });
@@ -49,10 +58,17 @@ export function DashInstructorPage() {
     [dashQuery.data],
   );
 
+  // D-136: oldest first; the office approves or rejects, so the card has no button.
+  const waiting = useMemo(
+    () =>
+      [...(dashQuery.data?.pending ?? [])].sort((a, b) =>
+        a.requested_at.localeCompare(b.requested_at),
+      ),
+    [dashQuery.data],
+  );
+
   const drawerStudent =
-    drawerStudentId !== null
-      ? (sortedItems.find((s) => s.id === drawerStudentId) ?? null)
-      : null;
+    drawerStudentId !== null ? (sortedItems.find((s) => s.id === drawerStudentId) ?? null) : null;
 
   const firstName = meQuery.data?.user.name ?? 'Instructor';
 
@@ -88,9 +104,36 @@ export function DashInstructorPage() {
         />
       ) : (
         <>
+          {waiting.length > 0 && (
+            <Card data-testid="waiting-card">
+              <CardHeader>
+                <CardTitle as="h2">Waiting for approval</CardTitle>
+              </CardHeader>
+              <CardBody className="divide-y divide-border p-0">
+                {waiting.map((p) => (
+                  <div key={p.id} className="space-y-1 px-5 py-3 text-[13px] text-text-secondary">
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="truncate text-[16px] font-semibold text-text">{p.name}</span>
+                      <LPlate size={20} variant={studentMarkVariant(p.category)} />
+                      <span>
+                        {studentCategoryLabel(p.category)} · {p.licence_class}
+                      </span>
+                    </p>
+                    <p className="tabular">Sent {formatDate(p.requested_at)}</p>
+                    {p.payment && (
+                      <p className="tabular font-medium text-text">
+                        {formatINR(p.payment.amount_paise)} taken, waiting for approval
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </CardBody>
+            </Card>
+          )}
+
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 md:gap-4">
             <StatCard
-              label="My students"
+              label="Students"
               value={dashQuery.data?.students ?? 0}
               from={shouldAnimate ? 0 : (dashQuery.data?.students ?? 0)}
               icon={<Users className="h-4 w-4" />}
@@ -133,7 +176,7 @@ export function DashInstructorPage() {
           {sortedItems.length === 0 ? (
             <EmptyState
               icon={<Users className="h-6 w-6" />}
-              message="No students are assigned to you yet. Ask the office to assign students."
+              message="No current students in this branch yet."
             />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -167,8 +210,8 @@ export function DashInstructorPage() {
             if (!open) actions.setReduceStudent(null);
           }}
           studentName={actions.reduceStudent.name}
-          completedClasses={actions.reduceStudent.classes.completed_classes}
-          totalClasses={actions.reduceStudent.classes.total_classes}
+          completedClasses={actions.reduceStudent.classes?.completed_classes ?? 0}
+          totalClasses={actions.reduceStudent.classes?.total_classes ?? 0}
           submitting={actions.isReducing}
           onConfirm={(note) => actions.runReduce(actions.reduceStudent!, note)}
         />
