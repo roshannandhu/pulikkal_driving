@@ -35,7 +35,7 @@ function setup(media: MediaAnswer, opts: { withTextJob?: boolean; mediaUrl?: str
   const logger = createLogger('info', (l) => lines.push(l));
   const sessions = new SessionManager(provider, logger, [1], () => now);
   const acks: Record<string, unknown>[] = [];
-  const mediaCalls: { url: string; auth: string | null }[] = [];
+  const mediaCalls: { url: string; auth: string | null; redirect?: RequestRedirect }[] = [];
   const jobs = [
     {
       uid: 'msg-pdf',
@@ -88,7 +88,7 @@ function setup(media: MediaAnswer, opts: { withTextJob?: boolean; mediaUrl?: str
       });
     }
     if (target.includes('/gateway/media/')) {
-      mediaCalls.push({ url: target, auth: new Headers(init?.headers).get('Authorization') });
+      mediaCalls.push({ url: target, auth: new Headers(init?.headers).get('Authorization'), redirect: init?.redirect });
       const signal = init?.signal;
       return Promise.race([
         media(),
@@ -128,7 +128,8 @@ describe('Receipt PDF in the gateway (D-134)', () => {
     });
     await puller.tick();
 
-    expect(mediaCalls).toEqual([{ url: MEDIA_URL, auth: 'Bearer test-secret' }]);
+    // D-139: a redirect is refused, so the secret never follows one to another host.
+    expect(mediaCalls).toEqual([{ url: MEDIA_URL, auth: 'Bearer test-secret', redirect: 'error' }]);
     expect(provider.sentDocuments).toHaveLength(1);
     expect(provider.sentDocuments[0]).toMatchObject({
       senderId: 1,
@@ -160,6 +161,20 @@ describe('Receipt PDF in the gateway (D-134)', () => {
     [
       '3 MB',
       async () => new Response(new Uint8Array(3 * 1024 * 1024).fill(37), { status: 200 }),
+      'too large',
+    ],
+    [
+      // D-139: no Content-Length and no end: reading stops past 2 MB instead of running to the time-out.
+      'an endless body with no length',
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.enqueue(new Uint8Array(64 * 1024).fill(37));
+            },
+          }),
+          { status: 200 },
+        ),
       'too large',
     ],
     [

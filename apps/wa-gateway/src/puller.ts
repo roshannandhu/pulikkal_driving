@@ -35,6 +35,34 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The body of a response, or null as soon as it passes `max` bytes (the rest is not read). */
+async function readAtMost(res: Response, max: number): Promise<Uint8Array | null> {
+  if (!res.body) {
+    const all = new Uint8Array(await res.arrayBuffer());
+    return all.byteLength > max ? null : all;
+  }
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
+}
+
 export class GatewayPuller {
   private readonly apiBaseUrl: string;
   private readonly gatewaySecret: string;
@@ -506,14 +534,17 @@ export class GatewayPuller {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.mediaTimeoutMs);
     try {
+      // D-139: no redirect is followed (the secret and the file stay with the API host), and the body is
+      // read only up to 2 MB, also when no Content-Length is sent.
       const res = await this.fetchImpl(url, {
         headers: { Authorization: `Bearer ${this.gatewaySecret}` },
         signal: controller.signal,
+        redirect: 'error',
       });
       if (res.status !== 200) return fail(`HTTP ${res.status}`);
       if (Number(res.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) return fail('too large');
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.byteLength > MEDIA_MAX_BYTES) return fail('too large');
+      const bytes = await readAtMost(res, MEDIA_MAX_BYTES);
+      if (!bytes) return fail('too large');
       if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return fail('not a PDF');
       return bytes;
     } catch {
