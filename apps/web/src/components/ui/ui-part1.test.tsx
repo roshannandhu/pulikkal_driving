@@ -446,7 +446,8 @@ describe('Automated accessibility scan (T-UI-16)', () => {
       (v) => v.impact === 'serious' || v.impact === 'critical',
     );
     expect(serious).toEqual([]);
-  });
+    // axe over the whole gallery took more than the 15 s default on the GitHub runner (CI on 2e85177).
+  }, 60_000);
 });
 
 describe('Static design-system guard', () => {
