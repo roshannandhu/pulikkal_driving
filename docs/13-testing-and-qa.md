@@ -879,18 +879,18 @@ Each runs at 360, 768 and 1280 px.
 
 One working day in the Pulikkal branch on staging, with a test phone as the student. The owner ticks each step.
 
-1. Sign in at `/b/pulikkal/login` with the staff Google account. The dashboard appears.
+1. Sign in at `/b/pulikkal/login` with the staff Google account. The dashboard appears. Sign out, then sign in with "Email me a code": the code arrives in the staff member's inbox (D-131, D-132).
 2. Add a Learning student (male) with the fee and half paid. One WhatsApp message arrives in Malayalam with the right amounts and the MVD LEADS link.
 3. Add a Licence Only student (female) with nothing paid.
 4. Add another student with the first student's number. A warning shows the first student. Cancel.
 5. Import the sample file of 10 students. The preview shows which rows are wrong. Import. The count is right.
-6. Record ₹2,000 by UPI for the first student. A message arrives with the receipt number and the balance. Print the receipt.
+6. Record ₹2,000 by UPI for the first student. A message arrives with the receipt number and the balance, with the receipt PDF attached (D-138). Print the receipt.
 7. Try to record more than the balance. It is refused.
 8. Record a wrong payment, then cancel it with a reason. The student is told. The payment is marked Cancelled, with its amount struck through.
-9. Sign in on the Android app as the instructor. Only that instructor's students show. No fee appears.
+9. Sign in on the Android app as an instructor. Every current student of the branch shows, with the balance but no notes, discounts or payments (D-136). Collect ₹500 cash for a student: it says "Sent for approval" and the balance does not move (D-133). Add a new student with ₹500 taken: it waits for approval. As staff, the dashboard starts with "To approve": approve the student (it gets a code and the welcome message), then approve both collections (each sends its receipt message).
 10. Tap +1 for a student. The ring moves to 1/25. Tap −1 with a reason. Tap +1 again.
-11. As staff, create a batch period that covers today. Two WhatsApp groups appear on the school phone.
-12. Type the application number of both new students (Edit), give each a learner's test date, then mark both as "learner's test passed" today. Each receives the link of the right group. A student with no application number cannot be marked.
+11. On the school phone make a boys' and a girls' WhatsApp group with the school's number as admin. As staff, create a batch period that covers today and paste both invite links (D-113). Press "Place waiting students": the students of steps 2 and 3 go into the group of their gender, and the school's number adds them or sends them the link (D-129).
+12. Type the application number of both new students (Edit), give each a learner's test date, then mark both as "learner's test passed" today. A student with no application number cannot be marked.
 13. Give the first student a test date 7 days ahead. Open Dues: the student is at the top, marked "test soon". The dashboard lists the student under "Driving tests".
 14. Press Remind. A message arrives. Press again: it says the student was already reminded today.
 15. Press "Remind all". The count and the time are shown. Confirm.
