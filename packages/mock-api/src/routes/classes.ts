@@ -52,6 +52,17 @@ function toPublicEntry(row: StoredClassEntry): ClassEntry {
   };
 }
 
+/** D-109, `12` section 2: the class routes name the roles they allow; no check by exclusion. */
+function assertClassRole(user: { role: string } | null | undefined): void {
+  if (user?.role !== 'super_admin' && user?.role !== 'staff' && user?.role !== 'instructor') {
+    throw new MockHttpError({
+      status: errorStatus('FORBIDDEN'),
+      code: 'FORBIDDEN',
+      message: errorMessage('FORBIDDEN'),
+    });
+  }
+}
+
 export const classRoutes: RouteEntry[] = [
   {
     ep: 'EP-CLS-01',
@@ -69,6 +80,7 @@ export const classRoutes: RouteEntry[] = [
           message: errorMessage('NOT_FOUND'),
         });
       }
+      assertClassRole(user);
       if (user?.role === 'instructor') {
         // BR-STU-13, D-136: any current student of the branch.
         if (!isCurrentStudent(branch!, student)) {
@@ -112,6 +124,7 @@ export const classRoutes: RouteEntry[] = [
           message: errorMessage('NOT_FOUND'),
         });
       }
+      assertClassRole(user);
       if (user?.role === 'instructor') {
         if (req.action === 'correct' || !isCurrentStudent(branch!, student)) {
           throw new MockHttpError({
@@ -219,6 +232,7 @@ export const classRoutes: RouteEntry[] = [
           message: errorMessage('NOT_FOUND'),
         });
       }
+      assertClassRole(user);
       if (user?.role === 'instructor') {
         // BR-CLS-11, BR-STU-18: a current student of the branch, no fee typed, and the instructor's switch on.
         if (

@@ -76,7 +76,8 @@ function mapPendingCollection(row: PendingCollectionRow): PendingCollection {
 
 /**
  * The requests with their student, instructor and payment: one statement for the list and for one row.
- * Oldest first for the waiting ones, newest first otherwise.
+ * Oldest first for the waiting ones, newest first otherwise, by the moment each was sent (D-139): a
+ * request made by a student's approval carries the instructor's earlier `requested_at` (BR-STU-23).
  */
 async function selectPendingCollections(
   d1: D1Database,
@@ -98,7 +99,9 @@ async function selectPendingCollections(
         WHERE (?1 IS NULL OR pc.id = ?1)
           AND (?2 = 'all' OR pc.status = ?2)
           AND (?3 IS NULL OR pc.instructor_staff_id = ?3)
-        ORDER BY CASE WHEN ?2 = 'pending' THEN pc.id ELSE -pc.id END ASC
+        ORDER BY CASE WHEN ?2 = 'pending' THEN pc.requested_at END ASC,
+                 CASE WHEN ?2 = 'pending' THEN pc.id END ASC,
+                 pc.requested_at DESC, pc.id DESC
         LIMIT ?4 OFFSET ?5`,
     )
     .bind(filter.id ?? null, filter.status, filter.instructorStaffId ?? null, filter.limit, filter.offset)
@@ -173,7 +176,8 @@ export async function requestInstructorCollection(
   assertInstructorReach(actor, student);
 
   const staffRow = await findStaffPermissionRow(db, actor.staff_id!);
-  if (!staffRow || staffRow.active !== 1 || staffRow.can_collect_fees !== 1) {
+  // BR-STU-18: the switch counts only for an active staff row that is an instructor.
+  if (!staffRow || staffRow.active !== 1 || staffRow.is_instructor !== 1 || staffRow.can_collect_fees !== 1) {
     throw new AppError('FORBIDDEN');
   }
 
@@ -189,11 +193,17 @@ export async function requestInstructorCollection(
   const at = nowISO();
 
   const statements: D1PreparedStatement[] = [
+    // D-133 (1), D-139: the cap is checked again by the insert itself, so two requests sent at the same
+    // moment cannot together pass the balance; the check above only gives the usual answer quickly.
     d1
       .prepare(
         `INSERT INTO pending_collections (
            uid, student_id, instructor_staff_id, amount_paise, method, reference, requested_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+         )
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+          WHERE ?4 <= (SELECT MAX(0, total_fee_paise - paid_paise) FROM students WHERE id = ?2)
+                    - (SELECT COALESCE(SUM(amount_paise), 0) FROM pending_collections
+                        WHERE student_id = ?2 AND status = 'pending')`,
       )
       .bind(requestUid, studentId, actor.staff_id, req.amount_paise, req.method, reference, at),
     prepareCollectRequestAudit(d1, {
@@ -210,10 +220,18 @@ export async function requestInstructorCollection(
     statements.push(buildIdempotencyD1Insert(d1, idem, actor.id, requestUid, at));
   }
 
+  let results: D1Result[];
   try {
-    await d1.batch(statements);
+    results = await d1.batch(statements);
   } catch (err) {
     rethrowTriggerAppError(err);
+  }
+  if ((results[0]?.meta?.changes ?? 0) === 0) {
+    // Another request for this student landed first: nothing was written but the key of this one.
+    if (idem) {
+      await d1.prepare('DELETE FROM idempotency_keys WHERE key = ?1 AND summary_json IS NULL').bind(idem.key).run();
+    }
+    throw new AppError('AMOUNT_EXCEEDS_BALANCE');
   }
 
   const responseBody = {
@@ -225,11 +243,8 @@ export async function requestInstructorCollection(
   return responseBody;
 }
 
-/**
- * The audit row `payment.collect_request` of a request, for the request's own batch. It reads the row
- * by uid, so it also serves EP-STU-19, where the student id is not known before the batch.
- */
-export function prepareCollectRequestAudit(
+/** The audit row `payment.collect_request` of a request, written in the request's own batch (by its uid). */
+function prepareCollectRequestAudit(
   d1: D1Database,
   input: {
     at: string;
@@ -275,9 +290,12 @@ export async function listPendingCollections(d1: D1Database, query: EpPay13Query
     selectPendingCollections(d1, { status, instructorStaffId, limit: limit + 1, offset }),
     d1
       .prepare(
+        // D-139: with an instructor filter the totals are that instructor's waiting requests.
         `SELECT COUNT(*) AS count, COALESCE(SUM(amount_paise), 0) AS amount_paise
-           FROM pending_collections WHERE status = 'pending'`,
+           FROM pending_collections
+          WHERE status = 'pending' AND (?1 IS NULL OR instructor_staff_id = ?1)`,
       )
+      .bind(instructorStaffId)
       .first<{ count: number; amount_paise: number }>(),
   ]);
 

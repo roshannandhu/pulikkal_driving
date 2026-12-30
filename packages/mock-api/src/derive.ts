@@ -586,7 +586,7 @@ export function enqueueMockOutbox(
 }
 
 // ---------------------------------------------------------------------------
-// Stage F20 (D-090 to D-097): permissions, own students, standard fee, new students, groups.
+// Stage F20 (D-090 to D-097): permissions, the instructor's reach, standard fee, new students, groups.
 // ---------------------------------------------------------------------------
 
 const NO_PERMISSIONS: InstructorPermissions = {
@@ -595,14 +595,14 @@ const NO_PERMISSIONS: InstructorPermissions = {
   add_students: [],
 };
 
-/** BR-STU-18: the switches of the signed-in user's staff record; all off for any other user. */
+/** BR-STU-18: the switches of the signed-in user's staff record while it is an active instructor; else all off. */
 export function instructorPermissionsOf(
   branch: BranchStore | null,
   user: Pick<StoredUser, 'role' | 'staff_id'> | null,
 ): InstructorPermissions {
   if (!branch || user?.role !== 'instructor') return { ...NO_PERMISSIONS, add_students: [] };
   const staff: Staff | undefined = branch.staff.find((s) => s.id === user.staff_id);
-  const p = staff?.permissions ?? NO_PERMISSIONS;
+  const p = staff && staff.active && staff.is_instructor ? staff.permissions : NO_PERMISSIONS;
   return { ...p, add_students: [...p.add_students] };
 }
 

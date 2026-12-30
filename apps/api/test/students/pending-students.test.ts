@@ -605,4 +605,73 @@ describe('Students added by instructors wait for approval (D-136)', () => {
     expect([refused.status, refused.body.error.code]).toEqual([403, 'FORBIDDEN']);
     expect(changed(before19, await tableCounts(B()))).toEqual({});
   });
+
+  it('D-139: an off-and-on by staff keeps the switches; the three audit rows of §6.4; totals of the filter', async () => {
+    // Switches: only the Super Admin changes them; turning "Is an instructor" off and on keeps them.
+    expect((await send(owner, 'PATCH', '/api/staff/1', { permissions: { add_students: [] } }, P)).status).toBe(200);
+    const permRows = async () =>
+      (await one<{ n: number }>(B(), "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'staff.permissions'"))!.n;
+    const permsBefore = await permRows();
+    const asDriver = await send(staff, 'PATCH', '/api/staff/1', { is_instructor: false });
+    expect(asDriver.body.permissions).toEqual({ collect_fees: false, add_extra_classes: false, add_students: [] });
+    // A staff row that is not an instructor takes no money, whatever it stores (BR-STU-18, SF-2).
+    expect((await post(arun, '/api/students/2/collect', { amount_paise: 10000, method: 'cash' })).body.error.code).toBe('FORBIDDEN');
+    const back = await send(staff, 'PATCH', '/api/staff/1', { is_instructor: true });
+    expect(back.body.permissions.add_students).toEqual([]);
+    expect(await permRows()).toBe(permsBefore);
+    expect((await post(arun, '/api/students/enrol', form('Still Off'))).body.error.code).toBe('FORBIDDEN');
+    const on = { add_students: ['learning_licence', 'learning', 'licence_only'] };
+    expect((await send(owner, 'PATCH', '/api/staff/1', { permissions: on }, P)).status).toBe(200);
+
+    // student.request: the type, the money taken, no phone.
+    const f = form('Audit Boy', { payment: { amount_paise: 200000, method: 'cash' } });
+    const id = await request(f);
+    const req = await one<Json>(
+      B(),
+      "SELECT summary, after_json FROM audit_log WHERE action = 'student.request' AND entity_id = ?1",
+      id,
+    );
+    expect(req!.summary).toBe('Arun added Audit Boy (Learning + Licence) for approval, ₹2,000 taken in cash');
+    expect(JSON.parse(req!.after_json)).toEqual({
+      category: 'learning_licence',
+      licence_class: 'LMV',
+      payment_amount_paise: 200000,
+      payment_method: 'cash',
+    });
+    const listed = await get(staff, '/api/pending-students?instructor_staff_id=1', P);
+    expect(listed.body.totals.count).toBe(listed.body.items.length);
+
+    // student.create of the approval: the code, the changed fields, the waiting row and the collection uid.
+    const ok = await approve(id, staffForm(f, { name: 'Audit Boy K', discount_paise: 50000, discount_reason: 'Family discount' }));
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const created = await one<Json>(
+      B(),
+      "SELECT summary, after_json FROM audit_log WHERE action = 'student.create' AND entity_id = ?1",
+      ok.body.student.id,
+    );
+    expect(created!.summary.startsWith(`Approved Audit Boy K (${ok.body.student.code}), added by Arun, in`)).toBe(true);
+    expect(JSON.parse(created!.after_json)).toEqual({
+      name: 'Audit Boy K',
+      discount_paise: 50000,
+      discount_reason: 'Family discount',
+      pending_student_id: id,
+      collection_uid: ok.body.collection.uid,
+    });
+
+    // student.reject: the reason in the summary and only the reason in after_json.
+    const r = await request(form('Reject Audit'));
+    expect((await reject(r, 'Wrong number given')).status).toBe(200);
+    const rej = await one<Json>(B(), "SELECT summary, after_json FROM audit_log WHERE action = 'student.reject' AND entity_id = ?1", r);
+    expect(rej!.summary).toBe('Rejected Reject Audit, added by Arun: Wrong number given');
+    expect(JSON.parse(rej!.after_json)).toEqual({ reason: 'Wrong number given' });
+
+    // EP-PAY-13: oldest first by requested_at (the approval's collection keeps the instructor's time), and
+    // totals of the filter.
+    const money = await get(staff, '/api/pending-collections?instructor_staff_id=1', P);
+    const times = money.body.items.map((c: Json) => c.requested_at);
+    expect(times).toEqual([...times].sort());
+    expect(money.body.totals.count).toBe(money.body.items.length);
+    const nobody = await get(staff, '/api/pending-collections?instructor_staff_id=99', P);
+    expect(nobody.body.totals).toEqual({ count: 0, amount_paise: 0 });
+  });
 });

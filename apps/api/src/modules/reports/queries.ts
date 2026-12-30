@@ -256,7 +256,7 @@ export async function buildClassesReport(d1: D1Database, q: EpRep01Query): Promi
   const instructorId = q.instructor_id ? Number(q.instructor_id) : null;
   const res = await d1
     .prepare(
-      `SELECT COALESCE(st.name, 'Unassigned') AS instructor,
+      `SELECT COALESCE(st.name, 'No instructor') AS instructor,
               s.code, s.name AS student,
               COALESCE(SUM(cl.delta), 0) AS classes
          FROM class_log cl

@@ -22,7 +22,9 @@ const ARUN = as('instructor.a');
 const branch = (slug = 'pulikkal') => getStore().branches.get(slug)!;
 
 async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = STAFF) {
-  const res = await handle({ method, path, query: {}, headers, body });
+  const [bare, search = ''] = path.split('?');
+  const query = Object.fromEntries(new URLSearchParams(search));
+  const res = await handle({ method, path: bare!, query, headers, body });
   return res as { status: number; body: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 const errorCode = (res: { body: any }) => res.body?.error?.code as string | undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -148,5 +150,76 @@ describe('a student added by an instructor waits (T-MOCK-12, D-136)', () => {
     expect(demo.items).toHaveLength(1);
     expect(demo.items[0]).toMatchObject({ instructor: { name: 'Arun' }, form: { category: 'learning_licence', licence_class: 'LMV' } });
     expect(((await call('GET', '/api/pending-students', undefined, as('staff.b', 'branch2'))).body as EpStu23Response).items).toEqual([]);
+  });
+});
+
+describe('the review fixes in the mock (D-139)', () => {
+  it('keeps a switch the owner turned off when staff turn "Is an instructor" off and on, and shows none for a non-instructor', async () => {
+    const off = await call('PATCH', '/api/staff/1', { permissions: { add_students: [] } }, OWNER);
+    expect(off.status).toBe(200);
+    expect((await call('PATCH', '/api/staff/1', { is_instructor: false })).status).toBe(200);
+    const asDriver = (await call('GET', '/api/staff/1')).body as { staff: Staff };
+    expect(asDriver.staff.permissions).toEqual({ collect_fees: false, add_extra_classes: false, add_students: [] });
+    const back = await call('PATCH', '/api/staff/1', { is_instructor: true });
+    expect((back.body as Staff).permissions.add_students).toEqual([]);
+    expect(errorCode(await call('POST', '/api/students/enrol', FORM, ARUN))).toBe('FORBIDDEN');
+  });
+
+  it('writes the audit texts of 12 §6.4, approves money above the fee only through "fail next", and deletes the waiting record with its student', async () => {
+    await call('POST', '/api/students/enrol', { ...FORM, payment: { amount_paise: 900000, method: 'upi' } }, ARUN);
+    const request = branch().activity.find((a) => a.action === 'student.request');
+    expect(request?.summary).toBe('Arun added Rahul Kumar (Learning + Licence) for approval, ₹9,000 taken in UPI');
+    const waiting = (await call('GET', '/api/pending-students')).body as EpStu23Response;
+    expect(waiting.totals).toEqual({ count: 1 });
+
+    // ₹9,000 taken and a ₹1,000 discount: the mock does not refuse it (mock rule 17).
+    const approved = await call('POST', `/api/pending-students/${waiting.items[0]!.id}/approve`, {
+      ...FORM,
+      name: 'Rahul K',
+      discount_paise: 100000,
+      discount_reason: 'Family discount',
+    });
+    expect(approved.status).toBe(200);
+    const student = (approved.body as EpStu24Response).student;
+    const create = branch().activity.find((a) => a.action === 'student.create' && a.entity_id === student.id);
+    expect(create?.summary?.startsWith(`Approved Rahul K (${student.code}), added by Arun, in `)).toBe(true);
+    expect(create?.after).toMatchObject({
+      name: 'Rahul K',
+      discount_paise: 100000,
+      pending_student_id: waiting.items[0]!.id,
+      collection_uid: (approved.body as EpStu24Response).collection!.uid,
+    });
+
+    expect(
+      (await call('DELETE', `/api/students/${student.id}`, { code: student.code, reason: 'Added by mistake' }, OWNER)).status,
+    ).toBe(409); // COLLECTION_PENDING while its money waits
+    const pc = (approved.body as EpStu24Response).collection!;
+    expect((await call('POST', `/api/pending-collections/${pc.id}/reject`, { reason: 'Never paid' })).status).toBe(200);
+    expect(
+      (await call('DELETE', `/api/students/${student.id}`, { code: student.code, reason: 'Added by mistake' }, OWNER)).status,
+    ).toBe(204);
+    const all = (await call('GET', '/api/pending-students?status=all')).body as EpStu23Response;
+    expect(all.items.some((p) => p.student?.id === student.id)).toBe(false);
+  });
+
+  it('rejects with the reason in the summary, and lists collections by when they were sent, with totals of the filter', async () => {
+    await call('POST', '/api/students/enrol', { ...FORM, payment: { amount_paise: 100000, method: 'cash' } }, ARUN);
+    const first = ((await call('GET', '/api/pending-students')).body as EpStu23Response).items[0]!;
+    setStoreClock(() => new Date('2026-12-20T05:30:00Z'));
+    await call('POST', '/api/students/enrol', { ...FORM, name: 'Late One', whatsapp: '9847055557' }, ARUN);
+    const late = ((await call('GET', '/api/pending-students')).body as EpStu23Response).items[1]!;
+    expect((await call('POST', `/api/pending-students/${late.id}/reject`, { reason: 'Wrong number' })).status).toBe(200);
+    const reject = branch().activity.find((a) => a.action === 'student.reject');
+    expect(reject?.summary).toBe('Rejected Late One, added by Arun: Wrong number');
+    expect(reject?.after).toEqual({ reason: 'Wrong number' });
+
+    // A collection sent at 06:30 lands before the approval's collection, which keeps the 04:30 of its student.
+    setStoreClock(() => new Date('2026-12-20T06:30:00Z'));
+    expect((await call('POST', '/api/students/2/collect', { amount_paise: 50000, method: 'cash' }, ARUN)).status).toBe(200);
+    await call('POST', `/api/pending-students/${first.id}/approve`, FORM);
+    const list = (await call('GET', '/api/pending-collections')).body as EpPay13Response;
+    expect(list.items.map((c) => c.requested_at)).toEqual([...list.items.map((c) => c.requested_at)].sort());
+    const suresh = (await call('GET', '/api/pending-collections?instructor_staff_id=2')).body as EpPay13Response;
+    expect(suresh.totals.count).toBe(suresh.items.length);
   });
 });

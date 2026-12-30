@@ -1089,7 +1089,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
       reject_reason: null,
       student: null,
     };
-    const listMock = mock({ items: [pending], next_cursor: null });
+    const listMock = mock({ items: [pending], next_cursor: null, totals: { count: 1 } });
     const client = createApiClient({ client: 'web', fetch: listMock, validateResponses: true });
     const list = await client.epStu23({ status: 'pending' });
     expect(list.items[0]?.form.name).toBe('Rahul Kumar');

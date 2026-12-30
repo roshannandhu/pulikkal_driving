@@ -14,6 +14,7 @@ interface BranchAuditRow {
   at: string;
   actor_id: number | null;
   action: string;
+  entity_id: number | null;
   student_id: number | null;
   after_json: string | null;
 }
@@ -147,7 +148,7 @@ export async function collectBranchEventPushes(options: {
   const cursorId = Number(cursorRaw) || 0;
   const rowsRes = await branchD1
     .prepare(
-      `SELECT id, at, actor_id, action, student_id, after_json
+      `SELECT id, at, actor_id, action, entity_id, student_id, after_json
          FROM audit_log
         WHERE id > ?1
         ORDER BY id ASC`,
@@ -165,25 +166,38 @@ export async function collectBranchEventPushes(options: {
     return { pushes: [], nextCursorKv: { key: cursorKey, value: String(highestId) } };
   }
 
+  // BR-PSH-05: a rejected student's answer goes to the instructor of its pending_students row.
+  const rejectedPendingIds = relevantRows
+    .filter((r) => r.action === 'student.reject' && r.entity_id !== null)
+    .map((r) => r.entity_id as number);
+  const pendingInstructor = new Map<number, number>();
+  if (rejectedPendingIds.length > 0) {
+    const res = await branchD1
+      .prepare('SELECT id, instructor_staff_id FROM pending_students WHERE id IN (SELECT value FROM json_each(?1))')
+      .bind(JSON.stringify(rejectedPendingIds))
+      .all<{ id: number; instructor_staff_id: number }>();
+    for (const p of res.results ?? []) pendingInstructor.set(p.id, p.instructor_staff_id);
+  }
+
   // The instructors who made a request (D-133 collections, D-136 students) get its answer.
-  const assignedStaffIds = new Set<number>();
+  const requesterStaffIds = new Set<number>();
   for (const r of relevantRows) {
     const after = parseJsonObject(r.after_json);
     const requester =
       r.action === 'payment.collect' || r.action === 'payment.collect_reject'
         ? after?.collected_by_staff_id
-        : r.action === 'student.reject'
-          ? after?.requested_by_staff_id
+        : r.action === 'student.reject' && r.entity_id !== null
+          ? pendingInstructor.get(r.entity_id)
           : null;
     if (typeof requester === 'number' && requester > 0) {
-      assignedStaffIds.add(requester);
+      requesterStaffIds.add(requester);
     }
   }
 
   const [staffIds, superAdminIds, instructorUsersByStaffId] = await Promise.all([
     findActiveBranchStaffIds(centralD1, branchId),
     findActiveSuperAdminIds(centralD1),
-    findActiveInstructorUsersByStaffIds(centralD1, branchId, Array.from(assignedStaffIds)),
+    findActiveInstructorUsersByStaffIds(centralD1, branchId, Array.from(requesterStaffIds)),
   ]);
 
   const acc: EventAccumulator = { quietByUser: new Map(), dayByUser: new Map() };
@@ -218,8 +232,7 @@ export async function collectBranchEventPushes(options: {
     }
 
     if (row.action === 'student.reject') {
-      const requester =
-        typeof after?.requested_by_staff_id === 'number' ? after.requested_by_staff_id : null;
+      const requester = row.entity_id !== null ? (pendingInstructor.get(row.entity_id) ?? null) : null;
       if (requester !== null) {
         const receivers = instructorUsersByStaffId.get(requester) ?? [];
         addTargetEvent(acc, receivers, 'instructor', 'student_rejected', inQuiet, [row.actor_id]);

@@ -661,11 +661,12 @@ export const paymentRoutes: RouteEntry[] = [
           message: errorMessage('NOT_FOUND'),
         });
       }
-      // BR-FEE-15, BR-STU-18, D-136: any current student of the branch, of every type, and only while the
-      // instructor's switch is on.
+      // BR-FEE-15, BR-STU-18, D-136: an instructor (the route's only role, named here: D-109), for any
+      // current student of the branch, of every type, and only while the instructor's switch is on.
       if (
-        user?.role === 'instructor' &&
-        (!isCurrentStudent(b, student) || !instructorPermissionsOf(b, user).collect_fees)
+        user?.role !== 'instructor' ||
+        !isCurrentStudent(b, student) ||
+        !instructorPermissionsOf(b, user).collect_fees
       ) {
         throw new MockHttpError({
           status: errorStatus('FORBIDDEN'),
@@ -679,11 +680,17 @@ export const paymentRoutes: RouteEntry[] = [
         ? { id: staffRow.id, name: staffRow.name }
         : { id: user?.staff_id ?? 1, name: user?.name ?? 'Instructor' };
 
-      // BR-FEE-15, D-133: up to the balance minus what already waits for this student.
+      // As the server: under ₹1 is a VALIDATION error. The cap of BR-FEE-15 comes only through "fail next"
+      // (mock rules 1 and 16; the approval still checks the balance).
       const balance = computeStudentMoney(b, student).balance_paise;
       const waiting = pendingCollectionPaise(b, student.id);
-      if (req.amount_paise < 100 || exceedsPaise(req.amount_paise, Math.max(0, balance - waiting))) {
-        throw mockError('AMOUNT_EXCEEDS_BALANCE');
+      if (req.amount_paise < 100) {
+        throw new MockHttpError({
+          status: errorStatus('VALIDATION'),
+          code: 'VALIDATION',
+          message: errorMessage('VALIDATION'),
+          fields: { amount_paise: 'Minimum payment is ₹1.' },
+        });
       }
 
       // A request, not a payment: no receipt number, no message, the balance stays (mock rule 16).
@@ -891,10 +898,16 @@ export const paymentRoutes: RouteEntry[] = [
       const filtered = b.pendingCollections
         .filter((c) => status === 'all' || c.status === status)
         .filter((c) => !q.instructor_staff_id || c.instructor.id === Number(q.instructor_staff_id))
-        // Oldest first for the waiting ones, newest first otherwise.
-        .sort((a, z) => (status === 'pending' ? a.id - z.id : z.id - a.id));
+        // Oldest first for the waiting ones, newest first otherwise, by when each was sent (D-139).
+        .sort((a, z) => {
+          const byTime = a.requested_at < z.requested_at ? -1 : a.requested_at > z.requested_at ? 1 : a.id - z.id;
+          return status === 'pending' ? byTime : -byTime;
+        });
       const items = filtered.slice(offset, offset + limit).map((c) => toPendingCollection(b, c));
-      const waiting = b.pendingCollections.filter((c) => c.status === 'pending');
+      // D-139: with an instructor filter the totals are that instructor's waiting requests.
+      const waiting = b.pendingCollections.filter(
+        (c) => c.status === 'pending' && (!q.instructor_staff_id || c.instructor.id === Number(q.instructor_staff_id)),
+      );
       return {
         items,
         next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
@@ -994,7 +1007,7 @@ export const paymentRoutes: RouteEntry[] = [
         entity: 'payments',
         entity_id: payment.id,
         student: toStudentRef(student),
-        summary: `${approver} approved ${payment.receipt_no} collected by ${record.instructor.name} from ${student.name}`,
+        summary: `${approver} approved ${formatINR(payment.amount_paise)} (${payment.receipt_no}) collected by ${record.instructor.name} from ${student.name}`,
         after: {
           receipt_no: payment.receipt_no,
           amount_paise: payment.amount_paise,

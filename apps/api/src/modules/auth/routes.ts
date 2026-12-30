@@ -1107,6 +1107,8 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
       if (branchDb) {
         const staffRows = await branchDb
           .select({
+            active: staff.active,
+            is_instructor: staff.is_instructor,
             can_collect_fees: staff.can_collect_fees,
             can_add_extra_classes: staff.can_add_extra_classes,
             can_add_learning_licence: staff.can_add_learning_licence,
@@ -1118,7 +1120,8 @@ authRoutes.get('/api/me', sessionMiddleware, requireRole('EP-AUTH-04'), async (c
           .limit(1);
 
         const row = staffRows[0];
-        if (row) {
+        // BR-STU-18: the switches count only for an active staff row that is an instructor (D-139).
+        if (row && row.active === 1 && row.is_instructor === 1) {
           const addStudents: StudentCategory[] = [];
           if (row.can_add_learning_licence === 1) addStudents.push('learning_licence');
           if (row.can_add_learning === 1) addStudents.push('learning');

@@ -386,8 +386,12 @@ export async function getInstructorClassCounts(
   };
 }
 
-/** BR-DSH-04 (D-136): every current student of the branch. */
-export async function listInstructorDashboardStudents(db: BranchDb) {
-  const res = await listCurrentStudents(db, '', 500, 0);
-  return res.rows;
+/** BR-DSH-04 (D-136): every current student of the branch, page by page, with no silent cap (D-139). */
+export async function listInstructorDashboardStudents(db: BranchDb): Promise<StudentJoinedRow[]> {
+  const rows: StudentJoinedRow[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const page = await listCurrentStudents(db, '', 500, offset);
+    rows.push(...page.rows);
+    if (!page.hasMore) return rows;
+  }
 }

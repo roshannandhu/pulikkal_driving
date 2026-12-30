@@ -305,12 +305,13 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
                WHERE o.status = 'pending'
                  AND o.job IN ('message', 'add_member', 'check_members')
                  AND o.send_after <= ?1
-                 AND (?2 = 0 OR (o.job = 'message' AND o.template_kind IN (?3, ?4, ?5)))
+                 AND (?2 = 0 OR (o.job = 'message' AND o.template_kind IN (SELECT value FROM json_each(?3))))
                ORDER BY o.priority ASC, o.send_after ASC, o.id ASC
                LIMIT 50`,
             )
             // D-137, BR-WA-34: outside the sending hours only the money messages are handed out.
-            .bind(at, quota.anyHourOnly ? 1 : 0, ...ANY_HOUR_TEMPLATE_KINDS)
+            // D-139: the list is bound as one JSON value, so a kind added to ANY_HOUR_TEMPLATE_KINDS cannot break the pull.
+            .bind(at, quota.anyHourOnly ? 1 : 0, JSON.stringify(ANY_HOUR_TEMPLATE_KINDS))
             .all<CandidateOutboxRow>();
 
           const skipStmts: D1PreparedStatement[] = [];

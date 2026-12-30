@@ -39,7 +39,10 @@ export function toPublicStaff(row: StaffDbRow): Staff {
     notes: row.notes,
     user_id: row.user_id,
     active: row.active === 1,
-    permissions: buildInstructorPermissions(row),
+    // BR-STU-18: the switches have no effect for a staff member who is not an instructor.
+    permissions: row.is_instructor === 1
+      ? buildInstructorPermissions(row)
+      : { collect_fees: false, add_extra_classes: false, add_students: [] },
   };
 }
 

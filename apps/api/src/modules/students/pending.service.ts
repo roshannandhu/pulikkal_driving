@@ -1,6 +1,11 @@
 import { addDays } from '@pulikkal/shared/dates';
-import { exceedsPaise } from '@pulikkal/shared/money';
-import { canAddCategory, isCategoryOffered, standardFeePaise } from '@pulikkal/shared/student-rules';
+import { exceedsPaise, formatINR } from '@pulikkal/shared/money';
+import {
+  canAddCategory,
+  isCategoryOffered,
+  standardFeePaise,
+  studentCategoryLabel,
+} from '@pulikkal/shared/student-rules';
 import { enrolResponseSchema, epStu23ResponseSchema, epStu25ResponseSchema } from '@pulikkal/shared/schemas/students';
 import type {
   ClientKind,
@@ -176,11 +181,16 @@ export async function requestInstructorStudent(
         actor.id,
         staffRow.name,
         actor.role,
-        `${staffRow.name} sent ${req.name} for approval`,
+        // `12` section 6.4 (D-136): no phone number, address or date of birth (they stay in form_json).
+        `${staffRow.name} added ${req.name} (${studentCategoryLabel(req.category)}) for approval` +
+          (req.payment
+            ? `, ${formatINR(req.payment.amount_paise)} taken in ${req.payment.method === 'upi' ? 'UPI' : 'cash'}`
+            : ''),
         JSON.stringify({
           category: req.category,
           licence_class: req.licence_class,
-          requested_by_staff_id: actor.staff_id,
+          payment_amount_paise: req.payment?.amount_paise ?? null,
+          payment_method: req.payment?.method ?? null,
         }),
         client,
         pendingUid,
@@ -231,9 +241,18 @@ export async function listPendingStudents(d1: D1Database, query: EpStu23Query) {
     .all<PendingStudentRow>();
   const rows = res.results ?? [];
   const page = rows.slice(0, limit);
+  // D-139: the number of waiting students the filter keeps ("To approve" counts it).
+  const waiting = await d1
+    .prepare(
+      `SELECT COUNT(*) AS count FROM pending_students
+        WHERE status = 'pending' AND (?1 IS NULL OR instructor_staff_id = ?1)`,
+    )
+    .bind(instructorStaffId)
+    .first<{ count: number }>();
   return epStu23ResponseSchema.parse({
     items: page.map(toPendingStudent),
     next_cursor: rows.length > limit ? String(offset + page.length) : null,
+    totals: { count: Number(waiting?.count ?? 0) },
   });
 }
 
@@ -276,12 +295,20 @@ export async function approvePendingStudent(
     throw new AppError('WRONG_STATUS');
   }
   const form = JSON.parse(row.form_json) as EnrolRequest;
+  // `12` section 6.4: the approval's audit row holds the fields staff changed from the instructor's form.
+  const sent = form as unknown as Record<string, unknown>;
+  const changedFields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(req)) {
+    if (key === 'confirm' || key === 'discount_paise' || key === 'discount_reason') continue;
+    if (JSON.stringify(value ?? null) !== JSON.stringify(sent[key] ?? null)) changedFields[key] = value;
+  }
   return createBranchStudent(db, centralD1, d1, branch, actor, client, idem, req, {
     pendingId: row.id,
     instructorStaffId: row.instructor_staff_id,
     instructorName: row.instructor_name,
     requestedAt: row.requested_at,
     payment: form.payment ?? null,
+    changedFields,
   });
 }
 
@@ -327,9 +354,9 @@ export async function rejectPendingStudent(
         actor.name,
         actor.role,
         pendingId,
-        `${actor.name} rejected ${form.name}, added by ${row.instructor_name}`,
-        // BR-PSH-02: the push goes to the instructor who added the student, without the reason.
-        JSON.stringify({ reason, requested_by_staff_id: row.instructor_staff_id }),
+        `Rejected ${form.name}, added by ${row.instructor_name}: ${reason}`,
+        // BR-PSH-05: the push finds the instructor through the pending_students row, not through this row.
+        JSON.stringify({ reason }),
         client,
       ),
   ];

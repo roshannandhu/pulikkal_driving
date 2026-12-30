@@ -161,7 +161,7 @@ The web app takes the slug from the URL (`/b/:slug/...`) and sends it as `X-Bran
 |---|---|---|
 | `EP-ADM-07` overview | Reads summary numbers from each branch and adds them in memory | Read only. Super Admin only |
 | `scheduled()` | Loops over branches; each iteration uses one branch database | No data moves between iterations. The push scan (section 8, step 6) is part of the iteration: a push built from one branch goes to that branch's people and to Super Admins, carries that branch's slug, and its count is never added to another branch's (BR-PSH-12) |
-| Gateway pull and ack (`EP-GW-01`, `EP-GW-02`) | Reads and updates the outbox of each branch served by a sender | Each job carries its branch slug; an ack updates only that branch |
+| Gateway pull, ack and receipt (`EP-GW-01`, `EP-GW-02`, `EP-GW-05`) | Reads and updates the outbox of each branch served by a sender; `EP-GW-05` reads one branch's payment and receipt file for a leased job | Each job carries its branch slug; an ack updates only that branch; `EP-GW-05` takes the slug as a query value and answers only for a row of that branch leased with the given token (D-134, D-139) |
 
 No code path copies a row from one branch database to another. Copying WhatsApp templates between branches is done by the browser: read from one branch, save to the other, as two ordinary requests.
 

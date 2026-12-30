@@ -201,7 +201,7 @@ export const epPay08ResponseSchema = queuedSchema;
 // Fees taken by instructors and cash hand-overs (BR-FEE-15, BR-FEE-17, D-073).
 export const collectFeeMethodSchema = z.enum(['cash', 'upi']);
 
-// EP-PAY-09: POST /api/students/:id/collect (Idem; instructors, own students). No paid_on and no
+// EP-PAY-09: POST /api/students/:id/collect (Idem; instructors, any current student of the branch). No paid_on and no
 // note. Since D-133 it sends a request that waits for approval and makes no payment (BR-FEE-15).
 export const epPay09RequestSchema = z
   .object({

@@ -144,6 +144,24 @@ describe('Collections that wait for approval (D-133)', () => {
     expect(await facts()).toEqual(before);
   });
 
+  it('D-139: two requests sent at the same moment cannot together pass the balance, and a refused key can be used again', async () => {
+    // A02 owes 5,000: two requests of 3,000 at once. The insert itself checks the cap.
+    const [a, b] = await Promise.all([
+      post(arun, '/api/students/2/collect', { amount_paise: 300000, method: 'cash' }, {}, 'race-a'),
+      post(arun, '/api/students/2/collect', { amount_paise: 300000, method: 'cash' }, {}, 'race-b'),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 422]);
+    const waiting = await one<{ n: number; total: number }>(
+      pulikkal(),
+      "SELECT COUNT(*) AS n, SUM(amount_paise) AS total FROM pending_collections WHERE student_id = 2 AND status = 'pending'",
+    );
+    expect(waiting).toEqual({ n: 1, total: 300000 });
+    // The refused request left no key behind: the same key with an amount that fits is accepted.
+    const refusedKey = a.status === 422 ? 'race-a' : 'race-b';
+    const retry = await post(arun, '/api/students/2/collect', { amount_paise: 200000, method: 'cash' }, {}, refusedKey);
+    expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+  });
+
   it('T-FEE-31: an approval of cash is one batch, a replay changes nothing, and a failing last statement writes nothing', async () => {
     await collect(arun, 2, 200000);
     const [request] = (await get(staff, '/api/pending-collections')).body.items;
@@ -185,9 +203,13 @@ describe('Collections that wait for approval (D-133)', () => {
     });
     const payment = await one<Json>(pulikkal(), `SELECT uid, collected_by_staff_id, created_by FROM payments WHERE id = ${res.body.payment.id}`);
     expect(payment).toMatchObject({ collected_by_staff_id: 1, created_by: 2 });
+    // BR-WA-65 (D-134): the approval's message carries the receipt (T-FEE-31, attachment_kind).
     expect(
-      await one<Json>(pulikkal(), `SELECT template_kind, body FROM wa_outbox WHERE dedupe_key = 'pay:${payment!.uid}'`),
-    ).toMatchObject({ template_kind: 'payment_received' });
+      await one<Json>(
+        pulikkal(),
+        `SELECT template_kind, attachment_kind, payment_uid FROM wa_outbox WHERE dedupe_key = 'pay:${payment!.uid}'`,
+      ),
+    ).toEqual({ template_kind: 'payment_received', attachment_kind: 'receipt', payment_uid: payment!.uid });
     expect(
       await one<Json>(pulikkal(), "SELECT actor_name, entity FROM audit_log WHERE action = 'payment.collect'"),
     ).toEqual({ actor_name: 'Priya', entity: 'payments' });

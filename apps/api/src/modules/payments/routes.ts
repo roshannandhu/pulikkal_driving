@@ -143,7 +143,7 @@ paymentRoutes.post(
   },
 );
 
-// EP-PAY-09: POST /api/students/:id/collect (Idem; instructor own students). A request that waits for approval (D-133).
+// EP-PAY-09: POST /api/students/:id/collect (Idem; instructors, any current student of the branch, D-136). A request that waits for approval (D-133).
 registerRouteMetadata('EP-PAY-09', 'POST', '/api/students/:id/collect', true);
 paymentRoutes.post(
   '/api/students/:id/collect',

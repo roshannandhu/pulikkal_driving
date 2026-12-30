@@ -442,7 +442,7 @@ studentRoutes.post(
   },
 );
 
-// EP-STU-18: POST /api/students/:id/stage (instructor own students)
+// EP-STU-18: POST /api/students/:id/stage (instructors, any current student of the branch, D-136)
 registerRouteMetadata('EP-STU-18', 'POST', '/api/students/:id/stage', true);
 studentRoutes.post(
   '/api/students/:id/stage',

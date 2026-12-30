@@ -211,6 +211,8 @@ export interface StudentApproval {
   instructorName: string;
   requestedAt: string;
   payment: { amount_paise: number; method: 'cash' | 'upi'; reference?: string } | null;
+  /** The form fields staff changed from what the instructor sent (`12` section 6.4). */
+  changedFields: Record<string, unknown>;
 }
 
 /**
@@ -408,6 +410,7 @@ export async function createBranchStudent(
     at,
   });
 
+  const collectionUid = approval?.payment ? uid() : null;
   statements.push(
     ...groupPlacement.statements,
     d1
@@ -418,7 +421,7 @@ export async function createBranchStudent(
         )
         SELECT
           ?1, ?2, ?3, ?4, 'student.create', 'students', s.id, s.id,
-          ?5, NULL, ?6, ?7
+          replace(?5, '{code}', s.code), NULL, ?6, ?7
         FROM students s WHERE s.uid = ?8`,
       )
       .bind(
@@ -426,18 +429,27 @@ export async function createBranchStudent(
         actor.id,
         actor.name,
         actor.role,
+        // `12` section 6.4 (D-136): the code is known only inside the batch, so the summary carries {code}.
         approval
-          ? `Approved student ${req.name}, added by ${approval.instructorName} (${groupPlacement.group ? groupPlacement.group.name : 'in no group'})`
+          ? `Approved ${req.name} ({code}), added by ${approval.instructorName}, ${groupPlacement.group ? `in ${groupPlacement.group.name}` : 'in no group'}`
           : groupPlacement.group
             ? `Added student ${req.name} (${groupPlacement.group.name})`
             : `Added student ${req.name}`,
-        JSON.stringify({
-          category: req.category,
-          licence_class: req.licence_class,
-          total_fee_paise: totalFeePaise,
-          ...(discount > 0 ? { discount_paise: discount, discount_reason: discountReason } : {}),
-          ...(approval ? { added_by: approval.instructorName } : {}),
-        }),
+        JSON.stringify(
+          approval
+            ? {
+                ...approval.changedFields,
+                ...(discount > 0 ? { discount_paise: discount, discount_reason: discountReason } : {}),
+                pending_student_id: approval.pendingId,
+                collection_uid: collectionUid,
+              }
+            : {
+                category: req.category,
+                licence_class: req.licence_class,
+                total_fee_paise: totalFeePaise,
+                ...(discount > 0 ? { discount_paise: discount, discount_reason: discountReason } : {}),
+              },
+        ),
         client,
         studentUid,
       ),
@@ -517,7 +529,6 @@ export async function createBranchStudent(
   // when they sent it, with no `payment.collect_request` row of its own; then the waiting row is decided.
   // That update has no status guard on purpose: `pending_students_guard` refuses it when someone decided the
   // row in the meantime, and the whole batch rolls back (no counter step, no second student).
-  const collectionUid = approval?.payment ? uid() : null;
   if (approval) {
     if (approval.payment && collectionUid) {
       const ref = approval.payment.reference?.trim() ? approval.payment.reference.trim() : null;
@@ -803,7 +814,6 @@ export async function updateBranchStudent(
   let nextCategory = existing.category as StudentCategory;
   let nextTotalClasses = existing.total_classes;
   let nextHoursPerClass = existing.hours_per_class;
-  let nextInstructorStaffId = existing.instructor_staff_id;
   let nextStage = existing.stage as StudentStage;
   let nextLearnersTestDate = existing.learners_test_date;
   let nextLearnersPassedOn = existing.learners_passed_on;
@@ -817,7 +827,6 @@ export async function updateBranchStudent(
       }
       nextTotalClasses = 0;
       nextHoursPerClass = 0;
-      nextInstructorStaffId = null;
     } else if (!categoryHasClasses(fromCategory) && categoryHasClasses(req.category)) {
       nextTotalClasses = settings.class_defaults.total_classes;
       nextHoursPerClass = settings.class_defaults.hours_per_class;
@@ -966,7 +975,6 @@ export async function updateBranchStudent(
         category: nextCategory,
         total_classes: nextTotalClasses,
         hours_per_class: nextHoursPerClass,
-        instructor_staff_id: nextInstructorStaffId,
         stage: nextStage,
         learners_test_date: nextLearnersTestDate,
         learners_passed_on: nextLearnersPassedOn,

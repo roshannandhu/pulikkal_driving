@@ -41,7 +41,7 @@ function load(data: 'seed' | 'demo') {
 beforeEach(() => load('seed'));
 
 describe('collections that wait for approval in the mock (T-MOCK-11, D-133)', () => {
-  it('a request stores no payment, no receipt number and no message, and counts against the cap', async () => {
+  it('a request stores no payment, no receipt number and no message; under ₹1 is refused as on the server', async () => {
     const before = { payments: branch().payments.length, receipt: branch().counters.receipt, outbox: branch().outbox.length };
 
     const res = await collect(2, 200000);
@@ -65,7 +65,12 @@ describe('collections that wait for approval in the mock (T-MOCK-11, D-133)', ()
     expect(a02.balance_paise).toBe(500000);
     expect(JSON.stringify(a02)).not.toContain('reject');
 
-    // 3,000 is left to ask for: 3,001 is refused, 3,000 passes.
+    // Under ₹1 answers VALIDATION as the server does; the cap appears only through "fail next" (mock rules 1
+    // and 16, D-139).
+    const tiny = await collect(2, 50);
+    expect(tiny.status).toBe(400);
+    expect(errorCode(tiny)).toBe('VALIDATION');
+    controls.set({ failNext: { on: 'save', code: 'AMOUNT_EXCEEDS_BALANCE' } });
     expect(errorCode(await collect(2, 300100))).toBe('AMOUNT_EXCEEDS_BALANCE');
     expect((await collect(2, 300000)).status).toBe(200);
     expect((await lite(2)).pending_collection_paise).toBe(500000);

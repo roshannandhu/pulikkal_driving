@@ -37,6 +37,7 @@ import {
   pastFoldersResponseSchema,
   searchQuerySchema,
   searchResponseSchema,
+  studentCategoryLabel,
   studentDetailResponseSchema,
   studentHistoryListResponseSchema,
   studentMessagesListResponseSchema,
@@ -215,15 +216,21 @@ type StudentForm = Omit<CreateStudentRequest, 'initial_payment'>;
 /**
  * BR-STU-01 to BR-STU-05, BR-GRP-03, BR-WA-40: what EP-STU-02 does, and what EP-STU-24 does for a student
  * an instructor added (D-136): the next code, the student with the discount, the group and the welcome.
- * `takenPaise` is the money the instructor took (EP-STU-24): it must fit the fee after the discount.
+ * `approval` (EP-STU-24) names the instructor, the waiting record, the fields staff changed and the uid of the
+ * collection request the approval makes, for the audit row (`12` section 6.4). `AMOUNT_EXCEEDS_BALANCE` at an
+ * approval comes only through "fail next" (mock rule 17).
  */
 function addStudentFromForm(
   ctx: Pick<RouteContext, 'branch' | 'store' | 'user' | 'now' | 'client'>,
   req: StudentForm,
   options: {
     initialPayment?: CreateStudentRequest['initial_payment'];
-    takenPaise?: number;
-    addedBy?: string;
+    approval?: {
+      addedBy: string;
+      pendingStudentId: number;
+      changedFields: Record<string, unknown>;
+      collectionUid: string | null;
+    };
   } = {},
 ) {
   const { branch, store, user, now, client } = ctx;
@@ -242,7 +249,7 @@ function addStudentFromForm(
     });
   }
   const fee = feeAfterDiscount(standard, discount);
-  const paidPaise = options.initialPayment?.amount_paise ?? options.takenPaise ?? 0;
+  const paidPaise = options.initialPayment?.amount_paise ?? 0;
   if (exceedsPaise(paidPaise, fee)) throw mockError('AMOUNT_EXCEEDS_BALANCE');
 
   const actorName = user?.name ?? 'Staff';
@@ -287,17 +294,23 @@ function addStudentFromForm(
     entity: 'students',
     entity_id: student.id,
     student: toStudentRef(student),
-    summary: options.addedBy
-      ? `Approved student ${student.name} (${student.code}) added by ${options.addedBy}${where}`
+    summary: options.approval
+      ? `Approved ${student.name} (${student.code}), added by ${options.approval.addedBy}, ${placed.group ? `in ${placed.group.name}` : 'in no group'}`
       : `Added student ${student.name} (${student.code})${where}`,
-    after: {
-      code: student.code,
-      category: student.category,
-      total_fee_paise: fee,
-      group: placed.group?.name ?? null,
-      ...(options.addedBy ? { added_by: options.addedBy } : {}),
-      ...(discount > 0 ? { discount_paise: discount, discount_reason: student.discount_reason } : {}),
-    },
+    after: options.approval
+      ? {
+          ...options.approval.changedFields,
+          ...(discount > 0 ? { discount_paise: discount, discount_reason: student.discount_reason } : {}),
+          pending_student_id: options.approval.pendingStudentId,
+          collection_uid: options.approval.collectionUid,
+        }
+      : {
+          code: student.code,
+          category: student.category,
+          total_fee_paise: fee,
+          group: placed.group?.name ?? null,
+          ...(discount > 0 ? { discount_paise: discount, discount_reason: student.discount_reason } : {}),
+        },
     client,
   });
 
@@ -782,6 +795,8 @@ export const studentRoutes: RouteEntry[] = [
       }
 
       b.pendingCollections = b.pendingCollections.filter((c) => c.student.id !== id);
+      // D-136 step 7a: the approved waiting record the student came from goes with them.
+      b.pendingStudents = b.pendingStudents.filter((p) => p.student?.id !== id);
       b.payments = b.payments.filter((p) => p.student.id !== id);
       b.classLog = b.classLog.filter((e) => e.student_id !== id);
       b.groupMembers = b.groupMembers.filter((m) => m.student_id !== id);
@@ -1394,8 +1409,17 @@ export const studentRoutes: RouteEntry[] = [
         action: 'student.request',
         entity: 'pending_students',
         entity_id: record.id,
-        summary: `${instructor.name} sent ${req.name} for approval`,
-        after: { category: req.category, licence_class: req.licence_class },
+        summary:
+          `${instructor.name} added ${req.name} (${studentCategoryLabel(req.category)}) for approval` +
+          (req.payment
+            ? `, ${formatINR(req.payment.amount_paise)} taken in ${req.payment.method === 'upi' ? 'UPI' : 'cash'}`
+            : ''),
+        after: {
+          category: req.category,
+          licence_class: req.licence_class,
+          payment_amount_paise: req.payment?.amount_paise ?? null,
+          payment_method: req.payment?.method ?? null,
+        },
         client,
       });
       return { pending_student: toPendingStudentLite(record) };
@@ -1420,9 +1444,13 @@ export const studentRoutes: RouteEntry[] = [
         .filter((p) => !q.instructor_staff_id || p.instructor.id === Number(q.instructor_staff_id))
         // Oldest first for the waiting ones, newest first otherwise.
         .sort((a, z) => (status === 'pending' ? a.id - z.id : z.id - a.id));
+      const waiting = b.pendingStudents.filter(
+        (p) => p.status === 'pending' && (!q.instructor_staff_id || p.instructor.id === Number(q.instructor_staff_id)),
+      );
       return {
         items: filtered.slice(offset, offset + limit).map((p) => structuredClone(p)),
         next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
+        totals: { count: waiting.length },
       };
     },
   },
@@ -1440,9 +1468,19 @@ export const studentRoutes: RouteEntry[] = [
       const record = findPendingStudent(b, ctx.params.id);
       const req = ctx.body as EpStu24Request;
       const taken = record.form.payment;
+      const sent = record.form as unknown as Record<string, unknown>;
+      const changedFields: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(req)) {
+        if (key === 'confirm' || key === 'discount_paise' || key === 'discount_reason') continue;
+        if (JSON.stringify(value ?? null) !== JSON.stringify(sent[key] ?? null)) changedFields[key] = value;
+      }
       const added = addStudentFromForm(ctx, req, {
-        takenPaise: taken?.amount_paise ?? 0,
-        addedBy: record.instructor.name,
+        approval: {
+          addedBy: record.instructor.name,
+          pendingStudentId: record.id,
+          changedFields,
+          collectionUid: taken ? `${b.slug}-pc-${b.nextPendingCollectionId}` : null,
+        },
       });
 
       let collection: PendingCollection | null = null;
@@ -1504,8 +1542,8 @@ export const studentRoutes: RouteEntry[] = [
         action: 'student.reject',
         entity: 'pending_students',
         entity_id: record.id,
-        summary: `${record.decided_by_name} rejected ${record.form.name} added by ${record.instructor.name}`,
-        after: { reason: record.reject_reason, requested_by_staff_id: record.instructor.id },
+        summary: `Rejected ${record.form.name}, added by ${record.instructor.name}: ${record.reject_reason}`,
+        after: { reason: record.reject_reason },
         client,
       });
       return { pending_student: structuredClone(record) };

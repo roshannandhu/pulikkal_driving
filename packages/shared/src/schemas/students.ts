@@ -674,7 +674,14 @@ export const epStu23QuerySchema = z
   })
   .strict();
 
-export const epStu23ResponseSchema = createListResponseSchema(pendingStudentSchema);
+// D-139: `totals.count` is the number of waiting students that the filter keeps ("To approve" counts it).
+export const epStu23ResponseSchema = z
+  .object({
+    items: z.array(pendingStudentSchema),
+    next_cursor: z.string().nullable(),
+    totals: z.object({ count: z.number().int().min(0) }).strict(),
+  })
+  .strict();
 
 // EP-STU-25: POST /api/pending-students/:id/reject (Idem)
 export const epStu25RequestSchema = z

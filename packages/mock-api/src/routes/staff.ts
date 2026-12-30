@@ -92,7 +92,14 @@ function parsePositiveId(raw: string): number {
   return Number(raw);
 }
 
-/** BR-STU-18, D-136: taking fees and the three add-student types on, extra classes off. */
+/** BR-STU-18: the switches have no effect, and are shown off, for a staff member who is not an instructor. */
+function staffView(s: Staff): Staff {
+  const view = structuredClone(s);
+  if (!view.is_instructor) view.permissions = { collect_fees: false, add_extra_classes: false, add_students: [] };
+  return view;
+}
+
+/** BR-STU-18, D-136, D-139: every new staff row: taking fees and the three add-student types on, extra classes off. */
 function INSTRUCTOR_DEFAULT_PERMISSIONS(): Staff['permissions'] {
   return {
     collect_fees: true,
@@ -121,7 +128,7 @@ export const staffRoutes: RouteEntry[] = [
       const items = branch!.staff
         .filter((s) => (activeFilter === undefined ? true : s.active === activeFilter))
         .filter((s) => (instructorsFilter === undefined ? true : s.is_instructor === instructorsFilter))
-        .map((s) => structuredClone(s));
+        .map((s) => staffView(s));
 
       return { items };
     },
@@ -157,10 +164,8 @@ export const staffRoutes: RouteEntry[] = [
         notes: req.notes ?? null,
         user_id: null,
         active: true,
-        // BR-STU-18, D-136: a new instructor may take fees and add the three types; extra classes stay off.
-        permissions: req.is_instructor
-          ? INSTRUCTOR_DEFAULT_PERMISSIONS()
-          : { collect_fees: false, add_extra_classes: false, add_students: [] },
+        // BR-STU-18 (D-136, D-139): stored on for every new row; they count once it is an instructor.
+        permissions: INSTRUCTOR_DEFAULT_PERMISSIONS(),
       };
       branch!.staff.push(staff);
 
@@ -174,7 +179,7 @@ export const staffRoutes: RouteEntry[] = [
         client,
       });
 
-      return structuredClone(staff);
+      return staffView(staff);
     },
   },
   {
@@ -197,7 +202,7 @@ export const staffRoutes: RouteEntry[] = [
         ? store.central.users.find((u) => u.id === staff.user_id)
         : undefined;
       return {
-        staff: structuredClone(staff),
+        staff: staffView(staff),
         login: loginUser
           ? { email: loginUser.email, role: loginUser.role, active: loginUser.active }
           : null,
@@ -244,14 +249,8 @@ export const staffRoutes: RouteEntry[] = [
       }
       if (req.name !== undefined) staff.name = req.name;
       if (req.designation !== undefined) staff.designation = req.designation;
-      if (req.is_instructor !== undefined) {
-        // BR-STU-18, D-136: a staff member who becomes an instructor gets the default switches, unless the
-        // request says what they may do.
-        if (req.is_instructor && !staff.is_instructor && req.permissions === undefined) {
-          staff.permissions = INSTRUCTOR_DEFAULT_PERMISSIONS();
-        }
-        staff.is_instructor = req.is_instructor;
-      }
+      // BR-STU-18 (D-139): turning "Is an instructor" off and on keeps the stored switches.
+      if (req.is_instructor !== undefined) staff.is_instructor = req.is_instructor;
       if (req.monthly_salary_paise !== undefined) {
         staff.monthly_salary_paise = req.monthly_salary_paise;
       }
@@ -291,7 +290,7 @@ export const staffRoutes: RouteEntry[] = [
         client,
       });
 
-      return structuredClone(staff);
+      return staffView(staff);
     },
   },
   {
@@ -317,7 +316,7 @@ export const staffRoutes: RouteEntry[] = [
       const joinMonth = staff.join_date ? monthOf(staff.join_date) : `${year}-01`;
       const joinYear = joinMonth.slice(0, 4);
       if (year < joinYear) {
-        return { staff: structuredClone(staff), months: [] };
+        return { staff: staffView(staff), months: [] };
       }
 
       const startMonth = joinYear === year ? Number(joinMonth.slice(5, 7)) : 1;
@@ -331,7 +330,7 @@ export const staffRoutes: RouteEntry[] = [
         months.push(computeSalaryMonth(branch!, staff, key));
       }
 
-      return { staff: structuredClone(staff), months };
+      return { staff: staffView(staff), months };
     },
   },
   {
@@ -474,7 +473,7 @@ export const staffRoutes: RouteEntry[] = [
         .map((s) => {
           const sm = computeSalaryMonth(branch!, s, month);
           return {
-            staff: structuredClone(s),
+            staff: staffView(s),
             payable_paise: sm.payable_paise,
             paid_paise: sm.paid_paise,
             pending_paise: sm.pending_paise,

@@ -200,7 +200,7 @@ function buildClasses(branch: BranchStore, q: EpRep01Query): Pick<EpRep01Respons
     if (!stu) continue;
     const key = `${e.instructor?.id ?? 0}:${e.student_id}`;
     const existing = agg.get(key) ?? {
-      instructor: e.instructor?.name ?? 'Unassigned',
+      instructor: e.instructor?.name ?? 'No instructor',
       code: stu.code,
       student: stu.name,
       classes: 0,

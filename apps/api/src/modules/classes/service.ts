@@ -30,6 +30,13 @@ import {
 } from './queries';
 
 
+/** D-109, `12` section 2: the office side of a class action names its roles; no check by exclusion. */
+function assertOfficeRole(actor: User): void {
+  if (actor.role !== 'super_admin' && actor.role !== 'staff') {
+    throw new AppError('FORBIDDEN');
+  }
+}
+
 export async function getStudentClassLog(
   db: BranchDb,
   d1: D1Database,
@@ -44,6 +51,8 @@ export async function getStudentClassLog(
   if (actor.role === 'instructor') {
     // BR-STU-13 (D-136): any current student of the branch.
     assertInstructorReach(actor, existing);
+  } else {
+    assertOfficeRole(actor);
   }
 
   const progress = computeClassProgress(
@@ -80,6 +89,8 @@ export async function recordStudentClassAction(
     if (req.action === 'correct' || req.instructor_staff_id !== undefined) {
       throw new AppError('FORBIDDEN');
     }
+  } else {
+    assertOfficeRole(actor);
   }
 
   const category = existing.category as StudentCategory;
@@ -327,9 +338,12 @@ export async function addExtraStudentClasses(
       throw new AppError('FORBIDDEN');
     }
     const staffRow = await findStaffPermissionRow(db, actor.staff_id!);
-    if (!staffRow || staffRow.active !== 1 || staffRow.can_add_extra_classes !== 1) {
+    // BR-STU-18: the switch counts only for an active staff row that is an instructor.
+    if (!staffRow || staffRow.active !== 1 || staffRow.is_instructor !== 1 || staffRow.can_add_extra_classes !== 1) {
       throw new AppError('FORBIDDEN');
     }
+  } else {
+    assertOfficeRole(actor);
   }
 
   const category = existing.category as StudentCategory;

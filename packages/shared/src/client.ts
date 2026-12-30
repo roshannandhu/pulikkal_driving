@@ -1211,7 +1211,7 @@ export function createApiClient(options: ApiClientOptions) {
         requestOptions,
       });
     },
-    // EP-PAY-09: an instructor sends a fee taken from an own student for approval (BR-FEE-15, D-133). Idem.
+    // EP-PAY-09: an instructor sends a fee taken from a current student for approval (BR-FEE-15, D-133). Idem.
     epPay09(
       id: number,
       body: EpPay09Request,

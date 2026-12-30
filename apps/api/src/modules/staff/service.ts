@@ -59,12 +59,13 @@ export async function createStaff(
         phone,
         designation: req.designation,
         is_instructor: req.is_instructor ? 1 : 0,
-        // BR-STU-18 (D-136): a new instructor may take fees and add the three types; extra classes stay off.
-        can_collect_fees: req.is_instructor ? 1 : 0,
+        // BR-STU-18 (D-136, D-139): every new staff row may take fees and add the three types once it is an
+        // instructor; extra classes stay off. Only the Super Admin changes a switch later (EP-STF-04 never does).
+        can_collect_fees: 1,
         can_add_extra_classes: 0,
-        can_add_learning_licence: req.is_instructor ? 1 : 0,
-        can_add_learning: req.is_instructor ? 1 : 0,
-        can_add_licence_only: req.is_instructor ? 1 : 0,
+        can_add_learning_licence: 1,
+        can_add_learning: 1,
+        can_add_licence_only: 1,
         monthly_salary_paise: req.monthly_salary_paise,
         join_date: req.join_date ?? null,
         address: req.address ?? null,
@@ -186,15 +187,8 @@ export async function updateStaff(
   let nextCanAddL = existing.can_add_learning;
   let nextCanAddLO = existing.can_add_licence_only;
 
-  // BR-STU-18 (D-136): a staff member who becomes an instructor gets the default switches, unless the
-  // request says what they may do.
-  if (existing.is_instructor === 0 && nextIsInstructor === 1 && req.permissions === undefined) {
-    nextCanCollect = 1;
-    nextCanAddLL = 1;
-    nextCanAddL = 1;
-    nextCanAddLO = 1;
-  }
-
+  // BR-STU-18 (D-139): turning "Is an instructor" off and on keeps the stored switches, so only the Super
+  // Admin's `permissions` changes them.
   const permChanged = req.permissions !== undefined;
   const beforePerms = buildInstructorPermissions(existing);
   if (req.permissions !== undefined) {

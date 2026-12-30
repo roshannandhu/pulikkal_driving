@@ -533,11 +533,14 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       id: 4, uid: 'ps-4', instructor: { id: 1, name: 'Arun' }, requested_at: '2026-12-20T04:30:00Z', form,
       status: 'pending', decided_at: null, decided_by_name: null, reject_reason: null, student: null,
     };
-    expect(epStu23ResponseSchema.safeParse({ items: [pending], next_cursor: null }).success).toBe(true);
+    expect(epStu23ResponseSchema.safeParse({ items: [pending], next_cursor: null, totals: { count: 1 } }).success).toBe(true);
+    // D-139: the total is part of the answer.
+    expect(epStu23ResponseSchema.safeParse({ items: [pending], next_cursor: null }).success).toBe(false);
     expect(
       epStu23ResponseSchema.safeParse({
         items: [{ ...pending, status: 'approved', decided_at: 'x', decided_by_name: 'Priya', student: { id: 31, code: 'PLK-00031' } }],
         next_cursor: null,
+        totals: { count: 0 },
       }).success,
     ).toBe(true);
     expect(epStu23QuerySchema.safeParse({ status: 'all', instructor_staff_id: '1' }).success).toBe(true);
