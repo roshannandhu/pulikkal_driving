@@ -207,6 +207,89 @@
 
   const DONE_KEY = 'pm.manual.done.v1';
   const MOTION_KEY = 'pm.manual.reduceMotion.v1';
+  const NAV_STATE_KEY = 'pm.manual.nav.v1';
+  const activeTourStoppers = [];
+
+  function stopAllTours() {
+    for (const stop of activeTourStoppers) {
+      try {
+        stop();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function isMotionReduced() {
+    if (document.documentElement.classList.contains('reduce-motion')) return true;
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function getLogoSrc(size) {
+    const assets = window.PULIKKAL_MANUAL_ASSETS;
+    if (size === 128 && assets?.logo128) return assets.logo128;
+    if (assets?.logo64) return assets.logo64;
+    return size === 128 ? './assets/logo-128.webp' : './assets/logo-64.webp';
+  }
+
+  function parseManualHref(rawHref) {
+    if (!rawHref) return null;
+    const trimmed = rawHref.trim();
+    if (
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('mailto:') ||
+      trimmed.startsWith('tel:') ||
+      trimmed.startsWith('javascript:')
+    ) {
+      return null;
+    }
+    if (trimmed.startsWith('#')) {
+      return { chapterId: null, anchor: trimmed.slice(1) };
+    }
+    const [pathPart, hashPart] = trimmed.split('#');
+    const cleanFile = pathPart.replace(/^\.\//, '');
+    const match = CHAPTERS.find((c) => c.file === cleanFile);
+    if (!match) return null;
+    return { chapterId: match.id, anchor: hashPart || '' };
+  }
+
+  function parseSingleFileHash() {
+    const raw = (window.location.hash || '').replace(/^#/, '');
+    if (!raw) return { chapterId: 'index', anchor: '' };
+    const slash = raw.indexOf('/');
+    const first = slash >= 0 ? raw.slice(0, slash) : raw;
+    const rest = slash >= 0 ? raw.slice(slash + 1) : '';
+    const byId = CHAPTERS.find((c) => c.id === first);
+    if (byId) return { chapterId: byId.id, anchor: rest };
+    // Fallback: if hash matches a section ID inside one of the chapters, locate its chapter
+    const elById = document.getElementById(first);
+    const parentChapter = elById?.closest('.manual-chapter-view')?.getAttribute('data-chapter-id');
+    if (parentChapter) return { chapterId: parentChapter, anchor: first };
+    return { chapterId: 'index', anchor: '' };
+  }
+
+  function playEnterAnimation(target, dir) {
+    if (!target) return;
+    target.classList.remove(
+      'page-enter-forward',
+      'page-enter-back',
+      'page-enter-fade',
+      'page-leave-forward',
+      'page-leave-back',
+    );
+    if (isMotionReduced()) return;
+    const cls =
+      dir === 'forward' ? 'page-enter-forward' : dir === 'back' ? 'page-enter-back' : 'page-enter-fade';
+    // Force reflow so switching chapters back-to-back replays the animation reliably
+    void target.offsetWidth;
+    target.classList.add(cls);
+    const cleanup = () => {
+      target.classList.remove(cls);
+      target.removeEventListener('animationend', cleanup);
+    };
+    target.addEventListener('animationend', cleanup);
+  }
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -324,9 +407,14 @@
 
   /* ======================== SHELL RENDERING ======================== */
   function initShell() {
-    const currentId = getCurrentChapterId();
-    const currentIdx = CHAPTERS.findIndex((c) => c.id === currentId);
-    const currentChapter = CHAPTERS[currentIdx] || CHAPTERS[0];
+    const isSingleFile = document.body.getAttribute('data-single-file') === 'true';
+    let currentId = isSingleFile ? parseSingleFileHash().chapterId : getCurrentChapterId();
+    let currentIdx = Math.max(
+      0,
+      CHAPTERS.findIndex((c) => c.id === currentId),
+    );
+    let currentChapter = CHAPTERS[currentIdx] || CHAPTERS[0];
+    currentId = currentChapter.id;
     const doneSet = readDoneSet();
 
     // Apply saved reduced-motion preference
@@ -388,14 +476,17 @@
       el('div', { className: 'sidebar-head' }, [
         el('div', { className: 'sidebar-head-brand' }, [
           el('img', {
-            src: './assets/logo-64.webp',
+            src: getLogoSrc(64),
             alt: 'Pulikkal Motor Driving School',
             width: 40,
             height: 40,
           }),
           el('div', { className: 'topbar-brand-text' }, [
             el('span', { className: 'topbar-brand-title', text: 'PULIKKAL MOTOR' }),
-            el('span', { className: 'topbar-brand-sub', text: 'Smart User Manual · 18 Guides' }),
+            el('span', {
+              className: 'topbar-brand-sub',
+              text: isSingleFile ? '1-File Offline Manual · 18 Guides' : 'Smart User Manual · 18 Guides',
+            }),
           ]),
         ]),
         closeBtn,
@@ -421,6 +512,7 @@
 
     const navEl = el('nav', { className: 'sidebar-nav' });
     const navDots = new Map();
+    const navLinks = new Map();
     const groups = [];
     for (const ch of CHAPTERS) {
       let g = groups.find((x) => x.name === ch.group);
@@ -448,7 +540,7 @@
         const link = el(
           'a',
           {
-            href: `./${ch.file}`,
+            href: isSingleFile ? `#${ch.id}` : `./${ch.file}`,
             className: `nav-link${ch.id === currentId ? ' active' : ''}`,
             'aria-current': ch.id === currentId ? 'page' : undefined,
           },
@@ -458,11 +550,41 @@
             dot,
           ],
         );
+        navLinks.set(ch.id, link);
         groupWrap.appendChild(link);
       }
       navEl.appendChild(groupWrap);
     }
     sidebar.appendChild(navEl);
+
+    if (isSingleFile) {
+      sidebar.appendChild(
+        el('div', { className: 'sidebar-share-box' }, [
+          el('div', {
+            className: 'sidebar-offline-note',
+            text: 'All 18 chapters + fonts bundled in this single HTML file — share freely on WhatsApp or USB.',
+          }),
+        ]),
+      );
+    } else {
+      sidebar.appendChild(
+        el('div', { className: 'sidebar-share-box' }, [
+          el(
+            'a',
+            {
+              href: './Pulikkal-ERP-Smart-Manual.html',
+              download: 'Pulikkal-ERP-Smart-Manual.html',
+              className: 'sidebar-share-btn',
+              title: 'Download all 18 chapters as one self-contained HTML file to share via WhatsApp or email',
+            },
+            [
+              svgIcon('M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3'),
+              el('span', { text: 'Download 1-File Manual' }),
+            ],
+          ),
+        ]),
+      );
+    }
 
     // Top header
     const menuBtn = el('button', {
@@ -533,13 +655,20 @@
         return;
       }
       for (const ch of matches) {
-        const item = el('a', { href: `./${ch.file}`, className: 'search-result-item' }, [
-          el('div', { className: 'search-result-title' }, [
-            el('span', { text: `${ch.num} · ${ch.title}` }),
-            el('span', { className: 'badge badge-gray', text: ch.group }),
-          ]),
-          el('div', { className: 'search-result-desc', text: ch.screens }),
-        ]);
+        const item = el(
+          'a',
+          {
+            href: isSingleFile ? `#${ch.id}` : `./${ch.file}`,
+            className: 'search-result-item',
+          },
+          [
+            el('div', { className: 'search-result-title' }, [
+              el('span', { text: `${ch.num} · ${ch.title}` }),
+              el('span', { className: 'badge badge-gray', text: ch.group }),
+            ]),
+            el('div', { className: 'search-result-desc', text: ch.screens }),
+          ],
+        );
         searchResults.appendChild(item);
       }
     }
@@ -590,25 +719,25 @@
       ],
     );
 
+    const topbarTitleEl = el('span', {
+      className: 'topbar-brand-title',
+      text: `${currentChapter.num} · ${currentChapter.title}`,
+    });
+    const topbarSubEl = el('span', {
+      className: 'topbar-brand-sub',
+      text: `Pulikkal Motor ERP Smart Manual · ${currentChapter.group}`,
+    });
+
     const topbar = el('header', { className: 'manual-topbar' }, [
       menuBtn,
-      el('a', { href: './index.html', className: 'topbar-brand' }, [
+      el('a', { href: isSingleFile ? '#index' : './index.html', className: 'topbar-brand' }, [
         el('img', {
-          src: './assets/logo-64.webp',
+          src: getLogoSrc(64),
           alt: 'Pulikkal Motor Driving School',
           width: 34,
           height: 34,
         }),
-        el('div', { className: 'topbar-brand-text' }, [
-          el('span', {
-            className: 'topbar-brand-title',
-            text: `${currentChapter.num} · ${currentChapter.title}`,
-          }),
-          el('span', {
-            className: 'topbar-brand-sub',
-            text: `Pulikkal Motor ERP Smart Manual · ${currentChapter.group}`,
-          }),
-        ]),
+        el('div', { className: 'topbar-brand-text' }, [topbarTitleEl, topbarSubEl]),
       ]),
       el('div', { className: 'topbar-spacer' }),
       searchBtn,
@@ -648,22 +777,71 @@
 
     // Append chapter completion + Prev/Next footer inside .manual-container
     const container = document.querySelector('.manual-container');
-    if (container) {
-      const prevCh = currentIdx > 0 ? CHAPTERS[currentIdx - 1] : null;
-      const nextCh = currentIdx >= 0 && currentIdx < CHAPTERS.length - 1 ? CHAPTERS[currentIdx + 1] : null;
+    let completeBtn = null;
+    let pagerEl = null;
 
-      function refreshDoneUI(isDone) {
+    function refreshDoneUI(isDone) {
+      if (completeBtn) {
         completeBtn.className = isDone ? 'btn btn-wa' : 'btn btn-primary';
         completeBtn.textContent = isDone ? '✓ Chapter understood' : 'Mark chapter as understood';
         completeBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
-        const dot = navDots.get(currentId);
-        if (dot) dot.textContent = isDone ? '✓' : '';
-        const set = readDoneSet();
-        progressCountEl.textContent = `${set.size} / ${CHAPTERS.length}`;
-        sidebarBarFill.style.width = `${Math.round((set.size / CHAPTERS.length) * 100)}%`;
       }
+      const dot = navDots.get(currentId);
+      if (dot) dot.textContent = isDone ? '✓' : '';
+      const set = readDoneSet();
+      progressCountEl.textContent = `${set.size} / ${CHAPTERS.length}`;
+      sidebarBarFill.style.width = `${Math.round((set.size / CHAPTERS.length) * 100)}%`;
+    }
 
-      const completeBtn = el('button', {
+    function renderPager() {
+      if (!pagerEl) return;
+      const prevCh = currentIdx > 0 ? CHAPTERS[currentIdx - 1] : null;
+      const nextCh = currentIdx >= 0 && currentIdx < CHAPTERS.length - 1 ? CHAPTERS[currentIdx + 1] : null;
+      pagerEl.textContent = '';
+      pagerEl.appendChild(
+        prevCh
+          ? el(
+              'a',
+              {
+                href: isSingleFile ? `#${prevCh.id}` : `./${prevCh.file}`,
+                className: 'pager-card prev',
+              },
+              [
+                el('span', { className: 'pager-dir', text: '← Previous chapter' }),
+                el('span', { className: 'pager-name', text: `${prevCh.num} · ${prevCh.title}` }),
+              ],
+            )
+          : el('div'),
+      );
+      pagerEl.appendChild(
+        nextCh
+          ? el(
+              'a',
+              {
+                href: isSingleFile ? `#${nextCh.id}` : `./${nextCh.file}`,
+                className: 'pager-card next',
+              },
+              [
+                el('span', { className: 'pager-dir', text: 'Next chapter →' }),
+                el('span', { className: 'pager-name', text: `${nextCh.num} · ${nextCh.title}` }),
+              ],
+            )
+          : el(
+              'a',
+              {
+                href: isSingleFile ? '#index' : './index.html',
+                className: 'pager-card next',
+              },
+              [
+                el('span', { className: 'pager-dir', text: 'Back to start →' }),
+                el('span', { className: 'pager-name', text: '01 · Welcome & Role Map' }),
+              ],
+            ),
+      );
+    }
+
+    if (container) {
+      completeBtn = el('button', {
         type: 'button',
         className: doneSet.has(currentId) ? 'btn btn-wa' : 'btn btn-primary',
         'aria-pressed': doneSet.has(currentId) ? 'true' : 'false',
@@ -683,23 +861,8 @@
         },
       });
 
-      const pager = el('div', { className: 'chapter-pager' }, [
-        prevCh
-          ? el('a', { href: `./${prevCh.file}`, className: 'pager-card prev' }, [
-              el('span', { className: 'pager-dir', text: '← Previous chapter' }),
-              el('span', { className: 'pager-name', text: `${prevCh.num} · ${prevCh.title}` }),
-            ])
-          : el('div'),
-        nextCh
-          ? el('a', { href: `./${nextCh.file}`, className: 'pager-card next' }, [
-              el('span', { className: 'pager-dir', text: 'Next chapter →' }),
-              el('span', { className: 'pager-name', text: `${nextCh.num} · ${nextCh.title}` }),
-            ])
-          : el('a', { href: './index.html', className: 'pager-card next' }, [
-              el('span', { className: 'pager-dir', text: 'Back to start →' }),
-              el('span', { className: 'pager-name', text: '01 · Welcome & Role Map' }),
-            ]),
-      ]);
+      pagerEl = el('div', { className: 'chapter-pager' });
+      renderPager();
 
       container.appendChild(
         el('footer', { className: 'chapter-footer' }, [
@@ -713,9 +876,213 @@
             ]),
             completeBtn,
           ]),
-          pager,
+          pagerEl,
         ]),
       );
+    }
+
+    /* ======================== SMOOTH PAGE TRANSITIONS (BOTH MODES) ======================== */
+    const mainEl = document.querySelector('.manual-main');
+
+    if (isSingleFile) {
+      const views = [...document.querySelectorAll('.manual-chapter-view[data-chapter-id]')];
+
+      function switchChapter(targetId, opts) {
+        const options = opts || {};
+        const nextIdx = CHAPTERS.findIndex((c) => c.id === targetId);
+        if (nextIdx < 0) return;
+        const prevIdx = currentIdx;
+        const sameChapter = targetId === currentId && options.force !== true;
+        const dir =
+          options.dir ||
+          (sameChapter ? 'fade' : nextIdx > prevIdx ? 'forward' : nextIdx < prevIdx ? 'back' : 'fade');
+
+        stopAllTours();
+        setDrawer(false);
+        closeSearch();
+
+        currentIdx = nextIdx;
+        currentChapter = CHAPTERS[nextIdx];
+        currentId = currentChapter.id;
+        document.body.setAttribute('data-page', currentId);
+        document.title = `${currentChapter.num} · ${currentChapter.title} — Pulikkal Motor ERP Smart Manual`;
+        topbarTitleEl.textContent = `${currentChapter.num} · ${currentChapter.title}`;
+        topbarSubEl.textContent = `Pulikkal Motor ERP Smart Manual · ${currentChapter.group}`;
+
+        let activeView = null;
+        views.forEach((v) => {
+          const on = v.getAttribute('data-chapter-id') === currentId;
+          v.classList.toggle('active', on);
+          if (on) activeView = v;
+        });
+
+        navLinks.forEach((link, id) => {
+          const on = id === currentId;
+          link.classList.toggle('active', on);
+          if (on) {
+            link.setAttribute('aria-current', 'page');
+            if (window.innerWidth >= 1024 && typeof link.scrollIntoView === 'function') {
+              link.scrollIntoView({ block: 'nearest' });
+            }
+          } else {
+            link.removeAttribute('aria-current');
+          }
+        });
+
+        refreshDoneUI(readDoneSet().has(currentId));
+        renderPager();
+
+        if (options.animate !== false && activeView) {
+          playEnterAnimation(activeView, dir);
+        }
+
+        if (options.pushHistory !== false) {
+          const nextHash = options.anchor ? `#${currentId}/${options.anchor}` : `#${currentId}`;
+          if (window.location.hash !== nextHash) {
+            try {
+              window.history.pushState({ chapterId: currentId, anchor: options.anchor || '' }, '', nextHash);
+            } catch {
+              window.location.hash = nextHash;
+            }
+          }
+        }
+
+        if (options.anchor) {
+          const anchorEl = document.getElementById(options.anchor);
+          if (anchorEl) {
+            anchorEl.scrollIntoView({ behavior: isMotionReduced() ? 'auto' : 'smooth', block: 'start' });
+          } else {
+            window.scrollTo(0, 0);
+          }
+        } else {
+          window.scrollTo(0, 0);
+        }
+        updateScrollProgress();
+      }
+
+      // Initialize initial chapter from hash without pushing extra history
+      const initTarget = parseSingleFileHash();
+      switchChapter(initTarget.chapterId, {
+        anchor: initTarget.anchor,
+        pushHistory: false,
+        animate: true,
+        dir: 'fade',
+        force: true,
+      });
+
+      // Intercept all internal manual links across the entire single-file document
+      document.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+        if (!link || link.hasAttribute('download') || link.getAttribute('target') === '_blank') return;
+        const rawHref = link.getAttribute('href') || '';
+        if (rawHref.startsWith('#')) {
+          const rawTarget = rawHref.slice(1);
+          const byChapter = CHAPTERS.find((c) => c.id === rawTarget);
+          if (byChapter) {
+            e.preventDefault();
+            switchChapter(byChapter.id);
+            return;
+          }
+          const slash = rawTarget.indexOf('/');
+          if (slash > 0) {
+            const cId = rawTarget.slice(0, slash);
+            if (CHAPTERS.some((c) => c.id === cId)) {
+              e.preventDefault();
+              switchChapter(cId, { anchor: rawTarget.slice(slash + 1) });
+              return;
+            }
+          }
+          return;
+        }
+        const parsed = parseManualHref(rawHref);
+        if (parsed && parsed.chapterId) {
+          e.preventDefault();
+          switchChapter(parsed.chapterId, { anchor: parsed.anchor });
+        }
+      });
+
+      window.addEventListener('popstate', () => {
+        const next = parseSingleFileHash();
+        switchChapter(next.chapterId, { anchor: next.anchor, pushHistory: false, animate: true });
+      });
+      window.addEventListener('hashchange', () => {
+        const next = parseSingleFileHash();
+        if (next.chapterId !== currentId) {
+          switchChapter(next.chapterId, { anchor: next.anchor, pushHistory: false, animate: true });
+        }
+      });
+    } else {
+      // Multi-page mode: restore sidebar scroll + smooth directional enter & exit transitions
+      let incomingDir = 'fade';
+      try {
+        const rawNav = window.sessionStorage.getItem(NAV_STATE_KEY);
+        if (rawNav) {
+          const parsedNav = JSON.parse(rawNav);
+          if (parsedNav && typeof parsedNav.dir === 'string') incomingDir = parsedNav.dir;
+          if (parsedNav && typeof parsedNav.sidebarScroll === 'number') {
+            navEl.scrollTop = parsedNav.sidebarScroll;
+          }
+          window.sessionStorage.removeItem(NAV_STATE_KEY);
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+
+      if (mainEl) {
+        playEnterAnimation(mainEl, incomingDir);
+      }
+
+      let navigating = false;
+      // Ensure BFCache back/forward navigation never leaves a faded-out page stuck or locked
+      window.addEventListener('pageshow', () => {
+        navigating = false;
+        if (mainEl) {
+          mainEl.classList.remove('page-leave-forward', 'page-leave-back');
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (
+          navigating ||
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.altKey
+        ) {
+          return;
+        }
+        const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+        if (!link || link.hasAttribute('download') || link.getAttribute('target') === '_blank') return;
+        const rawHref = link.getAttribute('href') || '';
+        const parsed = parseManualHref(rawHref);
+        if (!parsed || !parsed.chapterId || parsed.chapterId === currentId) return;
+
+        const targetIdx = CHAPTERS.findIndex((c) => c.id === parsed.chapterId);
+        const dir = targetIdx > currentIdx ? 'forward' : targetIdx < currentIdx ? 'back' : 'fade';
+        try {
+          window.sessionStorage.setItem(
+            NAV_STATE_KEY,
+            JSON.stringify({ dir, sidebarScroll: navEl.scrollTop }),
+          );
+        } catch {
+          // ignore
+        }
+
+        if (isMotionReduced() || !mainEl) return;
+
+        e.preventDefault();
+        navigating = true;
+        setDrawer(false);
+        closeSearch();
+        mainEl.classList.remove('page-enter-forward', 'page-enter-back', 'page-enter-fade');
+        mainEl.classList.add(dir === 'back' ? 'page-leave-back' : 'page-leave-forward');
+        window.setTimeout(() => {
+          window.location.href = link.href;
+        }, 135);
+      });
     }
   }
 
@@ -866,6 +1233,7 @@
         }
         playBtn.textContent = idx >= 0 && idx < steps.length - 1 ? '▶ Resume Tour' : '▶ Play Guided Tour';
       }
+      activeTourStoppers.push(stopAuto);
 
       function showStep(nextIdx) {
         clearHighlights();

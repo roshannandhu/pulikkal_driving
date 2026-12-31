@@ -505,4 +505,117 @@ test.describe('Smart Manual Guidance (18 HTML pages, responsive & interactive)',
     await expect(page.locator('#manual-sidebar .nav-link')).toHaveCount(18);
     expect(errors).toEqual([]);
   });
+
+  test('multi-page smooth page transitions work forward and backward cleanly', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'flows-768', 'Covered at 360px and 1280px');
+    const { errors } = await attachErrorCollectors(page);
+
+    await page.goto('/manual/index.html', { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'index');
+
+    // Navigate forward via Next chapter pager card
+    await page.locator('.pager-card.next').click();
+    await page.waitForURL('**/manual/signin-and-apps.html');
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'signin-and-apps');
+    await expect(page.locator('h1.page-title')).toBeVisible();
+
+    // Navigate back via Previous chapter pager card
+    await page.locator('.pager-card.prev').click();
+    await page.waitForURL('**/manual/index.html');
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'index');
+    await expect(page.locator('h1.page-title')).toBeVisible();
+
+    // Browser Back after transition never leaves page hidden or stuck
+    await page.goBack();
+    await page.waitForURL('**/manual/signin-and-apps.html');
+    await expect(page.locator('.manual-main')).not.toHaveClass(/page-leave-/);
+    await expect(page.locator('h1.page-title')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('single-file shareable HTML manual works offline (file://), across all 18 chapters, with smooth transitions and zero external requests', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const { errors, failedRequests } = await attachErrorCollectors(page);
+    const externalRequests: string[] = [];
+    page.on('request', (req) => {
+      const url = req.url();
+      if (!url.startsWith('file://') && !url.startsWith('data:')) {
+        externalRequests.push(url);
+      }
+    });
+
+    const singleFileUrl = pathToFileURL(
+      path.resolve('apps/web/public/manual/Pulikkal-ERP-Smart-Manual.html'),
+    ).href;
+    await page.goto(singleFileUrl, { waitUntil: 'load' });
+
+    const width = page.viewportSize()?.width ?? 1280;
+    await expect(page.locator('body')).toHaveAttribute('data-single-file', 'true');
+    await expect(page.locator('.manual-chapter-view')).toHaveCount(18);
+    await expect(page.locator('.manual-chapter-view.active')).toHaveCount(1);
+    await expect(page.locator('#manual-sidebar .nav-link')).toHaveCount(18);
+    await assertNoHorizontalOverflow(page, `single-file index @ ${width}px`);
+
+    // Verify zero broken images across the entire single-file bundle
+    const brokenImgs = await page.evaluate(() =>
+      [...document.querySelectorAll('img')]
+        .filter((img) => !img.complete || img.naturalWidth === 0)
+        .map((img) => img.src.slice(0, 60)),
+    );
+    expect(brokenImgs, 'single-file broken images').toEqual([]);
+
+    // Forward transition via Next chapter pager -> Chapter 02
+    await page.locator('.pager-card.next').click();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'signin-and-apps');
+    await expect(page.locator('.manual-chapter-view.active')).toHaveAttribute('data-chapter-id', 'signin-and-apps');
+    await expect(page.locator('.topbar-brand-title').first()).toContainText('02 · Sign-In');
+    await assertNoHorizontalOverflow(page, `single-file signin @ ${width}px`);
+
+    // Jump via Search modal -> Chapter 12 (WhatsApp Log & 12 Templates)
+    await page.getByRole('button', { name: 'Search manual chapters' }).click();
+    await page.getByRole('searchbox', { name: 'Search manual' }).fill('malayalam templates');
+    await page.locator('#manual-search-modal .search-result-item').first().click();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'staff-whatsapp');
+    await expect(page.locator('[data-tpl-list] button')).toHaveCount(12);
+    await page.locator('[data-tpl-list] button[data-kind="safety_class_reminder"]').click();
+    await expect(page.locator('[data-tpl-body]')).toContainText('എല്ലാവർക്കും നമസ്കാരം');
+    await assertNoHorizontalOverflow(page, `single-file staff-whatsapp @ ${width}px`);
+
+    // Browser Back steps cleanly back to Chapter 02 without reload
+    await page.goBack();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'signin-and-apps');
+    await expect(page.locator('.manual-chapter-view.active')).toHaveAttribute('data-chapter-id', 'signin-and-apps');
+
+    // Jump via inline link on Chapter 01 -> Instructor (Ch 15) + verify interactive demo works in single-file mode
+    await page.locator('.topbar-brand').click();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'index');
+    await page.locator('.manual-chapter-view.active a[href="./instructor.html"]').first().click();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'instructor');
+    await page.locator('.manual-chapter-view.active [data-inst-plus]').click();
+    await expect(page.locator('.manual-chapter-view.active [data-inst-ring-txt]')).toHaveText('25/25');
+    await assertNoHorizontalOverflow(page, `single-file instructor @ ${width}px`);
+
+    // Jump to Chapter 18 (Quick Reference & Quiz) -> verify data-demo on chapter article works
+    if (width < 1024) {
+      await page.getByRole('button', { name: 'Open chapters menu' }).click();
+    }
+    await page.locator('#manual-sidebar .nav-link[href="#quick-reference"]').click();
+    await expect(page.locator('body')).toHaveAttribute('data-page', 'quick-reference');
+    await page.locator('.manual-chapter-view.active [data-quiz-q]').last().locator('[data-quiz-opt="right"]').click();
+    await expect(page.locator('.manual-chapter-view.active [data-quiz-q]').last().locator('[data-quiz-fb]')).toContainText('D-143');
+    await assertNoHorizontalOverflow(page, `single-file quick-reference @ ${width}px`);
+
+    // Also verify iPad Landscape 1024px single-file overflow once
+    if (testInfo.project.name === 'flows-1280') {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await assertNoHorizontalOverflow(page, 'single-file quick-reference @ 1024px iPad');
+    }
+
+    expect(externalRequests, 'Single-file manual must make ZERO external requests').toEqual([]);
+    expect(errors).toEqual([]);
+    expect(failedRequests).toEqual([]);
+  });
 });
