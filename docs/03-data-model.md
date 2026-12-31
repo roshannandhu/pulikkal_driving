@@ -266,7 +266,7 @@ Setting keys and their JSON shapes:
 | `paperwork_kinds` | `[{"code":"OWNERSHIP","label":"Ownership change","fee_paise":150000,"active":true}, …]` defaults below: the kinds of paperwork job, each with its standard fee (BR-JOB-01, D-108) | staff, super_admin |
 | `fee_reminder` | `{"enabled":true,"days_before":[7,3,1],"send_time":"10:00"}` | super_admin |
 | `test_reminder` | `{"enabled":true,"send_time":"18:00"}`: the reminder sent the day before a learner's test and a driving test (BR-WA-63, D-107) | super_admin |
-| `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]}` | super_admin |
+| `safety_class` | `{"default_name":"Road Safety Class","default_place":"","reminders":[{"days_before":1,"time":"18:00"}]}` (one reminder since D-143: with the first message a class sends two by default) | super_admin |
 | `welcome` | `{"send_on_enrol":true,"mock_test_link":"https://play.google.com/store/apps/details?id=co.infotura.leads"}` | super_admin |
 | `groups` | `{"name_pattern":"{branch} {gender} {month} {year}","auto_check":false}`: `auto_check` switches the daily "Check who joined" (BR-WA-64, D-129; off at first) | super_admin |
 
@@ -801,7 +801,7 @@ CREATE TABLE safety_classes (
   note            TEXT,
   reminders_json  TEXT    NOT NULL,                     -- [{"days_before":1,"time":"18:00"}, …] max 4
   status          TEXT    NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','cancelled','done')),
-  change_stamp    INTEGER NOT NULL DEFAULT 0,           -- +1 each time date, time or place changes after a reminder was queued
+  change_stamp    INTEGER NOT NULL DEFAULT 0,           -- +1 each time date, time or place changes after a message was queued
   copied_from_id  INTEGER REFERENCES safety_classes(id),
   created_at      TEXT    NOT NULL,
   created_by      INTEGER NOT NULL,
@@ -821,9 +821,19 @@ CREATE TABLE safety_class_attendance (
   UNIQUE (safety_class_id, student_id)
 );
 CREATE INDEX safety_attendance_student ON safety_class_attendance(student_id, status);
+
+-- D-143: the WhatsApp groups a class tells (BR-SAF-10). Rows are only added, never removed.
+CREATE TABLE safety_class_groups (
+  safety_class_id INTEGER NOT NULL REFERENCES safety_classes(id),
+  group_id        INTEGER NOT NULL REFERENCES groups(id),
+  created_at      TEXT    NOT NULL,                     -- when the group was linked; a reminder already due then is not sent to it (BR-WA-47)
+  PRIMARY KEY (safety_class_id, group_id)
+);
 ```
 
 One attendance row exists for every invited student. A student "has attended" when any of their rows is `present`.
+
+One `safety_class_groups` row exists for every group the class tells on WhatsApp (D-143). A group is never deleted (it is archived), so the row always finds its group. The attendance list and the groups are separate: a student picked one by one is invited without any group, and a group's members who were left out (BR-SAF-02) still read the group's messages.
 
 ### 3.8 Money
 
@@ -1171,7 +1181,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9), `branch/0010_d136_pending_students.sql` (D-136: the `pending_students` table, its index and its two triggers of 3.3, then `UPDATE staff SET can_collect_fees = 1, can_add_learning_licence = 1, can_add_learning = 1, can_add_licence_only = 1 WHERE is_instructor = 1` (3.2); no `students` row changes and no column is dropped: `students.instructor_staff_id` and its index stay).
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9), `branch/0010_d136_pending_students.sql` (D-136: the `pending_students` table, its index and its two triggers of 3.3, then `UPDATE staff SET can_collect_fees = 1, can_add_learning_licence = 1, can_add_learning = 1, can_add_licence_only = 1 WHERE is_instructor = 1` (3.2); no `students` row changes and no column is dropped: `students.instructor_staff_id` and its index stay), `branch/0011_d143_safety_groups.sql` (D-143: the `safety_class_groups` table of 3.7; then three row changes and no other: the first line of the three `safety_class_…` rows of `wa_templates` becomes the group greeting of `06` section 6, by `replace()` so that the rest of an edited text is kept; `settings.safety_class.reminders` becomes the one-reminder default of 3.1 only where it still equals the old two-reminder default; and `wa_outbox` rows of the three kinds that are still `pending` to a phone are set `cancelled`, so no personal Road Safety message leaves after the change. No table is rebuilt, and no column or table is dropped).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 

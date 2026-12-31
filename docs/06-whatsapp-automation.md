@@ -55,9 +55,10 @@ How messages are created, queued, limited, sent and logged. Tables are in `03` (
 | Learner's test reminder | `ltest:{student_id}:{YYYY-MM-DD}` (the date of the learner's test) |
 | Driving test reminder | `dtest:{student_id}:{YYYY-MM-DD}` (the date of the driving test) |
 | Group invite | `invite:{group_id}:{student_id}:{YYYY-MM-DD}` |
-| Road Safety Class reminder | `safety:{class_id}:{change_stamp}:{reminder_index}:{student_id}` |
-| Road Safety Class changed | `safetychg:{class_id}:{change_stamp}:{student_id}` |
-| Road Safety Class cancelled | `safetycxl:{class_id}:{student_id}` |
+| Road Safety Class, first message to a group (D-143) | `safety:{class_id}:new:g{group_id}` (no `change_stamp`: a group gets it once) |
+| Road Safety Class reminder | `safety:{class_id}:{change_stamp}:{reminder_index}:g{group_id}` |
+| Road Safety Class changed | `safetychg:{class_id}:{change_stamp}:g{group_id}` |
+| Road Safety Class cancelled | `safetycxl:{class_id}:g{group_id}` |
 | Announcement | `ann:{announcement_uid}:{student_id}` or `ann:{announcement_uid}:g{group_id}` |
 | Template resent by hand | `tpl:{kind}:{student_id}:{YYYY-MM-DD}` |
 | Create WhatsApp group | `grpcreate:{group_uid}:{attempt_number}` |
@@ -176,9 +177,9 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 | `learners_test_reminder` | The day before the learner's test (BR-WA-63) | 3 | 09:00 IST on the test date |
 | `driving_test_reminder` | The day before the driving test (BR-WA-63) | 3 | 09:00 IST on the test date |
 | `group_invite` | Direct adding is switched off or WhatsApp did not allow the add, or staff send the link (BR-WA-46), or staff press "Bring in" (BR-GRP-16) | 2 | 72 hours |
-| `safety_class_reminder` | Before a Road Safety Class (BR-WA-47) | 3 | The class start time |
-| `safety_class_changed` | The class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
-| `safety_class_cancelled` | The class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
+| `safety_class_reminder` | Posted in the class's WhatsApp groups (D-143): when a Road Safety Class is created or a group is linked to it, and again at each reminder time (BR-WA-47) | 3 | The class start time |
+| `safety_class_changed` | Posted in the class's groups when the class was moved and staff chose to notify (BR-WA-48) | 3 | The new start time |
+| `safety_class_cancelled` | Posted in the class's groups when the class was cancelled and staff chose to notify (BR-WA-48) | 3 | The original start time |
 | `extra_classes` | Extra classes are added (BR-WA-62) | 2 | 48 hours |
 | `announcement` (not stored) | Staff send one (BR-WA-49) | 5 | 48 hours |
 | `check_members` (a job, not a message) | Staff press "Check who joined" (BR-WA-55), or the scheduler runs the daily check (BR-WA-64) | 2 | 1 hour |
@@ -188,8 +189,8 @@ Files: `provider.ts` (interface), `baileys-provider.ts` (implementation), `fake-
 
 | Variable | Meaning | Available in |
 |---|---|---|
-| `{student_name}` | Student's name | all |
-| `{student_code}` | For example `PLK-00042` | all |
+| `{student_name}` | Student's name | all except the three `safety_class_…` kinds, which go to a group (D-143) |
+| `{student_code}` | For example `PLK-00042` | all except the three `safety_class_…` kinds |
 | `{branch_name}` | `settings.profile.name` | all |
 | `{branch_phone}` | `settings.profile.phone` | all |
 | `{total_fee}` `{total_paid}` `{balance}` | Money now, after the change | `welcome`, `payment_received`, `payment_cancelled`, `refund_issued`, `fee_reminder`, `extra_classes` |
@@ -325,7 +326,7 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 
 `safety_class_reminder`
 ```
-നമസ്കാരം {student_name},
+എല്ലാവർക്കും നമസ്കാരം,
 
 {class_name}-ൽ പങ്കെടുക്കേണ്ടത് നിർബന്ധമാണ്.
 
@@ -340,7 +341,7 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 
 `safety_class_changed`
 ```
-നമസ്കാരം {student_name},
+എല്ലാവർക്കും നമസ്കാരം,
 
 {class_name}-ന്റെ സമയത്തിൽ മാറ്റമുണ്ട്.
 
@@ -353,7 +354,7 @@ An announcement may use `{student_name}`, `{branch_name}` and `{branch_phone}` o
 
 `safety_class_cancelled`
 ```
-നമസ്കാരം {student_name},
+എല്ലാവർക്കും നമസ്കാരം,
 
 {class_date}-ന് നടത്താനിരുന്ന {class_name} റദ്ദാക്കിയിരിക്കുന്നു. പുതിയ തീയതി പിന്നീട് അറിയിക്കുന്നതാണ്.
 
@@ -418,8 +419,8 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | BR-WA-44 | **Automatic balance reminder.** The scheduler, once the IST time has reached `settings.fee_reminder.send_time`, selects active students with `test_date` = today + d for each d in `days_before`, a balance above 0, `stage` not `test_passed` or `licence_issued`, not blocked or invalid, and queues `fee_reminder` for each. Off when `enabled` is false |
 | BR-WA-45 | **Manual and bulk balance reminder** use the same template and the same per-day key, so a student already reminded today is reported as `already_today` and not queued again |
 | BR-WA-46 | **Group invite.** Queued by itself in two cases: a member comes into a `ready` or `manual` group, or the group becomes `ready` or `manual`, while the sender's direct adding is switched off (BR-GRP-04 step 3, D-100); and a direct add ended with `ADD_REFUSED` or `NOT_GROUP_ADMIN` (BR-WA-54, D-103). It is also queued when staff press "Send link" (BR-GRP-06), and for the members that "Bring in" (BR-GRP-16, D-129) does not add directly. The text has the group's name and link. `group_members.invite_sent_at` is set when the row is queued. The key `invite:{group_id}:{student_id}:{YYYY-MM-DD}` gives a student one link a day |
-| BR-WA-47 | **Road Safety Class reminder.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it for every invitee still `invited` who is active and not blocked or invalid. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
-| BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07), to invitees still `invited` |
+| BR-WA-47 | **Road Safety Class messages go to groups (D-143).** No Road Safety message is sent to a phone. Every row has `target_type` = `group`, `target` = the group's `wa_group_jid` or, for a `manual` group, its invite link (as BR-WA-49), `student_id` null and `related_type` = `safety_class`; the text is rendered with no student values; the row expires at the class start. A row is queued only for a group of the class (BR-SAF-10) that is not archived and has a link. **First message.** In the batch that creates a class (`EP-SAF-02`), links a group to it (`EP-SAF-06`) or copies it (`EP-SAF-09`), `safety_class_reminder` is queued once for each such group, when the class is `scheduled` and has not started. Its key has no `change_stamp` (3.1), so a group gets it once for a class. **Reminders.** For each `scheduled` class the scheduler computes each reminder's due moment (`class_date` − `days_before`, at `time`, IST). Reminders due after the class start are ignored. At each run it takes the **latest** reminder that is already due and not yet queued, and queues it once for each group. A reminder that was already due when the group was linked to the class is not queued for that group: the first message covered it. Earlier reminders that were missed are not sent late. Nothing is queued once the class has started |
+| BR-WA-48 | **Changed / cancelled notices** are queued only when staff tick "notify" (BR-SAF-06, BR-SAF-07): one message in each group of the class, as BR-WA-47. **A first message still waiting.** When a class is changed, the text and `expires_at` of its first-message rows that are still `pending` are rewritten with the new details in the same batch; they are not cancelled and not queued again, so a group never gets the first message twice. A row the gateway already holds goes out with the old details; "notify" covers it |
 | BR-WA-49 | **Announcement.** Free text up to 1,000 characters. Audience: ticked students, the members of one group, or all active students. With `to_group_chat` and a group that has a link (`ready` or `manual`), one message is posted in the group chat instead of personal messages; for a `manual` group the gateway finds the chat from the link, as for `add_member` (BR-WA-54, D-113), and a link that no longer works ends `NOT_GROUP_ADMIN`. A dry run returns the count and estimate first. Blocked, invalid and archived students are reported as skipped |
 | BR-WA-62 | **Extra classes added** (D-073). Queued when extra classes are added (BR-CLS-11), by staff, the Super Admin or an instructor of the branch (D-136), with the count, the fee added and the new totals. The usual checks apply (BR-WA-10): nothing is queued for a student marked "Do not message" or with a number not on WhatsApp |
 | BR-WA-63 | **Test reminders** (D-107). The scheduler, once the IST time has reached `settings.test_reminder.send_time`, queues `learners_test_reminder` for each active student whose `learners_test_date` is tomorrow and who has no `learners_passed_on`, and `driving_test_reminder` for each active student whose `test_date` is tomorrow and whose `stage` is `test_scheduled`. The keys are `ltest:{student_id}:{date}` and `dtest:{student_id}:{date}`, where the date is the test date: a student gets each reminder once for a date, and a test moved to another day gets a new reminder for the new date. `related_type` = `student`. Priority 3. The message expires at 09:00 IST on the test date. Off when `enabled` is false; each of the two templates also has its own switch (BR-WA-24). The messages go through the outbox like every other message (BR-WA-10, BR-WA-16), so a student marked "Do not message" or whose number is not on WhatsApp gets none, and the sending hours, the gap, the caps and a pause all apply (section 7). A balance is not needed. A student with a balance may so get the balance reminder (BR-WA-44, 10:00 by default) and the test reminder (18:00 by default) on the same day; the one-a-day rule of BR-FEE-13 counts balance reminders only |
@@ -452,7 +453,7 @@ Example: limits 30 an hour and 150 a day, gaps 10 to 30 s, nothing waiting, 60 n
 | Phone lost internet for long, or WhatsApp logged the device out | Gateway reports `logged_out`; sender is paused | Alert `WA_DISCONNECTED`; Super Admin links again by QR |
 | Number banned by WhatsApp | Sends fail; automatic pause after 5 failures | Alert `WA_PAUSED` (failures). Link a different number, assign it to the branch; waiting messages go out from the new number |
 | Daily limit reached | Remaining messages wait for tomorrow 8 am | Queue count on the WhatsApp page; estimate shown before big sends |
-| A reminder could not go before the class | Row becomes `expired` | Alert `WA_EXPIRED`; the class page lists those students so staff can call |
+| A Road Safety message could not go before the class, or the group's link no longer works | Row becomes `expired`; a dead link ends `failed` (`NOT_GROUP_ADMIN`) | Alert `WA_EXPIRED`; the class page lists the message under "Message did not reach" with "Copy text", so staff post it in the group by hand and press "Mark as sent" |
 | Student's number is not on WhatsApp | Row `failed`; `wa_invalid` set | Warning badge on the student; fix the number |
 | Gateway crashed between sending and reporting | After the lease returns, the journal shows it was sent; the gateway reports `sent` without sending again | Nothing |
 | On Render, the process dies in the seconds between a WhatsApp send and its accepted ack (D-128) | The journal was on the wiped disk, so after the 10-minute lease returns that one message is sent a second time. Accepted risk. An orderly `SIGTERM` (a deploy, a restart from the dashboard) does not cause it: the gateway finishes the job in hand and its ack before it exits | The student gets one message twice |

@@ -409,19 +409,23 @@ D-113: a row below that names a `creating`, `pending` or `failed` group describe
 
 | ID | Proves | Given | When | Expected |
 |---|---|---|---|---|
-| T-SAF-01 | BR-SAF-01 | Default settings | Create with only date and time; with yesterday's date; with five reminders; with `days_before` 8 | Name "Road Safety Class" and the two default reminders; `400 VALIDATION` three times |
+| T-SAF-01 | BR-SAF-01 | Default settings | Create with only date and time; with yesterday's date; with five reminders; with `days_before` 8 | Name "Road Safety Class" and the one default reminder (1 day before at 18:00, D-143); `400 VALIDATION` three times |
 | T-SAF-02 | BR-SAF-02 | A02, A04 (attended) and archived A09 | Create with those three `student_ids`; create again with `include_attended` true; invite A02 to the first class a second time | `invited` 1, `left_out` A04 `attended` and A09 `archived`; `invited` 2; `invited` 0 |
-| T-SAF-03 | BR-SAF-03, BR-WA-47 | Seed class tomorrow 09:00, reminders 1 day before 18:00 and same day 07:00 | Scheduler today at 17:55; at 18:00; at 18:05 | Nothing; one row per invited student with key `safety:{class}:0:0:{student}`, priority 3, `expires_at` = class start; no new rows |
-| T-SAF-04 | BR-WA-47 | A class created at 08:00 for 09:00 today with the same two reminders | Scheduler at 08:05 | Only reminder index 1 is queued; index 0 is never queued |
-| T-SAF-05 | BR-WA-47 | A class at 09:00 with a reminder "same day 10:00"; invitees: one `present`, one blocked, one archived, one `invited` | Scheduler before and after 09:00 | The 10:00 reminder is never queued; nothing is queued after 09:00; due reminders go only to the one `invited`, active, unblocked student |
+| T-SAF-03 | BR-SAF-03, BR-WA-47 | Seed class tomorrow 09:00, reminders 1 day before 18:00 and same day 07:00, with the seed's two groups linked to it earlier that day (D-143) | Scheduler today at 17:55; at 18:00; at 18:05 | Nothing; one row per group with key `safety:{class}:0:0:g{group}`, `target_type` `group`, `student_id` null, priority 3, `expires_at` = class start, and none to a phone; no new rows |
+| T-SAF-04 | BR-WA-47 | A class created at 08:00 for 09:00 today with the same two reminders and one group (D-143) | Scheduler at 08:05 | The create queued the first message `safety:{class}:new:g{group}`; the scheduler queues no reminder, because both were due before the group was linked |
+| T-SAF-05 | BR-WA-47 | A class at 09:00 with reminders "same day 08:30" and "same day 10:00"; its groups, linked at 08:00: one with a link, one archived since, one whose link was removed | Scheduler at 08:35 and after 09:00 | At 08:35 one reminder row, for the group that has a link and is not archived; the 10:00 reminder is never queued; nothing is queued after 09:00 |
 | T-SAF-06 | BR-SAF-04 | Seed class tomorrow; the 2026-12-13 class | Mark tomorrow's class; mark every invitee of a class dated today; set one back to `invited` | `422 ATTENDANCE_TOO_EARLY`; status `done` and a `safety.attendance` row; status `scheduled` |
 | T-SAF-07 | BR-SAF-05 | A class with 2 `present`, 1 `absent`, 1 `invited` | `EP-SAF-09` with a new date and time | New class with the same name, place and reminders, `copied_from_id` set, `invited` 2 |
-| T-SAF-08 | BR-SAF-06, BR-WA-48 | A class with a reminder already queued; a class with none queued | Change `start_time` on each; on the first also send `notify: true` | First: `change_stamp` 1, unsent reminders `cancelled`, next scheduler run uses keys `safety:{class}:1:…`, and `safetychg:{class}:1:{student}` rows for invitees still `invited`. Second: `change_stamp` stays 0 |
-| T-SAF-09 | BR-SAF-07, BR-WA-48 | A class with unsent reminders | Cancel with `notify: true`; then PATCH it | Status `cancelled`, reminders `cancelled`, `safetycxl:{class}:{student}` rows; `422 CLASS_NOT_EDITABLE` |
+| T-SAF-08 | BR-SAF-06, BR-WA-48 | A class with two groups, its first messages still `pending` and a reminder already queued; a class with no group | Change `start_time` on each; on the first also send `notify: true` | First: `change_stamp` 1, the unsent reminder `cancelled`, the two first-message rows still `pending` with the new time in their text and the new `expires_at`, next scheduler run uses keys `safety:{class}:1:…`, and one `safetychg:{class}:1:g{group}` row for each group (D-143). Second: `change_stamp` stays 0 and `notified.queued` is 0 |
+| T-SAF-09 | BR-SAF-07, BR-WA-48 | A class with two groups and unsent messages | Cancel with `notify: true`; then PATCH it | Status `cancelled`, the first messages and reminders `cancelled`, one `safetycxl:{class}:g{group}` row for each group; `422 CLASS_NOT_EDITABLE` |
 | T-SAF-10 | BR-SAF-08 | A04, A02, A01 | Read each student | `attended` with 2026-12-13; `invited` with tomorrow's date; `none` |
-| T-SAF-11 | BR-SAF-09 | An `invited` invitee with a pending reminder; a `present` invitee | Remove each | 204 and the reminder `cancelled`; `422 INVITEE_MARKED` |
+| T-SAF-11 | BR-SAF-09 | An `invited` invitee of a class whose group has a `pending` first message; a `present` invitee | Remove each | 204 and the group's message still `pending` (D-143: no message is personal); `422 INVITEE_MARKED` |
 | T-SAF-12 | `EP-SAF-10` | Seed | Candidates for the Girls group | A03 with no `attended_on`; A04 with `attended_on` 2026-12-13 |
 | T-SAF-13 | BR-WA-17 | A reminder still `pending` at class start | Scheduler after the start; `EP-SAF-03` | Row `expired`; `reminders_sent` shows 1 expired |
+| T-SAF-14 | BR-SAF-10, BR-WA-47 (D-143) | The seed's two groups, an archived group and an id of no group | `EP-SAF-02` for tomorrow with those four `group_ids`; the same request again with the same Idempotency-Key; `EP-SAF-02` for today with a start time already past and one group | Two `safety_class_groups` rows, `safety_class.groups` names the two, one audit row, and two first-message rows `safety:{class}:new:g{group}` of kind `safety_class_reminder` with `target_type` `group`, `target` = the group's link, `student_id` null, `related_type` `safety_class` and `expires_at` = the class start, all written by one batch; `estimate.count` 2. The replay adds nothing. The class that has started gets its link and no message, `estimate.count` 0 |
+| T-SAF-15 | BR-SAF-10 (D-143) | A class with the Boys group; the Girls group, whose members are all invited already | `EP-SAF-06` with the Girls group; the same again with a new Idempotency-Key | `invited` 0, a second `safety_class_groups` row, one first-message row for the Girls group and an audit row; the second call adds no row to `wa_outbox` |
+| T-SAF-16 | BR-WA-47, BR-WA-48 (D-143) | A class with two groups and three invitees | Create; run the scheduler past a reminder; change the time with `notify: true`; cancel with `notify: true` | After each step no `wa_outbox` row of the three `safety_class_…` kinds has `target_type` `phone` or a `student_id` |
+| T-SAF-17 | `03` section 7, file `0011` (D-143) | A branch database at file `0010`: the old two-reminder setting; the three old texts, `safety_class_changed` edited below its first line; a second database whose `safety_class.reminders` was changed by hand; a `pending` `safety_class_reminder` row to a phone and a `sent` one | Apply `0011` | `safety_class_groups` exists; the three texts start with "എല്ലാവർക്കും നമസ്കാരം," and the edited text keeps its other lines; the first setting has one reminder, the second is unchanged; the `pending` phone row is `cancelled` and the `sent` one is unchanged |
 
 ### 5.6 Money and salary
 
@@ -699,7 +703,7 @@ The second half of T-WA-DEV-07, and T-WA-DEV-17 and 18, prove direct adding (D-1
 | T-WA-DEV-05 | Cancel that payment; refund ₹500 | One cancellation message; one refund message; amounts right |
 | T-WA-DEV-06 | Make a Boys and a Girls group on the sender phone, make the number an admin, paste both links in a batch period; enrol a boy (V-22, V-23); press Check who joined (V-21) | The boy is added to the Boys group directly; the check lists him as In the group; for a phone that refuses, the link arrives. Results go into `00` section 7 |
 | T-WA-DEV-07 | Mark R1 and R2 as passed, first with `adds_per_day` = 0, then two more test students with the default 20 | With 0: each receives the link of the right group and can join by tapping. With 20, on the spare number only: each is in the right group within the gap times, without tapping anything |
-| T-WA-DEV-08 | Create a Road Safety Class 30 minutes ahead with a reminder due 10 minutes from now | Each invitee gets one personal message within 5 minutes of the due time plus the gap; nothing in the group; nothing after the start time |
+| T-WA-DEV-08 | Create a Road Safety Class 30 minutes ahead with one test group ticked and a reminder due 10 minutes from now (D-143) | The group gets the first message at once (after the gap) and the reminder within 5 minutes of its due time plus the gap; no student gets a personal message; nothing after the start time |
 | T-WA-DEV-09 | Set `per_hour` to 3 and announce to 5 numbers | The estimate is shown; 3 arrive, 2 wait and arrive in the next hour |
 | T-WA-DEV-10 | Set sending hours to end 5 minutes from now, then press "Remind" for a student after that; record a payment for your own test student | The reminder waits and goes out when the hours are moved to include now; the payment message arrives at once with its receipt PDF (D-137) |
 | T-WA-DEV-11 | Stop the gateway service for 5 minutes; record a payment; start it. Then remove the linked device on the phone | Alert within 3 minutes; payment saved; one message after restart. Then status `logged_out`, sender paused; linking again resumes sending |
@@ -845,7 +849,7 @@ Each runs at 360, 768 and 1280 px.
 | T-E2E-05 | As instructor: open Students (every current student of the branch, D-136), tap +1 on A07, then −1 with a reason | Count changes each time; the only amounts on the page are the students' balance lines (D-073) |
 | T-E2E-06 | Bulk import a file of 10 rows with 1 invalid and 1 duplicate | Preview shows 8, 1, 1; after the import 8 new students |
 | T-E2E-07 | Mark two students as passed from the list | The dialog shows the group of each gender before saving; the result dialog names their groups with "Being added"; the group page lists both as "Adding" and then under In the group (D-103) |
-| T-E2E-08 | Create a Road Safety Class with a group, mark attendance on its date, create the next class | The absent student is invited to the new class |
+| T-E2E-08 | Create a Road Safety Class with a group, mark attendance on its date, create the next class | The class page names the group it tells on WhatsApp (D-143); the absent student is invited to the new class |
 | T-E2E-09 | Add a petrol expense with a bill photo; pay a salary advance | Dashboard expenses rise by the two amounts |
 | T-E2E-10 | As owner: read the overview, switch branch, add a user, switch a user off | Combined totals equal the sum; the switched-off user's next click returns to the login page |
 | T-E2E-11 | With the fake gateway: link a sender, read the message log, open "Open in WhatsApp" | QR dialog, then `connected`; statuses shown; the link starts with `https://wa.me/91` |
@@ -894,7 +898,7 @@ One working day in the Pulikkal branch on staging, with a test phone as the stud
 13. Give the first student a test date 7 days ahead. Open Dues: the student is at the top, marked "test soon". The dashboard lists the student under "Driving tests".
 14. Press Remind. A message arrives. Press again: it says the student was already reminded today.
 15. Press "Remind all". The count and the time are shown. Confirm.
-16. Create a Road Safety Class with the boys' group and a reminder a few minutes ahead. The student gets a personal message, not a group message.
+16. Create a Road Safety Class with the boys' group ticked and a reminder a few minutes ahead. The group gets the message at once and again at the reminder time; no student gets a personal message (D-143).
 17. After the class time, mark one student present and one absent. Press "Create next class from this one": the absent student is invited.
 18. Add a petrol expense with litres, vehicle number and a photo of the bill.
 19. Add a rent expense and one "other income" entry.
@@ -969,7 +973,7 @@ Every rule has at least one case.
 | Email through the Gmail API (`02` section 6.7; D-132; not a `BR-` rule) | T-AUTH-20, 21, 25, 32 |
 | BR-FEE-01 to 18 | T-FEE-01 · T-FEE-02, 03 · T-FEE-04 · T-FEE-05, T-WA-23 · T-FEE-06 · T-FEE-07, 08, 09 · T-FEE-10 · T-FEE-01 · T-FEE-13 · T-FEE-17 · T-FEE-15 · T-FEE-16 · T-FEE-15, 16 · T-FEE-14 · T-FEE-22, 23, T-FEE-28 · T-FEE-25 · T-FEE-24, 26 · T-STU-23, 24, T-FEE-27 |
 | BR-GRP-01 to 11 | T-GRP-01, 02 · T-GRP-03, 04 · T-GRP-05, T-GRP-14 · T-GRP-06, T-GRP-14 · T-GRP-07, T-GRP-17 · T-GRP-08, T-GRP-16 · T-GRP-09 · T-GRP-10 · T-GRP-11 · T-GRP-01 · T-GRP-15, T-GRP-18 |
-| BR-SAF-01 to 09 | T-SAF-01 · T-SAF-02 · T-SAF-03 · T-SAF-06 · T-SAF-07 · T-SAF-08 · T-SAF-09 · T-SAF-10 · T-SAF-11 |
+| BR-SAF-01 to 10 | T-SAF-01 · T-SAF-02 · T-SAF-03 · T-SAF-06 · T-SAF-07 · T-SAF-08 · T-SAF-09 · T-SAF-10 · T-SAF-11 · T-SAF-14 · T-SAF-15 |
 | BR-TXN-01 to 07 | T-TXN-01 to T-TXN-07, in order |
 | BR-TXN-03 to 07, as changed by D-108 and D-110 | T-TXN-09, 10 |
 | BR-VEH-01 to 08 | T-VEH-01 · T-VEH-02, 03 · T-VEH-02, 08 · T-VEH-04 · T-VEH-05 · T-VEH-06 · T-TXN-09 · T-VEH-07, T-ROLE-19 |
@@ -983,7 +987,7 @@ Every rule has at least one case.
 | BR-WA-10 to 19 | T-WA-06 to T-WA-15, in order |
 | BR-WA-20 to 26 | T-WA-16 · T-WA-16, 21 · T-WA-17 · T-WA-18 · T-WA-19 · T-WA-20 · T-WA-21 |
 | BR-WA-30 to 39 | T-WA-LIM-01 · T-WA-LIM-02, 03 · T-WA-LIM-04 · T-WA-LIM-10 · T-WA-LIM-05 · T-WA-LIM-06 · T-WA-LIM-07 · T-WA-LIM-08 · T-WA-LIM-09 · T-WA-LIM-12 |
-| BR-WA-40 to 49 | T-WA-22 · T-WA-23 · T-FEE-09 · T-FEE-09 · T-FEE-17 · T-FEE-15, 16 · T-GRP-06, T-WA-24 · T-SAF-03, 04, 05 · T-SAF-08, 09 · T-WA-25 |
+| BR-WA-40 to 49 | T-WA-22 · T-WA-23 · T-FEE-09 · T-FEE-09 · T-FEE-17 · T-FEE-15, 16 · T-GRP-06, T-WA-24 · T-SAF-03, 04, 05, 14, 16 · T-SAF-08, 09 · T-WA-25 |
 | BR-WA-50 to 53 | T-GRP-03, T-GW-09 · T-GRP-13 · T-WA-27 · T-GRP-04 |
 | BR-WA-60, 61, 62 | T-WA-28 · T-DSH-06 · T-WA-30 |
 | BR-WA-63 | T-WA-33, 34, 35 |
@@ -1010,6 +1014,7 @@ These prove that the stand-in of `17` keeps to the contract. They run with `pnpm
 | T-MOCK-11 | `17` §2.3 rule 16 (D-133; `packages/mock-api`) | Data set `seed` and `demo` | Arun `EP-PAY-09`; staff `EP-PAY-13`, `EP-PAY-14`, `EP-PAY-15`; Arun `EP-PAY-14`; `EP-STU-22` of a student with a waiting row | The same answers as the cases T-FEE-29, 31, 33, 35 and T-ROLE-23 give, within the limits of the mock (no push, no trigger): no payment while waiting, one payment and one hand-over (cash) after the approval, `WRONG_STATUS` on a second decision, `FORBIDDEN` for the instructor, `COLLECTION_PENDING` on the delete; the `demo` set shows two waiting rows |
 | T-MOCK-12 | `17` §2.3 rule 17 (D-136; `packages/mock-api`) | Data set `seed` and `demo` | As Arun: `EP-STU-01`, `EP-STU-03` for A07, A05 and A14, `EP-CLS-02` for A07, `EP-STU-19` with a payment, `EP-DASH-02`. As staff: `EP-STU-23`, `EP-STU-24` for it with a discount, `EP-PAY-13`, `EP-STU-25` for another, `EP-DASH-03`; Arun `EP-STU-23`; `EP-STF-02` with `is_instructor` true | The same answers as T-ROLE-03, T-ROLE-04, T-STU-30, T-STU-48 and T-STU-50 give, within the limits of the mock (no push, no trigger, no soft rule unless "fail next"): every current student for Arun and `403 FORBIDDEN` for A14; a waiting record and nothing else after `EP-STU-19`; `pending` on `EP-DASH-02`; after the approval the next code, the student with the discount, a welcome message row and one pending collection; `STUDENTS_TO_APPROVE` while one waits and no `NO_INSTRUCTOR`; `WRONG_STATUS` on a second decision; `403 FORBIDDEN` for Arun on `EP-STU-23`; the new instructor with `collect_fees` and the three types on. The `demo` set shows one waiting student. T-MOCK-01 and T-MOCK-02 pass with 147 IDs |
 | T-MOCK-13 | `17` §2.3 rule 18 (D-138; `packages/mock-api`) | Data set `seed` | `EP-PAY-16` as staff for a payment, twice; for a refund; as Arun | 204 twice (the first file is kept); `WRONG_STATUS`; `403` |
+| T-MOCK-14 | `17` §2.3 rule 19 (D-143; `packages/mock-api`) | Data set `seed` | `EP-SAF-02` with the Boys group ticked; `EP-WA-06` with `related_type=safety_class` for that class; `EP-SAF-05` with `notify: true` | `safety_class.groups` names the Boys group; one `safety_class_reminder` row with `target_type` `group` and that group's name in `group_name`, none to a phone; then one `safety_class_cancelled` row to the group and the first message `cancelled` |
 
 ## 16. Android logic and Windows shell cases (D-117 to D-122)
 

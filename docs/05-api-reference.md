@@ -216,7 +216,8 @@ type GroupPlacement = { group: Ref; step: GroupStep }
 type Reminder = { days_before: number; time: string }
 type SafetyClass = { id: number; name: string; class_date: string; start_time: string; place: string | null;
                      note: string | null; reminders: Reminder[]; status: 'scheduled' | 'cancelled' | 'done';
-                     copied_from_id: number | null; counts: { invited: number; present: number; absent: number } }
+                     copied_from_id: number | null; counts: { invited: number; present: number; absent: number };
+                     groups: Ref[] }   // the groups the class tells on WhatsApp (BR-SAF-10, D-143), by name
 type Attendance = { student: StudentRef; status: 'invited' | 'present' | 'absent';
                     marked_at: string | null; marked_by_name: string | null }
 
@@ -269,7 +270,8 @@ type OutboxItem = { id: number; uid: string; template_kind: string; target_type:
                     status: 'pending'|'leased'|'sent'|'sent_manual'|'failed'|'expired'|'cancelled'|'skipped';
                     attempts: number; last_error: string | null; send_after: string; expires_at: string | null;
                     sent_at: string | null; delivered_at: string | null; created_at: string;
-                    created_by_name: string | null; manual_link: string | null }   // manual_link = https://wa.me/91…?text=…
+                    created_by_name: string | null; manual_link: string | null;   // manual_link = https://wa.me/91…?text=…
+                    group_name: string | null }   // D-143: for target_type 'group', the name of the group whose JID or link is `target`; null for a phone, or when no group has that link any more
 type Estimate = { count: number; minutes: number; finishes_at: string; spills_to_next_day: boolean }   // BR-WA-38
 type SkipReason = 'already_today' | 'blocked' | 'invalid_number' | 'archived' | 'no_balance'
 type Queued = { queued: number; skipped: { student: StudentRef; reason: SkipReason }[]; estimate: Estimate }
@@ -596,14 +598,14 @@ All **Roles** SA ST.
 | ID | Method and path | Body / query | 200 | Rules |
 |---|---|---|---|---|
 | EP-SAF-01 | `GET /api/safety-classes` | `?status=&from=&to=` | list of `SafetyClass` | Upcoming first, then past newest first |
-| EP-SAF-02 | `POST /api/safety-classes` · Idem | `{ name?, class_date, start_time, place?, note?, reminders?: Reminder[], group_ids?: number[], student_ids?: number[], include_attended?: boolean }` | `{ safety_class: SafetyClass, invited: number, left_out: { student: StudentRef, reason: "attended" \| "archived" }[], estimate: Estimate }` | BR-SAF-01..02 |
+| EP-SAF-02 | `POST /api/safety-classes` · Idem | `{ name?, class_date, start_time, place?, note?, reminders?: Reminder[], group_ids?: number[], student_ids?: number[], include_attended?: boolean }` | `{ safety_class: SafetyClass, invited: number, left_out: { student: StudentRef, reason: "attended" \| "archived" }[], estimate: Estimate }` | BR-SAF-01..02. The groups in `group_ids` become the class's groups and each is told at once (BR-SAF-10, BR-WA-47, D-143); `estimate.count` is the number of group messages queued now, 0 when none |
 | EP-SAF-03 | `GET /api/safety-classes/:id` | — | `{ safety_class: SafetyClass, attendance: Attendance[], reminders_sent: { index: number, queued: number, sent: number, failed: number, expired: number }[] }` | |
-| EP-SAF-04 | `PATCH /api/safety-classes/:id` | `{ name?, class_date?, start_time?, place?, note?, reminders?, notify?: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-06, BR-WA-48. `CLASS_NOT_EDITABLE` when cancelled or done |
-| EP-SAF-05 | `POST /api/safety-classes/:id/cancel` | `{ notify: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-07, BR-WA-48 |
-| EP-SAF-06 | `POST /api/safety-classes/:id/invitees` · Idem | `{ group_ids?, student_ids?, include_attended? }` | `{ invited: number, left_out: [...] }` | BR-SAF-02 |
+| EP-SAF-04 | `PATCH /api/safety-classes/:id` | `{ name?, class_date?, start_time?, place?, note?, reminders?, notify?: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-06, BR-WA-48. `CLASS_NOT_EDITABLE` when cancelled or done. `notified.queued` counts group messages and `notified.skipped` is always empty (D-143) |
+| EP-SAF-05 | `POST /api/safety-classes/:id/cancel` | `{ notify: boolean }` | `{ safety_class, notified: Queued \| null }` | BR-SAF-07, BR-WA-48. `notified` as in `EP-SAF-04` |
+| EP-SAF-06 | `POST /api/safety-classes/:id/invitees` · Idem | `{ group_ids?, student_ids?, include_attended? }` | `{ invited: number, left_out: [...] }` | BR-SAF-02. The groups in `group_ids` are added to the class's groups and a group not yet told is told at once (BR-SAF-10, D-143); the audit row is written when a group was linked or a student invited |
 | EP-SAF-07 | `DELETE /api/safety-classes/:id/invitees/:studentId` | — | 204 | BR-SAF-09. `INVITEE_MARKED` |
 | EP-SAF-08 | `PUT /api/safety-classes/:id/attendance` | `{ marks: { student_id, status: "present" \| "absent" \| "invited" }[] }` | `{ safety_class, attendance: Attendance[] }` | BR-SAF-04. `ATTENDANCE_TOO_EARLY` |
-| EP-SAF-09 | `POST /api/safety-classes/:id/copy` · Idem | `{ class_date, start_time }` | `{ safety_class, invited: number }` | BR-SAF-05 |
+| EP-SAF-09 | `POST /api/safety-classes/:id/copy` · Idem | `{ class_date, start_time }` | `{ safety_class, invited: number }` | BR-SAF-05. The new class takes the source's groups and each is told at once (BR-SAF-10, D-143) |
 | EP-SAF-10 | `GET /api/safety-classes/candidates` | `?group_ids=1,2&q=` | `{ items: (StudentRef & { group: Ref \| null, attended_on: string \| null })[] }` | Students who can be invited; attended ones are marked |
 
 ## 13. Money (branch)
