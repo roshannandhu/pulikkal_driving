@@ -491,6 +491,46 @@ describe('Phase 5 Road Safety Class & D-105/D-106 Test Dates (T-SAF-01..13, T-ST
       .first<{ c: number }>();
     expect(auditAfter?.c).toBe(1);
 
+    // A group linked while the message was switched off is told when it is ticked again afterwards.
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE wa_templates SET enabled = 0 WHERE kind = 'safety_class_reminder'",
+    ).run();
+    const quietRes = await SELF.fetch('http://example.com/api/safety-classes', {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'saf-15-quiet',
+      }),
+      body: JSON.stringify({ class_date: '2026-12-23', start_time: '10:00', reminders: [], group_ids: [901] }),
+    });
+    const quietJson = (await quietRes.json()) as { safety_class: { id: number }; estimate: { count: number } };
+    const quietId = quietJson.safety_class.id;
+    expect(quietJson.estimate.count).toBe(0);
+    expect((await safetyRows(`related_id = ${quietId}`)).length).toBe(0);
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      "UPDATE wa_templates SET enabled = 1 WHERE kind = 'safety_class_reminder'",
+    ).run();
+    const retick = await SELF.fetch(`http://example.com/api/safety-classes/${quietId}/invitees`, {
+      method: 'POST',
+      headers: authHeaders(staff, {
+        'X-Branch': 'pulikkal',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'saf-15-retick',
+      }),
+      body: JSON.stringify({ group_ids: [901] }),
+    });
+    expect(retick.status).toBe(200);
+    expect((await safetyRows(`related_id = ${quietId}`)).map((r) => r.dedupe_key)).toEqual([
+      `safety:${quietId}:new:g901`,
+    ]);
+    const retickAudit = await env.DB_BRANCH_PULIKKAL.prepare(
+      "SELECT COUNT(*) AS c FROM audit_log WHERE entity = 'safety_classes' AND entity_id = ?1 AND action = 'safety.invitees_added'",
+    )
+      .bind(quietId)
+      .first<{ c: number }>();
+    expect(retickAudit?.c).toBe(1);
+
     // T-SAF-11: removing an invitee leaves the groups' messages waiting.
     const remove = await SELF.fetch(`http://example.com/api/safety-classes/${classId}/invitees/1`, {
       method: 'DELETE',

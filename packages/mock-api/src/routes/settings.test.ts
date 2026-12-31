@@ -29,7 +29,10 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
       expect(staffSettings.body).toHaveProperty('class_defaults');
       expect(staffSettings.body).toHaveProperty('licence_classes');
       expect(staffSettings.body).toHaveProperty('fee_reminder');
-      expect(staffSettings.body).toHaveProperty('safety_class');
+      // D-143: one default reminder, 1 day before at 18:00 (docs/03 section 3.1).
+      expect(staffSettings.body).toMatchObject({
+        safety_class: { reminders: [{ days_before: 1, time: '18:00' }] },
+      });
       expect(staffSettings.body).toHaveProperty('welcome');
       expect(staffSettings.body).toHaveProperty('groups');
 

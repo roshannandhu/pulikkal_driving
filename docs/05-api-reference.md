@@ -217,7 +217,7 @@ type Reminder = { days_before: number; time: string }
 type SafetyClass = { id: number; name: string; class_date: string; start_time: string; place: string | null;
                      note: string | null; reminders: Reminder[]; status: 'scheduled' | 'cancelled' | 'done';
                      copied_from_id: number | null; counts: { invited: number; present: number; absent: number };
-                     groups: Ref[] }   // the groups the class tells on WhatsApp (BR-SAF-10, D-143), by name
+                     groups: Ref[] }   // the groups the class tells on WhatsApp (BR-SAF-10, D-143): id and name, in id order
 type Attendance = { student: StudentRef; status: 'invited' | 'present' | 'absent';
                     marked_at: string | null; marked_by_name: string | null }
 

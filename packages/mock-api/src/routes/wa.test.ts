@@ -88,8 +88,17 @@ describe('wa branch mock routes (F10-S05)', () => {
 
     const phoneRow = items.find((r) => r.target_type === 'phone')!;
     expect(phoneRow.manual_link).toMatch(/^https:\/\/wa\.me\/91/);
+    expect(phoneRow.group_name).toBeNull();
+    // D-143: the Road Safety message that did not reach was posted in the Boys group, with no student.
     const groupRow = items.find((r) => r.target_type === 'group')!;
     expect(groupRow.manual_link).toBeNull();
+    expect(groupRow).toMatchObject({
+      template_kind: 'safety_class_reminder',
+      status: 'expired',
+      student: null,
+      group_name: 'Pulikkal Boys Dec 2026',
+    });
+    expect(groupRow.body.startsWith('എല്ലാവർക്കും നമസ്കാരം,')).toBe(true);
 
     const failed = items.find((r) => r.status === 'failed')!;
     const retried = await handle({

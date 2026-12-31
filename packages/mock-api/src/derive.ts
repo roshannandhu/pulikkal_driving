@@ -162,12 +162,30 @@ export function resolveSafetyClassView(branch: BranchStore, cls: StoredSafetyCla
       present: rows.filter((r) => r.status === 'present').length,
       absent: rows.filter((r) => r.status === 'absent').length,
     },
+    // D-143, BR-SAF-10: the groups the class tells on WhatsApp, in id order as the server gives them.
+    groups: branch.groups
+      .filter((g) => cls.group_ids.includes(g.id))
+      .map((g) => ({ id: g.id, name: g.name }))
+      .sort((a, b) => a.id - b.id),
   };
 }
 
-export function toPublicOutboxItem(row: StoredOutboxItem): OutboxItem {
-  const { related_type: _rt, related_id: _ri, ...rest } = row;
-  return structuredClone(rest);
+/** The mock keeps no WhatsApp JID: an announcement in a group chat names the chat by this made-up one. */
+export function mockGroupJid(branch: BranchStore, groupId: number): string {
+  return `${branch.code_prefix}-group-${groupId}@g.us`;
+}
+
+export function toPublicOutboxItem(branch: BranchStore, row: StoredOutboxItem): OutboxItem {
+  const { related_type: _rt, related_id: _ri, dedupe_key: _dk, ...rest } = row;
+  // D-143: for a group row, the group whose link (or made-up JID) is the target. Looked up when read, so
+  // it is null once no group has that link any more.
+  const group =
+    row.target_type === 'group'
+      ? branch.groups.find(
+          (g) => g.invite_link === row.target || mockGroupJid(branch, g.id) === row.target,
+        )
+      : undefined;
+  return { ...structuredClone(rest), group_name: group?.name ?? null };
 }
 
 /** The two timed changes of a group take this long (docs/17 section 2.3 rule 4). */
@@ -580,6 +598,53 @@ export function enqueueMockOutbox(
     manual_link: `https://wa.me/91${args.student.whatsapp}?text=${encodeURIComponent(body)}`,
     ...(args.related_type ? { related_type: args.related_type } : {}),
     ...(args.related_id != null ? { related_id: args.related_id } : {}),
+  };
+  branch.outbox.unshift(row);
+  return row;
+}
+
+/**
+ * D-143 (BR-WA-47, BR-WA-48): a message posted in a group chat. The row of `enqueueMockOutbox`, but to the
+ * group's link: it has no student, so no manual link, and its text is rendered by the caller.
+ */
+export function enqueueMockGroupOutbox(
+  branch: BranchStore,
+  store: MockStore,
+  args: {
+    kind: TemplateKind;
+    /** The group's invite link. */
+    target: string;
+    body: string;
+    actorName?: string | null;
+    related_type?: string | null;
+    related_id?: number | null;
+    dedupe_key?: string;
+  },
+): StoredOutboxItem {
+  const id = branch.nextOutboxId++;
+  const nowIso = store.clock().toISOString();
+  const row: StoredOutboxItem = {
+    id,
+    uid: `${branch.code_prefix.toLowerCase()}-msg-${id}`,
+    template_kind: args.kind,
+    target_type: 'group',
+    target: args.target,
+    student: null,
+    body: args.body,
+    priority: TEMPLATE_PRIORITY[args.kind],
+    status: 'pending',
+    attempts: 0,
+    last_error: null,
+    send_after: nowIso,
+    expires_at: null,
+    sent_at: null,
+    delivered_at: null,
+    created_at: nowIso,
+    created_by_name: args.actorName ?? null,
+    manual_link: null,
+    ...(args.related_type ? { related_type: args.related_type } : {}),
+    ...(args.related_id != null ? { related_id: args.related_id } : {}),
+    ...(args.dedupe_key ? { dedupe_key: args.dedupe_key } : {}),
   };
   branch.outbox.unshift(row);
   return row;

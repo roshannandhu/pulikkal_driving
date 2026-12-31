@@ -118,6 +118,8 @@ export interface StoredSafetyClass {
   reminders: Reminder[];
   status: SafetyClassStatus;
   copied_from_id: number | null;
+  // D-143, BR-SAF-10: the WhatsApp groups the class tells. Ids are only added, never taken off.
+  group_ids: number[];
 }
 
 export interface StoredAttendance {
@@ -128,9 +130,13 @@ export interface StoredAttendance {
   marked_by_name: string | null;
 }
 
-export interface StoredOutboxItem extends OutboxItem {
+// `group_name` is not stored: it is looked up when a row is read (D-143).
+export interface StoredOutboxItem extends Omit<OutboxItem, 'group_name'> {
   related_type?: string | null;
   related_id?: number | null;
+  // D-143: kept only on the first Road Safety message to a group (docs/06 section 3.1), so that a group
+  // gets it once for a class. The mock keeps no other key.
+  dedupe_key?: string;
 }
 
 // A stored paperwork job. Paid and balance are added up from its linked rows when read (BR-JOB-03).
@@ -292,10 +298,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
     safety_class: {
       default_name: 'Road Safety Class',
       default_place: '',
-      reminders: [
-        { days_before: 1, time: '18:00' },
-        { days_before: 0, time: '07:00' },
-      ],
+      // D-143: one reminder; with the first message a class tells its groups twice.
+      reminders: [{ days_before: 1, time: '18:00' }],
     },
     welcome: {
       send_on_enrol: true,
@@ -1312,6 +1316,7 @@ export function buildSeedData(
             reminders: [],
             status: 'done',
             copied_from_id: null,
+            group_ids: [],
           },
           {
             id: 2,
@@ -1326,6 +1331,8 @@ export function buildSeedData(
             ],
             status: 'scheduled',
             copied_from_id: null,
+            // D-143: the Boys and Girls groups of the seed are the groups this class tells.
+            group_ids: [1, 2],
           },
         ];
 
@@ -1638,7 +1645,12 @@ export function buildSeedData(
     }));
   }
 
-  function makeDemoOutbox(prefix: string, branchName: string, students: Student[]): StoredOutboxItem[] {
+  function makeDemoOutbox(
+    prefix: string,
+    branchName: string,
+    students: Student[],
+    groups: StoredGroup[],
+  ): StoredOutboxItem[] {
     if (dataset !== 'demo' || students.length < 5) return [];
     const nowIso = clock().toISOString();
     const s1 = students[0];
@@ -1836,15 +1848,15 @@ export function buildSeedData(
         delivered_at: nowIso,
       },
       {
+        // D-143: a Road Safety message is posted in a group of the class, by its link, and has no student.
         kind: 'safety_class_reminder',
         status: 'expired',
         target_type: 'group',
-        target: `${prefix}-group-1@g.us`,
+        target: groups[0]?.invite_link ?? `${prefix}-group-1@g.us`,
         student: null,
         body: renderTemplate(
           TEMPLATE_DEFAULTS.safety_class_reminder,
           formatTemplateValues({
-            student_name: 'Batch Members',
             branch_name: branchName,
             class_name: 'Road Safety Class',
             class_date: addDays(today, -1),
@@ -2179,11 +2191,17 @@ export function buildSeedData(
     return { cashHandovers, nextHandoverId: 2, pendingCollections };
   }
 
-  const pulikkalOutbox = makeDemoOutbox('PLK', 'Pulikkal Motor Driving School', pulikkalStudents);
+  const pulikkalOutbox = makeDemoOutbox(
+    'PLK',
+    'Pulikkal Motor Driving School',
+    pulikkalStudents,
+    pulikkalGroups,
+  );
   const branch2Outbox = makeDemoOutbox(
     'PM2',
     'Pulikkal Motor Driving School, Branch 2',
     branch2Students,
+    [],
   );
 
   // docs/17 §2.5 (D-136): in `pulikkal` Arun has added one student who waits for approval, sent yesterday: a

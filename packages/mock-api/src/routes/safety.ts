@@ -18,6 +18,10 @@ import {
   epSaf10ResponseSchema,
   errorMessage,
   errorStatus,
+  formatTemplateValues,
+  isGroupUsable,
+  renderTemplate,
+  TEMPLATE_DEFAULTS,
   todayIST,
   type EpSaf01Query,
   type EpSaf02Request,
@@ -29,12 +33,10 @@ import {
   type EpSaf10Query,
   type Queued,
   type SafetyLeftOut,
-  type SkipReason,
-  type StudentRef,
 } from '@pulikkal/shared';
 import {
   deriveStudentSafety,
-  enqueueMockOutbox,
+  enqueueMockGroupOutbox,
   findStudentRaw,
   hydrateStudent,
   isBranchSenderPaused,
@@ -135,53 +137,88 @@ function buildAttendanceView(branch: BranchStore, classId: number) {
     .sort((a, b) => a.student.name.localeCompare(b.student.name));
 }
 
-function notifyClassInvitees(
+type SafetyMessageKind =
+  'safety_class_reminder' | 'safety_class_changed' | 'safety_class_cancelled';
+
+/** BR-SAF-10: of these ids, the groups that exist and are not archived. Any other id is ignored. */
+function linkableGroupIds(branch: BranchStore, ids: number[] = []): number[] {
+  return branch.groups.filter((g) => !g.archived && ids.includes(g.id)).map((g) => g.id);
+}
+
+/** D-143: the text of a Road Safety message. It is posted in a group, so it has no student values. */
+function safetyText(branch: BranchStore, kind: SafetyMessageKind, cls: StoredSafetyClass): string {
+  const tpl = branch.templates.find((t) => t.kind === kind);
+  return renderTemplate(
+    tpl?.body ?? TEMPLATE_DEFAULTS[kind],
+    formatTemplateValues({
+      branch_name: branch.settings.profile.name,
+      branch_phone: branch.settings.profile.phone,
+      class_name: cls.name,
+      class_date: cls.class_date,
+      class_time: cls.start_time,
+      class_place: cls.place ?? '',
+    }),
+  );
+}
+
+/** docs/06 section 3.1: the first message of a class to group 7 has the key `safety:{class}:new:g7`. */
+function firstMessagePrefix(classId: number): string {
+  return `safety:${classId}:new:g`;
+}
+
+/**
+ * D-143 (BR-WA-47, BR-WA-48): posts one message of `kind` in each of these groups of the class that is not
+ * archived and has a WhatsApp link, and none to a phone. The first message carries its key, so a group
+ * gets it once for a class. Returns the number of rows added.
+ */
+function tellGroups(
+  branch: BranchStore,
+  store: MockStore,
+  cls: StoredSafetyClass,
+  kind: SafetyMessageKind,
+  actorName: string | null,
+  groupIds: number[] = cls.group_ids,
+): number {
+  // BR-WA-47: nothing is queued once the class has started. Its date and time are IST.
+  const start = Date.parse(`${cls.class_date}T${cls.start_time}:00+05:30`);
+  if (start <= store.clock().getTime()) return 0;
+  const first = kind === 'safety_class_reminder';
+  // BR-WA-47: the first message is only for a class that is still `scheduled`.
+  if (first && cls.status !== 'scheduled') return 0;
+
+  let queued = 0;
+  for (const group of branch.groups) {
+    if (!groupIds.includes(group.id) || group.archived) continue;
+    if (!isGroupUsable(group.wa_status) || group.invite_link === null) continue;
+    const dedupe_key = first ? `${firstMessagePrefix(cls.id)}${group.id}` : undefined;
+    if (dedupe_key && branch.outbox.some((r) => r.dedupe_key === dedupe_key)) continue;
+    enqueueMockGroupOutbox(branch, store, {
+      kind,
+      target: group.invite_link,
+      body: safetyText(branch, kind, cls),
+      actorName,
+      related_type: 'safety_class',
+      related_id: cls.id,
+      dedupe_key,
+    });
+    queued += 1;
+  }
+  return queued;
+}
+
+/** BR-WA-48: the changed or cancelled notice. No message is personal, so nobody is skipped (D-143). */
+function notifyClassGroups(
   branch: BranchStore,
   store: MockStore,
   cls: StoredSafetyClass,
   kind: 'safety_class_changed' | 'safety_class_cancelled',
   actorName: string | null,
 ): Queued {
-  const now = store.clock();
-  const rows = branch.attendance.filter((a) => a.class_id === cls.id);
-  const skipped: { student: StudentRef; reason: SkipReason }[] = [];
-  let queued = 0;
-
-  for (const row of rows) {
-    const student = findStudentRaw(branch, row.student_id);
-    if (!student) continue;
-    if (student.status === 'archived') {
-      skipped.push({ student: toStudentRef(student), reason: 'archived' });
-      continue;
-    }
-    if (student.wa_invalid) {
-      skipped.push({ student: toStudentRef(student), reason: 'invalid_number' });
-      continue;
-    }
-    if (student.wa_blocked) {
-      skipped.push({ student: toStudentRef(student), reason: 'blocked' });
-      continue;
-    }
-    queued += 1;
-    enqueueMockOutbox(branch, store, {
-      kind,
-      student,
-      values: {
-        class_name: cls.name,
-        class_date: cls.class_date,
-        class_time: cls.start_time,
-        class_place: cls.place ?? '',
-      },
-      actorName,
-      related_type: 'safety_class',
-      related_id: cls.id,
-    });
-  }
-
+  const queued = tellGroups(branch, store, cls, kind, actorName);
   return {
     queued,
-    skipped,
-    estimate: mockEstimate(queued, now, isBranchSenderPaused(branch, store)),
+    skipped: [],
+    estimate: mockEstimate(queued, store.clock(), isBranchSenderPaused(branch, store)),
   };
 }
 
@@ -283,6 +320,7 @@ export const safetyRoutes: RouteEntry[] = [
           : b.settings.safety_class.reminders.map((r) => ({ ...r })),
         status: 'scheduled',
         copied_from_id: null,
+        group_ids: linkableGroupIds(b, req.group_ids),
       };
       b.safetyClasses.push(cls);
 
@@ -291,6 +329,8 @@ export const safetyRoutes: RouteEntry[] = [
         student_ids: req.student_ids,
         include_attended: req.include_attended,
       });
+      // D-143: the groups of the class are told at once; the invitees get no message.
+      const told = tellGroups(b, store, cls, 'safety_class_reminder', user?.name ?? null);
 
       appendBranchActivity(b, {
         actor: user,
@@ -306,7 +346,7 @@ export const safetyRoutes: RouteEntry[] = [
         safety_class: resolveSafetyClassView(b, cls),
         invited,
         left_out,
-        estimate: mockEstimate(invited, now, isBranchSenderPaused(b, store)),
+        estimate: mockEstimate(told, now, isBranchSenderPaused(b, store)),
       };
     },
   },
@@ -324,7 +364,9 @@ export const safetyRoutes: RouteEntry[] = [
         (r) =>
           r.related_type === 'safety_class' &&
           r.related_id === cls.id &&
-          r.template_kind === 'safety_class_reminder',
+          r.template_kind === 'safety_class_reminder' &&
+          // D-143: the first message is not one of the reminders.
+          !r.dedupe_key?.startsWith(firstMessagePrefix(cls.id)),
       );
       const expired = relatedOutbox.filter((r) => r.status === 'expired').length;
       const failed = relatedOutbox.filter((r) => r.status === 'failed').length;
@@ -364,8 +406,16 @@ export const safetyRoutes: RouteEntry[] = [
       if (req.note !== undefined) cls.note = req.note.trim() || null;
       if (req.reminders !== undefined) cls.reminders = req.reminders.map((r) => ({ ...r }));
 
+      // BR-WA-48 (D-143): a first message still waiting takes the new details. It is not cancelled and
+      // not queued again, so a group never gets it twice.
+      for (const row of b.outbox) {
+        if (row.status === 'pending' && row.dedupe_key?.startsWith(firstMessagePrefix(cls.id))) {
+          row.body = safetyText(b, 'safety_class_reminder', cls);
+        }
+      }
+
       const notified = req.notify
-        ? notifyClassInvitees(b, store, cls, 'safety_class_changed', user?.name ?? null)
+        ? notifyClassGroups(b, store, cls, 'safety_class_changed', user?.name ?? null)
         : null;
 
       appendBranchActivity(b, {
@@ -397,8 +447,20 @@ export const safetyRoutes: RouteEntry[] = [
       const req = body as EpSaf05Request;
       cls.status = 'cancelled';
 
+      // BR-SAF-07: the unsent first message and reminders of the class are stopped.
+      for (const row of b.outbox) {
+        if (
+          row.status === 'pending' &&
+          row.template_kind === 'safety_class_reminder' &&
+          row.related_type === 'safety_class' &&
+          row.related_id === cls.id
+        ) {
+          row.status = 'cancelled';
+        }
+      }
+
       const notified = req.notify
-        ? notifyClassInvitees(b, store, cls, 'safety_class_cancelled', user?.name ?? null)
+        ? notifyClassGroups(b, store, cls, 'safety_class_cancelled', user?.name ?? null)
         : null;
 
       appendBranchActivity(b, {
@@ -424,11 +486,15 @@ export const safetyRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epSaf06RequestSchema,
     response: epSaf06ResponseSchema,
-    run({ params, body, branch, user, client }) {
+    run({ params, body, branch, user, store, client }) {
       const b = branch!;
       const cls = findClassOrThrow(b, parsePositiveId(params.id));
       const req = body as EpSaf06Request;
       const result = collectInvitees(b, cls, req);
+      // D-143, BR-SAF-10: the ticked groups join the class's groups, and one not yet told is told at once.
+      const ticked = linkableGroupIds(b, req.group_ids);
+      cls.group_ids.push(...ticked.filter((id) => !cls.group_ids.includes(id)));
+      tellGroups(b, store, cls, 'safety_class_reminder', user?.name ?? null, ticked);
 
       appendBranchActivity(b, {
         actor: user,
@@ -532,7 +598,7 @@ export const safetyRoutes: RouteEntry[] = [
     branchScoped: true,
     request: epSaf09RequestSchema,
     response: epSaf09ResponseSchema,
-    run({ params, body, branch, user, client }) {
+    run({ params, body, branch, user, store, client }) {
       const b = branch!;
       const source = findClassOrThrow(b, parsePositiveId(params.id));
       const req = body as EpSaf09Request;
@@ -544,11 +610,15 @@ export const safetyRoutes: RouteEntry[] = [
         start_time: req.start_time,
         place: source.place,
         note: source.note,
-        reminders: b.settings.safety_class.reminders.map((r) => ({ ...r })),
+        // BR-SAF-05: the same reminders as the source, and (D-143) its groups.
+        reminders: source.reminders.map((r) => ({ ...r })),
         status: 'scheduled',
         copied_from_id: source.id,
+        group_ids: [...source.group_ids],
       };
       b.safetyClasses.push(next);
+      // D-143: the groups of the new class are told at once.
+      tellGroups(b, store, next, 'safety_class_reminder', user?.name ?? null);
 
       const carryOver = b.attendance.filter(
         (a) => a.class_id === source.id && a.status !== 'present',

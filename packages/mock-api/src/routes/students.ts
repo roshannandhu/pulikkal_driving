@@ -1190,7 +1190,9 @@ export const studentRoutes: RouteEntry[] = [
       const filtered = branch!.outbox
         .filter((m) => m.student?.id === id)
         .sort((a, b) => b.id - a.id);
-      const items = filtered.slice(offset, offset + limit).map(toPublicOutboxItem);
+      const items = filtered
+        .slice(offset, offset + limit)
+        .map((m) => toPublicOutboxItem(branch!, m));
       const nextCursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor: nextCursor };
     },

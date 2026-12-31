@@ -3,8 +3,11 @@ import type {
   EpPay08Response,
   EpSaf02Response,
   EpSaf03Response,
+  EpSaf04Response,
+  EpSaf05Response,
   EpSaf08Response,
   EpSaf09Response,
+  EpWa06Response,
   EpWa10Response,
   EpWa11Response,
   Student,
@@ -12,10 +15,14 @@ import type {
 import { beforeEach, describe, expect, it } from 'vitest';
 import { controls } from '../controls';
 import { handle } from '../handle';
-import { setRememberedUserEmail, setStoreClock } from '../store';
+import { getStore, setRememberedUserEmail, setStoreClock } from '../store';
 
+// 2026-12-20 10:00 IST.
 const TEST_CLOCK = () => new Date('2026-12-20T04:30:00Z');
 const STAFF_HEADERS = { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' };
+// The two groups of the seed (docs/13 section 2).
+const BOYS = { id: 1, name: 'Pulikkal Boys Dec 2026' };
+const GIRLS = { id: 2, name: 'Pulikkal Girls Dec 2026' };
 
 function call(
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
@@ -226,6 +233,12 @@ describe('mock Road Safety Class, reminders, announcements, resending (F11-S04)'
       },
     });
     expect((annReal.body as EpWa10Response).queued).toBe(1);
+    // D-143: a message in a group chat is listed with the name of its group.
+    const log = await call('GET', '/api/wa/outbox', { query: { template_kind: 'announcement' } });
+    expect((log.body as EpWa06Response).items[0]).toMatchObject({
+      target_type: 'group',
+      group_name: BOYS.name,
+    });
 
     const w1 = await call('POST', '/api/wa/send-template', {
       body: { kind: 'welcome', student_ids: [1], dry_run: false },
@@ -236,5 +249,144 @@ describe('mock Road Safety Class, reminders, announcements, resending (F11-S04)'
     });
     expect((w2.body as EpWa11Response).queued).toBe(0);
     expect((w2.body as EpWa11Response).skipped[0]?.reason).toBe('already_today');
+  });
+
+  it('T-MOCK-14 Road Safety messages go to the groups of the class, never to a phone (D-143)', async () => {
+    const created = await call('POST', '/api/safety-classes', {
+      body: { class_date: '2026-12-25', start_time: '09:30', group_ids: [BOYS.id] },
+    });
+    expect(created.status).toBe(200);
+    const cls = (created.body as EpSaf02Response).safety_class;
+    expect(cls.groups).toEqual([BOYS]);
+
+    const outbox = async (query: Record<string, string> = {}) =>
+      ((await call('GET', '/api/wa/outbox', { query })).body as EpWa06Response).items;
+    const ofClass = { related_type: 'safety_class', related_id: String(cls.id) };
+
+    const first = await outbox(ofClass);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({
+      template_kind: 'safety_class_reminder',
+      target_type: 'group',
+      group_name: BOYS.name,
+      student: null,
+      status: 'pending',
+    });
+    // None to a phone: the seed holds no other message, and the Boys group has an invited member.
+    expect((created.body as EpSaf02Response).invited).toBe(1);
+    expect(await outbox()).toHaveLength(1);
+
+    const cancelled = await call('POST', `/api/safety-classes/${cls.id}/cancel`, {
+      body: { notify: true },
+    });
+    expect(cancelled.status).toBe(200);
+    expect((cancelled.body as EpSaf05Response).notified).toMatchObject({ queued: 1, skipped: [] });
+
+    const after = await outbox(ofClass);
+    expect(after).toHaveLength(2);
+    expect(after.find((m) => m.template_kind === 'safety_class_cancelled')).toMatchObject({
+      target_type: 'group',
+      group_name: BOYS.name,
+      student: null,
+      status: 'pending',
+    });
+    const firstMessage = after.find((m) => m.template_kind === 'safety_class_reminder');
+    expect(firstMessage?.status).toBe('cancelled');
+    const all = await outbox();
+    expect(all.every((m) => m.target_type === 'group' && m.student === null)).toBe(true);
+  });
+
+  it('keeps the groups of a class and tells each once on create, change, add and copy (docs/17 rule 19)', async () => {
+    const branch = () => getStore().branches.get('pulikkal')!;
+    const firstMessages = (classId: number) =>
+      branch().outbox.filter(
+        (m) => m.related_id === classId && m.template_kind === 'safety_class_reminder',
+      );
+    const detail = async (classId: number) =>
+      (await call('GET', `/api/safety-classes/${classId}`)).body as EpSaf03Response;
+
+    // An id of no group is ignored, and the groups are answered by name.
+    const created = (
+      await call('POST', '/api/safety-classes', {
+        body: { class_date: '2026-12-25', start_time: '09:30', group_ids: [GIRLS.id, 99, BOYS.id] },
+      })
+    ).body as EpSaf02Response;
+    const id = created.safety_class.id;
+    expect(created.safety_class.groups).toEqual([BOYS, GIRLS]);
+    expect(created.estimate.count).toBe(2);
+    expect(firstMessages(id)).toHaveLength(2);
+    // The one default reminder (D-143); the first message is not counted as a reminder.
+    expect((await detail(id)).reminders_sent).toEqual([
+      { index: 0, queued: 0, sent: 0, failed: 0, expired: 0 },
+    ]);
+
+    // A change rewrites the first messages still waiting and, with notify, tells each group.
+    const changed = (
+      await call('PATCH', `/api/safety-classes/${id}`, {
+        body: { start_time: '11:00', notify: true },
+      })
+    ).body as EpSaf04Response;
+    expect(changed.notified).toMatchObject({ queued: 2, skipped: [] });
+    expect(firstMessages(id).map((m) => m.status)).toEqual(['pending', 'pending']);
+    for (const m of firstMessages(id)) {
+      expect(m.body).toContain('11:00 AM');
+      expect(m.body).not.toContain('9:30 AM');
+    }
+    const notices = branch().outbox.filter((m) => m.template_kind === 'safety_class_changed');
+    expect(notices).toHaveLength(2);
+
+    // "Add students" links a ticked group and tells it once, however often it is ticked.
+    const plain = (
+      await call('POST', '/api/safety-classes', {
+        body: { class_date: '2026-12-26', start_time: '09:00' },
+      })
+    ).body as EpSaf02Response;
+    expect(plain.safety_class.groups).toEqual([]);
+    expect(plain.estimate.count).toBe(0);
+    for (let i = 0; i < 2; i += 1) {
+      const added = await call('POST', `/api/safety-classes/${plain.safety_class.id}/invitees`, {
+        body: { group_ids: [BOYS.id] },
+      });
+      expect(added.status).toBe(200);
+    }
+    expect((await detail(plain.safety_class.id)).safety_class.groups).toEqual([BOYS]);
+    expect(firstMessages(plain.safety_class.id)).toHaveLength(1);
+
+    // "Create next class" takes the reminders and the groups of the source (the seed class of tomorrow,
+    // which tells the two seed groups), and each group is told.
+    const copied = (
+      await call('POST', '/api/safety-classes/2/copy', {
+        body: { class_date: '2026-12-28', start_time: '10:00' },
+      })
+    ).body as EpSaf09Response;
+    expect(copied.safety_class.groups).toEqual([BOYS, GIRLS]);
+    expect(copied.safety_class.reminders).toEqual([
+      { days_before: 1, time: '18:00' },
+      { days_before: 0, time: '07:00' },
+    ]);
+    expect(firstMessages(copied.safety_class.id)).toHaveLength(2);
+
+    // A group archived after it was linked stays on the class and gets no more messages.
+    branch().groups.find((g) => g.id === GIRLS.id)!.archived = true;
+    const again = (
+      await call('PATCH', `/api/safety-classes/${id}`, { body: { place: 'Hall B', notify: true } })
+    ).body as EpSaf04Response;
+    expect(again.safety_class.groups).toEqual([BOYS, GIRLS]);
+    expect(again.notified?.queued).toBe(1);
+
+    // An archived group is ignored when ticked. A class that has started keeps its group and tells
+    // nobody.
+    const started = (
+      await call('POST', '/api/safety-classes', {
+        body: { class_date: '2026-12-20', start_time: '09:00', group_ids: [BOYS.id, GIRLS.id] },
+      })
+    ).body as EpSaf02Response;
+    expect(started.safety_class.groups).toEqual([BOYS]);
+    expect(started.estimate.count).toBe(0);
+    expect(firstMessages(started.safety_class.id)).toHaveLength(0);
+
+    // No Road Safety message is personal.
+    const personal = branch().outbox.filter((m) => m.target_type === 'phone' || m.student !== null);
+    expect(personal).toEqual([]);
   });
 });

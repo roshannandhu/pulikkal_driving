@@ -984,7 +984,7 @@ export async function addSafetyClassInvitees(
     throw new AppError('CLASS_NOT_EDITABLE');
   }
 
-  const [{ toInvite, leftOut }, requestedGroups, linkedGroups] = await Promise.all([
+  const [{ toInvite, leftOut }, requestedGroups, linkedGroups, toldRows] = await Promise.all([
     collectSafetyCandidates(d1, classId, {
       group_ids: req.group_ids,
       student_ids: req.student_ids,
@@ -995,10 +995,20 @@ export async function addSafetyClassInvitees(
       .prepare('SELECT group_id FROM safety_class_groups WHERE safety_class_id = ?1')
       .bind(classId)
       .all<{ group_id: number }>(),
+    d1
+      .prepare(
+        `SELECT dedupe_key FROM wa_outbox
+          WHERE related_type = 'safety_class' AND related_id = ?1 AND dedupe_key LIKE ?2`,
+      )
+      .bind(classId, `safety:${classId}:new:g%`)
+      .all<{ dedupe_key: string }>(),
   ]);
-  // D-143, BR-SAF-10: a group ticked here joins the class's groups and is told at once.
+  // D-143, BR-SAF-10: a group ticked here joins the class's groups, and a group not told yet is told at once.
+  // That covers a group that was linked while it could not be told (no link, the message off, no number).
   const alreadyLinked = new Set(linkedGroups.results.map((r) => r.group_id));
   const newGroups = requestedGroups.filter((g) => !alreadyLinked.has(g.id));
+  const told = new Set(toldRows.results.map((r) => r.dedupe_key));
+  const untoldGroups = requestedGroups.filter((g) => !told.has(`safety:${classId}:new:g${g.id}`));
 
   const at = nowISO();
   const batchStmts: D1PreparedStatement[] = toInvite.map((inv) =>
@@ -1009,36 +1019,38 @@ export async function addSafetyClassInvitees(
       )
       .bind(classId, inv.id),
   );
+  batchStmts.push(
+    ...newGroups.map((group) =>
+      d1
+        .prepare(
+          `INSERT OR IGNORE INTO safety_class_groups (safety_class_id, group_id, created_at)
+           VALUES (?1, ?2, ?3)`,
+        )
+        .bind(classId, group.id, at),
+    ),
+  );
 
-  if (newGroups.length > 0) {
+  let firstMessages: D1PreparedStatement[] = [];
+  if (untoldGroups.length > 0) {
     const [settings, template] = await Promise.all([
       getBranchSettings(db),
       loadSafetyTemplate(d1, 'safety_class_reminder'),
     ]);
-    batchStmts.push(
-      ...newGroups.map((group) =>
-        d1
-          .prepare(
-            `INSERT OR IGNORE INTO safety_class_groups (safety_class_id, group_id, created_at)
-             VALUES (?1, ?2, ?3)`,
-          )
-          .bind(classId, group.id, at),
-      ),
-      ...prepareSafetyFirstMessages({
-        d1,
-        waSenderId: branch.wa_sender_id,
-        template: template ?? null,
-        values: safetyMessageValues(settings.profile, existing),
-        cls: existing,
-        groups: newGroups,
-        actor,
-        at,
-      }),
-    );
+    firstMessages = prepareSafetyFirstMessages({
+      d1,
+      waSenderId: branch.wa_sender_id,
+      template: template ?? null,
+      values: safetyMessageValues(settings.profile, existing),
+      cls: existing,
+      groups: untoldGroups,
+      actor,
+      at,
+    });
+    batchStmts.push(...firstMessages);
   }
 
-  // The audit row goes with every change of this call: an invitee, or a group linked with nobody new to invite.
-  if (toInvite.length > 0 || newGroups.length > 0) {
+  // The audit row goes with every change of this call: an invitee, a group linked, or a group told.
+  if (toInvite.length > 0 || newGroups.length > 0 || firstMessages.length > 0) {
     batchStmts.push(
       d1
         .prepare(
@@ -1053,8 +1065,12 @@ export async function addSafetyClassInvitees(
           actor.name,
           actor.role,
           classId,
-          `Added ${toInvite.length} invitee(s) and ${newGroups.length} group(s) to "${existing.name}"`,
-          JSON.stringify({ invited: toInvite.length, group_ids: newGroups.map((g) => g.id) }),
+          `Added ${toInvite.length} invitee(s) and ${newGroups.length} group(s) to "${existing.name}" (${firstMessages.length} group(s) told)`,
+          JSON.stringify({
+            invited: toInvite.length,
+            group_ids: newGroups.map((g) => g.id),
+            told: firstMessages.length,
+          }),
           client,
         ),
     );

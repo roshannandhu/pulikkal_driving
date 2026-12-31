@@ -41,6 +41,7 @@ import {
   findStudentRaw,
   isBranchSenderPaused,
   mockEstimate,
+  mockGroupJid,
   toPublicOutboxItem,
   toStudentRef,
 } from '../derive';
@@ -261,7 +262,9 @@ export const waRoutes: RouteEntry[] = [
         })
         .sort((a, b) => b.id - a.id);
 
-      const items = filtered.slice(offset, offset + limit).map(toPublicOutboxItem);
+      const items = filtered
+        .slice(offset, offset + limit)
+        .map((row) => toPublicOutboxItem(branch!, row));
       const next_cursor = offset + limit < filtered.length ? String(offset + limit) : null;
       return { items, next_cursor };
     },
@@ -284,7 +287,7 @@ export const waRoutes: RouteEntry[] = [
       }
       row.status = 'pending';
       row.last_error = null;
-      return toPublicOutboxItem(row);
+      return toPublicOutboxItem(branch!, row);
     },
   },
   {
@@ -304,7 +307,7 @@ export const waRoutes: RouteEntry[] = [
         });
       }
       row.status = 'cancelled';
-      return toPublicOutboxItem(row);
+      return toPublicOutboxItem(branch!, row);
     },
   },
   {
@@ -325,7 +328,7 @@ export const waRoutes: RouteEntry[] = [
       }
       row.status = 'sent_manual';
       row.sent_at = store.clock().toISOString();
-      return toPublicOutboxItem(row);
+      return toPublicOutboxItem(branch!, row);
     },
   },
   {
@@ -365,7 +368,7 @@ export const waRoutes: RouteEntry[] = [
             uid: `${b.code_prefix.toLowerCase()}-msg-${id}`,
             template_kind: 'announcement',
             target_type: 'group',
-            target: `${b.code_prefix}-group-${group.id}@g.us`,
+            target: mockGroupJid(b, group.id),
             student: null,
             body: text,
             priority: 3,
