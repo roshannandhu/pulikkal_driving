@@ -423,14 +423,14 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** List branches, add one, rename, choose its WhatsApp number, switch it off.
 - **Roles** SA.
 - **Data** EP-ADM-01; EP-ADM-10 for the list of senders.
-- **Desktop layout** Header with "Add branch" (primary). CMP-DataTable: Name, Slug, Code prefix, Database binding, File binding, WhatsApp number (CMP-Select of sender labels plus "None"), Active (CMP-Switch), "Open".
+- **Desktop layout** Header with "Add branch" (primary); the button is hidden for now (D-142), the dialog behind it stays built. CMP-DataTable: Name, Slug, Code prefix, Database binding, File binding, WhatsApp number (CMP-Select of sender labels plus "None"), Active (CMP-Switch), "Open".
 - **Phone layout** One CMP-Card per branch with the same fields stacked.
 - **Components** CMP-DataTable, CMP-Dialog, CMP-Input, CMP-Select, CMP-Switch, CMP-Button, CMP-ConfirmDialog.
 - **Actions**
 
 | Control | Variant | Does | Endpoint | Success | Failure |
 |---|---|---|---|---|---|
-| Add branch → Save | primary | Sends `slug`, `name`, `code_prefix`, `db_binding`, `r2_binding` | EP-ADM-02 | Toast "Branch added." | Texts below |
+| Add branch → Save (hidden for now, D-142) | primary | Sends `slug`, `name`, `code_prefix`, `db_binding`, `r2_binding` | EP-ADM-02 | Toast "Branch added." | Texts below |
 | Name (inline edit) | — | Renames | EP-ADM-03 | Toast "Saved." | Toast |
 | WhatsApp number select | CMP-Select | Sets `wa_sender_id` (or null) | EP-ADM-03 | Toast "Messages for this branch now go from {label}." | Select returns to the old value |
 | Active switch | CMP-Switch | After confirm ("Staff of this branch will not be able to sign in while it is switched off."), sets `active` | EP-ADM-03 | Toast | Switch returns |

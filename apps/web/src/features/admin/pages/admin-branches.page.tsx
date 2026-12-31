@@ -21,6 +21,9 @@ import {
   useUpdateBranch,
 } from '../api';
 
+// D-142: the school has two branches and that is all for now. Turn this on to bring the button back.
+const SHOW_ADD_BRANCH: boolean = false;
+
 const SLUG_RE = /^[a-z0-9-]{2,20}$/;
 const PREFIX_RE = /^[A-Z][A-Z0-9]{1,3}$/;
 
@@ -335,17 +338,19 @@ export function AdminBranchesPage() {
             Manage branches, bindings, and which WhatsApp number each branch uses.
           </p>
         </div>
-        <Button
-          variant="primary"
-          icon={<Plus className="h-4 w-4" />}
-          disabled={isOffline}
-          onClick={() => {
-            resetAddForm();
-            setAddOpen(true);
-          }}
-        >
-          Add branch
-        </Button>
+        {SHOW_ADD_BRANCH && (
+          <Button
+            variant="primary"
+            icon={<Plus className="h-4 w-4" />}
+            disabled={isOffline}
+            onClick={() => {
+              resetAddForm();
+              setAddOpen(true);
+            }}
+          >
+            Add branch
+          </Button>
+        )}
       </div>
 
       {branchesQuery.isLoading ? (

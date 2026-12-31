@@ -31,7 +31,14 @@ describe('SCR-ADMIN-BRANCHES (F13-S01)', () => {
     }
   });
 
-  it('shows EXISTS error under the field when adding a duplicate branch', async () => {
+  it('hides the "Add branch" button for now (D-142)', async () => {
+    renderAt('/admin/branches', 'owner@test');
+    expect(await screen.findByRole('heading', { name: 'Branches' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add branch' })).not.toBeInTheDocument();
+  });
+
+  // D-142: the button that opens this dialog is hidden. Un-skip when SHOW_ADD_BRANCH is turned on.
+  it.skip('shows EXISTS error under the field when adding a duplicate branch', async () => {
     renderAt('/admin/branches', 'owner@test');
     expect(await screen.findByRole('heading', { name: 'Branches' })).toBeInTheDocument();
 
