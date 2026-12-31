@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>07 · Branch Staff: WhatsApp Groups &amp; Batches · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-groups">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 07 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-GROUPS · SCR-GROUP-DETAIL · D-113 · D-129</span>
+            </div>
+            <h1 class="page-title">WhatsApp Groups, Batch Periods &amp; Bringing Students In</h1>
+            <p class="page-lead">
+              The software <strong>never creates WhatsApp groups by itself</strong> (to protect the
+              school's WhatsApp number from bans). Instead, you create the Boys and Girls groups once
+              on the school phone, paste their 2 invite links, and from then on every enrolled
+              student is placed and invited automatically!
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#setup-5">1. Batch Periods List &amp; 5-Step Setup</a>
+              <a class="toc-pill" href="#group-detail-demo">2. Live Group Detail Demo (D-129)</a>
+              <a class="toc-pill" href="#group-tools">3. Manual Tools, Edit &amp; Safety Rules</a>
+            </div>
+          </section>
+
+          <!-- SCR-GROUPS LIST REPLICA + 5-STEP SETUP -->
+          <section class="section-block" id="setup-5">
+            <h2 class="section-title">1. Batch Periods Screen (SCR-GROUPS) &amp; 5-Step Setup (D-113)</h2>
+            <p class="section-sub">
+              Each batch period has a Start Date, End Date (no max length limit; periods cannot
+              overlap — <code>GROUP_PERIOD_OVERLAP</code>), and two tiles: <strong>Boys</strong> and
+              <strong>Girls</strong>. If any current students have no group yet, an amber banner with
+              <strong>Show them</strong> links straight to them!
+            </p>
+
+            <!-- SCR-GROUPS Mini Replica -->
+            <div class="card mb-3">
+              <div class="row-between mb-2">
+                <div class="row-wrap">
+                  <strong>Batch Period: 1 Dec – 31 Dec 2026</strong>
+                  <label class="text-xs text-muted" style="display: inline-flex; align-items: center; gap: 4px"><input type="checkbox" disabled /> Show archived</label>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('New batch period dialog: Start date, End date, Boys link & Girls link (must start with https://chat.whatsapp.com/).')">New batch period</button>
+              </div>
+              <div class="callout callout-amber mb-3" style="padding: 8px 12px">
+                <div class="row-between">
+                  <span class="text-xs"><strong>3 students are in no group.</strong></span>
+                  <a class="btn btn-secondary btn-sm" href="./staff-students.html">Show them</a>
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div class="card" style="background: var(--subtle)">
+                  <div class="row-between mb-2">
+                    <strong>Pulikkal Boys Dec 2026</strong>
+                    <span class="badge badge-gray">Link pasted</span>
+                  </div>
+                  <p class="text-xs text-muted mb-2">20 members · 18 in the group · 2 waiting</p>
+                  <div class="row-wrap">
+                    <a class="btn btn-secondary btn-sm" href="#group-detail-demo">Open</a>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="window.PulikkalManual.toast('Link copied.')">Copy link</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="window.PulikkalManual.toast('Paste link dialog replaces the invite link & brings waiting members in.')">Paste link</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="window.PulikkalManual.toast('Archive confirm: Archived groups are hidden and get no new students.', { tone: 'warn' })">Archive</button>
+                  </div>
+                </div>
+                <div class="card" style="background: var(--subtle)">
+                  <div class="row-between mb-2">
+                    <strong>Pulikkal Girls Dec 2026</strong>
+                    <span class="badge badge-gray">Link pasted</span>
+                  </div>
+                  <p class="text-xs text-muted mb-2">14 members · 14 in the group</p>
+                  <div class="text-xs text-muted">
+                    5 possible tile chips: <code>Link pasted</code> (manual · normal), plus legacy
+                    pre-D-113 chips: <code>Ready</code>, <code>Not created</code>, <code>Creating</code>, <code>Failed</code>.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <ol class="steps-list">
+              <li class="step-item">
+                <span class="step-badge">1</span>
+                <div class="step-item-body">
+                  <strong>Make two groups on the school's WhatsApp phone</strong>
+                  <p>Create e.g. <em>Pulikkal Boys Dec 2026</em> and <em>Pulikkal Girls Dec 2026</em>.</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-badge">2</span>
+                <div class="step-item-body">
+                  <strong>Make the school's linked WhatsApp number an Admin of both groups</strong>
+                  <p>Open Group Info → Group Settings → Edit Group Admins → add the linked sender number.</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-badge">3</span>
+                <div class="step-item-body">
+                  <strong>Copy each group's invite link</strong>
+                  <p>Open Group Info → Invite via link → Copy link (starts with <code>https://chat.whatsapp.com/…</code>).</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-badge">4</span>
+                <div class="step-item-body">
+                  <strong>Press "New batch period" in Groups &amp; paste both links</strong>
+                  <p>Choose Start Date and End Date and paste Boys link + Girls link (existing unplaced students inside those dates are placed automatically!).</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-badge">5</span>
+                <div class="step-item-body">
+                  <strong>Automatic placement for every new student!</strong>
+                  <p>
+                    Every student added (or approved from an instructor) whose joining date falls
+                    inside this period is placed into their gender's group and sent the invite link
+                    (or added directly if the Owner switched direct adding on).
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- LIVE SCR-GROUP-DETAIL DEMO -->
+          <section class="section-block" id="group-detail-demo" data-demo="groups-demo">
+            <h2 class="section-title">2. Inside One Group (SCR-GROUP-DETAIL) — Try the D-129 Buttons!</h2>
+            <p class="section-sub">
+              Click <strong>Bring in not joined</strong> (runs a dry-run preview first!),
+              <strong>Place waiting students</strong>, <strong>Check who joined</strong>, and
+              <strong>Move to Girls group</strong> below!
+            </p>
+
+            <div class="erp-frame" data-tour="groups">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "grp-bring",
+                    "title": "Bring in {n} not joined (Dry Run + One Click · D-129)",
+                    "text": "Runs a dry-run preview first showing exact adds/links/skipped counts & finish time, then queues invite links (or direct-adds if adds_per_day > 0) for every member still 'To add' or 'Link sent'!"
+                  },
+                  {
+                    "spot": "grp-place",
+                    "title": "Place waiting students (D-129)",
+                    "text": "Pulls in up to 200 current students of matching gender who have NO group yet (whatever their enrol_date) and shows each step outcome (Link sent / Needs adding by staff). Never places students with no gender!"
+                  },
+                  {
+                    "spot": "grp-check",
+                    "title": "Check who joined (D-113)",
+                    "text": "Asks the WhatsApp gateway to read the real WhatsApp group member list once and automatically moves everyone who joined from 'To add' into 'In the group'!"
+                  },
+                  {
+                    "spot": "grp-wrong",
+                    "title": "Red 'Wrong group' Protection (D-129)",
+                    "text": "If someone confirmed a GENDER_MISMATCH by hand or edited gender later, a bright red 'Wrong group' chip + Dashboard alert flags it until moved! Students with no gender cannot be ticked in Add students ('Set gender first', GENDER_REQUIRED)."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/groups/7 · SCR-GROUP-DETAIL</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-grp-reset>↻ Reset Demo</button>
+              </div>
+              <div class="erp-body">
+                <div class="card mb-3">
+                  <div class="row-between mb-2">
+                    <div>
+                      <div class="row-wrap">
+                        <strong style="font-size: 16px">Pulikkal Boys Dec 2026</strong>
+                        <span class="badge badge-blue">Boys</span>
+                        <span class="badge badge-gray">Link pasted</span>
+                      </div>
+                      <div class="text-xs text-muted mt-2">
+                        1 Dec – 31 Dec 2026 ·
+                        To add: <strong class="tabular" data-grp-toadd-count>2</strong> ·
+                        In the group: <strong class="tabular" data-grp-ingrp-count>18</strong> ·
+                        Last checked: Today 9:05 AM
+                      </div>
+                    </div>
+                  </div>
+                  <div class="row-wrap">
+                    <span class="spot-wrap" data-spot="grp-bring">
+                      <button type="button" class="btn btn-primary btn-sm" data-grp-bring>Bring in not joined</button>
+                    </span>
+                    <span class="spot-wrap" data-spot="grp-place">
+                      <button type="button" class="btn btn-secondary btn-sm" data-grp-place>Place waiting students</button>
+                    </span>
+                    <span class="spot-wrap" data-spot="grp-check">
+                      <button type="button" class="btn btn-secondary btn-sm" data-grp-check>Check who joined</button>
+                    </span>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      onclick="window.PulikkalManual.toast('Saved Pulikkal Boys Dec 2026 contacts.vcf! Open on school phone to add contacts in 1 tap.')"
+                    >
+                      Save contacts
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      onclick="window.PulikkalManual.toast('Add students dialog: multi-select up to 200 (students without gender show \"Set gender first\" disabled; opposite gender asks GENDER_MISMATCH confirm).')"
+                    >
+                      Add students
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      onclick="window.PulikkalManual.toast('Edit group: change Name, Start date, or End date (checks GROUP_PERIOD_OVERLAP).')"
+                    >
+                      Edit
+                    </button>
+                  </div>
+
+                  <!-- Bring-In Dry Run Box -->
+                  <div class="callout callout-blue hidden mt-3" data-grp-bring-dry style="margin-bottom: 0">
+                    <div class="callout-title">Bring in — Dry Run Preview</div>
+                    <p class="text-xs mb-2">
+                      <strong>2 will be sent the link.</strong> Direct adding is off for this number (<code>adds_per_day = 0</code>), so everyone is sent the link. <em>0 skipped · Finishes in ~1 min.</em>
+                    </p>
+                    <button type="button" class="btn btn-wa btn-sm" data-grp-bring-confirm>Bring in 2</button>
+                  </div>
+                </div>
+
+                <div class="table-scroll">
+                  <table class="manual-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>WhatsApp</th>
+                        <th>Group Status Chip</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Rahul Kumar</strong> <span class="text-xs text-muted tabular nowrap">PLK-00042</span></td>
+                        <td class="tabular">98470 12345</td>
+                        <td><span class="badge badge-amber" data-grp-rahul-chip>To add</span></td>
+                        <td>
+                          <div class="row-wrap">
+                            <button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Link queued for Rahul Kumar! (Max 1 link/day)')">Send link</button>
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="window.PulikkalManual.toast('Remove confirm: Removing from this list does NOT remove them from the WhatsApp group itself.', { tone: 'warn' })">Remove</button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr class="hidden" data-grp-waiting-row>
+                        <td><strong>Binu Thomas</strong> <span class="text-xs text-muted tabular nowrap">PLK-00088</span></td>
+                        <td class="tabular">98470 77889</td>
+                        <td><span class="badge badge-blue">Link sent</span></td>
+                        <td><span class="text-xs text-muted">Just placed from waiting!</span></td>
+                      </tr>
+                      <tr data-grp-anu-row style="background: var(--red-soft)">
+                        <td><strong>Anu Nair</strong> <span class="text-xs text-muted tabular nowrap">PLK-00037</span></td>
+                        <td class="tabular">98470 33445</td>
+                        <td data-spot="grp-wrong">
+                          <span class="badge badge-amber">To add</span>
+                          <span class="badge badge-solid-red">Wrong group</span>
+                        </td>
+                        <td>
+                          <button type="button" class="btn btn-primary btn-sm" data-grp-fix-gender>
+                            Move to Girls group
+                          </button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="text-xs text-muted mt-2" style="margin-bottom: 0">
+                  <strong>Ticking rows</strong> shows the bottom bar: <strong>Mark as added</strong> /
+                  <strong>Send link</strong> (plus <strong>Add on WhatsApp</strong> only when direct adding is switched on), and in the "In the group" table, <strong>Mark as not added</strong>.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- MANUAL FALLBACK TOOLS -->
+          <section class="section-block" id="group-tools">
+            <h2 class="section-title">3. Backup Tools When WhatsApp Privacy Blocks Adding</h2>
+            <div class="grid grid-3">
+              <div class="card">
+                <h3 class="card-title">Save contacts</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Downloads a ready-to-import <code>.vcf</code> phonebook file of all "To add"
+                  students (or ticked students). Open it on the school phone to save contacts in one
+                  tap, add them in WhatsApp manually, then click <strong>Mark as added</strong>!
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Post in group</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Opens the WhatsApp Announcement composer with this group pre-selected so you can
+                  post ONE notice inside the group chat (or send personally to every member).
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">10:00 AM Push Reminder</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  If any students still have not joined their WhatsApp group, Branch Staff and the
+                  Owner get one Android push at 10:00 AM: <em>"{n} students have not joined their
+                  WhatsApp group. Open the app."</em>
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

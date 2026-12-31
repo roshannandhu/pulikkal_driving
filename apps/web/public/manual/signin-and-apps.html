@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>02 · Sign-In, Passwords &amp; Apps · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="signin-and-apps">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-gray">CHAPTER 02 · ALL 4 ROLES</span>
+              <span class="badge badge-black">SCR-LOGIN · FORGOT · RESET · SCR-SHELL · SCR-ERROR · SCR-NOT-FOUND</span>
+            </div>
+            <h1 class="page-title">Sign-In, Passwords, Android App &amp; Windows .exe</h1>
+            <p class="page-lead">
+              Every user account is created by the Super Admin using your Gmail address — nobody
+              self-registers. You have <strong>three ways to sign in</strong> (Google, Password, or
+              6-digit Gmail code), full self-service reset, your own User ID, and one identical
+              interface across Phone, Windows PC, Tablet, and Browser.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#login-replica">1. Live Sign-In Demo (3 Ways + .exe Code)</a>
+              <a class="toc-pill" href="#forgot-reset">2. Forgot &amp; Reset Password + Error Codes</a>
+              <a class="toc-pill" href="#starting-pw">3. Profile Menu, User ID &amp; Starting Passwords</a>
+              <a class="toc-pill" href="#android-shell">4. Android App (Taskbar, Back &amp; Alerts)</a>
+              <a class="toc-pill" href="#desktop-offline">5. Windows .exe, Offline &amp; Error Views</a>
+            </div>
+          </section>
+
+          <!-- INTERACTIVE SCR-LOGIN REPLICA -->
+          <section class="section-block" id="login-replica" data-demo="login-demo">
+            <h2 class="section-title">1. Exact Sign-In Screen &amp; Live Demo (SCR-LOGIN)</h2>
+            <p class="section-sub">
+              On Android (<code>/app/login</code>), everyone signs in from one page and lands in
+              their own branch automatically. On Web / Windows <code>.exe</code>, the Owner signs in
+              at <code>/admin/login</code> and branch users at <code>/b/pulikkal/login</code> or
+              <code>/b/branch2/login</code>. Try every sign-in method below!
+            </p>
+
+            <div class="erp-frame" data-tour="login">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "login-tabs",
+                    "title": "Three Ways to Sign In (+ Windows .exe Hand-Off)",
+                    "text": "Use 1-tap Google Sign-In, your Gmail or User ID + Password, or a 6-digit code emailed to your registered Gmail (D-131). Inside the Windows .exe, you can also paste a 120-second hand-off code if the browser cannot return automatically."
+                  },
+                  {
+                    "spot": "login-google",
+                    "title": "Option 1: Sign in with Google",
+                    "text": "On the Android app this uses native 1-tap Google Sign-In. On the Windows .exe it opens your browser briefly (/desktop-login) and hands you back automatically.",
+                    "action": "login-show-google"
+                  },
+                  {
+                    "spot": "login-pw-box",
+                    "title": "Option 2: Gmail / User ID + Password (D-115, D-117)",
+                    "text": "Works right inside the app window (including the Windows .exe!). 5 wrong tries lock password login for 15 minutes (Google and Email Code still work). Includes 'Forgot password?' link.",
+                    "action": "login-show-password"
+                  },
+                  {
+                    "spot": "login-code-trigger",
+                    "title": "Option 3: Email me a 6-digit code (D-131, D-132)",
+                    "text": "Ask for a 6-digit code emailed via Gmail API from the school's configured Gmail address. Type all 6 digits and it signs you in automatically — valid 10 minutes, 5 wrong tries max, 30 s resend wait!",
+                    "action": "login-show-code"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/app/login · /b/pulikkal/login · /admin/login</span>
+                </div>
+                <span class="badge badge-red">Interactive Replica</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2">
+                  <!-- Left Black Brand Panel -->
+                  <div class="card card-dark" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px 18px">
+                    <img
+                      src="./assets/logo-128.webp"
+                      alt="Pulikkal Motor Driving School logo"
+                      width="96"
+                      height="96"
+                      style="border-radius: 50%; margin-bottom: 12px"
+                    />
+                    <div style="font-family: var(--font-display); font-size: 26px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase">
+                      Pulikkal Motor Driving School
+                    </div>
+                    <div class="text-xs" style="color: var(--text-on-black); margin-top: 4px">
+                      Since 2011 · Pulikkal &amp; Branch 2
+                    </div>
+                    <hr class="lane-divider dark" style="width: 80%" />
+                    <p class="text-xs" style="color: var(--text-on-black); margin: 0">
+                      Only Gmail addresses registered by the Owner can sign in. Students do not log
+                      in — they receive Malayalam WhatsApp messages.
+                    </p>
+                  </div>
+
+                  <!-- Right White Sign-in Panel -->
+                  <div class="card">
+                    <h3 class="card-title" style="margin-bottom: 4px">Sign in</h3>
+                    <p class="text-muted" style="margin: 0 0 12px">Pulikkal Branch / Unified App Sign-In</p>
+
+                    <div class="seg mb-3" data-spot="login-tabs" role="group" aria-label="Choose sign-in method">
+                      <button type="button" class="seg-btn active" data-login-mode="google">Google</button>
+                      <button type="button" class="seg-btn" data-login-mode="password">Password</button>
+                      <span class="spot-wrap" data-spot="login-code-trigger">
+                        <button type="button" class="seg-btn" data-login-mode="code">Email me a code</button>
+                      </span>
+                      <button type="button" class="seg-btn" data-login-mode="exe">.exe Code</button>
+                    </div>
+
+                    <!-- Google Pane -->
+                    <div data-login-pane="google">
+                      <div class="spot-wrap-block" data-spot="login-google">
+                        <button
+                          type="button"
+                          class="btn btn-secondary btn-full btn-lg"
+                          onclick="window.PulikkalManual.toast('Signed in with Google! Stored 30-day token in Android SecureStore (or HttpOnly cookie on Web).')"
+                        >
+                          <strong style="color: #1d4ed8">G</strong> Sign in with Google
+                        </button>
+                      </div>
+                      <p class="field-hint mt-2">
+                        Use the Google account the owner registered for you. If Google's script fails
+                        to load after 8 s, a Reload button appears — Password &amp; Email Code still work!
+                      </p>
+                    </div>
+
+                    <!-- Password Pane -->
+                    <div data-login-pane="password" class="hidden" data-spot="login-pw-box">
+                      <div class="field-group mb-2">
+                        <label class="field-label" for="demo-login-id">Gmail or user ID</label>
+                        <input id="demo-login-id" class="field-input" value="priya.pulikkal" />
+                      </div>
+                      <div class="field-group mb-2">
+                        <label class="field-label" for="demo-login-pw">Password</label>
+                        <input id="demo-login-pw" type="password" class="field-input" value="••••••••••" />
+                      </div>
+                      <div class="row-between mb-2">
+                        <a href="#forgot-reset" class="text-xs"><strong>Forgot password?</strong></a>
+                        <span class="text-xs text-muted">5 wrong tries → 15 min lock</span>
+                      </div>
+                      <div class="row-wrap">
+                        <button
+                          type="button"
+                          class="btn btn-primary"
+                          onclick="window.PulikkalManual.toast('Signed in with password! Redirecting to your branch Dashboard.')"
+                        >
+                          Sign in
+                        </button>
+                        <button type="button" class="btn btn-secondary" data-try-starting-pw>
+                          Simulate Starting Password (D-121)
+                        </button>
+                      </div>
+                      <p class="field-hint mt-2">
+                        First time? Use the password the office gave you, or sign in with Google.
+                      </p>
+                    </div>
+
+                    <!-- Email Code Pane (D-131 / D-132) -->
+                    <div data-login-pane="code" class="hidden">
+                      <div data-code-step="1">
+                        <div class="field-group mb-2">
+                          <label class="field-label" for="demo-code-email">Gmail address</label>
+                          <input id="demo-code-email" class="field-input" value="priya.staff@gmail.com" />
+                          <span class="field-hint">
+                            We email a 6-digit code to the Gmail address the owner registered (via Gmail API, D-132).
+                          </span>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-full" data-send-code>
+                          Send code
+                        </button>
+                      </div>
+
+                      <div data-code-step="2" class="hidden">
+                        <p class="text-sm" style="margin: 0 0 8px">
+                          If this address is listed, a code was sent. Check your Gmail.
+                        </p>
+                        <div class="field-group mb-2">
+                          <label class="field-label" for="demo-otp">6-digit code (type any 6 digits, or test 000000 for error!)</label>
+                          <input
+                            id="demo-otp"
+                            class="field-input tabular"
+                            data-code-input
+                            maxlength="6"
+                            placeholder="e.g. 482910"
+                            style="font-size: 20px; letter-spacing: 0.35em; text-align: center; font-weight: 700"
+                          />
+                          <span class="text-xs text-danger hidden" data-code-error>
+                            That code is wrong or has expired. Ask for a new one. (CODE_INVALID)
+                          </span>
+                        </div>
+                        <div class="row-wrap mb-2">
+                          <button type="button" class="btn btn-primary btn-sm" data-code-submit>Sign in</button>
+                          <button type="button" class="btn btn-ghost btn-sm" data-resend-code disabled>
+                            Resend code in 30 s
+                          </button>
+                          <button type="button" class="btn btn-ghost btn-sm" data-code-diff-addr>
+                            Use a different address
+                          </button>
+                        </div>
+                        <span class="text-xs text-muted">Expires in 10 min · 5 wrong tries kill the code · max 5 codes/hour</span>
+                      </div>
+                    </div>
+
+                    <!-- Windows .exe Hand-Off Code Pane (SCR-LOGIN Desktop variant) -->
+                    <div data-login-pane="exe" class="hidden">
+                      <p class="text-sm text-muted" style="margin: 0 0 10px">
+                        Inside the Windows <code>.exe</code>, pressing <strong>Sign in with Google</strong>
+                        opens your default browser to <code>/desktop-login</code> and returns automatically.
+                        If a firewall blocks that automatic return, click <strong>Enter a code instead</strong>
+                        and paste the 120-second hand-off code shown in the browser:
+                      </p>
+                      <div class="field-group mb-2">
+                        <label class="field-label" for="demo-handoff">Paste desktop hand-off code (valid 120 s)</label>
+                        <input id="demo-handoff" class="field-input tabular" value="PLK-HO-8842-991A" />
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        onclick="window.PulikkalManual.toast('Hand-off verified (/api/auth/desktop/finish)! Signed into the Windows .exe window cleanly.')"
+                      >
+                        Continue
+                      </button>
+                    </div>
+
+                    <!-- Forced Starting Password Sheet (D-121) -->
+                    <div class="callout callout-amber hidden mt-3" data-forced-box>
+                      <div class="callout-title">🔒 Choose your own password (Cannot Be Dismissed)</div>
+                      <p class="mb-2">
+                        Your password was set by the office. Choose a new one (8–72 characters) that
+                        only you know. Escape, backdrop tap, and Back do nothing — only
+                        <strong>Save password</strong> or <strong>Sign out</strong> exits this sheet.
+                      </p>
+                      <div class="grid grid-2 mb-2">
+                        <input class="field-input" type="password" value="NewPrivate123" aria-label="New password" />
+                        <input class="field-input" type="password" value="NewPrivate123" aria-label="Repeat new password" />
+                      </div>
+                      <div class="row-wrap">
+                        <button type="button" class="btn btn-primary btn-sm" data-save-new-pw>
+                          Save password
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-forced-signout>
+                          Sign out
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- FORGOT PASSWORD, RESET PASSWORD & LOGIN ERROR CODES -->
+          <section class="section-block" id="forgot-reset">
+            <h2 class="section-title">2. Forgot Password, Reset Link &amp; Sign-In Error Codes</h2>
+            <p class="section-sub">
+              Every team member can reset their own password without calling the office, using
+              <code>SCR-FORGOT-PASSWORD</code> (<code>/forgot-password</code>) and the emailed
+              30-minute link (<code>SCR-RESET-PASSWORD</code>).
+            </p>
+            <div class="grid grid-2 mb-3">
+              <div class="card">
+                <span class="badge badge-black mb-2">SCR-FORGOT-PASSWORD · /forgot-password</span>
+                <h3 class="card-title">Forgot password</h3>
+                <div class="field-group mb-2">
+                  <label class="field-label" for="fp-login">Gmail or user ID</label>
+                  <input id="fp-login" class="field-input" value="priya.pulikkal" />
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm mb-2"
+                  onclick="window.PulikkalManual.toast('If this account exists, a link was sent to its Gmail. It works for 30 minutes.')"
+                >
+                  Send reset link
+                </button>
+                <p class="text-xs text-muted" style="margin: 0">
+                  Always shows the same neutral answer so nobody can guess registered emails.
+                  <strong>Rate limit:</strong> at most <strong>3 reset emails per hour</strong> per
+                  account (<code>docs/12</code>).<br />
+                  <strong>Note on screen:</strong> <em>"No email? Ask the office to reset your password, or sign in with the Google button."</em>
+                </p>
+              </div>
+
+              <div class="card">
+                <span class="badge badge-black mb-2">SCR-RESET-PASSWORD · /reset-password?token=…</span>
+                <h3 class="card-title">Set a new password (From Email Link)</h3>
+                <div class="grid grid-2 mb-2">
+                  <div class="field-group">
+                    <label class="field-label" for="rp-new">New password</label>
+                    <input id="rp-new" type="password" class="field-input" value="••••••••" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="rp-rep">Repeat new password</label>
+                    <input id="rp-rep" type="password" class="field-input" value="••••••••" />
+                  </div>
+                </div>
+                <div class="row-wrap mb-2">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onclick="window.PulikkalManual.toast('Password saved. You can sign in with it now.')"
+                  >
+                    Save password
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    onclick="window.PulikkalManual.toast('RESET_LINK_INVALID: This link is wrong, used or expired. Ask for a new one.', { tone: 'error' })"
+                  >
+                    Simulate expired link
+                  </button>
+                </div>
+                <p class="text-xs text-muted" style="margin: 0">
+                  At least 8 characters (up to 72). Opens in your browser (even on phone); does not
+                  auto-sign-in until you go back to Sign in.
+                </p>
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Error Code / Situation</th>
+                    <th>Exact Message Shown on Screen</th>
+                    <th>What to Do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>BAD_CREDENTIALS</code></td>
+                    <td>"The Gmail address, user ID or password is wrong."</td>
+                    <td>Re-check spelling or use <strong>Email me a code</strong> / <strong>Forgot password?</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>ACCOUNT_LOCKED</code></td>
+                    <td>"Too many wrong passwords. Wait 15 minutes, or sign in with Google."</td>
+                    <td>Sign in with Google or Email Code, wait 15 min, or ask Owner to Reset password.</td>
+                  </tr>
+                  <tr>
+                    <td><code>CODE_INVALID</code></td>
+                    <td>"That code is wrong or has expired. Ask for a new one."</td>
+                    <td>Press <strong>Resend code</strong> (after 30 s) and enter the newest 6 digits.</td>
+                  </tr>
+                  <tr>
+                    <td><code>WRONG_BRANCH</code></td>
+                    <td>"This account belongs to another branch. Use your own branch's login page."</td>
+                    <td>Open your own branch URL (<code>/b/pulikkal/login</code> vs <code>/b/branch2/login</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>WRONG_LOGIN_PAGE</code></td>
+                    <td>"This page is for the owner. Use your branch's login page."</td>
+                    <td>Branch staff/instructors must use their branch URL (or unified Android <code>/app/login</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>NOT_REGISTERED</code></td>
+                    <td>"This Google account is not registered. Ask the owner to add your Gmail address."</td>
+                    <td>Ask the Super Admin to add your exact Gmail under <strong>Owner → Users</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>USER_INACTIVE</code></td>
+                    <td>"This account has been switched off. Contact the owner."</td>
+                    <td>Your login Active switch was turned off in Owner → Users.</td>
+                  </tr>
+                  <tr>
+                    <td><code>GOOGLE_TOKEN_INVALID</code> / <code>HANDOFF_INVALID</code></td>
+                    <td>"Google sign-in failed. Try again." / "Sign-in from the desktop app did not complete."</td>
+                    <td>Retry sign-in; check computer clock or paste the 120 s code in the <code>.exe</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>?next=…</code> (Session expired)</td>
+                    <td>"Please sign in again."</td>
+                    <td>Web &amp; Windows <code>.exe</code> sessions expire after <strong>7 days idle</strong> (Android APK: <strong>30 days idle</strong>). Sign back in — the app returns you to the exact page you were on.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- PROFILE MENU -->
+          <section class="section-block" id="starting-pw">
+            <h2 class="section-title">3. Profile Menu, User ID &amp; Password Self-Service</h2>
+            <p class="section-sub">
+              Click your avatar at the top-right (on PC/Tablet) or open <strong>More → bottom of
+              Sidebar drawer</strong> (on Phones) to reach your Profile Menu on every role. The menu
+              header shows your <strong>name</strong>, <strong>email</strong>, <strong>role label</strong>,
+              and <strong>branch name</strong> (<code>docs/09 §4.1</code>).
+            </p>
+            <div class="grid grid-3">
+              <div class="card">
+                <h3 class="card-title">Password (Set or Change)</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Shows <strong>Set password</strong> if you only used Google before, or
+                  <strong>Change password</strong> (asks Current password, <code>WRONG_PASSWORD</code>
+                  if wrong). Rules: <strong>8 to 72 characters</strong>. Changing your own password
+                  signs out <strong>other</strong> devices; an Owner reset signs out <strong>all</strong>
+                  devices. Nobody — not even the Owner — can read your password.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">User ID (Optional Short Login)</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  <strong>4 to 20 characters: small letters, numbers, dot or underscore</strong>
+                  (e.g. <code>arun.k</code> or <code>priya_01</code> — no hyphens or spaces!). Sign
+                  in with it instead of typing your full Gmail. Includes a <strong>Remove user ID</strong>
+                  button; if taken, shows <code>USERNAME_TAKEN</code>. Only you can set or clear it.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Reduce Animations &amp; Sign Out</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Toggle <strong>Reduce animations</strong> if you prefer instant, still screens on
+                  older phones. <strong>Sign out</strong> removes your Android push token cleanly,
+                  clears cached branch figures (<code>pm.qc.v1</code>), and returns to your last sign-in page.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- ANDROID SHELL GUIDE -->
+          <section class="section-block" id="android-shell" data-demo="android-back">
+            <h2 class="section-title">4. Android App Guide (Taskbar, Hardware Back &amp; Alerts)</h2>
+            <p class="section-sub">
+              Under Decision <strong>D-127</strong>, the Android APK shows the exact same screens,
+              taskbar, PDF receipts, and Excel downloads as the website, framed cleanly between the
+              dark top status bar (<code>#111318</code>) and white bottom navigation bar so nothing
+              ever hides behind Android's system buttons.
+            </p>
+
+            <div class="grid grid-2">
+              <!-- Interactive Hardware Back Simulator -->
+              <div class="card">
+                <div class="row-between mb-2">
+                  <h3 class="card-title" style="margin: 0">Hardware Back Rule (D-122) — Try It!</h3>
+                  <span class="badge badge-blue" data-back-badge>Overlay open</span>
+                </div>
+                <p class="text-sm text-muted" style="margin: 0 0 10px">
+                  Back never closes the Android app by surprise. Press <strong>Press Android Back</strong>
+                  repeatedly to watch the exact order:
+                </p>
+                <div class="card card-dark mb-2">
+                  <div class="text-xs" style="color: #9ca3af">Current screen on phone</div>
+                  <strong data-back-screen style="font-size: 14.5px">Dialog open: "Record payment"</strong>
+                </div>
+                <p class="text-sm mb-3">
+                  <strong>Next Back tap does:</strong> <span data-back-explain></span>
+                </p>
+                <div class="row-wrap">
+                  <button type="button" class="btn btn-primary btn-sm" data-back-press>
+                    ◀ Press Android Back
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-back-reset>
+                    Reset Demo
+                  </button>
+                </div>
+              </div>
+
+              <!-- Android-Only Profile Menu Items -->
+              <div class="card">
+                <h3 class="card-title">Android-Only Controls (More → Profile Menu)</h3>
+                <ol class="steps-list" style="margin: 8px 0 0">
+                  <li class="step-item">
+                    <span class="step-badge">🔔</span>
+                    <div class="step-item-body">
+                      <strong>Notifications (D-119)</strong>
+                      <p>
+                        Asked once after sign-in ("Turn on" / "Not now"). In Profile Menu, shows
+                        <strong>On</strong> or <strong>Off</strong>; tapping while On opens Android's
+                        4 notification channels (Students, Money, System, Daily summary) so you can
+                        mute individual types.
+                      </p>
+                    </div>
+                  </li>
+                  <li class="step-item">
+                    <span class="step-badge">↻</span>
+                    <div class="step-item-body">
+                      <strong>App Version &amp; Check for Update (D-118)</strong>
+                      <p>
+                        Shows installed version (e.g., <code>v0.2.2</code>). Updates download quietly
+                        in the background; the app <strong>never restarts by itself while you work</strong>.
+                        Tap <strong>Restart to update</strong> whenever you are ready.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- WINDOWS .EXE, OFFLINE, ERROR & NOT FOUND VISUAL REPLICAS -->
+          <section class="section-block" id="desktop-offline">
+            <h2 class="section-title">5. Windows .exe, Offline Banner, Error &amp; Not-Found Screens</h2>
+
+            <!-- Exact Red Offline Strip Replica -->
+            <div class="card mb-3" style="padding: 0; overflow: hidden; border-color: var(--red-border)">
+              <div style="background: var(--red); color: #fff; padding: 9px 14px; font-weight: 600; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap">
+                <span>⚠ No internet connection. Changes cannot be saved.</span>
+                <span style="font-size: 11px; opacity: 0.9">Checks server automatically every 10 s → shows "Back online."</span>
+              </div>
+              <div style="padding: 12px 14px">
+                <p class="text-sm text-muted" style="margin: 0">
+                  <strong>Offline Banner (SCR-ERROR):</strong> Appears at the top whenever internet
+                  drops (shorter on phones: <em>"No internet. Changes cannot be saved."</em>). Every
+                  save button disables cleanly so nothing is lost silently. Once connection returns,
+                  the strip hides, flashes <strong>"Back online."</strong>, and refreshes your screen!
+                </p>
+              </div>
+            </div>
+
+            <div class="grid grid-3">
+              <div class="card">
+                <span class="badge badge-black mb-2">WINDOWS .EXE (OFFICE PC)</span>
+                <h3 class="card-title">Auto-Updating Desktop Shell</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Opens with a steady black Pulikkal logo intro (<code>D-135</code>) and checks for
+                  updates automatically (<code>D-118</code>). Password &amp; Email Code sign-in work
+                  inside the window (<code>D-117</code>); Google uses your system browser. Downloaded
+                  PDFs and Excel files land straight in your Windows <strong>Downloads</strong> folder.
+                </p>
+              </div>
+
+              <div class="card">
+                <span class="badge badge-amber mb-2">SCR-ERROR · TWO VIEWS</span>
+                <h3 class="card-title">Unexpected Error &amp; Daily Limit</h3>
+                <p class="text-sm text-muted mb-2">
+                  <strong>Page crash:</strong> Shows <em>"Something went wrong on this page."</em>,
+                  a support <code>request_id</code>, plus <strong>Reload</strong> &amp;
+                  <strong>Go to home</strong> (sidebar stays usable!).
+                </p>
+                <p class="text-sm text-muted" style="margin: 0">
+                  <strong>Daily limit (<code>SERVICE_LIMIT</code>):</strong> Full page:
+                  <em>"The system has reached today's free usage limit. Contact the owner. It will
+                  work again after 5:30 am."</em> with <strong>Try again</strong>.
+                </p>
+              </div>
+
+              <div class="card" style="text-align: center">
+                <span class="badge badge-gray mb-2">SCR-NOT-FOUND</span>
+                <h3 class="card-title" style="justify-content: center">Page not found</h3>
+                <p class="text-sm text-muted mb-3">
+                  "This page does not exist, or it belongs to another branch."
+                </p>
+                <a class="btn btn-primary btn-sm" href="./index.html">Go to home</a>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

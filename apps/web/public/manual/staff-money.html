@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>09 · Branch Staff: Money, Petrol &amp; Vehicle Log · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-money">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 09 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-MONEY · SCR-TXN-FORM · D-110 · D-141</span>
+            </div>
+            <h1 class="page-title">Expenses, Petrol Bills, Other Income &amp; Vehicle Log</h1>
+            <p class="page-lead">
+              Every rupee spent or earned outside student fees lives in <strong>Money</strong>
+              (<code>/b/:slug/money</code>) across four tabs: <strong>Expenses</strong>,
+              <strong>Petrol</strong>, <strong>Other income</strong>, and <strong>Vehicle log</strong>.
+              Each tab has its own one-click <strong>Download Excel</strong> button!
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#money-tabs">1. Live 4-Tab Money Replica</a>
+              <a class="toc-pill" href="#txn-form">2. Add Expense / Petrol + Bill Photo Demo</a>
+              <a class="toc-pill" href="#linked-rules">3. Category Manager Drawer</a>
+            </div>
+          </section>
+
+          <!-- LIVE 4-TAB MONEY REPLICA -->
+          <section class="section-block" id="money-tabs" data-demo="money-demo">
+            <h2 class="section-title">1. Four Tabs of Money (SCR-MONEY) — Click Each Tab!</h2>
+            <p class="section-sub">
+              Explore all 4 tabs below — including the full <strong>Vehicle log</strong> summary
+              tables (<strong>By vehicle</strong> and <strong>Driver expense</strong>). Notice how
+              entries from Vehicle Log or Paperwork carry a clickable <strong>Linked Badge</strong>!
+            </p>
+
+            <div class="erp-frame" data-tour="money">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "mon-tabs",
+                    "title": "Four Tabs (URL keeps ?tab=)",
+                    "text": "Expenses (all expenses including Salary & Vehicle maintenance), Petrol (auto-calculates ₹/Litre & tracks odometer), Other income (includes Paperwork payments), and Vehicle log (from Vehicle In-charge)."
+                  },
+                  {
+                    "spot": "mon-excel",
+                    "title": "Download Excel per Tab (D-111)",
+                    "text": "Exports the active tab for any chosen Month or Whole Year directly to .xlsx (the Driver Expense card on the Vehicle log tab has its own Excel button too!)."
+                  },
+                  {
+                    "spot": "mon-linked",
+                    "title": "Linked Row Badge (LINKED_ENTRY Protection)",
+                    "text": "Rows from a Vehicle Log or Paperwork Job cannot be edited or cancelled here by mistake — clicking the badge jumps straight to the source Vehicle Log or Paperwork Job!",
+                    "action": "money-show-expenses"
+                  },
+                  {
+                    "spot": "mon-form",
+                    "title": "Smart Petrol Fields, Odometer Guard & Phone Bill Chooser (D-141)",
+                    "text": "Switch Category to 'Petrol' below and try typing an odometer below 45,280 to see ODOMETER_LOWER soft confirm! Bill photos open your phone's native chooser (no camera permission block) and compress to ≤ 1600 px JPEG."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/money?tab=expenses · SCR-MONEY</span>
+                </div>
+                <div class="row-wrap">
+                  <button type="button" class="btn btn-secondary btn-sm" data-cat-mgr-toggle>Categories</button>
+                  <span class="spot-wrap" data-spot="mon-excel">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Choose Month or Whole Year → downloads pulikkal-expenses-2026-12-01-to-2026-12-31.xlsx!')">
+                      Download Excel
+                    </button>
+                  </span>
+                </div>
+              </div>
+              <div class="erp-body">
+                <!-- Interactive Category Manager Drawer -->
+                <div class="card hidden mb-3" data-cat-mgr-drawer style="border: 2px solid var(--black)">
+                  <div class="row-between mb-2">
+                    <h4 class="card-title" style="margin: 0">Category Manager Drawer (Expense &amp; Income)</h4>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="this.closest('[data-cat-mgr-drawer]').classList.add('hidden')">Close ✕</button>
+                  </div>
+                  <div class="row-wrap mb-2">
+                    <span class="badge badge-black">🔒 Salary (System)</span>
+                    <span class="badge badge-black">🔒 Petrol (System)</span>
+                    <span class="badge badge-black">🔒 Vehicle maintenance (System)</span>
+                    <span class="badge badge-black">🔒 Paperwork (System)</span>
+                    <span class="badge badge-green">Office electricity · Active · ↑ ↓</span>
+                    <span class="badge badge-green">Rent · Active · ↑ ↓</span>
+                  </div>
+                  <p class="text-xs text-muted" style="margin: 0">
+                    Add custom categories (2–40 chars), rename in place, switch Active on/off, or reorder with ↑/↓. The 4 locked system categories cannot be deleted or edited.
+                  </p>
+                </div>
+
+                <div class="card mb-3" data-tabs>
+                  <div class="tabs-bar" data-spot="mon-tabs" role="tablist">
+                    <button type="button" class="tab-btn active" data-tab="expenses">Expenses</button>
+                    <button type="button" class="tab-btn" data-tab="petrol">Petrol</button>
+                    <button type="button" class="tab-btn" data-tab="income">Other income</button>
+                    <button type="button" class="tab-btn" data-tab="vehicle-log">Vehicle log</button>
+                  </div>
+
+                  <div class="tab-panel active" data-panel="expenses">
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Category</th>
+                            <th>Note / Bill</th>
+                            <th class="num-col">Amount</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>19 Dec</td>
+                            <td>Office electricity</td>
+                            <td>KSEB Dec bill · 📎 Bill photo</td>
+                            <td class="num-col">₹2,450</td>
+                            <td>
+                              <button type="button" class="btn btn-ghost btn-sm" onclick="window.PulikkalManual.toast('Opens Edit dialog for this expense.')">Edit</button>
+                              <button type="button" class="btn btn-danger btn-sm" onclick="window.PulikkalManual.toast('Cancel requires 5+ char reason; row stays struck-through and leaves all totals.', { tone: 'warn' })">Cancel</button>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td>18 Dec</td>
+                            <td>Petrol</td>
+                            <td>KL10AB1234 · 19.2 L</td>
+                            <td class="num-col">₹2,000</td>
+                            <td data-spot="mon-linked">
+                              <button type="button" class="btn btn-secondary btn-sm" data-linked-warn>
+                                Vehicle log
+                              </button>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td>05 Dec</td>
+                            <td><span class="badge badge-blue">Salary</span></td>
+                            <td>Arun · Dec 2026</td>
+                            <td class="num-col">₹18,000</td>
+                            <td><a class="btn btn-ghost btn-sm" href="./staff-staff.html">Open Staff</a></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="petrol">
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Vehicle</th>
+                            <th class="num-col">Litres</th>
+                            <th class="num-col">₹ / L</th>
+                            <th class="num-col">Odometer</th>
+                            <th class="num-col">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>18 Dec</td>
+                            <td><strong>KL10AB1234</strong></td>
+                            <td class="num-col">19.200 L</td>
+                            <td class="num-col">₹104.17</td>
+                            <td class="num-col">45,280 km</td>
+                            <td class="num-col">₹2,000</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="income">
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Category</th>
+                            <th>Note</th>
+                            <th class="num-col">Amount</th>
+                            <th>Link</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>19 Dec</td>
+                            <td><span class="badge badge-green">Paperwork</span></td>
+                            <td>RC Ownership Transfer — Manoj</td>
+                            <td class="num-col">₹1,500</td>
+                            <td><a class="btn btn-secondary btn-sm" href="./staff-paperwork.html">Paperwork</a></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="vehicle-log">
+                    <div class="grid grid-4 mb-3">
+                      <div class="stat-card"><p class="stat-label">Km run</p><p class="stat-value">1,840</p></div>
+                      <div class="stat-card"><p class="stat-label">Fuel (146 L)</p><p class="stat-value">₹14,200</p></div>
+                      <div class="stat-card"><p class="stat-label">Other exp.</p><p class="stat-value">₹1,150</p></div>
+                      <div class="stat-card"><p class="stat-label">Cost / km</p><p class="stat-value">₹8.34</p></div>
+                    </div>
+                    <div class="grid grid-2 mb-3">
+                      <div class="card" style="background: var(--subtle)">
+                        <h4 class="card-title">By vehicle</h4>
+                        <div class="table-scroll">
+                          <table class="manual-table">
+                            <thead><tr><th>Vehicle</th><th class="num-col">Km</th><th class="num-col">Total</th><th class="num-col">₹/km</th></tr></thead>
+                            <tbody>
+                              <tr><td>KL10AB1234</td><td class="num-col">1,120</td><td class="num-col">₹9,350</td><td class="num-col">₹8.35</td></tr>
+                              <tr><td>KL10EF9012</td><td class="num-col">720</td><td class="num-col">₹6,000</td><td class="num-col">₹8.33</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <div class="card" style="background: var(--subtle)">
+                        <div class="row-between mb-2">
+                          <h4 class="card-title" style="margin: 0">Driver expense</h4>
+                          <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Downloads Driver Expense Excel (driver-expense kind)!')">Download Excel</button>
+                        </div>
+                        <div class="table-scroll">
+                          <table class="manual-table">
+                            <thead><tr><th>Driver</th><th class="num-col">Entries</th><th class="num-col">Km</th><th class="num-col">Total</th></tr></thead>
+                            <tbody>
+                              <tr><td>Suresh M</td><td class="num-col">16</td><td class="num-col">1,840</td><td class="num-col">₹15,350</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      Filter by Vehicle, Driver, or ☑ <strong>Show cancelled</strong>. Only the Vehicle In-charge adds entries (no "Add entry" button here); Staff/Owner can press <strong>Cancel</strong> on a wrong entry to void it together with its fuel &amp; other-expense rows!
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Interactive SCR-TXN-FORM -->
+                <div class="card" id="txn-form" data-spot="mon-form">
+                  <h4 class="card-title">Add Expense / Petrol Bill (SCR-TXN-FORM) — Try Switching Category!</h4>
+                  <div class="grid grid-2 mb-2">
+                    <div class="field-group">
+                      <label class="field-label" for="txn-cat-sel">Category *</label>
+                      <select id="txn-cat-sel" class="field-select" data-txn-cat>
+                        <option value="office">Office electricity</option>
+                        <option value="petrol">Petrol (reveals 4 extra fields!)</option>
+                        <option value="maint">Vehicle maintenance</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-amt">Amount (₹) *</label>
+                      <input id="txn-amt" type="number" class="field-input tabular" value="2000" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-date">Date * &amp; Method *</label>
+                      <input id="txn-date" class="field-input" value="20 Dec 2026 · Cash / UPI / Bank / Other" readonly />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-note">Note (optional)</label>
+                      <input id="txn-note" class="field-input" placeholder="Short description of bill" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-2 hidden mb-2" data-petrol-fields style="background: var(--subtle); padding: 10px; border-radius: 8px; border: 1px solid var(--border)">
+                    <div class="field-group">
+                      <label class="field-label" for="txn-veh">Vehicle number *</label>
+                      <input id="txn-veh" class="field-input" value="KL10AB1234" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-lit">Litres * (up to 3 decimals)</label>
+                      <input id="txn-lit" class="field-input tabular" value="19.2" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-odo">Odometer (km — try typing 45000!)</label>
+                      <input id="txn-odo" type="number" class="field-input tabular" data-txn-odo value="45360" />
+                      <span class="field-hint">Last reading: 45,280 km on 18 Dec</span>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="txn-stn">Station</label>
+                      <input id="txn-stn" class="field-input" value="IndianOil Pulikkal" />
+                    </div>
+                    <div class="callout callout-amber hidden" data-odo-warn style="grid-column: 1 / -1; margin: 0; padding: 8px 10px">
+                      <p class="text-xs"><strong>Soft Confirm (ODOMETER_LOWER):</strong> The odometer reading is lower than the last one for this vehicle. Save anyway?</p>
+                    </div>
+                  </div>
+
+                  <div class="row-between mt-2">
+                    <span class="text-xs text-muted">
+                      📎 <strong>Attach bill</strong> opens your phone's chooser (gallery / files / camera, <code class="nowrap">D-141</code>) &amp; compresses photos to ≤ 1600 px JPEG (JPG/PNG/WebP/PDF, max 5 MB).
+                    </span>
+                    <button type="button" class="btn btn-primary btn-sm" data-txn-save>Save</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="linked-rules">
+            <h2 class="section-title">2. Category Manager &amp; Locked System Categories</h2>
+            <div class="card">
+              <p class="text-sm" style="margin: 0; color: var(--text-secondary)">
+                Click <strong>Categories</strong> in the top bar of Money (try the button above!) to
+                add custom Expense or Income categories, rename them, reorder them, or switch old
+                ones off. Four <strong>system categories</strong> show a lock icon and cannot be
+                deleted or manually picked where forbidden: <strong>Salary</strong> (recorded via
+                Staff &amp; salary), <strong>Petrol</strong>, <strong>Vehicle maintenance</strong>,
+                and <strong>Paperwork</strong> (recorded automatically through Paperwork jobs).
+              </p>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

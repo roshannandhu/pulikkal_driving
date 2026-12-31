@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>08 · Branch Staff: Road Safety Class · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-safety">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 08 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-SAFETY · SCR-SAFETY-DETAIL · D-143</span>
+            </div>
+            <h1 class="page-title">Road Safety Class, Group Notices &amp; Attendance</h1>
+            <p class="page-lead">
+              Road Safety Class is a mandatory attendance class (usually Wednesday or Sunday). Under
+              <strong>D-143</strong>, notices go directly to the <strong>ticked WhatsApp groups</strong>
+              — once right when you create the class and again at each reminder time — while
+              <strong>picked individual students</strong> are placed on the attendance sheet only
+              (no personal WhatsApp spam!).
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#safety-create">1. Class List &amp; New Class Dialog (D-143)</a>
+              <a class="toc-pill" href="#safety-demo">2. Live Attendance, Group Chips &amp; Next Class</a>
+              <a class="toc-pill" href="#safety-rules">3. Editing, Cancelling &amp; Failed Messages</a>
+            </div>
+          </section>
+
+          <!-- SCR-SAFETY LIST + CREATE DIALOG + SAMPLE GROUP MESSAGE -->
+          <section class="section-block" id="safety-create" data-demo="safety-create-demo">
+            <h2 class="section-title">1. Road Safety Classes List &amp; Creating a Class (SCR-SAFETY)</h2>
+            <p class="section-sub">
+              Upcoming classes appear as cards at the top with <strong>Invited / Present / Absent</strong>
+              counts; Past classes appear in a table below (<code>Done</code>, <code>Cancelled</code>,
+              <code>Scheduled</code>). Try ticking or unticking WhatsApp groups in the New Class
+              dialog replica below!
+            </p>
+
+            <div class="grid grid-2 mb-3">
+              <!-- Interactive New Class Dialog Replica -->
+              <div class="card">
+                <div class="row-between mb-2">
+                  <h3 class="card-title" style="margin: 0">New Class Dialog (Interactive · D-143)</h3>
+                  <span class="badge badge-black">Up to 4 Reminders</span>
+                </div>
+                <p class="text-xs text-muted mb-2">
+                  <strong>"The groups are told once now, when you create the class. Each reminder tells them again."</strong>
+                </p>
+                <div class="grid grid-2 mb-2">
+                  <div class="field-group">
+                    <label class="field-label" for="sc-name">Class name *</label>
+                    <input id="sc-name" class="field-input" value="Road Safety Class" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="sc-date">Date &amp; Start time *</label>
+                    <input id="sc-date" class="field-input" value="Sun 27 Dec · 9:30 AM" />
+                  </div>
+                </div>
+                <div class="card mb-2" style="background: var(--subtle); padding: 10px 12px">
+                  <div class="text-xs mb-2">
+                    <strong>Default Reminder (from Settings):</strong> 1 day before at 6:00 PM →
+                    <span class="badge badge-green">Sat 26 Dec, 6:00 pm</span>
+                  </div>
+                  <div class="text-xs text-muted">
+                    Any reminder scheduled after class start shows:
+                    <span class="badge badge-amber">Ignored: this is after the class starts</span>
+                  </div>
+                </div>
+
+                <!-- By Group vs Pick Students Tabs -->
+                <div data-tabs class="mb-2">
+                  <div class="tabs-bar" role="tablist">
+                    <button type="button" class="tab-btn active" data-tab="by-group">By group (WhatsApp)</button>
+                    <button type="button" class="tab-btn" data-tab="pick-stu">Pick students (No WA)</button>
+                  </div>
+                  <div class="tab-panel active" data-panel="by-group">
+                    <label class="step-item row-between mb-2" style="padding: 7px 10px; cursor: pointer">
+                      <span class="text-xs"><strong>Pulikkal Boys Dec 2026</strong> · 20 members</span>
+                      <input type="checkbox" data-sc-grp-chk checked />
+                    </label>
+                    <label class="step-item row-between mb-2" style="padding: 7px 10px; cursor: pointer">
+                      <span class="text-xs"><strong>Pulikkal Girls Dec 2026</strong> · 14 members</span>
+                      <input type="checkbox" data-sc-grp-chk checked />
+                    </label>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      <em>"The WhatsApp messages go to the groups ticked here."</em> (Groups without a
+                      link show <strong>No WhatsApp link</strong>.)
+                    </p>
+                  </div>
+                  <div class="tab-panel" data-panel="pick-stu">
+                    <p class="text-xs text-muted" style="margin: 0">
+                      Search individual students (students who already attended show
+                      <em>"Attended 12 Dec"</em> and stay unticked unless you tick
+                      <em>"Also invite students who have already attended"</em>).<br />
+                      <strong>"Picked students are on the attendance list. They get no WhatsApp message."</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="callout callout-amber hidden mb-2" data-sc-no-grp-warn style="padding: 8px 10px">
+                  <p class="text-xs"><strong>No group is ticked, so no WhatsApp message will go.</strong></p>
+                </div>
+
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm btn-full"
+                  data-sc-create-btn
+                >
+                  Create class
+                </button>
+              </div>
+
+              <!-- Sample Group WhatsApp Message (D-143) -->
+              <div class="card">
+                <h3 class="card-title">Exact Group Notice (Malayalam · D-143)</h3>
+                <p class="text-xs text-muted mb-2">
+                  Starts with <strong>"എല്ലാവർക്കും നമസ്കാരം,"</strong> (no student name or code)
+                  and posts once inside each ticked WhatsApp group chat!
+                </p>
+                <div class="wa-phone">
+                  <div class="wa-head">
+                    <img src="./assets/logo-64.webp" alt="Logo" />
+                    <div>
+                      <div class="wa-head-name">Pulikkal Boys Dec 2026 (Group)</div>
+                      <div class="wa-head-sub">Posted once on create + again on each reminder</div>
+                    </div>
+                  </div>
+                  <div class="wa-body">
+                    <div class="wa-bubble ml" lang="ml">എല്ലാവർക്കും നമസ്കാരം,
+
+Road Safety Class-ൽ പങ്കെടുക്കേണ്ടത് നിർബന്ധമാണ്.
+
+തീയതി: 27-12-2026
+സമയം: 9:30 AM
+സ്ഥലം: Pulikkal Main Hall
+
+കൃത്യസമയത്ത് എത്തിച്ചേരുക.
+
+Pulikkal Motor Driving School
+                      <div class="wa-meta">6:00 PM <span class="wa-ticks">✓✓</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- INTERACTIVE ATTENDANCE REPLICA -->
+          <section class="section-block" id="safety-demo" data-demo="safety-demo">
+            <h2 class="section-title">2. Marking Attendance, Group Chips &amp; Next Class (SCR-SAFETY-DETAIL)</h2>
+            <p class="section-sub">
+              Attendance unlocks on the class day (try toggling <strong>Before class day</strong> to
+              see the lock!). Mark students <strong>Present / Absent</strong>, try
+              <strong>Remove</strong>, press <strong>Save attendance</strong>, test
+              <strong>Copy text</strong> on a failed group notice, and click <strong>Create next class</strong>!
+            </p>
+
+            <div class="erp-frame" data-tour="safety">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "saf-groups",
+                    "title": "'Tells on WhatsApp:' Group Chips (D-143)",
+                    "text": "Shows every WhatsApp group linked to this class. If no group is linked, a warning tells you to tick a group under 'Add students' — ticking a group there joins it to the class and posts the first notice at once!"
+                  },
+                  {
+                    "spot": "saf-all",
+                    "title": "Mark All Present (Opens on Class Day)",
+                    "text": "Before the class date, attendance stays locked ('Attendance opens on the class day', error ATTENDANCE_TOO_EARLY). On class day, tap Mark all present and switch only absentees!"
+                  },
+                  {
+                    "spot": "saf-save",
+                    "title": "Save Attendance → Auto 'Done' Status",
+                    "text": "Saves only changed rows. Once nobody is left as Invited, status changes to Done. Already-marked students cannot be removed (INVITEE_MARKED) — change their mark instead."
+                  },
+                  {
+                    "spot": "saf-next",
+                    "title": "Create Next Class (Absentees Only + Same Groups!)",
+                    "text": "Automatically invites ONLY students who were Absent or unmarked, copies the linked WhatsApp groups, and notifies them right away!"
+                  },
+                  {
+                    "spot": "saf-expired",
+                    "title": "'Message did not reach' Card (D-143 Copy Text!)",
+                    "text": "If a group notice failed (e.g. dead link / NOT_GROUP_ADMIN) or expired before class start, press Copy text to paste into the WhatsApp group by hand, then tap Mark as sent!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/safety-classes/5 · SCR-SAFETY-DETAIL</span>
+                </div>
+                <div class="row-wrap">
+                  <label class="text-xs" style="color: #d1d5db; display: inline-flex; align-items: center; gap: 5px; cursor: pointer">
+                    <input type="checkbox" data-saf-before-day /> Before class day
+                  </label>
+                  <span class="badge badge-blue" data-saf-status>Scheduled</span>
+                </div>
+              </div>
+              <div class="erp-body">
+                <!-- Header Card with Group Chips + 4 Buttons -->
+                <div class="card mb-3">
+                  <div class="row-between mb-2">
+                    <div>
+                      <strong style="font-size: 16px">Road Safety Class · Sun 27 Dec 2026 · 9:30 AM · Pulikkal Main Hall</strong>
+                      <div class="row-wrap mt-2" data-spot="saf-groups">
+                        <span class="text-xs text-muted"><strong>Tells on WhatsApp:</strong></span>
+                        <span class="badge badge-wa">Pulikkal Boys Dec 2026</span>
+                        <span class="badge badge-wa">Pulikkal Girls Dec 2026</span>
+                      </div>
+                      <div class="text-xs text-muted mt-2" data-saf-counts>Invited 3 · Present 0 · Absent 0</div>
+                    </div>
+                  </div>
+                  <div class="row-wrap">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Edit dialog: changing date/time/place shows checkbox \"Tell the groups about the change on WhatsApp\" (ticked, D-143)!')">Edit</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Add students dialog: ticking a new group links it to this class and notifies that group at once!')">Add students</button>
+                    <span class="spot-wrap" data-spot="saf-next">
+                      <button type="button" class="btn btn-secondary btn-sm" data-saf-next>Create next class</button>
+                    </span>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="window.PulikkalManual.toast('Cancel dialog: stops unsent reminders and asks \"Tell the groups on WhatsApp\" (ticked, D-143)!', { tone: 'warn' })">Cancel class</button>
+                  </div>
+                </div>
+
+                <div class="split-7-5">
+                  <!-- Left: Attendance List -->
+                  <div class="card">
+                    <div class="row-between mb-2">
+                      <h4 class="card-title" style="margin: 0">Attendance</h4>
+                      <span class="spot-wrap" data-spot="saf-all">
+                        <button type="button" class="btn btn-ghost btn-sm" data-saf-all>Mark all present</button>
+                      </span>
+                    </div>
+                    <div class="callout callout-amber hidden mb-2" data-saf-early-banner style="padding: 8px 10px">
+                      <p class="text-xs"><strong>Attendance opens on the class day.</strong> (Error if forced: <code>ATTENDANCE_TOO_EARLY</code>)</p>
+                    </div>
+                    <div class="steps-list" style="margin-top: 8px">
+                      <div class="step-item row-between" data-saf-row data-state="invited">
+                        <div>
+                          <strong>Rahul Kumar</strong> <span class="text-xs text-muted tabular">PLK-00042 · 98470 12345</span>
+                        </div>
+                        <div class="row-wrap">
+                          <div class="seg">
+                            <button type="button" class="seg-btn" data-saf-pick="present">Present</button>
+                            <button type="button" class="seg-btn" data-saf-pick="absent">Absent</button>
+                          </div>
+                          <button type="button" class="btn btn-ghost btn-sm" data-saf-remove>Remove</button>
+                        </div>
+                      </div>
+                      <div class="step-item row-between" data-saf-row data-state="invited">
+                        <div>
+                          <strong>Anu Nair</strong> <span class="text-xs text-muted tabular">PLK-00037 · 98470 33445</span>
+                        </div>
+                        <div class="row-wrap">
+                          <div class="seg">
+                            <button type="button" class="seg-btn" data-saf-pick="present">Present</button>
+                            <button type="button" class="seg-btn" data-saf-pick="absent">Absent</button>
+                          </div>
+                          <button type="button" class="btn btn-ghost btn-sm" data-saf-remove>Remove</button>
+                        </div>
+                      </div>
+                      <div class="step-item row-between" data-saf-row data-state="invited">
+                        <div>
+                          <strong>Fathima Beevi</strong> <span class="text-xs text-muted tabular">PLK-00051 · 98470 55112</span>
+                        </div>
+                        <div class="row-wrap">
+                          <div class="seg">
+                            <button type="button" class="seg-btn" data-saf-pick="present">Present</button>
+                            <button type="button" class="seg-btn" data-saf-pick="absent">Absent</button>
+                          </div>
+                          <button type="button" class="btn btn-ghost btn-sm" data-saf-remove>Remove</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="spot-wrap-block mt-3" data-spot="saf-save">
+                      <button type="button" class="btn btn-primary btn-full" data-saf-save>
+                        Save attendance
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Right: Reminders + Message did not reach -->
+                  <div class="grid" style="align-content: start">
+                    <div class="card">
+                      <h4 class="card-title">Reminders (Group Messages)</h4>
+                      <p class="text-xs text-muted" style="margin: 0">
+                        • First notice (on create): <strong>Sent 1 · Failed 1</strong><br />
+                        • 1 day before at 6:00 pm (Sat 26 Dec): <span class="badge badge-blue">Due in 18 h</span><br />
+                        <span class="text-xs text-muted">(Under 48 h shows <em>"Due in X h"</em>; 48 h+ shows <em>"Due in X days"</em>.)</span>
+                      </p>
+                    </div>
+                    <div class="card" data-spot="saf-expired" data-saf-failed-card style="border-color: var(--warning-border); background: var(--warning-soft)">
+                      <h4 class="card-title" style="color: var(--warning-text)">Message did not reach (1)</h4>
+                      <p class="text-xs mb-2">
+                        <strong>Pulikkal Girls Dec 2026</strong> · Road Safety Class reminder
+                        (Failed: <code>NOT_GROUP_ADMIN</code> or link expired)
+                      </p>
+                      <div class="row-wrap">
+                        <button type="button" class="btn btn-secondary btn-sm" data-saf-copy>
+                          📋 Copy text
+                        </button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-saf-mark-sent>
+                          Mark as sent
+                        </button>
+                      </div>
+                      <p class="text-xs text-muted mt-2" style="margin-bottom: 0">
+                        (Legacy pre-D-143 rows to a student phone still show Call &amp; Open in WhatsApp.)
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="safety-rules">
+            <h2 class="section-title">3. Editing, Cancelling &amp; Updating Pending First Notices</h2>
+            <div class="callout callout-blue">
+              <div class="callout-title">ℹ Automatic Group Change &amp; Cancellation Notices (D-143, BR-WA-48)</div>
+              <p>
+                If you change the date, time, or place — or press <strong>Cancel class</strong> — a
+                pre-ticked box asks: <em>"Tell the groups about the change on WhatsApp"</em> (or
+                <em>"Tell the groups on WhatsApp"</em> when cancelling). Leave it ticked to post one
+                Malayalam notice (<code>safety_class_changed</code> / <code>safety_class_cancelled</code>)
+                in each linked WhatsApp group and stop any unsent older reminders. If a first notice
+                is still <code>pending</code> when you edit, its text is updated cleanly in place so
+                the group never receives two first notices!
+              </p>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

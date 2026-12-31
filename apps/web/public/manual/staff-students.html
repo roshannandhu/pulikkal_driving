@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>04 · Branch Staff: Students, Enrol, Past &amp; Import · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-students">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 04 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-STUDENTS · FORM · PAST · BULK IMPORT</span>
+            </div>
+            <h1 class="page-title">Students, Enrolment, Past Students &amp; Bulk Import</h1>
+            <p class="page-lead">
+              Add any new student in under a minute, filter your active list by payment/stage/group,
+              run bulk actions on ticked rows, find graduated students years later under
+              <strong>Past students</strong>, or import up to 2,000 students from Excel/CSV.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#enrol-demo">1. Interactive Add Student Form</a>
+              <a class="toc-pill" href="#students-list">2. Live Student Table, Chips &amp; Bulk Bar</a>
+              <a class="toc-pill" href="#past-students">3. Past Students Folders &amp; Excel Export</a>
+              <a class="toc-pill" href="#bulk-import">4. Guided 4-Step Bulk Import Wizard</a>
+            </div>
+          </section>
+
+          <!-- INTERACTIVE SCR-STUDENT-FORM -->
+          <section class="section-block" id="enrol-demo" data-demo="student-form">
+            <h2 class="section-title">1. Adding a Student (SCR-STUDENT-FORM) — Try It Live!</h2>
+            <p class="section-sub">
+              The standard fee comes automatically from <strong>Settings</strong> — staff never type
+              a fake fee. Try switching the 3 student types, changing Gender (Boys vs Girls group),
+              and typing a discount or first payment below!
+            </p>
+
+            <div class="erp-frame" data-tour="enrol">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "enrol-types",
+                    "title": "Pick One of the 3 Student Types (D-090)",
+                    "text": "Learning + Licence (₹9,500 LMV default: 25 classes + licence), Learning (₹7,000: classes only, no licence steps), or Licence Only (₹3,500: no driving classes)."
+                  },
+                  {
+                    "spot": "enrol-dob-app",
+                    "title": "Date of Birth Required · App No. Optional Here (D-105)",
+                    "text": "Date of birth is required when adding a student by hand. Licence application number is optional here, but MUST be added before setting a learner's test or driving test date."
+                  },
+                  {
+                    "spot": "enrol-discount",
+                    "title": "Standard Fee + Audited Discount (D-095)",
+                    "text": "Standard fee fills automatically from Settings. Typing any discount reveals a mandatory 5+ char Reason box so the Owner sees who gave every discount and why."
+                  },
+                  {
+                    "spot": "enrol-first-pay",
+                    "title": "Optional First Payment = ONE Combined Welcome Message",
+                    "text": "Recording a first payment here saves both the student and receipt together — the student gets ONE Welcome message showing Paid & Balance (no double WhatsApp spam!)."
+                  },
+                  {
+                    "spot": "enrol-save",
+                    "title": "Save Student → Automatic Group & Welcome!",
+                    "text": "Nothing about groups is asked on this form! On Save, the software assigns the student code, auto-places them into the matching Boys/Girls batch group (D-113), and queues Welcome. If no batch covers enrol_date, a warning panel tells you to create one in Groups."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/students?new=1 · SCR-STUDENT-FORM</span>
+                </div>
+                <span class="badge badge-red">Live Fee &amp; Discount Calculator</span>
+              </div>
+              <div class="erp-body">
+                <!-- 3 Type Cards -->
+                <div class="seg mb-3" data-spot="enrol-types" style="width: 100%; justify-content: space-between">
+                  <button type="button" class="seg-btn active" data-stu-type="learning_licence" style="flex: 1">
+                    Learning + Licence
+                  </button>
+                  <button type="button" class="seg-btn" data-stu-type="learning" style="flex: 1">
+                    Learning
+                  </button>
+                  <button type="button" class="seg-btn" data-stu-type="licence_only" style="flex: 1">
+                    Licence Only
+                  </button>
+                </div>
+
+                <div class="grid grid-2 mb-3">
+                  <div class="field-group">
+                    <label class="field-label" for="stu-name">Name *</label>
+                    <input id="stu-name" class="field-input" value="Nikhil Menon" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="stu-wa">WhatsApp number * (10 digits; warns on DUPLICATE_PHONE)</label>
+                    <input id="stu-wa" class="field-input tabular" value="9847055667" />
+                  </div>
+                  <div class="field-group" data-spot="enrol-dob-app">
+                    <label class="field-label" for="stu-dob">Date of birth *</label>
+                    <input id="stu-dob" type="date" class="field-input" value="2004-06-15" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="stu-appno">Licence application no. (optional at enrol)</label>
+                    <input id="stu-appno" class="field-input" placeholder="Needed before learner's / driving test" value="KL10-2026-8821" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="stu-gender-sel">Gender * (Controls Boys / Girls Group)</label>
+                    <select id="stu-gender-sel" class="field-select" data-stu-gender>
+                      <option value="male">Male (Boys group)</option>
+                      <option value="female">Female (Girls group)</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="stu-lclass">Licence class *</label>
+                    <select id="stu-lclass" class="field-select">
+                      <option>LMV (Light Motor Vehicle)</option>
+                      <option>MCWG (Motorcycle With Gear)</option>
+                      <option>LMV + MCWG</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Standard Fee + Discount -->
+                <div class="card mb-3" style="background: var(--subtle)" data-spot="enrol-discount">
+                  <div class="row-between mb-2">
+                    <span>Standard fee (from Settings): <strong class="tabular" data-std-fee>₹9,500</strong></span>
+                    <span>Fee to pay: <strong class="tabular" style="color: var(--red); font-size: 16px" data-fee-to-pay>₹9,500</strong></span>
+                  </div>
+                  <div class="grid grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="stu-disc">Discount (₹, optional)</label>
+                      <input id="stu-disc" type="number" class="field-input tabular" data-disc-input value="0" min="0" />
+                    </div>
+                    <div class="field-group hidden" data-disc-reason-wrap>
+                      <label class="field-label" for="stu-disc-r">Reason for the discount * (min 5 chars)</label>
+                      <input id="stu-disc-r" class="field-input" placeholder="e.g. Sibling studying in branch" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Optional First Payment -->
+                <div class="card mb-3" data-spot="enrol-first-pay">
+                  <div class="row-between mb-2">
+                    <strong>First payment (optional)</strong>
+                    <span class="text-sm">Balance after this: <strong class="tabular" data-balance-after>₹6,500</strong></span>
+                  </div>
+                  <div class="grid grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="stu-fp">Amount paid now (₹)</label>
+                      <input id="stu-fp" type="number" class="field-input tabular" data-first-pay value="3000" min="0" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="stu-fm">Method</label>
+                      <select id="stu-fm" class="field-select">
+                        <option>Cash</option>
+                        <option>UPI</option>
+                        <option>Bank</option>
+                        <option>Other</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="row-between">
+                  <span class="text-xs text-muted">No Instructor field here (since D-136, any branch instructor can teach any student).</span>
+                  <span class="spot-wrap" data-spot="enrol-save">
+                    <button type="button" class="btn btn-primary" data-save-student>
+                      Save student
+                    </button>
+                  </span>
+                </div>
+
+                <div class="callout callout-green hidden mt-3" data-enrol-result style="margin-bottom: 0">
+                  <div class="callout-title">✓ Saved in ONE atomic database batch:</div>
+                  <p data-enrol-result-text></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-2">
+              <div class="callout callout-blue" style="margin: 0">
+                <div class="callout-title">ℹ Approving an Instructor-Added Student &amp; Edit Differences</div>
+                <p>
+                  <strong>Approve mode (D-136):</strong> Opens this same form pre-filled; you may fix
+                  typos or add a discount, then press <strong>Approve student</strong> (money the
+                  instructor took waits separately in <strong>To approve</strong>).<br />
+                  <strong>Edit mode:</strong> No type cards, no discount (use <em>More → Give discount</em>),
+                  and no first payment. Shows <strong>Change type</strong> (refuses Licence Only if classes
+                  already done: <code>HAS_CLASSES</code>), editable <strong>Total fee</strong> / <strong>Total classes</strong>
+                  (each needs a reason), and DOB stays optional for legacy imported students.
+                </p>
+              </div>
+              <div class="callout callout-amber" style="margin: 0">
+                <div class="callout-title">⚠ Group Warning Panel After Enrolment (D-113 / D-129)</div>
+                <p>
+                  If WhatsApp placement cannot finish automatically — because today's add limit is
+                  reached (<code>limit_reached</code>), the student is blocked/invalid
+                  (<code>needs_staff</code>), no batch period covers the joining date
+                  (<code>unplaced</code>), or gender is missing (<code>no_gender</code>) — a clear
+                  warning panel stays on screen with a direct link to <strong>Groups</strong>!
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- INTERACTIVE SCR-STUDENTS TABLE & BULK SELECTION BAR -->
+          <section class="section-block" id="students-list" data-demo="students-list-demo">
+            <h2 class="section-title">2. Current Students List, Group Chips &amp; Bulk Selection Bar</h2>
+            <p class="section-sub">
+              <code>SCR-STUDENTS</code> shows active, current students only (filters stay inside the
+              URL so pressing Back always keeps them!). <strong>Tick the checkboxes below</strong> to
+              activate the live bottom <strong>Bulk Selection Bar</strong> (up to 200 rows at once)!
+            </p>
+
+            <div class="erp-frame">
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/students?payment=due · SCR-STUDENTS</span>
+                </div>
+                <span class="badge badge-black">Tick rows to test Bulk Bar!</span>
+              </div>
+              <div class="erp-body">
+                <div class="row-wrap mb-3">
+                  <span class="badge badge-green">In group</span>
+                  <span class="badge badge-blue">Adding</span>
+                  <span class="badge badge-blue">Link sent</span>
+                  <span class="badge badge-amber">To add</span>
+                  <span class="badge badge-gray">No group</span>
+                  <span class="badge badge-amber">Set gender</span>
+                  <span class="badge badge-solid-red">Wrong group</span>
+                </div>
+                <div class="table-scroll">
+                  <table class="manual-table">
+                    <thead>
+                      <tr>
+                        <th>Pick</th>
+                        <th>Student &amp; Group Chip (D-129)</th>
+                        <th>Stage</th>
+                        <th>Progress</th>
+                        <th class="num-col">Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><input type="checkbox" data-stu-chk checked aria-label="Select Rahul Kumar" /></td>
+                        <td>
+                          <div class="row-wrap">
+                            <span class="l-plate">L</span>
+                            <strong>Rahul Kumar</strong>
+                            <span class="text-xs text-muted tabular nowrap">PLK-00042</span>
+                          </div>
+                          <div class="mt-2"><span class="badge badge-green">In group</span> <span class="text-xs text-muted">Pulikkal Boys Dec 2026</span></div>
+                        </td>
+                        <td><span class="badge badge-blue">Test scheduled</span></td>
+                        <td class="tabular">23/25</td>
+                        <td class="num-col text-danger">₹4,000</td>
+                      </tr>
+                      <tr>
+                        <td><input type="checkbox" data-stu-chk checked aria-label="Select Anu Nair" /></td>
+                        <td>
+                          <div class="row-wrap">
+                            <span class="l-plate">L</span>
+                            <strong>Anu Nair</strong>
+                            <span class="text-xs text-muted tabular nowrap">PLK-00037</span>
+                          </div>
+                          <div class="mt-2"><span class="badge badge-amber">To add</span> <span class="badge badge-solid-red">Wrong group</span></div>
+                        </td>
+                        <td><span class="badge badge-green">Test passed</span></td>
+                        <td class="tabular">25/25</td>
+                        <td class="num-col">₹0</td>
+                      </tr>
+                      <tr>
+                        <td><input type="checkbox" data-stu-chk aria-label="Select Deepak S" /></td>
+                        <td>
+                          <div class="row-wrap">
+                            <span class="l-plate licence">DL</span>
+                            <strong>Deepak S.</strong>
+                            <span class="text-xs text-muted tabular nowrap">PLK-00061</span>
+                          </div>
+                          <div class="mt-2"><span class="badge badge-amber">Set gender</span> <span class="text-xs text-muted">(Imported without gender)</span></div>
+                        </td>
+                        <td><span class="badge badge-gray">Enrolled</span></td>
+                        <td>—</td>
+                        <td class="num-col text-danger">₹1,500</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- Live Dark Bulk Selection Bar -->
+                <div class="bulk-bar-demo" data-bulk-bar>
+                  <strong class="tabular" data-bulk-count>2 selected</strong>
+                  <div class="row-wrap">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Sets learner\'s test date (skips students with no_app_no cleanly!).')">Set learner's test date</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Marks learner\'s test passed (does NOT change groups, D-113).')">Mark learner's test passed</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Sets driving test date (asks TEST_BEFORE_30_DAYS confirm if < 30 days after LL pass!).')">Set test date</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Adds to chosen group (blocks GENDER_REQUIRED; warns on GENDER_MISMATCH).')">Add to group</button>
+                    <button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Runs 2-step dry-run balance reminder for ticked students!')">Remind</button>
+                    <button type="button" class="btn btn-ghost btn-sm" style="color: #fff" data-bulk-clear>Clear</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- PAST STUDENTS WITH FOLDER CARDS -->
+          <section class="section-block" id="past-students">
+            <h2 class="section-title">3. Past Students Folders &amp; Excel Export (SCR-PAST-STUDENTS)</h2>
+            <p class="section-sub">
+              A student moves here automatically once their <strong>Licence is issued</strong> (or a
+              Learning student completes all classes). Instructors never see Past students.
+            </p>
+            <div class="card">
+              <div class="row-between mb-3">
+                <strong>Instructor Folder Cards (D-091, D-126, D-136)</strong>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  onclick="window.PulikkalManual.toast('Fetches ALL matching past students (200/page) → saves pulikkal-past-students-2026-12-20.xlsx!')"
+                >
+                  Download Excel
+                </button>
+              </div>
+              <div class="row-wrap mb-3">
+                <span class="badge badge-black">All (148)</span>
+                <span class="badge badge-gray">Arun · 42 (Legacy/Imported)</span>
+                <span class="badge badge-gray">Suresh · 31 (Legacy/Imported)</span>
+                <span class="badge badge-blue">No instructor (75 — All post-D-136 students)</span>
+              </div>
+              <p class="text-sm text-muted" style="margin: 0">
+                Since <strong>D-136</strong> no student is assigned an instructor at enrolment, so
+                every new student who graduates lands cleanly under <strong>No instructor</strong>
+                (imported students with an Instructor column keep their folder). Search by Name,
+                Phone, Code, or <strong>Licence Number</strong>; filter by Type, Class, Gender,
+                Joining date, or Licence issued date. <strong>Download Excel</strong> includes all 12
+                columns: Code, Student, WhatsApp, Type, Licence class, Licence number, Licence issued,
+                Joined, Instructor, Fee, Paid, Balance.
+              </p>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- 4-STEP BULK IMPORT WIZARD WITH GUIDED TOUR -->
+          <section class="section-block" id="bulk-import" data-demo="bulk-import">
+            <h2 class="section-title">4. Bulk Import Wizard (SCR-BULK-IMPORT) — Step Through!</h2>
+            <p class="section-sub">
+              Import up to <strong>2,000 rows</strong> at once from Excel (<code>.xlsx</code>) or
+              CSV (<code>.csv</code>). Use <strong>Opening figures</strong> mode when migrating
+              existing pre-software students with <strong>zero WhatsApp messages sent</strong>.
+            </p>
+
+            <div class="erp-frame" data-tour="bulk-import">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "imp-stepper",
+                    "title": "4 Safe Steps (Never Writes Until Step 4!)",
+                    "text": "File → Columns → Dry-Run Check → Chunked Import (50 rows per call with automatic retries and Resume if internet drops)."
+                  },
+                  {
+                    "spot": "imp-body",
+                    "title": "Opening Figures vs Normal Import",
+                    "text": "Turn Opening figures ON at go-live to import already-paid amounts & completed classes silently with ZERO WhatsApp messages. Normal mode lets you preview Welcome message time before importing!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/students/import · 4-Step Wizard</span>
+                </div>
+                <span class="badge badge-gray">Max 2,000 rows / file</span>
+              </div>
+              <div class="erp-body">
+                <div class="step-bar" data-spot="imp-stepper">
+                  <span class="step-node current" data-imp-node="1">1. File</span>
+                  <span class="step-arrow">→</span>
+                  <span class="step-node" data-imp-node="2">2. Columns</span>
+                  <span class="step-arrow">→</span>
+                  <span class="step-node" data-imp-node="3">3. Check</span>
+                  <span class="step-arrow">→</span>
+                  <span class="step-node" data-imp-node="4">4. Import</span>
+                </div>
+
+                <div data-spot="imp-body">
+                  <div class="card mb-3" data-imp-panel="1">
+                    <strong>Step 1 · Choose Student Type &amp; Upload CSV / Excel</strong>
+                    <label class="row-wrap mt-2 mb-2" style="cursor: pointer">
+                      <input type="checkbox" data-imp-opening checked />
+                      <strong class="text-sm">These are existing students (opening figures — sends 0 WhatsApp messages!)</strong>
+                    </label>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      Press <strong>Download template</strong> for ready-made columns (Name, WhatsApp,
+                      Gender, Licence class, Enrolment date, App no., plus Total fee, Amount paid,
+                      Classes done, LL pass &amp; Test date in Opening mode).
+                    </p>
+                  </div>
+
+                  <div class="card mb-3 hidden" data-imp-panel="2">
+                    <strong>Step 2 · Auto-Match Columns (Shows First 3 Sample Values)</strong>
+                    <div class="grid grid-2 mt-2 mb-2">
+                      <div class="field-group">
+                        <label class="field-label" for="imp-m1">Name * (Required)</label>
+                        <select id="imp-m1" class="field-select"><option>Student Name (e.g. Rahul, Anu, Binu)</option><option>Ignore</option></select>
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="imp-m2">Licence class (matches: licence, license, class, type)</label>
+                        <select id="imp-m2" class="field-select"><option>Class (e.g. LMV, MCWG, LMV)</option><option>Ignore</option></select>
+                      </div>
+                    </div>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      "Next" stays disabled until both <strong>Name</strong> and <strong>WhatsApp</strong> are mapped.
+                    </p>
+                  </div>
+
+                  <div class="card mb-3 hidden" data-imp-panel="3">
+                    <strong>Step 3 · Dry-Run Validation (200 rows per call — nothing saved yet)</strong>
+                    <div class="row-wrap mt-2 mb-2">
+                      <span class="badge badge-green">Valid: 112</span>
+                      <span class="badge badge-amber">Warnings: 8</span>
+                      <span class="badge badge-blue">Duplicates: 3</span>
+                      <span class="badge badge-red">Invalid: 2</span>
+                    </div>
+                    <label class="row-wrap text-xs mb-2" style="cursor: pointer">
+                      <input type="checkbox" /> Also import duplicates (off by default)
+                    </label>
+                    <div class="text-xs text-muted hidden" data-imp-welcome-row>
+                      Normal mode: ☑ <strong>Send the welcome message to these students</strong> · <em>"112 messages. Finishes around 2:45 PM."</em>
+                    </div>
+                  </div>
+
+                  <div class="card mb-3 hidden" data-imp-panel="4">
+                    <strong>Step 4 · Safe Chunked Import (50 rows per batch)</strong>
+                    <div class="pbar-track mt-2 mb-2">
+                      <div class="pbar-fill green" style="width: 100%"></div>
+                    </div>
+                    <p class="text-sm text-muted" style="margin: 0">
+                      Auto-retries 3× (2 s, 5 s, 10 s) with a <strong>Resume</strong> button if
+                      internet drops. At the end, click <strong>Download skipped rows</strong> (CSV)
+                      to fix and re-upload any invalid lines!
+                    </p>
+                  </div>
+                </div>
+
+                <div class="row-between">
+                  <button type="button" class="btn btn-secondary btn-sm" data-imp-prev disabled>← Back</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-imp-next>Next step →</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

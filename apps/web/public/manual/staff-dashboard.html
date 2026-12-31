@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>03 · Branch Staff: Dashboard, Navigation &amp; Alerts · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-dashboard">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 03 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-DASH · SCR-SHELL · ALERTS BELL</span>
+            </div>
+            <h1 class="page-title">Branch Dashboard, Navigation &amp; Approval Queue</h1>
+            <p class="page-lead">
+              Your Dashboard (<code>/b/pulikkal</code>) is your morning control centre. Every time
+              an instructor submits a new student or collects a fee, it appears right at the top
+              under <strong>To approve</strong> — above every other card — so office staff never miss
+              money or an admission.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#dash-replica">1. Live Interactive Dashboard Replica</a>
+              <a class="toc-pill" href="#shell-nav">2. Navigation on PC vs Tablet vs Phone</a>
+              <a class="toc-pill" href="#dash-cards">3. Every Dashboard Card Explained</a>
+            </div>
+          </section>
+
+          <!-- LIVE INTERACTIVE DASHBOARD REPLICA -->
+          <section class="section-block" id="dash-replica" data-demo="staff-dashboard">
+            <h2 class="section-title">1. Exact Branch Dashboard (SCR-DASH) — Practice Live!</h2>
+            <p class="section-sub">
+              Press <strong>▶ Play Guided Tour</strong> to see every section spotlighted, OR type in
+              the <strong>Ctrl+K Search</strong> box, open the <strong>Alerts Bell</strong>, and try
+              <strong>Approve</strong> / <strong>Reject</strong> (with mandatory 5+ character reason)
+              to watch the dashboard react live!
+            </p>
+
+            <div class="erp-frame" data-tour="staff-dash">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "dash-topbar",
+                    "title": "Top Bar: Ctrl+K Search & Alerts Bell",
+                    "text": "Press Ctrl+K (or tap Search) anywhere to find any current or past student by name, phone, code, or licence number. The Alerts Bell counts active warnings & danger items — approving items below lowers the count live!"
+                  },
+                  {
+                    "spot": "dash-quick",
+                    "title": "Month Picker & Three Quick-Action Buttons",
+                    "text": "Switch any month to view historical figures, or tap Add student (red primary), Record payment, and Add expense at the top right for one-click front-desk work."
+                  },
+                  {
+                    "spot": "dash-approve",
+                    "title": "Row A2: 'To approve' Queue (D-133 & D-136)",
+                    "text": "Shown ONLY when instructors have sent students or fee collections (shows first 50 per list with 'Show more' paging, D-139). Approving a student opens the pre-filled form so you can edit or give a discount; rejecting always asks for a 5–200 character reason!"
+                  },
+                  {
+                    "spot": "dash-stats",
+                    "title": "4 Monthly KPI Cards",
+                    "text": "Fee income, Other income (including Paperwork jobs), Expenses (including Salary & Vehicle log), and Net profit/loss (turns red when negative) with % change vs last month."
+                  },
+                  {
+                    "spot": "dash-charts",
+                    "title": "Collection Gauge, 6-Month Trend & Top Expenses",
+                    "text": "Collection speedometer gauge + Outstanding dues, 6-month grouped Income vs Expenses bars, and Top 5 Expense categories at a glance."
+                  },
+                  {
+                    "spot": "dash-tests",
+                    "title": "Next 7 Days Tests (D-107) & Recent Activity",
+                    "text": "Learner's tests (no money shown), Driving tests (balance badge + Remind button ONLY when balance > 0), and Recent activity naming exact stages & approvals!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal · SCR-DASH (refreshes every 60 s)</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-dash-reset>↻ Reset Demo</button>
+              </div>
+              <div class="erp-body">
+                <!-- Mini ERP Topbar inside replica -->
+                <div class="card card-dark mb-3" style="padding: 10px 14px" data-spot="dash-topbar">
+                  <div class="row-between">
+                    <div class="row-wrap" style="flex: 1; min-width: 0">
+                      <img src="./assets/logo-64.webp" alt="Logo" width="28" height="28" style="border-radius: 50%" />
+                      <strong style="font-family: var(--font-display); font-size: 16px; letter-spacing: 0.04em">
+                        PULIKKAL BRANCH
+                      </strong>
+                      <input
+                        class="field-input"
+                        data-cmd-search
+                        placeholder="Search: 'rahul' or 'suresh'…"
+                        aria-label="Practice Ctrl+K search"
+                        style="max-width: 240px; min-height: 34px; font-size: 12.5px; background: var(--charcoal); color: #fff; border-color: rgba(255,255,255,0.2)"
+                      />
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-alerts-bell>
+                      Alerts <span class="badge badge-black tabular" data-alerts-bell-count>4</span>
+                    </button>
+                  </div>
+                  <div class="text-xs mt-2" data-cmd-out style="color: #d1d5db">
+                    Shortcuts: Add student · Record payment · Add expense (type 2+ letters to search current &amp; past students)
+                  </div>
+                </div>
+
+                <!-- Collapsible Alerts Drawer Demo (exact tones from docs/04 BR-DSH-07!) -->
+                <div class="card mb-3 hidden" data-alerts-drawer style="border: 2px solid var(--red)">
+                  <div class="row-between mb-2">
+                    <h4 class="card-title" style="margin: 0">Alerts Drawer (Exact Tones &amp; Codes · BR-DSH-07)</h4>
+                    <button type="button" class="btn btn-ghost btn-sm" data-alerts-close>Close ✕</button>
+                  </div>
+                  <div class="grid grid-2">
+                    <div class="callout callout-amber" style="margin: 0">
+                      <div class="callout-title">Warning · 1 student added by an instructor is waiting for your approval.</div>
+                      <p>Code: <code>STUDENTS_TO_APPROVE</code> · Opens Dashboard "To approve".</p>
+                    </div>
+                    <div class="callout callout-amber" style="margin: 0">
+                      <div class="callout-title">Warning · 1 fee collection is waiting for your approval.</div>
+                      <p>Code: <code>COLLECTIONS_TO_APPROVE</code> · Opens Dashboard "To approve".</p>
+                    </div>
+                    <div class="callout callout-amber" style="margin: 0">
+                      <div class="callout-title">Warning · 3 students failed the driving test.</div>
+                      <p>Code: <code>TEST_FAILED</code> · Opens Students filtered to Test failed; clears when a new test date is set.</p>
+                    </div>
+                    <div class="callout callout-amber" style="margin: 0">
+                      <div class="callout-title">Warning · 1 student is in a group of the other gender.</div>
+                      <p>Code: <code>GROUP_WRONG_GENDER</code> · Opens Groups to move student cleanly.</p>
+                    </div>
+                    <div class="callout callout-blue" style="margin: 0">
+                      <div class="callout-title">Info · 5 students have not joined their WhatsApp group.</div>
+                      <p>Code: <code>GROUP_TO_ADD</code> · Shown here as Info (the red Bell badge counts <strong>Warning &amp; Danger</strong> alerts only!).</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Row A: Header + Month Picker + 3 Quick Actions -->
+                <div class="row-between mb-3" data-spot="dash-quick">
+                  <div class="row-wrap">
+                    <h3 style="font-family: var(--font-display); font-size: 24px; margin: 0; text-transform: uppercase">
+                      DASHBOARD
+                    </h3>
+                    <select class="field-select" aria-label="Dashboard month" style="width: auto; min-height: 34px; font-size: 12.5px">
+                      <option>December 2026</option>
+                      <option>November 2026</option>
+                      <option>October 2026</option>
+                    </select>
+                  </div>
+                  <div class="row-wrap">
+                    <a class="btn btn-primary btn-sm" href="./staff-students.html">Add student</a>
+                    <a class="btn btn-secondary btn-sm" href="./staff-payments.html">Record payment</a>
+                    <a class="btn btn-secondary btn-sm" href="./staff-money.html">Add expense</a>
+                  </div>
+                </div>
+
+                <!-- Row A2: To approve (D-136 + D-133) -->
+                <div class="card mb-3" data-approve-card data-spot="dash-approve" style="border-left: 4px solid var(--red)">
+                  <div class="row-between mb-2">
+                    <div class="row-wrap">
+                      <strong style="font-size: 15px">To approve</strong>
+                      <span class="badge badge-solid-red tabular" data-approve-count>2</span>
+                    </div>
+                    <span class="text-xs text-muted">Oldest first · First 50 per list + "Show more" (D-139)</span>
+                  </div>
+
+                  <!-- Waiting Student Row (D-136) -->
+                  <div class="card mb-2" style="background: var(--subtle)" data-approve-row data-kind="student">
+                    <div class="approve-row-layout">
+                      <div class="approve-row-info">
+                        <div class="row-wrap">
+                          <span class="l-plate">L</span>
+                          <strong>Meera Nair</strong>
+                          <span class="badge badge-blue">Waiting student</span>
+                          <span class="badge badge-gray">LMV · Learning + Licence</span>
+                        </div>
+                        <div class="text-xs text-muted mt-2">
+                          Added by Arun · Today 10:14 AM · <strong>₹2,000 cash taken</strong> (if discount lowers fee below ₹2,000, shows <code>AMOUNT_EXCEEDS_BALANCE</code>)
+                        </div>
+                      </div>
+                      <div class="approve-row-actions">
+                        <button type="button" class="btn btn-primary btn-sm" data-approve-action="approve">Approve</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-approve-action="reject">Reject</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Waiting Collection Row (D-133) -->
+                  <div class="card" style="background: var(--subtle)" data-approve-row data-kind="collection">
+                    <div class="approve-row-layout">
+                      <div class="approve-row-info">
+                        <div class="row-wrap">
+                          <strong>Rahul Kumar</strong>
+                          <span class="badge badge-gray tabular nowrap">PLK-00042</span>
+                          <span class="badge badge-amber">Fee collection</span>
+                          <strong class="tabular nowrap" style="color: var(--red)">₹2,000 · Cash</strong>
+                        </div>
+                        <div class="text-xs text-muted mt-2">
+                          Collected by Arun · Today 10:30 AM · Current balance: ₹4,000
+                        </div>
+                      </div>
+                      <div class="approve-row-actions">
+                        <button type="button" class="btn btn-primary btn-sm" data-approve-action="approve">Approve</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-approve-action="reject">Reject</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Reject Reason Inline Dialog (5-200 chars) -->
+                  <div class="callout callout-red hidden mt-2" data-reject-box style="margin-bottom: 0">
+                    <div class="callout-title" data-reject-title>Reject item?</div>
+                    <p class="text-xs mb-2">
+                      Nothing is saved and the student is not told. Arun will be told it was rejected.
+                    </p>
+                    <div class="row-wrap">
+                      <input class="field-input" data-reject-reason placeholder="Type reason (5 to 200 characters)…" style="flex: 1; min-width: 180px" />
+                      <button type="button" class="btn btn-danger btn-sm" data-reject-confirm>Reject</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-reject-cancel>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Row B: 4 KPI Stat Cards -->
+                <div class="grid grid-4 mb-3" data-spot="dash-stats">
+                  <div class="stat-card">
+                    <p class="stat-label">Fee income</p>
+                    <p class="stat-value" data-dash-fee>₹1,48,500</p>
+                    <div class="stat-meta">12% more than last month</div>
+                  </div>
+                  <div class="stat-card">
+                    <p class="stat-label">Other income</p>
+                    <p class="stat-value">₹14,200</p>
+                    <div class="stat-meta">Includes Paperwork jobs</div>
+                  </div>
+                  <div class="stat-card">
+                    <p class="stat-label">Expenses</p>
+                    <p class="stat-value">₹68,400</p>
+                    <div class="text-xs text-muted mt-2">Petrol, Salary, Vehicle log</div>
+                  </div>
+                  <div class="stat-card">
+                    <p class="stat-label">Net</p>
+                    <p class="stat-value">₹94,300</p>
+                    <div class="stat-meta">Red when negative</div>
+                  </div>
+                </div>
+
+                <!-- Row C: Gauge + 6-Month Bar Chart + Expenses by Category -->
+                <div class="grid grid-3 mb-3" data-spot="dash-charts">
+                  <div class="card">
+                    <div class="row-between mb-2">
+                      <h4 class="card-title" style="margin: 0">Collection</h4>
+                      <a class="text-xs" href="./staff-payments.html#dues-demo">View dues →</a>
+                    </div>
+                    <div class="row-wrap" style="gap: 12px">
+                      <svg width="106" height="64" viewBox="0 0 120 72" aria-label="74 percent collected">
+                        <path d="M 14 62 A 46 46 0 0 1 106 62" fill="none" stroke="#E5E7EB" stroke-width="11" stroke-linecap="round" />
+                        <path d="M 14 62 A 46 46 0 0 1 92 27" fill="none" stroke="#D91E2A" stroke-width="11" stroke-linecap="round" />
+                        <text x="60" y="58" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-size="24" font-weight="700" fill="#111318">74%</text>
+                      </svg>
+                      <div>
+                        <div class="text-xs text-muted">Outstanding</div>
+                        <div style="font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--danger-text)">₹52,000</div>
+                        <div class="text-xs text-muted">18 students due</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <h4 class="card-title">Last 6 months (Income vs Expenses)</h4>
+                    <div class="mini-bars" aria-label="6 month income and expenses chart">
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:52px"></span><span class="mini-bar-out" style="height:30px"></span></div><span class="mini-bar-lbl">Jul</span></div>
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:60px"></span><span class="mini-bar-out" style="height:36px"></span></div><span class="mini-bar-lbl">Aug</span></div>
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:56px"></span><span class="mini-bar-out" style="height:32px"></span></div><span class="mini-bar-lbl">Sep</span></div>
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:68px"></span><span class="mini-bar-out" style="height:40px"></span></div><span class="mini-bar-lbl">Oct</span></div>
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:64px"></span><span class="mini-bar-out" style="height:34px"></span></div><span class="mini-bar-lbl">Nov</span></div>
+                      <div class="mini-bar-col"><div class="mini-bar-pair"><span class="mini-bar-in" style="height:76px"></span><span class="mini-bar-out" style="height:38px"></span></div><span class="mini-bar-lbl">Dec</span></div>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <h4 class="card-title">Expenses by category</h4>
+                    <div class="text-xs mb-2">
+                      <div class="row-between"><span>Salary</span><strong class="tabular">₹36,000</strong></div>
+                      <div class="pbar-track mt-2"><div class="pbar-fill" style="width: 68%"></div></div>
+                    </div>
+                    <div class="text-xs mb-2">
+                      <div class="row-between"><span>Petrol</span><strong class="tabular">₹18,200</strong></div>
+                      <div class="pbar-track mt-2"><div class="pbar-fill" style="width: 42%; background: var(--black)"></div></div>
+                    </div>
+                    <div class="text-xs">
+                      <div class="row-between"><span>Maintenance &amp; Other</span><strong class="tabular">₹14,200</strong></div>
+                      <div class="pbar-track mt-2"><div class="pbar-fill" style="width: 30%; background: var(--text-muted)"></div></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Row D: Learner's Tests + Driving Tests + Recent Activity -->
+                <div class="grid grid-3 mb-3" data-spot="dash-tests">
+                  <div class="card">
+                    <h4 class="card-title">Learner's tests (7 days)</h4>
+                    <div class="text-xs mb-2" style="color: var(--text-muted); font-weight: 700">TOMORROW (1)</div>
+                    <div class="text-sm mb-2">
+                      <strong>Fathima Beevi</strong> <span class="text-xs text-muted tabular">PLK-00051</span>
+                    </div>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      Lists all active students with a learner's test in the next 7 days (no fee amounts or Remind buttons shown here).
+                    </p>
+                  </div>
+
+                  <div class="card">
+                    <h4 class="card-title">Driving tests (7 days)</h4>
+                    <div class="text-xs mb-2" style="color: var(--text-muted); font-weight: 700">TOMORROW (2)</div>
+                    <div class="row-between mb-2" style="padding-bottom: 8px; border-bottom: 1px solid var(--border)">
+                      <div>
+                        <strong>Rahul Kumar</strong> <span class="text-xs text-muted tabular nowrap">PLK-00042</span>
+                      </div>
+                      <div class="row-wrap">
+                        <span class="badge badge-red tabular">₹4,000</span>
+                        <button
+                          type="button"
+                          class="btn btn-wa btn-sm"
+                          onclick="window.PulikkalManual.toast('Balance reminder queued for Rahul Kumar! (Max 1 per day)')"
+                        >
+                          Remind
+                        </button>
+                      </div>
+                    </div>
+                    <div class="row-between">
+                      <div>
+                        <strong>Anu Nair</strong> <span class="text-xs text-muted tabular nowrap">PLK-00037</span>
+                      </div>
+                      <span class="text-xs text-muted">(No balance → no badge/button)</span>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <h4 class="card-title">Recent activity</h4>
+                    <div class="text-xs text-muted">
+                      <p style="margin: 0 0 6px">• <strong>Priya</strong> marked <strong>Anu Nair</strong> as <em>Test passed</em> · 10:25 AM</p>
+                      <p style="margin: 0 0 6px">• <strong>Arun</strong> marked class 24 of 25 for <strong>Rahul</strong> · 9:40 AM</p>
+                      <p style="margin: 0">• <strong>Priya</strong> approved ₹2,500 receipt <code>PLK-R-000042</code> · Yesterday</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Row E: Bottom 3 Summary Cards -->
+                <div class="grid grid-3">
+                  <a class="card" href="./staff-students.html" style="color: inherit; text-decoration: none">
+                    <div class="text-xs text-muted">Current students (Past excluded)</div>
+                    <strong class="tabular" style="font-size: 20px">64</strong>
+                    <div class="text-xs text-muted">42 L+L · 12 Learning · 10 Lic Only</div>
+                  </a>
+                  <a class="card" href="./staff-reports-settings.html" style="color: inherit; text-decoration: none">
+                    <div class="text-xs text-muted">Classes this month</div>
+                    <strong class="tabular" style="font-size: 20px">312</strong>
+                    <div class="text-xs text-muted">Opens Classes report →</div>
+                  </a>
+                  <a class="card" href="./staff-staff.html" style="color: inherit; text-decoration: none">
+                    <div class="text-xs text-muted">Salary pending</div>
+                    <strong class="tabular text-danger" style="font-size: 20px">₹24,000</strong>
+                    <div class="text-xs text-muted">Opens Staff &amp; salary →</div>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- NAVIGATION ON PHONE VS TABLET VS PC -->
+          <section class="section-block" id="shell-nav">
+            <h2 class="section-title">2. How Navigation Adapts on Phone, Tablet &amp; PC</h2>
+            <p class="section-sub">
+              Every screen works on all devices without sideways scrolling. Here is where your menu
+              and taskbar live on each screen size:
+            </p>
+            <div class="grid grid-3">
+              <div class="card">
+                <span class="badge badge-black mb-2">PHONE (&lt; 768 px)</span>
+                <h3 class="card-title">Bottom Taskbar + More Drawer</h3>
+                <p class="text-sm text-muted" style="margin: 0 0 10px">
+                  5 bottom tabs for Staff: <strong>Home · Students · Payments · Money · More</strong>.
+                  Tap <strong>More</strong> to slide open the full dark sidebar (Past students,
+                  Import, Groups, Road Safety, Paperwork, Staff, WhatsApp, Reports, Settings, and
+                  your Profile Menu at the bottom!).
+                </p>
+                <div class="phone-bottom-nav" style="border: 1px solid var(--border); border-radius: 8px">
+                  <span class="phone-bottom-item active">Home</span>
+                  <span class="phone-bottom-item">Students</span>
+                  <span class="phone-bottom-item">Payments</span>
+                  <span class="phone-bottom-item">Money</span>
+                  <span class="phone-bottom-item">More ☰</span>
+                </div>
+              </div>
+              <div class="card">
+                <span class="badge badge-blue mb-2">TABLET / iPAD (768–1023 px)</span>
+                <h3 class="card-title">Menu Button + Drawer + Full Tables</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  No bottom taskbar needed — tables show full columns and forms use 2 columns. Tap
+                  the <strong>☰</strong> button at top-left to open the sidebar drawer, and your
+                  avatar sits directly in the top-right bar.
+                </p>
+              </div>
+              <div class="card">
+                <span class="badge badge-red mb-2">PC / LAPTOP (≥ 1024 px)</span>
+                <h3 class="card-title">Fixed Dark Sidebar + 4-Column Grids</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  The black 256 px sidebar stays permanently visible on the left with the red
+                  <strong>Add student</strong> button pinned at the top, and <strong>Ctrl+K</strong>
+                  instant search in the top bar.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- EVERY DASHBOARD CARD EXPLAINED -->
+          <section class="section-block" id="dash-cards">
+            <h2 class="section-title">3. Quick Guide to Every Dashboard Section</h2>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Dashboard Section</th>
+                    <th>What It Shows</th>
+                    <th>What Staff Should Do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>To approve</strong> (Row A2)</td>
+                    <td>Waiting students (<code class="nowrap">D-136</code>) &amp; waiting fee collections (<code class="nowrap">D-133</code>) sent by instructors, oldest first (50 per page + Show more).</td>
+                    <td>Verify form/cash → press <strong>Approve</strong> (student opens full form so you can edit or give a discount before approving) or <strong>Reject</strong> with 5–200 char reason.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Learner's tests</strong> &amp; <strong>Driving tests</strong></td>
+                    <td>Every active student with a test from today through today + 7 days, grouped by Today / Tomorrow / Next 7 days.</td>
+                    <td>Check tomorrow's list every evening; press <strong>Remind</strong> beside any driving-test student who still owes a balance.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>6-Month Trend &amp; Expenses by Category</strong></td>
+                    <td>Grouped bars comparing Fee income vs Expenses for the last 6 months + top 5 expense categories.</td>
+                    <td>Spot unusual petrol, maintenance, or expense spikes before month-end.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Recent activity</strong></td>
+                    <td>Latest 15 visible branch actions naming exact stage words (e.g., "Test passed"), receipts, approvals, and deletions.</td>
+                    <td>Quickly verify what your teammates recorded today.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Bottom 3 Summary Links</strong></td>
+                    <td>Current students (split by 3 types; past students excluded), Classes this month, Salary pending.</td>
+                    <td>One-click jumps to Students, Classes report, or Staff &amp; salary.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>14 · How WhatsApp Automation Works · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="whatsapp-automation">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-wa">CHAPTER 14 · WHATSAPP DEEP DIVE</span>
+              <span class="badge badge-black">D-128 · D-129 · D-134 · D-137 · D-138 · D-143</span>
+            </div>
+            <h1 class="page-title">How WhatsApp Automation Works (Animated Visual Guide)</h1>
+            <p class="page-lead">
+              A linked school WhatsApp number sends Malayalam receipts (with A5 PDFs!), welcomes,
+              test reminders, Road Safety group notices (<code class="nowrap">D-143</code>), and
+              group invites automatically while guarding against bans and <strong>never blocking
+              office work</strong> even if WhatsApp goes offline.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#pipeline-sim">1. Animated 7-Stage Pipeline Simulator</a>
+              <a class="toc-pill" href="#estimate-calc">2. Priority Order &amp; Time Calculator</a>
+              <a class="toc-pill" href="#anti-ban">3. 5 Anti-Ban Golden Rules &amp; VPS/Render</a>
+              <a class="toc-pill" href="#troubleshoot">4. What Happens When Things Go Wrong?</a>
+            </div>
+          </section>
+
+          <!-- ANIMATED 7-STAGE WHATSAPP PIPELINE -->
+          <section class="section-block" id="pipeline-sim" data-demo="wa-pipeline">
+            <h2 class="section-title">1. Watch a Message Travel End-to-End — Animated Simulator!</h2>
+            <p class="section-sub">
+              Pick any of the <strong>6 real-world scenarios</strong> below and watch how the ERP,
+              Outbox, Safety Limits, Gateway, and WhatsApp handle it step by step!
+            </p>
+
+            <div class="erp-frame" data-tour="wapipeline">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "pipe-scenarios",
+                    "title": "Pick Any of the 6 Real Scenarios",
+                    "text": "Compare 11:15 PM Payment + PDF (sends immediately!), 10 PM Enrol (waits for 8 AM), Road Safety Group Notice (D-143), Group Add Refused → Link, 5-Failure Auto-Pause (BR-WA-36), and WhatsApp Offline (payments still save!).",
+                    "action": "wa-run-night"
+                  },
+                  {
+                    "spot": "pipe-stages",
+                    "title": "7 Protected Stages",
+                    "text": "Every message is written inside the same database batch as the payment/student (never lost!), checked against caps & sending hours, pulled outbound by the Gateway, and logged in journal.sqlite so it never sends twice!"
+                  },
+                  {
+                    "spot": "pipe-est",
+                    "title": "Exact docs/06 §7.1 Send-Time Estimator",
+                    "text": "Change message count, hourly cap, daily cap, or shortest/longest gap (seconds) to see the live effective hourly rate, daily cap + 9 PM sending window spillover, and estimated finish time!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">WhatsApp Pipeline · Outbox → Limits → Gateway → Phone</span>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-pipe-run>▶ Replay Animation</button>
+              </div>
+              <div class="erp-body">
+                <div class="seg seg-grid-2 mb-3" data-spot="pipe-scenarios">
+                  <button type="button" class="seg-btn active" data-pipe-sc="payment_night">
+                    11:15 PM Payment + PDF (D-137)
+                  </button>
+                  <button type="button" class="seg-btn" data-pipe-sc="enrol_evening">
+                    10 PM Enrol (Waits for 8 AM)
+                  </button>
+                  <button type="button" class="seg-btn" data-pipe-sc="safety_group">
+                    Road Safety Group Notice (D-143)
+                  </button>
+                  <button type="button" class="seg-btn" data-pipe-sc="group_refused">
+                    Group Add Refused → Link
+                  </button>
+                  <button type="button" class="seg-btn" data-pipe-sc="auto_pause">
+                    5 Failures Auto-Pause (BR-WA-36)
+                  </button>
+                  <button type="button" class="seg-btn" data-pipe-sc="wa_offline">
+                    WhatsApp Offline (Work Safe!)
+                  </button>
+                </div>
+
+                <!-- Live narration banner -->
+                <div class="card card-dark mb-3" style="border-left: 4px solid var(--wa)">
+                  <div class="text-xs" style="color: #9ca3af">LIVE STEP EXPLANATION</div>
+                  <strong data-pipe-log style="font-size: 14.5px; display: block; margin-top: 3px">
+                    Click any scenario above or press Replay Animation to watch the 7 stages light up!
+                  </strong>
+                </div>
+
+                <!-- 7 Stage Nodes (4-up on 1024-1479px, 7-up on 1480px+ so never squeezed!) -->
+                <div class="pipeline-stage-grid mb-3" data-spot="pipe-stages">
+                  <div class="pipe-node" data-pipe-node="0">
+                    <span class="pipe-num">1</span>
+                    <div class="pipe-title">Business Batch</div>
+                    <p class="pipe-desc">Payment / student &amp; outbox row saved together in ONE atomic batch.</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="1">
+                    <span class="pipe-num">2</span>
+                    <div class="pipe-title">Dedupe Key</div>
+                    <p class="pipe-desc">Unique key (e.g. <code>pay:{uid}</code>) stops duplicate messages forever.</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="2">
+                    <span class="pipe-num">3</span>
+                    <div class="pipe-title">Priority P1–P5</div>
+                    <p class="pipe-desc">Receipts (P1) always jump ahead of reminders (P4) &amp; announcements (P5).</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="3">
+                    <span class="pipe-num">4</span>
+                    <div class="pipe-title">Limits &amp; Hours</div>
+                    <p class="pipe-desc">30/hr, 150/day, 10–30 s gap, 8 AM–9 PM (Receipts: ANY hour! D-137).</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="4">
+                    <span class="pipe-num">5</span>
+                    <div class="pipe-title">Gateway Pull</div>
+                    <p class="pipe-desc">VPS or free Render (encrypted D1 keys, D-128) pulls outbound every 15 s.</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="5">
+                    <span class="pipe-num">6</span>
+                    <div class="pipe-title">PDF &amp; Number Check</div>
+                    <p class="pipe-desc">Checks onWhatsApp, fetches A5 Receipt PDF (D-138) or falls back to text.</p>
+                  </div>
+                  <div class="pipe-node" data-pipe-node="6">
+                    <span class="pipe-num">7</span>
+                    <div class="pipe-title">Phone / Group ✓✓</div>
+                    <p class="pipe-desc">Malayalam bubble arrives; journal prevents resends; Ack updates ERP.</p>
+                  </div>
+                </div>
+
+                <!-- Interactive Time Estimate Calculator (docs/06 §7.1) -->
+                <div class="card" id="estimate-calc" data-spot="pipe-est" style="background: var(--subtle)">
+                  <h3 class="card-title">Interactive Bulk Send Time Estimator (docs/06 §7.1)</h3>
+                  <div class="grid grid-3 mb-2">
+                    <div class="field-group">
+                      <label class="field-label" for="est-cnt">Messages to send</label>
+                      <input id="est-cnt" type="number" class="field-input tabular" data-est-count value="60" min="1" max="1000" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="est-hr">Max per hour (1–200)</label>
+                      <input id="est-hr" type="number" class="field-input tabular" data-est-hr value="30" min="1" max="200" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="est-day">Max per day (1–1000)</label>
+                      <input id="est-day" type="number" class="field-input tabular" data-est-day value="150" min="1" max="1000" />
+                    </div>
+                  </div>
+                  <div class="grid grid-2 mb-2">
+                    <div class="field-group">
+                      <label class="field-label" for="est-gmin">Shortest gap (seconds, ≥ 3)</label>
+                      <input id="est-gmin" type="number" class="field-input tabular" data-est-gap-min value="10" min="3" max="120" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="est-gmax">Longest gap (seconds)</label>
+                      <input id="est-gmax" type="number" class="field-input tabular" data-est-gap-max value="30" min="3" max="300" />
+                    </div>
+                  </div>
+                  <div class="callout callout-green" style="margin: 0">
+                    <div class="callout-title">⏱ Calculated Finish Estimate (Assuming 10:00 AM Start, 8 AM–9 PM Window)</div>
+                    <p data-est-output></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- PRIORITY & SENDING HOURS -->
+          <section class="section-block">
+            <h2 class="section-title">2. Priority Order, Sent vs Delivered &amp; Night-Time Rules (D-137)</h2>
+            <p class="section-sub">
+              In the Message Log, <strong>Sent</strong> means WhatsApp accepted the message, and
+              <strong>✓✓ (Delivered)</strong> appears once WhatsApp confirms the student's phone
+              received it. When <code>adds_per_day = 0</code>, direct group adding is off so
+              <strong>Add on WhatsApp</strong> stays hidden and invite links are used safely instead!
+            </p>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Message / Job Types</th>
+                    <th>Sending Hours</th>
+                    <th>Lifetime Before Expiry</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="badge badge-solid-red">P1 (First)</span></td>
+                    <td><strong>Payment received (+A5 PDF)</strong>, Payment cancelled, Refund</td>
+                    <td><span class="badge badge-green">ANY HOUR (24/7 · D-137)</span></td>
+                    <td>48 hours</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-black">P2</span></td>
+                    <td>Welcome, Extra classes, Group invite, <code>add_member</code>, <code>check_members</code></td>
+                    <td>8:00 AM – 9:00 PM IST</td>
+                    <td>48 h (invite: 72 h · add: 24 h · check: 1 h)</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-blue">P3</span></td>
+                    <td>Learner's &amp; Driving test reminders, Road Safety group notices (<code class="nowrap">D-143</code>)</td>
+                    <td>8:00 AM – 9:00 PM IST</td>
+                    <td>Test reminders: 9 AM test day; Safety: class start</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-amber">P4</span></td>
+                    <td>Balance reminders (auto 7/3/1 days before test &amp; manual)</td>
+                    <td>8:00 AM – 9:00 PM IST</td>
+                    <td>36 hours</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-gray">P5 (Last)</span></td>
+                    <td>Manual Announcements</td>
+                    <td>8:00 AM – 9:00 PM IST</td>
+                    <td>48 hours</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- 5 ANTI-BAN RULES + HOSTING -->
+          <section class="section-block" id="anti-ban">
+            <h2 class="section-title">3. Five Anti-Ban Golden Rules (BR-WA-39) &amp; Gateway Hosting</h2>
+            <div class="grid grid-2">
+              <div class="card">
+                <h3 class="card-title">Protect Your School WhatsApp Number</h3>
+                <ol class="steps-list" style="margin-top: 8px">
+                  <li class="step-item"><span class="step-badge">1</span><div class="step-item-body"><strong>Warm up a new SIM slowly</strong><p>Start at 30 messages/day for week 1, then raise slowly toward 150/day.</p></div></li>
+                  <li class="step-item"><span class="step-badge">2</span><div class="step-item-body"><strong>Use a dedicated seasoned SIM</strong><p>Never run automated sending from the Owner's personal primary number.</p></div></li>
+                  <li class="step-item"><span class="step-badge">3</span><div class="step-item-body"><strong>Ask every new student to save the number &amp; say "Hi"</strong><p>Two-way chat history lowers spam risk AND allows direct group adds!</p></div></li>
+                  <li class="step-item"><span class="step-badge">4</span><div class="step-item-body"><strong>Open WhatsApp on the school phone at least once a week</strong><p>WhatsApp logs out linked devices automatically if the main phone stays unused for 14 days.</p></div></li>
+                  <li class="step-item"><span class="step-badge">5</span><div class="step-item-body"><strong>Keep direct group adds at 0 (invite link mode) or ≤ 20/day</strong><p>Rapid group adding is the #1 trigger for WhatsApp bans — invite links carry zero add-ban risk!</p></div></li>
+                </ol>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">How the Gateway Stays Connected (VPS or Free Render · D-128)</h3>
+                <p class="text-sm text-muted" style="margin: 0 0 10px">
+                  The WhatsApp gateway runs Baileys (Node 22+) either on a small VPS or on a
+                  <strong>free Render web service kept awake by UptimeRobot</strong> every 5 minutes:
+                </p>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li><strong>Encrypted Login Keys (D-128):</strong> On Render, Baileys session keys are encrypted with <code>AES-256-GCM</code> inside the gateway and mirrored to the central database — so restarts reconnect automatically without rescanning QR!</li>
+                  <li><strong>Auto-Pause on 5 Failures (BR-WA-36):</strong> If 5 consecutive sends fail, the sender automatically pauses and alerts <strong>Branch Staff and the Owner</strong> (with Android push to Branch Staff) so it stops hammering WhatsApp.</li>
+                  <li><strong>Receipt PDF Fallback (D-134 / D-138):</strong> If the PDF cannot be fetched, the gateway sends the Malayalam text receipt alone so a receipt is NEVER lost!</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- TROUBLESHOOTING MATRIX -->
+          <section class="section-block" id="troubleshoot">
+            <h2 class="section-title">4. What Happens When Things Go Wrong?</h2>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Problem</th>
+                    <th>What the System Does Automatically</th>
+                    <th>What Staff / Owner Should Do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>WhatsApp phone logged out</strong></td>
+                    <td>Pauses sender (<code>logged_out</code>) + raises <code>WA_DISCONNECTED</code> alert &amp; push to Branch Staff. Messages wait safely.</td>
+                    <td>Staff (or Owner) open WhatsApp → press <strong>Connect again</strong> and scan QR or enter 8-digit code.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gateway / Render offline &gt; 3 min</strong></td>
+                    <td>Raises <code>WA_GATEWAY_OFFLINE</code> alert. Payments &amp; enrolments keep working 100%.</td>
+                    <td>Check Render / VPS status; for urgent messages press <strong>Open in WhatsApp</strong> → <strong>Mark as sent</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Student number not on WhatsApp</strong></td>
+                    <td>Marks student <code>wa_invalid</code> (red warning badge) and cancels remaining pending rows.</td>
+                    <td>Ask student for their active WhatsApp number and fix it via <strong>Edit details</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Daily limit (150) reached</strong></td>
+                    <td>Holds extra messages neatly in Waiting until 8:00 AM next morning.</td>
+                    <td>Nothing needed — or send an urgent receipt via <strong>Open in WhatsApp</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Road Safety group notice failed or expired (<code class="nowrap">D-143</code>)</strong></td>
+                    <td>Marks row <code>expired</code> (at class start) or <code>failed</code> (e.g. dead link / <code>NOT_GROUP_ADMIN</code>) + raises <code>WA_EXPIRED</code> / <code>WA_FAILED</code>.</td>
+                    <td>Open the Road Safety Class page → under <strong>Message did not reach</strong>, press <strong>Copy text</strong>, paste into the WhatsApp group by hand, then press <strong>Mark as sent</strong>!</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>12 · Branch Staff: WhatsApp Log &amp; 12 Templates · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-whatsapp">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 12 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-wa">SCR-WA-LOG · SCR-WA-TEMPLATES · D-097 · D-138 · D-143</span>
+            </div>
+            <h1 class="page-title">WhatsApp Message Log, Connecting Number &amp; 12 Malayalam Templates</h1>
+            <p class="page-lead">
+              Check if your branch's WhatsApp number is connected, see today's send gauge, reconnect
+              your branch number by QR or 8-digit pairing code (<code class="nowrap">D-097</code>),
+              broadcast announcements with dry-run previews, and inspect all 12 exact Malayalam
+              templates (including the A5 Receipt PDF bubble &amp; <code class="nowrap">D-143</code>
+              Road Safety group notices)!
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#wa-log-demo">1. Live Message Log &amp; Announce Composer</a>
+              <a class="toc-pill" href="#wa-connect">2. Connecting Your Branch WhatsApp Number</a>
+              <a class="toc-pill" href="#wa-templates-demo">3. Interactive 12 Malayalam Templates Explorer</a>
+            </div>
+          </section>
+
+          <!-- LIVE SCR-WA-LOG DEMO -->
+          <section class="section-block" id="wa-log-demo" data-demo="wa-log">
+            <h2 class="section-title">1. WhatsApp Status, Announcements &amp; Message Log (SCR-WA-LOG)</h2>
+            <p class="section-sub">
+              Click <strong>New announcement</strong> to try the 1,000-char composer + dry run,
+              filter by status chips, or press <strong>Mark as sent</strong> after a manual fallback!
+            </p>
+
+            <div class="erp-frame" data-tour="walog">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "wa-status-card",
+                    "title": "Live Status Card, Caps & Direct-Add Status",
+                    "text": "Shows Connected/Disconnected badge, Gateway Online chip, Today (42/150), This hour (6/30), 'Added to groups today' (or 'Direct adding to groups is off'), sending hours, and 24 h Failed/Expired counts. When no sender is linked, shows a 'Connect WhatsApp' empty state!"
+                  },
+                  {
+                    "spot": "wa-announce",
+                    "title": "New Announcement (1,000 Chars + Dry Run + Group Chat)",
+                    "text": "Click New announcement below to open the composer: variable chips ({student_name}, {branch_name}, {branch_phone}), 3 audiences, 'Post once in the group chat', and dry-run count & finish time before sending!"
+                  },
+                  {
+                    "spot": "wa-filters",
+                    "title": "All Status Filter Chips & Night Queue Labels",
+                    "text": "Filter All, Waiting (neutral grey), Sending, Sent, Sent by hand, Failed, Expired, Cancelled, or Skipped. Non-money messages waiting at night show 'Sends at 8:00 AM' (D-137)."
+                  },
+                  {
+                    "spot": "wa-fallback",
+                    "title": "Manual Fallback: Open in WhatsApp / Copy text / Cancel",
+                    "text": "Pending student rows offer Cancel, Open in WhatsApp (pre-filled wa.me link), and Mark as sent. Failed/expired rows offer Retry, Open in WhatsApp, and Mark as sent. Group rows (D-143) show Copy text instead of Open in WhatsApp!",
+                    "action": "walog-show-all"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/whatsapp · SCR-WA-LOG (refreshes every 30 s)</span>
+                </div>
+                <span class="badge badge-wa">● WhatsApp server online</span>
+              </div>
+              <div class="erp-body">
+                <div class="card mb-3" data-spot="wa-status-card">
+                  <div class="row-between mb-2">
+                    <div>
+                      <div class="row-wrap">
+                        <strong>Pulikkal Main SIM</strong>
+                        <span class="tabular text-muted">+91 98470 11223</span>
+                        <span class="badge badge-wa">Connected</span>
+                      </div>
+                      <div class="text-xs text-muted mt-2">
+                        Today: <strong>42 of 150</strong> · This hour: <strong>6 of 30</strong> · Direct adding to groups is off ·
+                        Waiting: <strong>1</strong> · Failed (24 h): <strong>1</strong> · Expired (24 h): <strong>0</strong>
+                      </div>
+                    </div>
+                    <div class="row-wrap">
+                      <span class="spot-wrap" data-spot="wa-announce">
+                        <button type="button" class="btn btn-wa btn-sm" data-ann-toggle>
+                          New announcement
+                        </button>
+                      </span>
+                      <a class="btn btn-secondary btn-sm" href="#wa-templates-demo">Templates</a>
+                    </div>
+                  </div>
+                  <div class="pbar-track"><div class="pbar-fill wa" style="width: 28%"></div></div>
+                </div>
+
+                <!-- Interactive Announcement Composer -->
+                <div class="card hidden mb-3" data-ann-panel style="border: 2px solid var(--wa)">
+                  <div class="row-between mb-2">
+                    <h4 class="card-title" style="margin: 0">New Announcement Composer (Up to 1,000 Chars)</h4>
+                    <span class="text-xs text-muted tabular" data-ann-count>44 of 1,000</span>
+                  </div>
+                  <textarea class="field-textarea ml mb-2" lang="ml" data-ann-text>നമസ്കാരം {student_name}, ഞായറാഴ്ച ക്ലാസ് ഉണ്ട്. {branch_name}</textarea>
+                  <div class="row-wrap mb-2">
+                    <span class="text-xs text-muted">Allowed chips:</span>
+                    <span class="badge badge-gray">{student_name}</span>
+                    <span class="badge badge-gray">{branch_name}</span>
+                    <span class="badge badge-gray">{branch_phone}</span>
+                  </div>
+                  <div class="row-between mb-2">
+                    <div class="row-wrap text-xs">
+                      <span class="badge badge-black">Chosen students</span>
+                      <span class="badge badge-gray">A group</span>
+                      <span class="badge badge-gray">All active students</span>
+                      <label style="display: inline-flex; align-items: center; gap: 4px"><input type="checkbox" /> Post once in the group chat</label>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-ann-check>Check (Dry Run)</button>
+                  </div>
+                  <div class="callout callout-blue hidden" data-ann-dry style="margin: 0; padding: 8px 10px">
+                    <p class="text-xs"><strong>Dry run:</strong> 28 messages will be sent (2 skipped: Do not message). Finishes around 11:45 AM. <button type="button" class="btn btn-wa btn-sm" style="margin-left: 8px" onclick="window.PulikkalManual.toast('28 announcement messages queued!')">Send to 28</button></p>
+                  </div>
+                </div>
+
+                <div class="seg mb-3" data-spot="wa-filters">
+                  <button type="button" class="seg-btn active" data-wa-filter="all">All (4)</button>
+                  <button type="button" class="seg-btn" data-wa-filter="sent">Sent</button>
+                  <button type="button" class="seg-btn" data-wa-filter="pending">Waiting</button>
+                  <button type="button" class="seg-btn" data-wa-filter="failed">Failed</button>
+                  <span class="badge badge-gray" style="align-self: center">Also: Sending · Sent by hand · Expired · Cancelled · Skipped</span>
+                </div>
+
+                <div class="table-scroll">
+                  <table class="manual-table">
+                    <thead>
+                      <tr>
+                        <th>To</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr data-wa-row="sent">
+                        <td><strong>Rahul Kumar</strong> <span class="text-xs text-muted tabular nowrap">PLK-00042</span></td>
+                        <td>Payment received <span class="badge badge-red">PDF</span></td>
+                        <td><span class="badge badge-green">Sent ✓✓</span></td>
+                        <td><span class="text-xs text-muted">Delivered 10:32 AM (double tick)</span></td>
+                      </tr>
+                      <tr data-wa-row="pending">
+                        <td><strong>Meera Nair</strong> <span class="text-xs text-muted tabular nowrap">PLK-00089</span></td>
+                        <td>Welcome</td>
+                        <td>
+                          <span class="badge badge-gray" data-wa-badge>Waiting</span>
+                          <div class="text-xs text-muted">Sends at 8:00 AM</div>
+                        </td>
+                        <td data-spot="wa-fallback">
+                          <div class="row-wrap">
+                            <button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Opened wa.me/9198470… with exact Malayalam text!')">Open in WhatsApp</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-wa-mark-sent>Mark as sent</button>
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="window.PulikkalManual.toast('Stopped waiting message (Status → Cancelled).', { tone: 'warn' })">Cancel</button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr data-wa-row="failed">
+                        <td><strong>Binu Thomas</strong> <span class="text-xs text-muted tabular nowrap">PLK-00088</span></td>
+                        <td>Balance reminder</td>
+                        <td><span class="badge badge-red" data-wa-badge>Failed</span></td>
+                        <td>
+                          <div class="row-wrap">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Queued again! Attempts reset to 0, valid for 24 hours.')">Retry</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-wa-mark-sent>Mark as sent</button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr data-wa-row="failed">
+                        <td><strong>Pulikkal Girls Dec 2026</strong> <span class="badge badge-blue">Group · D-143</span></td>
+                        <td>Road Safety Class reminder</td>
+                        <td><span class="badge badge-red" data-wa-badge>Failed</span></td>
+                        <td>
+                          <div class="row-wrap">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Message text copied! Paste inside the WhatsApp group chat, then tap Mark as sent.')">Copy text</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-wa-mark-sent>Mark as sent</button>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- CONNECTING WHATSAPP -->
+          <section class="section-block" id="wa-connect">
+            <h2 class="section-title">2. How Branch Staff Link or Reconnect WhatsApp (D-097)</h2>
+            <div class="grid grid-2">
+              <div class="card">
+                <h3 class="card-title">Method A: Scan QR Code (2 Phones)</h3>
+                <ol class="steps-list" style="margin-top: 8px">
+                  <li class="step-item"><span class="step-badge">1</span><div class="step-item-body"><strong>Click "Connect WhatsApp" (or "Connect again")</strong><p>Available whenever your branch has no sender or status is Not linked / Logged out.</p></div></li>
+                  <li class="step-item"><span class="step-badge">2</span><div class="step-item-body"><strong>Open WhatsApp on the school phone</strong><p>Tap Menu (⋮) → <strong>Linked devices</strong> → <strong>Link a device</strong> → scan the QR within 3 minutes.</p></div></li>
+                </ol>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Method B: 8-Character Pairing Code (Same Phone!)</h3>
+                <ol class="steps-list" style="margin-top: 8px">
+                  <li class="step-item"><span class="step-badge">1</span><div class="step-item-body"><strong>Switch to the "Use a code" tab</strong><p>Type the school WhatsApp number with <code>91</code> (e.g. <code>919847011223</code>) and press <strong>Get code</strong>.</p></div></li>
+                  <li class="step-item"><span class="step-badge">2</span><div class="step-item-body"><strong>Enter the 8 letters on WhatsApp</strong><p>On the phone: Linked devices → Link a device → <strong>Link with phone number instead</strong> → enter code!</p></div></li>
+                </ol>
+              </div>
+            </div>
+            <div class="callout callout-amber">
+              <div class="callout-title">🔒 Note for Branch Staff</div>
+              <p>
+                While a number is <strong>Connected</strong> or <strong>Disconnected</strong> (temporarily
+                offline), Branch Staff cannot replace it — the card reads:
+                <em>"To change the number, ask the owner to log it out."</em> Limits, Pause, and
+                editing templates stay Owner-only.
+              </p>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- ALL 12 MALAYALAM TEMPLATES LIVE EXPLORER WITH GUIDED TOUR -->
+          <section class="section-block" id="wa-templates-demo" data-demo="wa-templates">
+            <h2 class="section-title">3. All 12 Exact Malayalam Templates (SCR-WA-TEMPLATES) — Click Any!</h2>
+            <p class="section-sub">
+              Branch Staff read and preview every message here (read-only). The Owner edits wording,
+              clicks variable chips, toggles templates On/Off, resets to default, previews with a
+              real student, or copies wording from the other branch!
+            </p>
+
+            <div class="erp-frame" data-tour="watemplates">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "tpl-picker",
+                    "title": "All 12 Stored Malayalam Templates",
+                    "text": "Click any of the 12 templates! Notice 'Payment received' shows the A5 Receipt PDF document card (D-138), and the 3 Road Safety templates start with 'എല്ലാവർക്കും നമസ്കാരം,' for group chats (D-143)!"
+                  },
+                  {
+                    "spot": "tpl-owner-bar",
+                    "title": "Owner Controls: Switch, Variable Chips, Reset & Copy Between Branches",
+                    "text": "Super Admin gets Send this message switch, allowed variable chips (unknown names refused with TEMPLATE_UNKNOWN_VARIABLE), 'Preview with: sample / a student', Reset to default, and 'Copy from other branch'!"
+                  },
+                  {
+                    "spot": "tpl-bubble",
+                    "title": "Exact Live Malayalam WhatsApp Bubble",
+                    "text": "Renders exact Malayalam text (with smart blank-line cleanup BR-WA-22 so empty variables never leave ugly blank labels!) and shows Receipt-PLK-R-000042.pdf above Payment received."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/whatsapp/templates · 12 Templates</span>
+                </div>
+                <span class="badge badge-wa">Real Malayalam Previews</span>
+              </div>
+              <div class="erp-body">
+                <div class="spot-wrap-block mb-3" data-spot="tpl-picker">
+                  <div class="seg tpl-grid" data-tpl-list></div>
+                </div>
+
+                <div class="grid grid-2-wide">
+                  <div class="card" data-spot="tpl-owner-bar">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0" data-tpl-title>Payment received</h3>
+                      <span class="badge badge-black" data-tpl-prio>P1 (Any hour · +PDF)</span>
+                    </div>
+                    <p class="text-sm mb-2" style="color: var(--text-secondary)">
+                      <strong>Sent when:</strong> <span data-tpl-when></span>
+                    </p>
+                    <div class="mb-2">
+                      <div class="text-xs text-muted mb-2"><strong>Allowed variable chips (Owner clicks to insert; others blocked by <code>TEMPLATE_UNKNOWN_VARIABLE</code>):</strong></div>
+                      <div class="row-wrap" data-tpl-vars></div>
+                    </div>
+                    <div class="row-wrap mb-2">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Message saved (Owner only; every edit is audited with old & new text).')">Save (Owner)</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Restored default Malayalam text — press Save to apply.')">Reset to default</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Copies ticked templates from Branch 2 while keeping this branch\'s On/Off switches!')">Copy from other branch</button>
+                    </div>
+                    <p class="text-xs text-muted" style="margin: 0">
+                      <strong>Staff view:</strong> Read-only preview ("Only the owner can change these messages.").
+                      <strong>Smart Blank-Line Cleanup (BR-WA-22):</strong> Empty variables automatically hide their whole line!
+                    </p>
+                  </div>
+
+                  <div class="spot-wrap-block" data-spot="tpl-bubble">
+                    <div class="wa-phone">
+                      <div class="wa-head">
+                        <img src="./assets/logo-64.webp" alt="Logo" />
+                        <div>
+                          <div class="wa-head-name">Pulikkal Motor Driving School</div>
+                          <div class="wa-head-sub" data-tpl-head-sub>WhatsApp Preview (Sample: Rahul Kumar)</div>
+                        </div>
+                      </div>
+                      <div class="wa-body">
+                        <div class="wa-bubble">
+                          <div class="wa-pdf-card" data-tpl-pdf>
+                            <div class="wa-pdf-icon">PDF</div>
+                            <div style="min-width: 0">
+                              <strong class="text-xs" data-tpl-pdf-name style="display: block">Receipt-PLK-R-000042.pdf</strong>
+                              <span class="text-xs text-muted">PDF · 1 page · Same as Download PDF (D-138)</span>
+                            </div>
+                          </div>
+                          <div class="ml" lang="ml" data-tpl-body></div>
+                          <div class="wa-meta">10:32 AM <span class="wa-ticks">✓✓</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

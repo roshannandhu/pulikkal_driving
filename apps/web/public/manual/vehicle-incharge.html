@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>17 · Vehicle In-charge Guide · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="vehicle-incharge">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-amber">CHAPTER 17 · VEHICLE IN-CHARGE</span>
+              <span class="badge badge-black">SCR-VEHICLE-LOG · D-109 · D-110</span>
+            </div>
+            <h1 class="page-title">Vehicle In-charge Daily Log Guide</h1>
+            <p class="page-lead">
+              Your entire job in the app happens on <strong>one super-simple screen</strong>:
+              record each school vehicle's odometer km, fuel bought, and any daily vehicle expenses
+              at the end of the day (for Today or Yesterday). Your entry counts in the branch's
+              expenses immediately!
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#veh-demo">1. Live Vehicle Log Simulator</a>
+              <a class="toc-pill" href="#veh-rules">2. Mistakes, 6 PM Reminder &amp; Role Focus</a>
+            </div>
+          </section>
+
+          <!-- LIVE VEHICLE LOG REPLICA (uses grid-2-wide so never clipped on 1024px iPad!) -->
+          <section class="section-block" id="veh-demo" data-demo="vehicle-demo">
+            <h2 class="section-title">1. Exact Vehicle Log Screen (SCR-VEHICLE-LOG) — Practice Now!</h2>
+            <p class="section-sub">
+              Choose <strong>Today</strong> or <strong>Yesterday</strong>, pick a vehicle (Start km
+              fills automatically!), try <strong>+ Add expense</strong> for multiple vehicle bills,
+              and press <strong>Save entry</strong> twice for the same vehicle &amp; day to see the
+              <code>VEHICLE_LOG_EXISTS</code> duplicate block!
+            </p>
+
+            <div class="erp-frame" data-tour="vehicle">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "veh-date",
+                    "title": "Today or Yesterday Only (+ 6:00 PM Push Reminder)",
+                    "text": "Entries can only be logged for Today or Yesterday so logs stay fresh. If no entry is logged for you by 6:00 PM IST, Android sends one friendly push: 'No entry for today yet. Open the app.'"
+                  },
+                  {
+                    "spot": "veh-km",
+                    "title": "Auto-Filled Start Km & Mismatch Check",
+                    "text": "Choosing a vehicle automatically fills Start km from its previous End km (with last-entry date hint!). If you type a different Start km, the app asks a quick confirmation (START_KM_MISMATCH) before saving."
+                  },
+                  {
+                    "spot": "veh-fuel",
+                    "title": "Fuel Bought Today + Up to 10 Other Expenses",
+                    "text": "Petrol or Diesel comes automatically from the vehicle's setting. Enter Fuel Amount, Litres, Method & Station — plus tap '+ Add expense' for puncture, wash, tolls, or repairs (up to 10 rows)!"
+                  },
+                  {
+                    "spot": "veh-save",
+                    "title": "One Entry per Vehicle per Day (VEHICLE_LOG_EXISTS)",
+                    "text": "Press Save entry — it immediately appears in My entries AND in Office Staff's Money → Vehicle Log & Driver Expense report! Trying to save the same vehicle + day twice is safely blocked."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal · SCR-VEHICLE-LOG (Your Only Screen)</span>
+                </div>
+                <span class="badge badge-amber">Tabs: Vehicle log · More</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2-wide">
+                  <!-- Left: Today's Entry Form -->
+                  <div class="card">
+                    <h3 class="card-title">Today's entry</h3>
+                    <div class="seg seg-2col mb-3" data-spot="veh-date">
+                      <button type="button" class="seg-btn active" data-veh-date-btn="Today">Today (20 Dec)</button>
+                      <button type="button" class="seg-btn" data-veh-date-btn="Yesterday">Yesterday (19 Dec)</button>
+                    </div>
+
+                    <div class="field-group mb-3">
+                      <label class="field-label" for="v-sel">Vehicle * (Active vehicles from Settings)</label>
+                      <select id="v-sel" class="field-select" data-veh-select>
+                        <option value="KL10AB1234">Swift LMV · KL10AB1234 (Petrol)</option>
+                        <option value="KL10CD5678">Alto LMV · KL10CD5678 (Petrol)</option>
+                        <option value="KL10EF9012">Bolero HMV · KL10EF9012 (Diesel)</option>
+                      </select>
+                    </div>
+
+                    <div class="grid grid-2 mb-2 mt-2" data-spot="veh-km">
+                      <div class="field-group">
+                        <label class="field-label" for="v-start">Start km *</label>
+                        <input id="v-start" type="number" class="field-input tabular" data-veh-start />
+                        <span class="field-hint" data-veh-last-hint>Last entry: 45,280 km on 19 Dec</span>
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="v-end">End km *</label>
+                        <input id="v-end" type="number" class="field-input tabular" data-veh-end />
+                      </div>
+                    </div>
+                    <p class="text-sm mb-2">Km run: <strong class="tabular" data-veh-km>74 km</strong></p>
+
+                    <div class="callout callout-amber hidden mb-2" data-veh-mismatch style="padding: 8px 10px">
+                      <p class="text-xs">
+                        <strong>Soft confirm (START_KM_MISMATCH):</strong> Start km differs from this
+                        vehicle's last End km. The app asks "Save anyway?" on submit.
+                      </p>
+                    </div>
+
+                    <div class="card mb-2" style="background: var(--subtle)" data-spot="veh-fuel">
+                      <label class="row-between" style="cursor: pointer">
+                        <span class="row-wrap">
+                          <input type="checkbox" data-veh-fuel-sw checked />
+                          <strong class="text-sm">Fuel bought today</strong>
+                        </span>
+                        <span class="badge badge-black" data-veh-fuel-badge>Petrol</span>
+                      </label>
+                      <div class="grid grid-2 mt-2" data-veh-fuel-box>
+                        <div class="field-group">
+                          <label class="field-label" for="v-famt">Fuel amount (₹) *</label>
+                          <input id="v-famt" type="number" class="field-input tabular" data-veh-fuel-amt value="1500" />
+                        </div>
+                        <div class="field-group">
+                          <label class="field-label" for="v-flit">Litres *</label>
+                          <input id="v-flit" class="field-input tabular" value="14.4" />
+                        </div>
+                        <div class="field-group">
+                          <label class="field-label" for="v-fmeth">Method *</label>
+                          <select id="v-fmeth" class="field-select"><option>Cash</option><option>UPI</option><option>Bank</option><option>Other</option></select>
+                        </div>
+                        <div class="field-group">
+                          <label class="field-label" for="v-fstn">Station (optional)</label>
+                          <input id="v-fstn" class="field-input" value="IndianOil Pulikkal" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="card mb-2" style="background: var(--subtle)">
+                      <div class="row-between mb-2">
+                        <strong class="text-xs">Other expenses (up to 10 rows · Amount, What for, Method)</strong>
+                        <button type="button" class="btn btn-secondary btn-sm" data-veh-add-exp>+ Add expense</button>
+                      </div>
+                      <div class="grid grid-3">
+                        <div class="field-group">
+                          <label class="field-label" for="v-oamt">Amount (₹)</label>
+                          <input id="v-oamt" type="number" class="field-input tabular" data-veh-other-amt value="200" />
+                        </div>
+                        <div class="field-group">
+                          <label class="field-label" for="v-owhat">What for (2–200 chars)</label>
+                          <input id="v-owhat" class="field-input" value="Puncture repair &amp; air" />
+                        </div>
+                        <div class="field-group">
+                          <label class="field-label" for="v-ometh">Method *</label>
+                          <select id="v-ometh" class="field-select"><option>Cash</option><option>UPI</option><option>Bank</option><option>Other</option></select>
+                        </div>
+                      </div>
+                      <div data-veh-extra-list></div>
+                    </div>
+
+                    <div class="field-group mb-3">
+                      <label class="field-label" for="v-note">Note (optional)</label>
+                      <input id="v-note" class="field-input" placeholder="Any extra remarks for office…" />
+                    </div>
+
+                    <div class="row-between">
+                      <strong>Total today: <span class="tabular" style="color: var(--red)" data-veh-total>₹1,700</span></strong>
+                      <span class="spot-wrap" data-spot="veh-save">
+                        <button type="button" class="btn btn-primary" data-veh-save>
+                          Save entry
+                        </button>
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- Right: My Entries List + Month Totals Strip -->
+                  <div class="card">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">My entries (December 2026)</h3>
+                      <span class="badge badge-gray">Own entries only</span>
+                    </div>
+                    <div class="grid grid-4 mb-3">
+                      <div class="stat-card"><p class="stat-label">Km run</p><p class="stat-value" style="font-size: 20px">146</p></div>
+                      <div class="stat-card"><p class="stat-label">Fuel</p><p class="stat-value" style="font-size: 20px">₹1,800</p></div>
+                      <div class="stat-card"><p class="stat-label">Other</p><p class="stat-value" style="font-size: 20px">₹200</p></div>
+                      <div class="stat-card"><p class="stat-label">Total</p><p class="stat-value" style="font-size: 20px">₹2,000</p></div>
+                    </div>
+                    <p class="text-xs text-muted mb-2">
+                      To correct an entry, ask the office to cancel it. Then enter it again.
+                    </p>
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Vehicle</th>
+                            <th class="num-col">Km</th>
+                            <th class="num-col">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody data-veh-history>
+                          <tr>
+                            <td>19 Dec</td>
+                            <td>Swift LMV (KL10AB1234)</td>
+                            <td class="num-col">82 km</td>
+                            <td class="num-col">₹2,000</td>
+                          </tr>
+                          <tr>
+                            <td>18 Dec</td>
+                            <td>Bolero HMV (KL10EF9012)</td>
+                            <td class="num-col">64 km</td>
+                            <td class="num-col">₹0</td>
+                          </tr>
+                          <tr style="opacity: 0.6">
+                            <td>17 Dec</td>
+                            <td>Alto LMV <span class="badge badge-red">Cancelled</span><div class="text-xs text-muted">Wrong odometer entered</div></td>
+                            <td class="num-col strike">50 km</td>
+                            <td class="num-col strike">₹1,000</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="veh-rules">
+            <h2 class="section-title">2. Important Rules for Vehicle In-charge</h2>
+            <div class="grid grid-3">
+              <div class="card">
+                <h3 class="card-title">Entered Something Wrong?</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  You cannot edit or cancel a saved vehicle log yourself. Tell Office Staff — they
+                  press <strong>Cancel</strong> on your entry (which cancels its fuel &amp; other
+                  expense rows together), and you re-enter the correct numbers cleanly (while the
+                  date is still Today or Yesterday)!
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">No Vehicles Yet / Duplicate Check</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  If the branch has no active vehicles in Settings yet, you see: <em>"No vehicles
+                  yet. Ask the office to add the vehicles in Settings."</em> Saving twice for the
+                  same vehicle &amp; day is blocked with <code>VEHICLE_LOG_EXISTS</code>.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Focused &amp; Distraction-Free (D-109)</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  No Search bar, no Alerts bell, no Students, no Fees, no Excel export. You have
+                  only <strong>Vehicle log</strong> and <strong>More → Profile menu</strong>
+                  (Password, User ID, Android Notifications, Updates, Sign out).
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

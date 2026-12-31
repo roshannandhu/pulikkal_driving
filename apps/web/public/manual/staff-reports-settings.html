@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>13 · Branch Staff: 15 Reports &amp; Branch Settings · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-reports-settings">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 13 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-REPORTS (15 KINDS) · SCR-SETTINGS (6 CARDS)</span>
+            </div>
+            <h1 class="page-title">All 15 Reports (CSV / Excel / Print) &amp; Branch Settings</h1>
+            <p class="page-lead">
+              Generate clean accounting, tax, student, class, petrol, driver expense, and audit-void
+              reports in seconds — exported to real formatted <code>.xlsx</code> Excel files for any
+              month or whole year (<code>D-111</code>), CSV, or A4 landscape print — and configure
+              all 6 setup cards of your branch.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#reports-explorer">1. Interactive 15-Report Explorer</a>
+              <a class="toc-pill" href="#csv-vs-xlsx">2. CSV vs Excel (.xlsx) vs Print</a>
+              <a class="toc-pill" href="#branch-settings">3. Interactive 6 Branch Settings Cards</a>
+            </div>
+          </section>
+
+          <!-- INTERACTIVE 15 REPORTS DIRECTORY -->
+          <section class="section-block" id="reports-explorer" data-demo="reports-demo">
+            <h2 class="section-title">1. All 15 Built-In Reports (SCR-REPORTS) — Click Any Report!</h2>
+            <p class="section-sub">
+              Tap any of the 15 report buttons below to see its exact columns, extra filter, date
+              range selector, sample bold <strong>Total</strong> table, and exact generated Excel
+              file name.
+            </p>
+
+            <div class="erp-frame" data-tour="reports">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "rep-grid-spot",
+                    "title": "All 15 Reports Organized in One Grid",
+                    "text": "Every operational & accounting view is built in: Collections, Dues, Income and expenses, Expenses, Salary, Petrol, Enrolments, Classes, Cancelled entries, WhatsApp messages, Road Safety attendance, Other income, Vehicle log, Driver expense, and Paperwork!"
+                  },
+                  {
+                    "spot": "rep-range-spot",
+                    "title": "Quick Date Ranges (IST) — Except Dues",
+                    "text": "Pick Today, This week (Mon–Today), This month (1st–Today), Last month, or Custom. Note: the Dues report is live 'As on today' with NO date range picker!"
+                  },
+                  {
+                    "spot": "rep-export-spot",
+                    "title": "Export CSV, Download Excel (.xlsx), or A4 Print",
+                    "text": "Download Excel lets you pick Month or Whole year (all 12 months in one download!) with frozen headers, true Rupee number cells, and a bold Total row!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/reports · 15 Report Kinds</span>
+                </div>
+                <span class="badge badge-green">CSV · Excel (.xlsx) · A4 Print</span>
+              </div>
+              <div class="erp-body">
+                <div class="spot-wrap-block mb-3" data-spot="rep-grid-spot">
+                  <div class="seg" data-rep-grid style="width: 100%"></div>
+                </div>
+
+                <div class="card">
+                  <div class="row-between mb-2">
+                    <h3 class="card-title" style="margin: 0" data-rep-title>Collections</h3>
+                    <div class="row-wrap" data-spot="rep-export-spot">
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Saved UTF-8 CSV file (no total row, dates as YYYY-MM-DD)!')">Export CSV</button>
+                      <button type="button" class="btn btn-primary btn-sm" data-rep-xlsx-btn>Download Excel</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Opens A4 Landscape Print view cleanly without sidebars!')">Print</button>
+                    </div>
+                  </div>
+
+                  <div class="row-wrap mb-3" data-spot="rep-range-spot">
+                    <label class="text-xs text-muted" for="rep-range">Range:</label>
+                    <select id="rep-range" class="field-select" data-rep-range style="width: auto; min-height: 34px; font-size: 12.5px">
+                      <option value="month">This month (1 Dec – 20 Dec 2026)</option>
+                      <option value="today">Today (20 Dec 2026)</option>
+                      <option value="week">This week (Mon – Today)</option>
+                      <option value="last">Last month (1 Nov – 30 Nov 2026)</option>
+                      <option value="custom">Custom date range…</option>
+                    </select>
+                    <span class="badge badge-gray" data-rep-period-badge>Excel period: Month / Whole year</span>
+                  </div>
+
+                  <p class="text-sm mb-2"><strong>Extra filter:</strong> <span data-rep-filter>Method</span></p>
+                  <p class="text-sm mb-2"><strong>Columns shown:</strong> <span data-rep-cols></span></p>
+                  <p class="text-xs text-muted mb-3">
+                    <strong>Excel filename:</strong> <code data-rep-file></code> ·
+                    <strong>Row 1 heading:</strong> <code data-rep-heading></code>
+                  </p>
+
+                  <!-- Sample Table with Bold Total Row -->
+                  <div class="table-scroll">
+                    <table class="manual-table">
+                      <thead>
+                        <tr>
+                          <th>Date / Item</th>
+                          <th>Details</th>
+                          <th class="num-col">Count / Ref</th>
+                          <th class="num-col">Amount (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>19 Dec 2026</td>
+                          <td>Sample row 1 (sorted cleanly)</td>
+                          <td class="num-col">PLK-R-000145</td>
+                          <td class="num-col">₹2,000.00</td>
+                        </tr>
+                        <tr>
+                          <td>20 Dec 2026</td>
+                          <td>Sample row 2</td>
+                          <td class="num-col">PLK-R-000146</td>
+                          <td class="num-col">₹4,000.00</td>
+                        </tr>
+                        <tr style="background: var(--subtle); font-weight: 700; border-top: 2px solid var(--border-strong)">
+                          <td>Total</td>
+                          <td>Exact match with Excel bold total row</td>
+                          <td class="num-col">2 rows</td>
+                          <td class="num-col">₹6,000.00</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <p class="text-xs text-muted mt-2" style="margin-bottom: 0">
+                    📱 <strong>On Phone:</strong> Report tables are the one screen that scrolls sideways inside its own frame with the first column fixed, so numbers stay aligned cleanly.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="csv-vs-xlsx">
+            <h2 class="section-title">2. When to Use Excel (.xlsx) vs CSV vs Print</h2>
+            <div class="grid grid-3">
+              <div class="card">
+                <h3 class="card-title">Download Excel (.xlsx) — Best for Office &amp; CA</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Pick <strong>Month</strong> or <strong>Whole year</strong> (all 12 months in one
+                  request; <code>dues</code> downloads right away with <em>As on {date}</em>).
+                  Includes Row 1 school heading, frozen grey header row, true numeric Rupee cells
+                  (<code>#,##0.00</code>), real Excel dates, auto-sized columns, and a bold
+                  <strong>Total</strong> row matching the screen to the exact paise.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Export CSV</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Exports the exact rows currently loaded for your chosen date range as plain UTF-8
+                  CSV (with BOM, no total row, money as rupees with 2 decimals, dates as
+                  <code>YYYY-MM-DD</code>) — ideal for importing into other spreadsheets.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Print (A4 Landscape)</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Hides the sidebar and buttons and formats a clean A4 landscape table with branch
+                  name, report title, date range, and print timestamp (on Android APK, opens Android's
+                  built-in print spooler!).
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- ALL 6 BRANCH SETTINGS CARDS (INTERACTIVE MINI-REPLICAS + TOUR) -->
+          <section class="section-block" id="branch-settings" data-demo="settings-demo">
+            <h2 class="section-title">3. All 6 Cards in Branch Settings (SCR-SETTINGS) — Interactive!</h2>
+            <p class="section-sub">
+              Both Branch Staff and the Super Admin maintain these 6 cards (each card has its own
+              <strong>Save</strong> button; UPI QR saves immediately). Rows in Licence classes,
+              Vehicles, and Paperwork kinds are <strong>never deleted</strong> — only switched
+              Active/Inactive so old receipts and logs never break!
+            </p>
+
+            <div class="erp-frame" data-tour="settings">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "set-profile",
+                    "title": "Card 1 & 2: Branch Details & Class Defaults",
+                    "text": "Short name (2–20 chars) builds WhatsApp group names like 'Pulikkal Boys Dec 2026'. Phone fills {branch_phone} in every Malayalam template. Class defaults (1–100 classes, 1–12 h/class) apply to NEW students only."
+                  },
+                  {
+                    "spot": "set-fees",
+                    "title": "Card 3: Licence Classes & 4 Standard Fees",
+                    "text": "Fixed Code (2–12 capital letters/digits/_), Label, and 4 fees: Learning+Licence, Learning, Licence Only (0 = not offered), and Extra class fee. At least 1 class must remain active."
+                  },
+                  {
+                    "spot": "set-qr",
+                    "title": "Card 4: Branch UPI QR Code (D-073)",
+                    "text": "Upload or Replace a JPG/PNG/WebP photo (auto-compressed ≤ 1600 px, max 5 MB). Shows automatically whenever Staff or an Instructor chooses UPI! Remove asks confirmation first."
+                  },
+                  {
+                    "spot": "set-veh-job",
+                    "title": "Card 5 & 6: Vehicles & Paperwork Kinds (D-110, D-108)",
+                    "text": "Vehicles added here appear in the Vehicle In-charge's daily log picker. Paperwork kinds added here auto-fill Agreed Fee on Paperwork Jobs!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/settings · SCR-SETTINGS (6 Independent Cards)</span>
+                </div>
+                <span class="badge badge-black">SA &amp; ST</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2 mb-3">
+                  <!-- Card 1 -->
+                  <div class="card" data-spot="set-profile">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">1. Branch details</h3>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Saved branch details!')">Save</button>
+                    </div>
+                    <div class="grid grid-2 mb-2">
+                      <div class="field-group"><label class="field-label" for="s-name">Name (2–80)</label><input id="s-name" class="field-input" value="Pulikkal Motor Driving School" /></div>
+                      <div class="field-group"><label class="field-label" for="s-short">Short name (2–20)</label><input id="s-short" class="field-input" value="Pulikkal" /></div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="s-phone">Phone (6–15 digits, shown as {branch_phone}) &amp; Address</label>
+                      <input id="s-phone" class="field-input" value="+91 98470 11223 · Pulikkal Main Road" />
+                    </div>
+                  </div>
+
+                  <!-- Card 2 -->
+                  <div class="card">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">2. Class defaults (New students)</h3>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Saved class defaults! Applies only to new enrolments.')">Save</button>
+                    </div>
+                    <div class="grid grid-2 mb-2">
+                      <div class="field-group"><label class="field-label" for="s-cls">Number of classes (1–100)</label><input id="s-cls" type="number" class="field-input tabular" value="25" /></div>
+                      <div class="field-group"><label class="field-label" for="s-hrs">Hours per class (1–12)</label><input id="s-hrs" type="number" class="field-input tabular" value="4" /></div>
+                    </div>
+                    <p class="text-xs text-muted" style="margin: 0">Applies to students enrolled from now on. Existing students keep their own total.</p>
+                  </div>
+
+                  <!-- Card 3 -->
+                  <div class="card" data-spot="set-fees">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">3. Licence classes &amp; default fees</h3>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Saved licence classes & standard fees!')">Save</button>
+                    </div>
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr><th>Code</th><th>L+L</th><th>Learn</th><th>Lic</th><th>Extra</th><th>On</th></tr>
+                        </thead>
+                        <tbody>
+                          <tr><td><code>LMV</code></td><td class="num-col">₹9,500</td><td class="num-col">₹7,000</td><td class="num-col">₹3,500</td><td class="num-col">₹500</td><td><span class="badge badge-green">On</span></td></tr>
+                          <tr><td><code>MCWG</code></td><td class="num-col">₹6,000</td><td class="num-col">₹4,000</td><td class="num-col">₹2,800</td><td class="num-col">₹300</td><td><span class="badge badge-green">On</span></td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p class="text-xs text-muted mt-2" style="margin-bottom: 0">Enter <code>0</code> for a fee to hide that type for that class. Keep at least 1 class active.</p>
+                  </div>
+
+                  <!-- Card 4 -->
+                  <div class="card" data-spot="set-qr">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">4. UPI QR code (D-073)</h3>
+                      <span class="badge badge-green" data-set-qr-status>QR Uploaded</span>
+                    </div>
+                    <p class="text-xs text-muted mb-2" data-set-qr-text>
+                      Shown automatically on Payment Form &amp; Instructor Take Payment when UPI is chosen. JPG/PNG/WebP up to 5 MB.
+                    </p>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-secondary btn-sm" data-set-qr-upload>Replace</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-set-qr-remove>Remove</button>
+                    </div>
+                  </div>
+
+                  <!-- Card 5 -->
+                  <div class="card" data-spot="set-veh-job">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">5. Vehicles (D-110)</h3>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Saved vehicles list! Now selectable by Vehicle In-charge.')">Save</button>
+                    </div>
+                    <p class="text-xs text-muted mb-2">Number (4–12 uppercase alphanumeric, fixed once saved), Name, Petrol/Diesel, Active switch.</p>
+                    <div class="row-wrap">
+                      <span class="badge badge-gray">KL10AB1234 · Swift (Petrol)</span>
+                      <span class="badge badge-gray">KL10EF9012 · Bolero (Diesel)</span>
+                    </div>
+                  </div>
+
+                  <!-- Card 6 -->
+                  <div class="card">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">6. Paperwork kinds &amp; fees (D-108)</h3>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Saved paperwork kinds & standard fees!')">Save</button>
+                    </div>
+                    <p class="text-xs text-muted mb-2">Code (2–12 caps/digits/_), Label (2–40 chars), Standard fee, Active switch.</p>
+                    <div class="row-wrap">
+                      <span class="badge badge-gray">RC_XFER · Ownership Transfer · ₹2,500</span>
+                      <span class="badge badge-gray">DUP_RC · Duplicate RC · ₹1,500</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="callout callout-blue" style="margin: 0">
+                  <div class="callout-title">👑 Super Admin Shortcut at Bottom of Settings</div>
+                  <p>
+                    When signed in as the Super Admin, a direct link at the bottom of Settings opens
+                    <a href="./admin.html#admin-wa-settings"><strong>WhatsApp automation settings</strong></a>
+                    (<code>/b/:slug/whatsapp/settings</code>). Branch Staff do not see that link.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>15 · Instructor Guide · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="instructor">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-blue">CHAPTER 15 · DRIVING INSTRUCTORS</span>
+              <span class="badge badge-black">SCR-DASH-INSTRUCTOR · SCR-MY-STUDENTS · D-133 · D-136</span>
+            </div>
+            <h1 class="page-title">Instructor Guide (Under 10 Seconds per Class!)</h1>
+            <p class="page-lead">
+              Built for fast one-hand use on your Android phone right beside the car! Under
+              <strong>D-136</strong>, you see <strong>every current student of your branch</strong>
+              (all 3 types — no waiting for assignment), tap <strong>+1 class</strong> in one tap,
+              and tap any student card to open their Drawer for Call/WhatsApp, Payment, and Licence steps.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#inst-demo">1. Live Instructor App &amp; Student Drawer Demo</a>
+              <a class="toc-pill" href="#inst-approvals">2. How Approval Works (Fees &amp; New Students)</a>
+              <a class="toc-pill" href="#inst-privacy">3. What Instructors CAN Do vs CANNOT See</a>
+            </div>
+          </section>
+
+          <!-- LIVE INSTRUCTOR DEMO -->
+          <section class="section-block" id="inst-demo" data-demo="instructor-demo">
+            <h2 class="section-title">1. Exact Instructor Screen &amp; Student Drawer — Try Everything!</h2>
+            <p class="section-sub">
+              Tap <strong>+1 class</strong> to watch Rahul hit <strong>25/25</strong> (ring turns
+              green and <strong>+1 class</strong> swaps into <strong>Add extra classes</strong>!),
+              tap <strong>−1</strong> (requires a 5+ char reason), open <strong>Rahul's Student Drawer</strong>
+              for <strong>Take payment</strong> (capped at balance!) &amp; <strong>Licence Next Step + Undo</strong>,
+              or press <strong>+ Add student</strong>!
+            </p>
+
+            <div class="erp-frame" data-tour="instructor">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "inst-stats",
+                    "title": "Your Daily Snapshot + 7-Day Tests (No Money Shown)",
+                    "text": "See total current Students in your branch, classes YOU marked today & this month, and students Almost done — plus Learner's & Driving tests coming up in the next 7 days (names & dates only)."
+                  },
+                  {
+                    "spot": "inst-date",
+                    "title": "Search + Class Date (Today / Yesterday)",
+                    "text": "Forgot to tap a class yesterday? Switch to Yesterday and tap +1 class (resets to Today on reload). Marking a 2nd class on the same date asks a SAME_DAY_CLASS confirmation!"
+                  },
+                  {
+                    "spot": "inst-card",
+                    "title": "Card Buttons (−1 & +1 class) + Student Drawer",
+                    "text": "On the list card you get huge −1 and +1 class buttons (swaps to 'Add extra classes' at 25/25). Tap the student's card body to open their Drawer for Call/WhatsApp, Class Timeline, Take Payment, and 1-tap Licence Steps!"
+                  },
+                  {
+                    "spot": "inst-actions",
+                    "title": "Add Student & Take Payment → Office Approval (D-133, D-136)",
+                    "text": "Both are ON by default unless the Owner switches them off. New students use the full form (DOB required, no discount) and appear under 'Waiting for approval'; payments show 'Pending approval' until Staff approve!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal &amp; /b/pulikkal/my-students · Instructor</span>
+                </div>
+                <span class="badge badge-blue">Tabs: Home · Students · More</span>
+              </div>
+              <div class="erp-body">
+                <!-- Waiting for Approval Card -->
+                <div class="card mb-3 hidden" data-inst-waiting-list style="border-left: 4px solid var(--warning); background: var(--warning-soft)">
+                  <div class="row-between">
+                    <div>
+                      <strong>Waiting for approval (1)</strong>
+                      <div class="text-xs mt-2">
+                        <span class="l-plate">L</span> <strong>Meera Nair</strong> · LMV (Learning + Licence) · Sent Today · ₹2,000 taken, waiting for approval
+                      </div>
+                    </div>
+                    <span class="badge badge-amber">Waiting</span>
+                  </div>
+                </div>
+
+                <!-- 4 Stat Cards (exact SCR-DASH-INSTRUCTOR labels) -->
+                <div class="grid grid-4 mb-3" data-spot="inst-stats">
+                  <div class="stat-card"><p class="stat-label">Students</p><p class="stat-value">64</p></div>
+                  <div class="stat-card"><p class="stat-label">Marked today</p><p class="stat-value">7</p></div>
+                  <div class="stat-card"><p class="stat-label">Marked this month</p><p class="stat-value">118</p></div>
+                  <div class="stat-card"><p class="stat-label">Almost done</p><p class="stat-value">9</p></div>
+                </div>
+
+                <!-- 7-day Tests Strip (No Money!) -->
+                <div class="grid grid-2 mb-3">
+                  <div class="card" style="padding: 10px 12px; background: var(--subtle)">
+                    <strong class="text-xs">Learner's tests (Next 7 days · No fees shown)</strong>
+                    <div class="text-xs text-muted mt-2">Tomorrow: <strong>Fathima Beevi</strong> (PLK-00051)</div>
+                  </div>
+                  <div class="card" style="padding: 10px 12px; background: var(--subtle)">
+                    <strong class="text-xs">Driving tests (Next 7 days · No fees/Remind)</strong>
+                    <div class="text-xs text-muted mt-2">Tomorrow: <strong>Rahul Kumar</strong> <span class="nowrap">(PLK-00042)</span> · <strong>Anu Nair</strong> <span class="nowrap">(PLK-00037)</span></div>
+                  </div>
+                </div>
+
+                <!-- Search + Class Date + Add Student -->
+                <div class="row-between mb-3" data-spot="inst-date">
+                  <div class="row-wrap">
+                    <input class="field-input" placeholder="Search current students…" aria-label="Search students" style="width: 190px; min-height: 36px; font-size: 13px" />
+                    <div class="seg">
+                      <button type="button" class="seg-btn active" onclick="this.parentElement.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active',b===this))">Class date: Today</button>
+                      <button type="button" class="seg-btn" onclick="this.parentElement.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active',b===this))">Yesterday</button>
+                    </div>
+                  </div>
+                  <span class="spot-wrap" data-spot="inst-actions">
+                    <button type="button" class="btn btn-primary btn-sm" data-inst-enrol>
+                      Add student
+                    </button>
+                  </span>
+                </div>
+
+                <!-- Three Student Cards: Learning+Licence, Licence Only, Learning Only -->
+                <div class="grid grid-2 mb-3">
+                  <!-- Card 1: Learning + Licence -->
+                  <div class="card" data-spot="inst-card">
+                    <div class="row-wrap mb-2" style="gap: 12px">
+                      <div class="ring-wrap" style="width: 72px; height: 72px">
+                        <svg class="ring-svg" width="72" height="72" viewBox="0 0 72 72">
+                          <circle class="ring-track" cx="36" cy="36" r="30" stroke-width="6"></circle>
+                          <circle class="ring-fill" cx="36" cy="36" r="30" stroke-width="6" data-inst-ring></circle>
+                        </svg>
+                        <div class="ring-center" style="font-size: 16px" data-inst-ring-txt>24/25</div>
+                      </div>
+                      <div style="flex: 1; min-width: 0">
+                        <div class="row-wrap">
+                          <span class="l-plate">L</span>
+                          <strong>Rahul Kumar</strong>
+                          <span class="badge badge-gray tabular nowrap">PLK-00042</span>
+                          <span class="badge badge-green hidden" data-inst-comp-badge>Completed</span>
+                        </div>
+                        <div class="text-xs text-muted mt-2">
+                          LMV · Stage: <strong data-inst-stage-lbl>Test scheduled</strong> (28 Dec) · Balance: <strong class="text-danger">₹4,000</strong>
+                        </div>
+                        <div class="mt-2">
+                          <span class="badge badge-amber hidden" data-inst-pending-badge>Pending approval</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="row-wrap mb-2">
+                      <button type="button" class="btn btn-secondary btn-lg" data-inst-minus style="width: 82px">−1</button>
+                      <button type="button" class="btn btn-primary btn-lg" data-inst-plus style="flex: 1">+1 class</button>
+                      <button type="button" class="btn btn-primary btn-lg hidden" data-inst-extra style="flex: 1">Add extra classes</button>
+                    </div>
+
+                    <!-- -1 Reason Inline Box -->
+                    <div class="callout callout-amber hidden mb-2" data-inst-minus-box style="padding: 8px 10px">
+                      <p class="text-xs mb-2"><strong>Reduce one class for Rahul (Reason required, 5+ chars):</strong></p>
+                      <div class="row-wrap">
+                        <input class="field-input" data-inst-minus-reason placeholder="e.g. Tapped twice by mistake" style="flex: 1; min-width: 140px" />
+                        <button type="button" class="btn btn-primary btn-sm" data-inst-minus-confirm>Reduce</button>
+                      </div>
+                    </div>
+
+                    <button type="button" class="btn btn-secondary btn-sm btn-full" data-inst-drawer-toggle>
+                      Open Rahul's Student Drawer (Call · Payment · Licence · Timeline)
+                    </button>
+                  </div>
+
+                  <!-- Card 2: Licence Only + Learning Only Examples -->
+                  <div class="grid" style="align-content: start">
+                    <div class="card">
+                      <div class="row-wrap mb-2">
+                        <span class="l-plate licence">DL</span>
+                        <div>
+                          <strong>Deepak S.</strong> <span class="badge badge-gray tabular nowrap">PLK-00061</span>
+                          <div class="text-xs text-muted">Licence Only · MCWG · No class ring or +1 button</div>
+                        </div>
+                      </div>
+                      <span class="badge badge-blue">Stage: Learner's passed</span>
+                    </div>
+                    <div class="card">
+                      <div class="row-wrap mb-2">
+                        <span class="l-plate">L</span>
+                        <div>
+                          <strong>Neha K.</strong> <span class="badge badge-gray tabular nowrap">PLK-00074</span>
+                          <div class="text-xs text-muted">Learning only · LMV · 14/25 classes · <strong>No Licence stage shown</strong></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Interactive Student Drawer (3 Stacked Cards: Payment, Licence, Timeline) -->
+                <div class="card" data-inst-drawer style="border: 2px solid var(--black); background: var(--subtle)">
+                  <div class="row-between mb-2">
+                    <div>
+                      <strong>Student Drawer: Rahul Kumar (PLK-00042)</strong>
+                      <div class="text-xs text-muted">Phone: 98470 12345 · Alt: 98470 00011 · Male · LMV · Test 28 Dec</div>
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Opens phone dialer (tel:9847012345)!')">Call</button>
+                      <button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Opens personal wa.me/919847012345 chat!')">WhatsApp</button>
+                    </div>
+                  </div>
+                  <div class="grid grid-3">
+                    <div class="card">
+                      <h4 class="card-title">Drawer Card: Payment (D-133)</h4>
+                      <p class="text-xs text-muted mb-2">
+                        Balance ₹4,000. Pick Cash or UPI (shows branch QR!). Button hides automatically once pending requests equal the full balance.
+                      </p>
+                      <div class="seg mb-2">
+                        <button type="button" class="seg-btn active" onclick="this.parentElement.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active',b===this));this.closest('.card').querySelector('[data-inst-qr]').classList.add('hidden')">Cash</button>
+                        <button type="button" class="seg-btn" onclick="this.parentElement.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active',b===this));this.closest('.card').querySelector('[data-inst-qr]').classList.remove('hidden')">UPI (QR)</button>
+                      </div>
+                      <div class="callout callout-blue hidden mb-2" data-inst-qr style="margin-top: 0; padding: 6px 8px">
+                        <p class="text-xs"><strong>Branch UPI QR shown</strong> (uploaded in Settings) — student scans right on your phone!</p>
+                      </div>
+                      <button type="button" class="btn btn-dark btn-sm btn-full" data-inst-collect>
+                        Take payment (₹2,000 → Approval)
+                      </button>
+                    </div>
+                    <div class="card">
+                      <h4 class="card-title">Drawer Card: Licence + More (D-116)</h4>
+                      <p class="text-xs text-muted mb-2">
+                        1-tap Next Step with 10 s Undo (except <strong>Licence issued</strong>, which asks confirmation and moves Rahul to Past students — no Undo!). More offers <em>Go back one step</em> &amp; <em>Change step by hand</em>.
+                      </p>
+                      <button type="button" class="btn btn-primary btn-sm btn-full" data-inst-stage-btn>
+                        Test passed (Tap → Try 10s Undo!)
+                      </button>
+                    </div>
+                    <div class="card">
+                      <h4 class="card-title">Drawer Card: Class Timeline</h4>
+                      <p class="text-xs text-muted mb-2">Shows every class taught (date, delta, instructor &amp; reason if reduced) — zero notes or office fees:</p>
+                      <div class="text-xs text-muted">
+                        • <strong>20 Dec:</strong> +1 class (Arun K)<br />
+                        • <strong>18 Dec:</strong> +1 class (Suresh M)<br />
+                        • <strong>15 Dec:</strong> −1 reduced (Reason: Tapped twice)
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- APPROVAL FLOWS -->
+          <section class="section-block" id="inst-approvals">
+            <h2 class="section-title">2. What Happens After You Tap "Send for approval"?</h2>
+            <div class="grid grid-2">
+              <div class="callout callout-blue" style="margin: 0">
+                <div class="callout-title">💰 Fee Collection Approval (D-133)</div>
+                <p>
+                  When a student pays you Cash or scans the branch UPI QR on your phone, you tap
+                  <strong>Send for approval</strong>. Your screen shows <strong>Pending approval</strong>
+                  and Office Staff get an instant push alert. As soon as Staff verify the cash/UPI
+                  and tap <strong>Approve</strong>, the student gets their Malayalam WhatsApp receipt
+                  + PDF and your phone gets a push: <strong>"Collection approved"</strong> (or
+                  <strong>"Collection rejected"</strong>).
+                </p>
+              </div>
+              <div class="callout callout-amber" style="margin: 0">
+                <div class="callout-title">🧑‍🎓 New Student Approval (D-136)</div>
+                <p>
+                  When you fill <strong>Add student</strong> (DOB required, optional App No., Notes
+                  that only the office reads, optional Cash/UPI taken now — no Discount field) and
+                  press <strong>Send for approval</strong>, the student sits under <strong>Waiting
+                  for approval</strong>. Once Staff approve, the student receives their official
+                  code, WhatsApp group, and Welcome message! If rejected, you get push:
+                  <strong>"Student rejected"</strong>.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- PRIVACY MATRIX -->
+          <section class="section-block" id="inst-privacy">
+            <h2 class="section-title">3. Clear Boundaries: What Instructors CAN Do vs CANNOT See</h2>
+            <div class="grid grid-2">
+              <div class="card" style="border-top: 4px solid var(--success)">
+                <h3 class="card-title text-success">✓ Instructors CAN Do</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li>See every <strong>current active student</strong> in their own branch (all 3 types)</li>
+                  <li>Mark <strong>+1 class</strong> (Today/Yesterday; asks confirm on <code>SAME_DAY_CLASS</code>) and <strong>−1</strong> with a 5+ char reason</li>
+                  <li>Move licence steps forward with 1-tap Next Step + 10 s Undo (<em>Licence issued</em> asks double-confirm and removes student from your list)</li>
+                  <li>Send fees collected (Cash / UPI QR) for approval (ON by default; Owner switch)</li>
+                  <li>Submit new students for approval (including optional Licence Application Number on the Add student form, <code class="nowrap">D-136</code>)</li>
+                  <li>Add extra classes at the fixed branch fee (when switched ON by Owner)</li>
+                  <li>Call or open personal WhatsApp chat with a current student from their Drawer</li>
+                </ul>
+              </div>
+
+              <div class="card" style="border-top: 4px solid var(--red)">
+                <h3 class="card-title text-danger">✕ Instructors CANNOT See or Do</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li><strong>No Past or Archived students</strong> (once Licence is issued, student leaves your list)</li>
+                  <li><strong>No student Notes (after saving), Discounts, Payment History, or WhatsApp Message Log</strong></li>
+                  <li><strong>No Office Money</strong> (Expenses, Petrol, Paperwork, Salaries, Reports, Dashboard revenue)</li>
+                  <li><strong>No WhatsApp Groups, Road Safety Classes, or Sending Reminders/Announcements</strong></li>
+                  <li><strong>Cannot add or edit Licence Application Number on an existing student</strong> — if a test step says <em>"Ask the office to add the application number"</em> (<code>APP_NO_REQUIRED</code>), office staff add it via Edit details</li>
+                  <li><strong>Zero access to the other branch</strong></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

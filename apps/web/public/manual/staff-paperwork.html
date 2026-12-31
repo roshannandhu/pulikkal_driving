@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>10 · Branch Staff: Paperwork Jobs · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-paperwork">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 10 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-JOBS · SCR-JOB-FORM · D-108</span>
+            </div>
+            <h1 class="page-title">Paperwork Jobs (RTO &amp; Vehicle Services)</h1>
+            <p class="page-lead">
+              Track non-student customer work such as ownership transfer, RC renewal, duplicate RC,
+              or fitness paperwork without cluttering your Student list. Every rupee collected on a
+              job counts automatically in <strong>Money → Other income (Paperwork)</strong>.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#jobs-list">1. Paperwork Register (SCR-JOBS)</a>
+              <a class="toc-pill" href="#job-demo">2. Live Paperwork Job Demo (SCR-JOB-FORM)</a>
+              <a class="toc-pill" href="#job-rules">3. Rules, Cancelling &amp; Settings Setup</a>
+            </div>
+          </section>
+
+          <!-- SCR-JOBS REGISTER OVERVIEW -->
+          <section class="section-block" id="jobs-list">
+            <h2 class="section-title">1. Paperwork Register &amp; Totals Strip (SCR-JOBS)</h2>
+            <p class="section-sub">
+              Filter by search (name, phone, vehicle), Status (<code>All / Received / Submitted at RTO / Finished / Delivered / Cancelled</code>),
+              Kind, or Received date range — and download Excel for any Month or Whole Year!
+            </p>
+            <div class="card">
+              <div class="row-between mb-3">
+                <strong>Register Totals (Cancelled jobs leave Agreed &amp; Balance; Paid stays true)</strong>
+                <div class="row-wrap">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Downloads pulikkal-paperwork-2026-12-01-to-2026-12-31.xlsx!')">Download Excel</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('New job dialog: Customer, Phone, Vehicle, Kind (auto-fills Agreed fee!), optional Payment now!')">Add job</button>
+                </div>
+              </div>
+              <div class="grid grid-4 mb-2">
+                <div class="stat-card"><p class="stat-label">Agreed</p><p class="stat-value">₹18,500</p></div>
+                <div class="stat-card"><p class="stat-label">Received</p><p class="stat-value">₹14,200</p></div>
+                <div class="stat-card"><p class="stat-label">Balance</p><p class="stat-value negative">₹4,300</p></div>
+                <div class="stat-card"><p class="stat-label">Jobs</p><p class="stat-value">9</p></div>
+              </div>
+              <p class="text-xs text-muted" style="margin: 0">
+                If no active Paperwork kind exists yet, <strong>Add job</strong> stays disabled with the hint:
+                <em>"Add a kind of paperwork in Settings first."</em>
+              </p>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- LIVE SCR-JOB-FORM DEMO -->
+          <section class="section-block" id="job-demo" data-demo="paperwork-demo">
+            <h2 class="section-title">2. Managing One Paperwork Job (SCR-JOB-FORM) — Try It Live!</h2>
+            <p class="section-sub">
+              Advance through <strong>Mark as submitted at RTO → Mark as finished → Mark as delivered</strong>,
+              press <strong>Take payment</strong>, or try <strong>Cancel job</strong> (notice how paid
+              money stays recorded unless explicitly cancelled!).
+            </p>
+
+            <div class="erp-frame" data-tour="paperwork">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "job-summary",
+                    "title": "Agreed Fee, Paid & Balance Strip",
+                    "text": "Picking a Kind auto-fills Agreed fee (editable, but cannot be lowered below Paid — FEE_BELOW_PAID). You can also record an initial 'Payment now' right when creating the job!"
+                  },
+                  {
+                    "spot": "job-steps",
+                    "title": "4-Step RTO Progress Track + Cancel Job",
+                    "text": "Move forward step by step (never backwards). Once Delivered, Cancel job disappears. Cancelling a job keeps collected payments until refunded!"
+                  },
+                  {
+                    "spot": "job-pay",
+                    "title": "Take Payment → Auto Other Income (No WhatsApp)",
+                    "text": "Part payments are supported! Each payment appears in the job's Payments list (with 'Cancel payment' if refunded) and counts in Money → Other income (Paperwork). No receipt number or WhatsApp is sent (BR-JOB-07)."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/paperwork?job=12 · SCR-JOB-FORM</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-job-reset>↻ Reset Demo</button>
+              </div>
+              <div class="erp-body">
+                <div class="card mb-3" data-spot="job-summary">
+                  <div class="row-between mb-2">
+                    <div>
+                      <strong style="font-size: 16px">Manoj Kumar · Ownership Transfer</strong>
+                      <div class="text-xs text-muted">Phone: 98470 90123 · Vehicle: KL10BK4455 · Received 18 Dec 2026</div>
+                    </div>
+                    <span class="badge badge-blue" data-job-badge>Received</span>
+                  </div>
+                  <div class="grid grid-3">
+                    <div class="stat-card"><p class="stat-label">Agreed fee</p><p class="stat-value">₹2,500</p></div>
+                    <div class="stat-card"><p class="stat-label">Paid</p><p class="stat-value" data-job-paid>₹1,000</p></div>
+                    <div class="stat-card"><p class="stat-label">Balance</p><p class="stat-value negative" data-job-bal>₹1,500</p></div>
+                  </div>
+                </div>
+
+                <div class="card mb-3" data-spot="job-steps">
+                  <h4 class="card-title">Status Track &amp; Payments</h4>
+                  <div class="step-bar">
+                    <span class="step-node current" data-job-node="0">1. Received</span>
+                    <span class="step-arrow">→</span>
+                    <span class="step-node" data-job-node="1">2. Submitted at RTO</span>
+                    <span class="step-arrow">→</span>
+                    <span class="step-node" data-job-node="2">3. Finished</span>
+                    <span class="step-arrow">→</span>
+                    <span class="step-node" data-job-node="3">4. Delivered</span>
+                  </div>
+                  <div class="row-wrap mt-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-job-advance>
+                      Mark as submitted at RTO
+                    </button>
+                    <span class="spot-wrap" data-spot="job-pay">
+                      <button type="button" class="btn btn-primary btn-sm" data-job-pay>
+                        Take payment
+                      </button>
+                    </span>
+                    <button type="button" class="btn btn-danger btn-sm" data-job-cancel>
+                      Cancel job
+                    </button>
+                  </div>
+                </div>
+
+                <div class="card" style="background: var(--subtle)">
+                  <div class="row-between">
+                    <span class="text-xs"><strong>Job Payments:</strong> 18 Dec · Cash · <strong>₹1,000</strong> · Entered by Priya</span>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="window.PulikkalManual.toast('Cancel payment dialog: cancels this ₹1,000 income row with a 5+ char reason (only when money is given back!).', { tone: 'warn' })">Cancel payment</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="job-rules">
+            <h2 class="section-title">3. Rules to Remember About Paperwork Jobs</h2>
+            <div class="grid grid-2">
+              <div class="callout callout-amber" style="margin: 0">
+                <div class="callout-title">⚠ Cancelling a Job Keeps Its Payments Until Refunded</div>
+                <p>
+                  Pressing <strong>Cancel job</strong> marks the job read-only with your reason and
+                  sets balance to ₹0, <strong>but keeps collected payments</strong> so cash accounts
+                  stay true. Press <strong>Cancel payment</strong> on a payment row only when you
+                  actually hand the money back!
+                </p>
+              </div>
+              <div class="callout callout-blue" style="margin: 0">
+                <div class="callout-title">📊 Excel Export &amp; Settings Setup</div>
+                <p>
+                  Configure your kinds of paperwork (with standard fees) in
+                  <strong>Settings → Paperwork kinds and fees</strong>. On the main Paperwork page,
+                  press <strong>Download Excel</strong> to export all jobs received in a month or
+                  whole year.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>06 · Branch Staff: Payments, Receipts &amp; Dues · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-payments">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 06 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-PAYMENTS · FORM · RECEIPT · DUES</span>
+            </div>
+            <h1 class="page-title">Payments, Instructor Approvals, A5 PDF Receipts &amp; Fee Dues</h1>
+            <p class="page-lead">
+              Record part or full payments with your branch UPI QR on screen, automatically send
+              the Malayalam WhatsApp receipt + A5 PDF (even at night — <code class="nowrap">D-137</code>,
+              <code class="nowrap">D-138</code>), approve fees collected by instructors
+              (<code class="nowrap">D-133</code>), and remind overdue students in two safe steps.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#pay-demo">1. Live Payment Form &amp; A5 Receipt</a>
+              <a class="toc-pill" href="#instructor-approve">2. Payments Ledger, Approvals &amp; Cash Hand-Over</a>
+              <a class="toc-pill" href="#dues-demo">3. Dues Table &amp; Safe 2-Step Bulk Remind</a>
+            </div>
+          </section>
+
+          <!-- INTERACTIVE PAYMENT FORM & LIVE A5 RECEIPT -->
+          <section class="section-block" id="pay-demo" data-demo="payments-demo">
+            <h2 class="section-title">1. Record Payment (SCR-PAYMENT-FORM) &amp; A5 Receipt (SCR-RECEIPT)</h2>
+            <p class="section-sub">
+              Click <strong>Half of balance</strong> or <strong>Full balance</strong>, tap
+              <strong>UPI</strong> to see the branch QR pop in, watch the <strong>Preview after saving</strong>
+              A5 receipt update live, and toggle <strong>Show CANCELLED watermark</strong> or
+              <strong>Refund receipt</strong>!
+            </p>
+
+            <div class="erp-frame" data-tour="payments">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "pay-chips",
+                    "title": "Quick Amount Chips & Student Search",
+                    "text": "When opened from Payments, search any student by name/code first. Tap 'Half of balance' or 'Full balance' for error-free entry. Backdating > 3 days requires a Note (BACKDATE_NOTE_REQUIRED)."
+                  },
+                  {
+                    "spot": "pay-methods",
+                    "title": "Cash / UPI / Bank / Other (+ Branch UPI QR)",
+                    "text": "Your last-used payment method is remembered. Picking UPI reveals the branch's 220 px UPI QR code uploaded in Settings so the student scans right at the desk!"
+                  },
+                  {
+                    "spot": "pay-save-btn",
+                    "title": "Save Payment = Receipt + Background PDF Upload (D-138)",
+                    "text": "Saves the payment, updates balance by trigger, queues the Malayalam WhatsApp receipt (sends at ANY hour, D-137), and uploads the exact app A5 PDF in the background (with English server PDF fallback if the tab closes early)!"
+                  },
+                  {
+                    "spot": "pay-receipt",
+                    "title": "A5 Receipt (Print, Download PDF, Share, Cancelled Box)",
+                    "text": "Download PDF saves Receipt-PLK-R-000146.pdf directly (Downloads folder on Windows .exe, Share sheet on Android APK). Cancelled receipts always carry a red diagonal CANCELLED watermark AND the IST date/who/reason box!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/payments?pay=42 · SCR-PAYMENT-FORM &amp; SCR-RECEIPT</span>
+                </div>
+                <span class="badge badge-red">Interactive Demo</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2-wide">
+                  <!-- Left: Payment Form -->
+                  <div class="card">
+                    <div data-pay-form>
+                      <h3 class="card-title">
+                        <span>Record payment — Rahul Kumar <span class="nowrap">(PLK-00042)</span></span>
+                      </h3>
+                      <div class="card mb-3" style="background: var(--subtle)">
+                        <div class="row-between text-sm">
+                          <span>Total: <strong class="tabular">₹9,500</strong></span>
+                          <span>Paid: <strong class="tabular">₹5,500</strong></span>
+                          <span>Balance: <strong class="tabular text-danger">₹4,000</strong></span>
+                        </div>
+                      </div>
+
+                      <div class="field-group mb-2" data-spot="pay-chips">
+                        <label class="field-label" for="demo-pay-amt">Amount (₹) *</label>
+                        <input id="demo-pay-amt" type="number" class="field-input tabular" data-pay-amount value="2000" min="1" max="4000" />
+                        <div class="row-wrap mt-2">
+                          <button type="button" class="btn btn-secondary btn-sm" data-pay-half>Half of balance (₹2,000)</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-pay-full>Full balance (₹4,000)</button>
+                        </div>
+                      </div>
+
+                      <div class="field-group mb-2" data-spot="pay-methods">
+                        <span class="field-label">Method *</span>
+                        <div class="seg">
+                          <button type="button" class="seg-btn active" data-pay-method="cash">Cash</button>
+                          <button type="button" class="seg-btn" data-pay-method="upi">UPI (QR)</button>
+                          <button type="button" class="seg-btn" data-pay-method="bank">Bank</button>
+                          <button type="button" class="seg-btn" data-pay-method="other">Other</button>
+                        </div>
+                      </div>
+
+                      <!-- Branch UPI QR Popup -->
+                      <div class="card hidden mb-2" data-pay-qr style="text-align: center; background: var(--subtle)">
+                        <div
+                          style="width: 112px; height: 112px; margin: 0 auto 6px; border: 2px solid var(--black); border-radius: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px; background: #fff"
+                          aria-label="Sample branch UPI QR"
+                        >
+                          <span style="background: #111318"></span><span style="background: #111318"></span><span></span><span style="background: #111318"></span>
+                          <span style="background: #111318"></span><span></span><span style="background: #111318"></span><span style="background: #111318"></span>
+                          <span></span><span style="background: #111318"></span><span style="background: #111318"></span><span></span>
+                          <span style="background: #111318"></span><span></span><span style="background: #111318"></span><span style="background: #111318"></span>
+                        </div>
+                        <div class="text-xs"><strong>Scan to pay</strong> · Pulikkal Branch UPI QR (uploaded in Settings)</div>
+                      </div>
+
+                      <p class="text-sm mb-3">
+                        Balance after this payment: <strong class="tabular" data-pay-after>₹2,000</strong>
+                        <br />
+                        <span class="text-xs text-muted">Note is required if backdating &gt; 3 days (<code>BACKDATE_NOTE_REQUIRED</code>).</span>
+                      </p>
+
+                      <div class="spot-wrap-block" data-spot="pay-save-btn">
+                        <button type="button" class="btn btn-primary btn-full" data-pay-save>
+                          Save payment
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Saved View -->
+                    <div class="hidden" data-pay-saved>
+                      <div class="callout callout-green" style="margin-top: 0">
+                        <div class="callout-title">✓ Payment Saved · PLK-R-000146</div>
+                        <p>
+                          The student will get a Malayalam WhatsApp message with the A5 PDF receipt
+                          attached automatically (sends at any hour!).
+                        </p>
+                      </div>
+                      <div class="row-wrap mt-3">
+                        <button
+                          type="button"
+                          class="btn btn-dark btn-sm"
+                          onclick="window.PulikkalManual.toast('Opening A5 Receipt for Print / Download PDF / Share!')"
+                        >
+                          Print receipt
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-pay-another>
+                          Record another
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Right: Live Bound A5 Receipt Preview -->
+                  <div data-spot="pay-receipt">
+                    <div class="row-between mb-2">
+                      <strong class="text-sm">A5 Receipt Preview (After Saving · <span class="nowrap">SCR-RECEIPT</span>)</strong>
+                      <div class="row-wrap">
+                        <label class="text-xs" style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer">
+                          <input type="checkbox" data-receipt-cancel-toggle /> Show CANCELLED watermark
+                        </label>
+                        <label class="text-xs" style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer">
+                          <input type="checkbox" data-receipt-refund-toggle /> Refund receipt
+                        </label>
+                      </div>
+                    </div>
+                    <div class="receipt-sheet" data-receipt-sheet>
+                      <div class="receipt-watermark">CANCELLED</div>
+                      <div class="row-between mb-2">
+                        <div class="row-wrap" style="min-width: 0">
+                          <img src="./assets/logo-64.webp" alt="Logo" width="42" height="42" style="border-radius: 50%" />
+                          <div>
+                            <strong style="font-family: var(--font-display); font-size: 17px; text-transform: uppercase">
+                              Pulikkal Motor Driving School
+                            </strong>
+                            <div class="text-xs text-muted">Pulikkal Main Rd · Ph: 98470 11223</div>
+                          </div>
+                        </div>
+                        <span class="badge badge-black" data-rec-badge>RECEIPT</span>
+                      </div>
+                      <hr class="lane-divider" style="margin: 10px 0" />
+                      <div class="row-between text-xs mb-2">
+                        <span>No: <strong class="tabular nowrap">PLK-R-000146</strong></span>
+                        <span>Date: <strong>20 Dec 2026</strong></span>
+                      </div>
+                      <div class="text-sm mb-2">
+                        <strong>Rahul Kumar</strong> · <code class="nowrap">PLK-00042</code> · <span class="nowrap">LMV (Learning + Licence)</span>
+                      </div>
+                      <div class="row-between card" style="background: var(--subtle); padding: 10px 12px; margin-bottom: 10px">
+                        <span data-rec-desc>Fee payment · Cash</span>
+                        <strong class="tabular" style="font-size: 18px" data-rec-amt>₹2,000</strong>
+                      </div>
+                      <div class="callout callout-red hidden mb-2" data-receipt-cancel-box style="padding: 8px 10px; margin-top: 0">
+                        <p class="text-xs"><strong>Cancelled on 20 Dec 2026 by Priya:</strong> Entered wrong amount (always IST date, D-125).</p>
+                      </div>
+                      <div class="row-between text-xs text-muted">
+                        <span class="tabular" data-rec-totals>Total ₹9,500 · Paid ₹7,500 · Balance ₹2,000</span>
+                        <span>Received by Priya</span>
+                      </div>
+                      <div class="row-wrap mt-3">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Saved Receipt-PLK-R-000146.pdf (A5 portrait, logo + ₹ + Malayalam names!).')">Download PDF</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Shares PDF file on supported browsers / Android APK, or text link fallback!')">Share</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Opens A5 Print dialog cleanly without sidebars!')">Print</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- SCR-PAYMENTS LEDGER, INSTRUCTOR APPROVALS & CASH WITH INSTRUCTORS -->
+          <section class="section-block" id="instructor-approve">
+            <h2 class="section-title">2. Payments Ledger, Instructor Approvals &amp; Cancelling (SCR-PAYMENTS)</h2>
+
+            <!-- Full SCR-PAYMENTS Mini Replica -->
+            <div class="card mb-3">
+              <div class="row-between mb-2">
+                <h3 class="card-title" style="margin: 0">Payments Ledger Totals &amp; Legacy Cash Card</h3>
+                <span class="badge badge-gray">Filters: Search · Dates · Method · Type · Voided · Collected by · ☑ Opening figures</span>
+              </div>
+              <div class="grid grid-4 mb-3">
+                <div class="stat-card"><p class="stat-label">Received</p><p class="stat-value">₹1,52,500</p></div>
+                <div class="stat-card"><p class="stat-label">Refunded</p><p class="stat-value">₹4,000</p></div>
+                <div class="stat-card"><p class="stat-label">Cancelled</p><p class="stat-value">₹2,000</p></div>
+                <div class="stat-card"><p class="stat-label">Entries</p><p class="stat-value">54</p></div>
+              </div>
+              <div class="callout callout-amber" style="margin: 0">
+                <div class="callout-title">💵 "Cash with instructors" Card (Pre-D-133 Legacy Hand-Overs)</div>
+                <p>
+                  Since <code class="nowrap">D-133</code>, approving a cash collection automatically
+                  marks the cash as received from that instructor in one step. Only cash payments
+                  recorded <em>before</em> D-133 still appear under <strong>Cash with instructors</strong>
+                  with a <strong>Mark received</strong> button (tick receipts → pick Received on date → save hand-over).
+                </p>
+              </div>
+            </div>
+
+            <div class="grid grid-2">
+              <div class="card">
+                <span class="badge badge-solid-red mb-2">D-133 WORKFLOW</span>
+                <h3 class="card-title">Approving Instructor Collections</h3>
+                <ol class="steps-list" style="margin-top: 8px">
+                  <li class="step-item">
+                    <span class="step-badge">1</span>
+                    <div class="step-item-body">
+                      <strong>Instructor sends fee request</strong>
+                      <p>No receipt number yet, balance does NOT drop yet, student gets NO WhatsApp yet.</p>
+                    </div>
+                  </li>
+                  <li class="step-item">
+                    <span class="step-badge">2</span>
+                    <div class="step-item-body">
+                      <strong>Office verifies cash/UPI &amp; presses Approve</strong>
+                      <p>In ONE batch: creates receipt, reduces balance, queues Malayalam WhatsApp + PDF, and (for cash) records hand-over! If balance dropped meanwhile, refuses with <code>AMOUNT_EXCEEDS_BALANCE</code>.</p>
+                    </div>
+                  </li>
+                  <li class="step-item">
+                    <span class="step-badge">3</span>
+                    <div class="step-item-body">
+                      <strong>Or press Reject with 5+ char reason</strong>
+                      <p>Nothing enters the ledger, student is NOT messaged, and instructor gets push ("Collection rejected").</p>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+
+              <div class="card">
+                <span class="badge badge-amber mb-2">PERMANENCE GUARDS</span>
+                <h3 class="card-title">Cancelling a Wrong Payment (Never Edit!)</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li>Type a clear <strong>Reason</strong> (5+ chars). Row stays struck-through and leaves all revenue totals.</li>
+                  <li>If the original WhatsApp receipt is still <code>pending</code>, it is quietly cancelled; if already sent, a Malayalam cancellation notice goes out at any hour (<code class="nowrap">D-137</code>).</li>
+                  <li><code>VOID_WOULD_GO_NEGATIVE</code>: Cannot cancel a payment if a refund after it would push Paid below ₹0 — cancel the refund first!</li>
+                  <li><code>VOID_WOULD_EXCEED_FEE</code>: Cannot cancel a refund if Paid would exceed Total fee.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- DUES TABLE & SAFE 2-STEP BULK REMIND WITH GUIDED TOUR -->
+          <section class="section-block" id="dues-demo" data-demo="dues-demo">
+            <h2 class="section-title">3. Fee Dues Table &amp; Safe 2-Step Bulk Remind (SCR-DUES)</h2>
+            <p class="section-sub">
+              <strong>Dues</strong> sorts students with the <strong>nearest driving test first</strong>
+              so you always collect fees before test day. Past students who still owe money appear
+              too with a <strong>Past</strong> badge.
+            </p>
+
+            <div class="erp-frame" data-tour="dues">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "dues-table",
+                    "title": "Ordered by Nearest Driving Test First",
+                    "text": "Amber 'Test in 3 days' (test_soon) and red 'Test date passed' (overdue) badges highlight urgent dues. Past students with a balance stay listed with a Past badge."
+                  },
+                  {
+                    "spot": "dues-remind-box",
+                    "title": "3-Way Audience Picker + Dry-Run Estimate",
+                    "text": "Remind Everyone with a balance, One group, or Ticked students. Step 1 ALWAYS runs a dry run showing exact count, skipped reasons (already reminded today / Do not message / Not on WhatsApp), and finish time (or spillover to 8:00 AM tomorrow / 'Sending is paused')!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/dues · SCR-DUES</span>
+                </div>
+                <span class="badge badge-red">18 students owe ₹52,000</span>
+              </div>
+              <div class="erp-body">
+                <div class="table-scroll mb-3" data-spot="dues-table">
+                  <table class="manual-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>Test Date Badge</th>
+                        <th>Last Reminded</th>
+                        <th class="num-col">Balance</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Rahul Kumar</strong> <span class="text-xs text-muted tabular nowrap">PLK-00042</span></td>
+                        <td><span class="badge badge-amber">Test in 3 days</span></td>
+                        <td>Never</td>
+                        <td class="num-col text-danger">₹4,000</td>
+                        <td><button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Reminder queued for Rahul Kumar!')">Remind</button></td>
+                      </tr>
+                      <tr>
+                        <td><strong>Suresh Nair</strong> <span class="badge badge-gray">Past</span></td>
+                        <td><span class="badge badge-red">Test date passed</span></td>
+                        <td>18 Dec 2026</td>
+                        <td class="num-col text-danger">₹1,500</td>
+                        <td><button type="button" class="btn btn-wa btn-sm" onclick="window.PulikkalManual.toast('Reminder queued for Suresh Nair!')">Remind</button></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="card" data-spot="dues-remind-box">
+                  <div class="row-between mb-2">
+                    <div>
+                      <strong>Bulk Remind Dialog (Max 1 Balance Reminder / Student / Day)</strong>
+                      <div class="row-wrap mt-2">
+                        <span class="badge badge-black">Everyone with a balance</span>
+                        <span class="badge badge-gray">One group</span>
+                        <span class="badge badge-gray">The ticked students</span>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-wa btn-sm" data-dues-check>
+                      Step 1: Check (Dry Run)
+                    </button>
+                  </div>
+                  <div class="callout callout-blue hidden mt-2" data-dues-step2 style="margin-bottom: 0">
+                    <div class="callout-title">Step 2 · Dry-Run Preview Before Sending Anything</div>
+                    <p class="mb-2">
+                      <strong>14 reminders will be sent.</strong> · <strong>3 skipped</strong> (2 Already reminded today, 1 Do not message).<br />
+                      Time estimate: <em>Takes about 28 minutes. Finishes around 11:15 AM.</em>
+                      <span class="text-xs text-muted">(Or: "Finishes on 21 Dec around 8:45 AM" if spilling past 9 PM / daily cap, or "Sending is paused.")</span>
+                    </p>
+                    <button type="button" class="btn btn-wa btn-sm" data-dues-send>
+                      Send 14 reminders
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

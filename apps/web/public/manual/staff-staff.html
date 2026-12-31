@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>11 · Branch Staff: Staff &amp; Salary · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-staff">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 11 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-STAFF · SCR-STAFF-DETAIL · D-093 · D-136</span>
+            </div>
+            <h1 class="page-title">Staff Directory, Monthly Salaries &amp; 5 Instructor Switches</h1>
+            <p class="page-lead">
+              Keep every office staff member, driving instructor, and vehicle in-charge in one
+              register. Track monthly Payable, Paid, Pending, Advances, and Bonuses — and export
+              monthly or full-year salary sheets to Excel in one click.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#staff-list">1. Staff Directory &amp; Totals (SCR-STAFF)</a>
+              <a class="toc-pill" href="#salary-demo">2. Live Pay Dialog &amp; 5 Permission Switches</a>
+              <a class="toc-pill" href="#staff-detail">3. Adjusting Payable &amp; Cash Handed In</a>
+            </div>
+          </section>
+
+          <!-- SCR-STAFF LIST REPLICA -->
+          <section class="section-block" id="staff-list">
+            <h2 class="section-title">1. Staff Directory &amp; Monthly Totals (SCR-STAFF)</h2>
+            <p class="section-sub">
+              Pick a month to inspect Payable, Paid, Pending, and Bonus across every team member.
+              Notice there is no "Students assigned" column since <code class="nowrap">D-136</code>!
+            </p>
+            <div class="card">
+              <div class="row-between mb-2">
+                <strong>December 2026 Totals: Payable ₹54,000 · Paid ₹30,000 · Pending ₹24,000 · Bonus ₹2,000</strong>
+                <div class="row-wrap">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Downloads pulikkal-salary-2026-12-01-to-2026-12-31.xlsx!')">Download Excel</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Add staff dialog: Name, Phone, Designation, Is an instructor switch, Monthly salary, Joining date, Address, Notes.')">Add staff</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="manual-table">
+                  <thead>
+                    <tr>
+                      <th>Staff</th>
+                      <th class="num-col">Monthly</th>
+                      <th class="num-col">Payable</th>
+                      <th class="num-col">Paid</th>
+                      <th class="num-col">Pending</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Arun K</strong> <span class="badge badge-blue">Instructor</span><div class="text-xs text-muted">98470 44112</div></td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹6,000</td>
+                      <td class="num-col text-danger">₹12,000</td>
+                      <td><a class="btn btn-secondary btn-sm" href="#salary-demo">Pay / Open</a></td>
+                    </tr>
+                    <tr>
+                      <td><strong>Priya S</strong><div class="text-xs text-muted">Office Staff · 98470 22334</div></td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹0</td>
+                      <td><span class="badge badge-green">Paid</span></td>
+                    </tr>
+                    <tr style="opacity: 0.7">
+                      <td><strong>Rajan P</strong> <span class="badge badge-gray">Inactive</span><div class="text-xs text-muted">Paying asks STAFF_INACTIVE confirm</div></td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹18,000</td>
+                      <td class="num-col">₹6,000</td>
+                      <td class="num-col text-danger">₹12,000</td>
+                      <td><span class="text-xs text-muted">Inactive</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- LIVE PAY DIALOG + 5 SEPARATE INSTRUCTOR SWITCHES -->
+          <section class="section-block" id="salary-demo" data-demo="staff-demo">
+            <h2 class="section-title">2. Pay Dialog &amp; 5 Instructor Permission Switches — Try Both!</h2>
+            <p class="section-sub">
+              On the left, switch between <strong>Salary / Advance / Bonus</strong> and type more
+              than ₹12,000 on <strong>Salary</strong> or <strong>Advance</strong> to see
+              <code>SALARY_EXCEEDS_PAYABLE</code> (Bonus never triggers it!). On the right, tick
+              <strong>View as Super Admin</strong> to unlock all <strong>5 individual switches</strong>!
+            </p>
+
+            <div class="erp-frame" data-tour="staff">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "sal-kinds",
+                    "title": "Salary vs Advance vs Bonus (BR-SAL-04)",
+                    "text": "Choosing Salary auto-fills Pending (₹12,000). BOTH Salary and Advance count toward Paid and warn if exceeding Payable (SALARY_EXCEEDS_PAYABLE). Bonus tracks separately and never reduces Pending!"
+                  },
+                  {
+                    "spot": "sal-save",
+                    "title": "Saves Directly Into Branch Expenses",
+                    "text": "Every salary payment automatically creates a locked 'Salary' row under Money → Expenses and updates the branch Dashboard immediately."
+                  },
+                  {
+                    "spot": "inst-perms",
+                    "title": "5 Separate Instructor Switches (Owner Only · D-093 & D-136)",
+                    "text": "By default (D-136), new instructors have Take fees + all 3 Add student types ON, and Add extra classes OFF. Branch Staff see them read-only; ONLY the Super Admin changes them!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/staff/3 · SCR-STAFF-DETAIL</span>
+                </div>
+                <span class="badge badge-red">Interactive Demo</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2">
+                  <!-- Pay Salary Dialog -->
+                  <div class="card">
+                    <h3 class="card-title">Pay Arun (Instructor) · December 2026</h3>
+                    <p class="text-xs text-muted mb-2">
+                      Payable <strong class="tabular">₹18,000</strong> · Paid <strong class="tabular">₹6,000</strong> ·
+                      Pending <strong class="tabular text-danger">₹12,000</strong>
+                    </p>
+                    <div class="seg mb-3" data-spot="sal-kinds">
+                      <button type="button" class="seg-btn active" data-sal-kind="salary">Salary</button>
+                      <button type="button" class="seg-btn" data-sal-kind="advance">Advance</button>
+                      <button type="button" class="seg-btn" data-sal-kind="bonus">Bonus</button>
+                    </div>
+                    <div class="field-group mb-2">
+                      <label class="field-label" for="sal-amt">Amount (₹) *</label>
+                      <input id="sal-amt" type="number" class="field-input tabular" data-sal-amount value="12000" />
+                    </div>
+                    <div class="callout callout-amber hidden mb-2" data-sal-warn style="padding: 8px 10px">
+                      <p class="text-xs">
+                        <strong>Soft Confirm (SALARY_EXCEEDS_PAYABLE):</strong> This makes the
+                        amount paid for Dec 2026 more than the payable amount. Save anyway?
+                      </p>
+                    </div>
+                    <div class="spot-wrap-block" data-spot="sal-save">
+                      <button type="button" class="btn btn-primary btn-full" data-sal-save>
+                        Save payment
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- All 5 Separate Instructor Permissions Switches -->
+                  <div class="card" data-spot="inst-perms">
+                    <div class="row-between mb-2">
+                      <h3 class="card-title" style="margin: 0">What Arun may do (5 Switches)</h3>
+                      <label class="text-xs" style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer">
+                        <input type="checkbox" data-perm-role-toggle /> View as Super Admin
+                      </label>
+                    </div>
+                    <p class="text-xs text-muted mb-2" data-perm-note>
+                      Branch Staff view: read-only ("Only the owner changes these.").
+                    </p>
+                    <div class="steps-list" style="margin: 0">
+                      <label class="step-item row-between" style="padding: 7px 10px">
+                        <span class="text-xs"><strong>1. Take fees</strong> (sends for approval · default ON)</span>
+                        <input type="checkbox" data-perm-sw checked disabled />
+                      </label>
+                      <label class="step-item row-between" style="padding: 7px 10px">
+                        <span class="text-xs"><strong>2. Add extra classes</strong> (default OFF)</span>
+                        <input type="checkbox" data-perm-sw disabled />
+                      </label>
+                      <label class="step-item row-between" style="padding: 7px 10px">
+                        <span class="text-xs"><strong>3. Add students: Learning + Licence</strong> (default ON)</span>
+                        <input type="checkbox" data-perm-sw checked disabled />
+                      </label>
+                      <label class="step-item row-between" style="padding: 7px 10px">
+                        <span class="text-xs"><strong>4. Add students: Learning</strong> (default ON)</span>
+                        <input type="checkbox" data-perm-sw checked disabled />
+                      </label>
+                      <label class="step-item row-between" style="padding: 7px 10px">
+                        <span class="text-xs"><strong>5. Add students: Licence Only</strong> (default ON)</span>
+                        <input type="checkbox" data-perm-sw checked disabled />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <section class="section-block" id="staff-detail">
+            <h2 class="section-title">3. Adding Staff, Adjusting Payable &amp; Cash Handed In</h2>
+            <div class="grid grid-3">
+              <div class="card">
+                <h3 class="card-title">Before Adding a User Login</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  To give an <strong>Instructor</strong> or <strong>Vehicle In-charge</strong> a
+                  login account, add them here under <strong>Staff and salary</strong> first! The
+                  Owner then links their Gmail account to this staff record in
+                  <strong>Owner → Users</strong>.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Adjusting Payable &amp; Month Rows</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Click the <strong>pencil icon</strong> beside any month's Payable figure on the
+                  Detail page to adjust it for leave or overtime (requires a note explaining why).
+                  Click any month row to expand its individual payments with <strong>Edit</strong>
+                  and <strong>Cancel</strong>.
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Cash Handed In (D-073 &amp; D-120)</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Records every cash approval and pre-D-133 hand-over with date, receipts count, and
+                  staff member who received it. If a student inside a past hand-over is later
+                  deleted (<code class="nowrap">D-120</code>), the hand-over keeps its cash total
+                  and shows a neat caption: <em>"Deleted students: ₹1,000"</em>!
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>05 · Branch Staff: Student Profile &amp; Licence Steps · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="staff-student-profile">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 05 · BRANCH STAFF &amp; OWNER</span>
+              <span class="badge badge-black">SCR-STUDENT-PROFILE · D-116 · D-120</span>
+            </div>
+            <h1 class="page-title">Student Profile, 3 Action Cards &amp; 1-Tap Licence Steps</h1>
+            <p class="page-lead">
+              Everything about one student lives in one clean place: the <strong>3 Action Cards</strong>
+              (Classes, Payment, Licence) at the top, the <strong>More</strong> menu for rarer
+              actions (Discount, Refund, Archive, Delete), and <strong>5 Tabs</strong> underneath.
+              <em>(Learning students hide the Licence card; Licence Only students hide the Classes card &amp; tab.)</em>
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#profile-replica">1. Live Interactive Student Profile</a>
+              <a class="toc-pill" href="#more-menu">2. Every Item Inside "More"</a>
+              <a class="toc-pill" href="#delete-rule">3. Delete Student vs Archive (D-120)</a>
+            </div>
+          </section>
+
+          <!-- LIVE STUDENT PROFILE REPLICA -->
+          <section class="section-block" id="profile-replica" data-demo="student-profile">
+            <h2 class="section-title">1. Exact Student Profile (SCR-STUDENT-PROFILE) — Try Every Button!</h2>
+            <p class="section-sub">
+              Click <strong>+1 class</strong> to watch the Progress Ring complete, click the
+              <strong>1-Tap Licence Next Step</strong> (try <strong>Test failed → Set new test date</strong>
+              and the <strong>10-second Undo</strong> in the toast!), untick <strong>Has App No.</strong>
+              to see the <code>APP_NO_REQUIRED</code> block, and explore all 5 interactive tabs!
+            </p>
+
+            <div class="erp-frame" data-tour="profile">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "prof-header",
+                    "title": "Clean Header Card (No Cluttered Buttons)",
+                    "text": "Shows Avatar, Name, Code, L-Plate + Type, Payment status, Stage badge, clickable WhatsApp link, and warning banners if the number is not on WhatsApp or student is archived."
+                  },
+                  {
+                    "spot": "prof-card-classes",
+                    "title": "Action Card 1: Classes (+1, −1, Add Extra Classes)",
+                    "text": "Tap +1 class for today's class (uses the live Progress Ring). When 25/25 finishes, +1 hides and Add extra classes becomes the primary button!"
+                  },
+                  {
+                    "spot": "prof-card-pay",
+                    "title": "Action Card 2: Payment & Balance Reminder",
+                    "text": "Shows exact Balance (or Fully paid), red Take payment button, and green WhatsApp Send reminder button (shown only when balance > 0)."
+                  },
+                  {
+                    "spot": "prof-card-licence",
+                    "title": "Action Card 3: 5-Step Licence Bar + 10s Undo (D-116)",
+                    "text": "Exact 5-step bar (Enrolled → Learner's applied → Learner's passed → Driving test → Licence). One button always shows the next step; Test failed switches the button to 'Set new test date'. Hit Undo within 10 seconds or More → Go back one step any time!"
+                  },
+                  {
+                    "spot": "prof-tabs",
+                    "title": "5 Organized Tabs (Kept in URL ?tab=)",
+                    "text": "Overview (details + Group chip + Road Safety), Payments (receipts & cancel), Classes (pick past date/instructor, Correction, Change total), Messages (PDF preview + Resend welcome), and History (expandable audit diffs)."
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/b/pulikkal/students/42?tab=overview · SCR-STUDENT-PROFILE</span>
+                </div>
+                <span class="badge badge-red">Interactive Replica</span>
+              </div>
+              <div class="erp-body">
+                <!-- Header Card -->
+                <div class="card mb-3" data-spot="prof-header">
+                  <div class="row-between">
+                    <div class="row-wrap">
+                      <span class="l-plate">L</span>
+                      <div>
+                        <div class="row-wrap">
+                          <strong style="font-size: 17px">Rahul Kumar</strong>
+                          <span class="badge badge-gray tabular nowrap">PLK-00042</span>
+                          <span class="badge badge-amber">Partially paid</span>
+                          <span class="badge badge-green">In group · Pulikkal Boys Dec 2026</span>
+                        </div>
+                        <div class="text-xs text-muted mt-2">
+                          WhatsApp: <strong class="tabular">98470 12345</strong> · LMV · Learning + Licence · Joined 01 Dec 2026
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3 Action Cards (D-116) -->
+                <div class="grid grid-3 mb-3">
+                  <!-- Card 1: Classes -->
+                  <div class="card" data-spot="prof-card-classes">
+                    <div class="card-title">Classes</div>
+                    <div class="row-wrap mb-3" style="gap: 14px">
+                      <div class="ring-wrap" style="width: 88px; height: 88px">
+                        <svg class="ring-svg" width="88" height="88" viewBox="0 0 88 88">
+                          <circle class="ring-track" cx="44" cy="44" r="38" stroke-width="7"></circle>
+                          <circle class="ring-fill" cx="44" cy="44" r="38" stroke-width="7" data-prof-ring></circle>
+                        </svg>
+                        <div class="ring-center" style="font-size: 20px" data-prof-ring-text>23/25</div>
+                      </div>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="text-sm" data-prof-class-meta>92 h done · 2 classes left</div>
+                        <div class="text-xs text-muted mt-2">4 hours per class</div>
+                      </div>
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-primary btn-sm" data-prof-plus>+1 class</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-prof-minus>−1</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-prof-extra>Add extra classes</button>
+                    </div>
+                  </div>
+
+                  <!-- Card 2: Payment -->
+                  <div class="card" data-spot="prof-card-pay">
+                    <div class="card-title">Payment</div>
+                    <div style="font-family: var(--font-display); font-size: 28px; font-weight: 700; color: var(--danger-text); margin: 4px 0 8px" data-prof-balance>
+                      Balance ₹4,000
+                    </div>
+                    <div class="text-xs text-muted mb-3">Paid ₹5,500 of ₹9,500</div>
+                    <div class="row-wrap">
+                      <a class="btn btn-primary btn-sm" href="./staff-payments.html">Take payment</a>
+                      <button
+                        type="button"
+                        class="btn btn-wa btn-sm"
+                        onclick="window.PulikkalManual.toast('Balance reminder queued for Rahul Kumar!')"
+                      >
+                        Send reminder
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Card 3: Exact 5-Step Licence Bar (D-116, BR-STU-20) -->
+                  <div class="card" data-spot="prof-card-licence">
+                    <div class="row-between">
+                      <div class="card-title" style="margin: 0">Licence (5 Steps)</div>
+                      <label class="text-xs" style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer">
+                        <input type="checkbox" data-toggle-appno checked /> Has App No.
+                      </label>
+                    </div>
+                    <div class="step-bar">
+                      <span class="step-node current" data-lic-node="0">Enrolled</span>
+                      <span class="step-node" data-lic-node="1">Learner's applied</span>
+                      <span class="step-node" data-lic-node="2">Learner's passed</span>
+                      <span class="step-node" data-lic-node="3">Driving test</span>
+                      <span class="step-node" data-lic-node="4">Licence</span>
+                    </div>
+                    <div class="text-xs text-muted mb-2" data-lic-caption></div>
+                    <div class="callout callout-amber hidden" data-lic-blocked style="padding: 8px 10px; margin: 0 0 8px">
+                      <p class="text-xs">
+                        <strong>Needs the application number.</strong> (<code>APP_NO_REQUIRED</code>) Press
+                        <strong>Add application number</strong> (Edit details) before tests or later stages!
+                      </p>
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-primary btn-sm" data-lic-next>
+                        Learner's test applied
+                      </button>
+                      <button type="button" class="btn btn-secondary btn-sm hidden" data-lic-fail>
+                        Test failed
+                      </button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-lic-reset>Reset</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 5 Tabs (Rich Interactive!) -->
+                <div class="card" data-tabs data-spot="prof-tabs">
+                  <div class="tabs-bar" role="tablist">
+                    <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+                    <button type="button" class="tab-btn" data-tab="payments">Payments</button>
+                    <button type="button" class="tab-btn" data-tab="classes">Classes</button>
+                    <button type="button" class="tab-btn" data-tab="messages">Messages</button>
+                    <button type="button" class="tab-btn" data-tab="history">History</button>
+                  </div>
+
+                  <div class="tab-panel active" data-panel="overview">
+                    <div class="grid grid-2">
+                      <div>
+                        <strong>Student Details</strong>
+                        <p class="text-sm text-muted mt-2" style="margin-bottom: 0">
+                          DOB: 15 Jun 2004 · Gender: Male · App No: <code>KL10-2026-8821</code> · Address:
+                          Pulikkal Main Road · Road Safety Class: Invited (27 Dec).
+                        </p>
+                      </div>
+                      <div>
+                        <strong>WhatsApp Group Card (D-129)</strong>
+                        <p class="text-sm text-muted mt-2" style="margin-bottom: 0">
+                          <strong>Pulikkal Boys Dec 2026</strong> · <span class="badge badge-green">In group</span><br />
+                          If gender is changed later in Edit details, a prompt asks:
+                          <em>"Move Rahul to Pulikkal Girls Dec 2026?"</em>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="payments">
+                    <p class="text-sm mb-2"><strong>Total ₹9,500 · Paid ₹5,500 · Balance ₹4,000</strong></p>
+                    <div class="table-scroll">
+                      <table class="manual-table">
+                        <thead>
+                          <tr>
+                            <th>Receipt</th>
+                            <th>Date</th>
+                            <th>Method</th>
+                            <th>Recorded by</th>
+                            <th class="num-col">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td class="tabular">PLK-R-000018</td>
+                            <td>01 Dec 2026</td>
+                            <td>Cash</td>
+                            <td>Priya (Office)</td>
+                            <td class="num-col">₹3,000</td>
+                          </tr>
+                          <tr>
+                            <td class="tabular">PLK-R-000042</td>
+                            <td>14 Dec 2026</td>
+                            <td>UPI</td>
+                            <td>Collected by Arun <span class="badge badge-green">Approved</span></td>
+                            <td class="num-col">₹2,500</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="classes">
+                    <div class="grid grid-2 mb-2">
+                      <div class="field-group">
+                        <label class="field-label" for="prof-cls-date">Class date (Enrol date → Today)</label>
+                        <input id="prof-cls-date" type="date" class="field-input" value="2026-12-20" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="prof-cls-inst">Instructor who taught (empty by default, D-136)</label>
+                        <select id="prof-cls-inst" class="field-select">
+                          <option>— None selected —</option>
+                          <option>Arun K</option>
+                          <option>Suresh M</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Add extra classes dialog: pick count & optionally adjust the extra-class fee for this student (instructors use the fixed branch fee).')">Add extra classes</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Correction dialog: change count by + or − with a required 5+ char reason!')">Correction</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Change total classes: raise/lower between completed count and 100 with reason (fee unchanged).')">Change total classes</button>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="messages">
+                    <div class="row-between mb-2">
+                      <span class="text-sm"><strong>Student WhatsApp Log</strong> (Shows PDF receipt bubble &amp; "Sends at 8:00 AM" for night non-money rows)</span>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Welcome message queued again for Rahul Kumar!')">Resend welcome</button>
+                    </div>
+                    <div class="text-xs text-muted">
+                      • 14 Dec · Payment received <span class="badge badge-red">PDF</span> · <span class="badge badge-green">Sent ✓✓</span><br />
+                      • 01 Dec · Welcome · <span class="badge badge-green">Sent ✓✓</span>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" data-panel="history">
+                    <div class="text-xs text-muted">
+                      <p style="margin: 0 0 6px">• <strong>14 Dec 2026 · Priya (Staff):</strong> Approved ₹2,500 collection from Arun (<code>payment.collect</code>)</p>
+                      <p style="margin: 0">• <strong>01 Dec 2026 · Priya (Staff):</strong> Enrolment saved — <code>total_fee: ₹9,500</code>, placed in <code>Pulikkal Boys Dec 2026</code></p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- MORE MENU -->
+          <section class="section-block" id="more-menu">
+            <h2 class="section-title">2. Every Action Inside the "More" Menu</h2>
+            <p class="section-sub">
+              Less frequent actions live neatly inside <strong>More</strong> (a dropdown on PC, a
+              bottom sheet on Phone) so the main screen stays uncluttered:
+            </p>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Item in More</th>
+                    <th>When to Use It</th>
+                    <th>Important Rule</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Edit details</strong></td>
+                    <td>Fix phone number, add Application Number, change type or gender.</td>
+                    <td>Changing total fee or total classes requires a 5+ character reason.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Give discount</strong></td>
+                    <td>Reduce fee after enrolment (D-095).</td>
+                    <td>Cannot drop fee below amount already paid (<code>FEE_BELOW_PAID</code>); requires reason.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Refund</strong></td>
+                    <td>Return money to a student leaving or overpaid (even if archived).</td>
+                    <td>Up to amount paid (<code>REFUND_EXCEEDS_PAID</code>); queues Malayalam <code>refund_issued</code> at any hour (D-137).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Change a test date</strong></td>
+                    <td>Edit or clear Learner's test date or Driving test date.</td>
+                    <td>Warns if driving test is &lt; 30 days after learner's pass (<code>TEST_BEFORE_30_DAYS</code> soft confirm).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Go back one step / Change step by hand</strong></td>
+                    <td>Undo a licence step later (after the 10 s toast) or jump straight to any stage.</td>
+                    <td>Still requires Application Number before Learner's passed / Driving test (<code>APP_NO_REQUIRED</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Do not message / Allow WhatsApp messages</strong></td>
+                    <td>Stop all automatic WhatsApp messages to a student who opted out.</td>
+                    <td>Reversible anytime; never affects receipts saved in the ERP.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Archive / Restore</strong></td>
+                    <td>Hide an inactive student while keeping all money &amp; class records safe.</td>
+                    <td>Archived students get zero messages; reversible with <strong>Restore</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong class="text-danger">Delete student</strong></td>
+                    <td>Permanently erase a duplicate or mistake entry (D-120).</td>
+                    <td>Irreversible! See Section 3 below.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- DELETE STUDENT LOCK DEMO WITH GUIDED TOUR -->
+          <section class="section-block" id="delete-rule" data-demo="delete-lock">
+            <h2 class="section-title">3. Archive vs Delete Student (D-120 Safety Lock)</h2>
+            <p class="section-sub">
+              Use <strong>Archive</strong> if a student pauses or drops out and you want to keep
+              their financial record. Use <strong>Delete student</strong> ONLY for mistake/duplicate
+              entries. Try unlocking the exact confirmation box below (case-insensitive code + 5+ char reason)!
+            </p>
+
+            <div class="erp-frame" data-tour="delete-lock">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "del-form",
+                    "title": "Double-Typed Confirmation (Reason + Exact Code)",
+                    "text": "The Delete student button stays disabled until you type BOTH a 5+ character reason AND the student's code (PLK-00042, case-insensitive). Opens empty every time and stays disabled offline!"
+                  },
+                  {
+                    "spot": "del-rules",
+                    "title": "Three Built-In Protections (D-120)",
+                    "text": "Blocks delete if an instructor holds cash or a pending collection; enforces fresh code + reason; and immediately notifies the Owner while preserving an uneditable audit snapshot!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">More → Delete student · D-120 Safety Dialog</span>
+                </div>
+                <span class="badge badge-red">Irreversible Action</span>
+              </div>
+              <div class="erp-body">
+                <div class="grid grid-2">
+                  <div class="card" data-spot="del-form" style="border-color: var(--red-border)">
+                    <h3 class="card-title text-danger">Delete Rahul Kumar? (Practice Lock)</h3>
+                    <p class="text-sm text-muted" style="margin: 0 0 10px">
+                      This deletes Rahul Kumar (<code class="nowrap">PLK-00042</code>) for good: ₹5,500 paid, 23
+                      classes, messages, receipt PDFs, and group place. Past month totals will change.
+                    </p>
+                    <div class="field-group mb-2">
+                      <label class="field-label" for="del-reason">Reason * (at least 5 characters)</label>
+                      <input id="del-reason" class="field-input" data-del-reason placeholder="e.g. Entered twice by mistake" />
+                    </div>
+                    <div class="field-group mb-3">
+                      <label class="field-label" for="del-code">Type <code class="nowrap">PLK-00042</code> to confirm *</label>
+                      <input id="del-code" class="field-input tabular" data-del-code placeholder="PLK-00042" autocomplete="off" />
+                    </div>
+                    <button type="button" class="btn btn-danger btn-full" data-del-confirm disabled>
+                      Delete student
+                    </button>
+                  </div>
+
+                  <div class="callout callout-red" data-spot="del-rules" style="margin: 0">
+                    <div class="callout-title">🛡 Three Built-In Protections on Delete</div>
+                    <ol class="steps-list" style="margin-top: 8px">
+                      <li class="step-item">
+                        <span class="step-badge">1</span>
+                        <div class="step-item-body">
+                          <strong>Blocked while instructor holds cash or pending fee</strong>
+                          <p>
+                            Refused with <code>CASH_NOT_HANDED_OVER</code> or <code>COLLECTION_PENDING</code>
+                            until the office settles the hand-over or approves/rejects the request first.
+                          </p>
+                        </div>
+                      </li>
+                      <li class="step-item">
+                        <span class="step-badge">2</span>
+                        <div class="step-item-body">
+                          <strong>Fresh Code + Reason Lock (Disabled Offline)</strong>
+                          <p>
+                            Opens empty every time; requires exact student code + 5+ char reason;
+                            replaces history cleanly so pressing Back never returns to a deleted profile.
+                          </p>
+                        </div>
+                      </li>
+                      <li class="step-item">
+                        <span class="step-badge">3</span>
+                        <div class="step-item-body">
+                          <strong>Owner Is Notified Immediately &amp; Audit Snapshot Stays</strong>
+                          <p>
+                            Every Super Admin (except the deleter) receives an Android push alert
+                            ("Student deleted") and the uneditable Audit Log keeps who, why, and the
+                            exact amounts/classes removed.
+                          </p>
+                        </div>
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

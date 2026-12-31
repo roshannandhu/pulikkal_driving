@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>16 · Super Admin (Owner) Guide · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="admin">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-black">CHAPTER 16 · SUPER ADMIN (OWNER)</span>
+              <span class="badge badge-solid-red">BOTH BRANCHES · USERS · WHATSAPP · AUDITS</span>
+            </div>
+            <h1 class="page-title">Super Admin (Owner) Control Centre</h1>
+            <p class="page-lead">
+              Compare <strong>Pulikkal</strong> and <strong>Branch 2</strong> side by side, step into
+              either branch at any time, manage branches, logins &amp; starting passwords
+              (<code class="nowrap">D-121</code>), control WhatsApp senders, safety limits,
+              automation settings &amp; global kill switch, and audit every single change.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#admin-demo">1. Overview, Kill Switch &amp; Users Demo</a>
+              <a class="toc-pill" href="#admin-branches">2. Branches Screen (SCR-ADMIN-BRANCHES)</a>
+              <a class="toc-pill" href="#admin-wa-settings">3. WhatsApp Senders, Limits &amp; 5 Automation Cards</a>
+              <a class="toc-pill" href="#admin-audit">4. Central &amp; Branch Audit Trails</a>
+            </div>
+          </section>
+
+          <!-- LIVE OWNER REPLICA -->
+          <section class="section-block" id="admin-demo" data-demo="admin-demo">
+            <h2 class="section-title">1. Owner Overview, Branch Switcher &amp; Users — Try Live!</h2>
+            <p class="section-sub">
+              Toggle the global <strong>Pause all WhatsApp sending</strong> switch, change the
+              <strong>Branch Switcher</strong>, press <strong>Reset password</strong> on a locked
+              user row, and expand an <strong>Audit Log Diff</strong> below!
+            </p>
+
+            <div class="erp-frame" data-tour="admin">
+              <script type="application/json" class="tour-data">
+                [
+                  {
+                    "spot": "adm-switcher",
+                    "title": "Top-Bar Branch Switcher (Cache Clears Every Time!)",
+                    "text": "Always shows whether you are in Owner view, Viewing: Pulikkal, or Viewing: Branch 2. Switching clears the query cache BEFORE loading so the two branches never mix!"
+                  },
+                  {
+                    "spot": "adm-pause-all",
+                    "title": "One-Switch Global WhatsApp Kill Switch",
+                    "text": "Instantly pauses ALL WhatsApp senders across both branches (messages wait safely in outboxes). Turning it back off resumes only senders paused by you — not ones paused for errors or logout!"
+                  },
+                  {
+                    "spot": "adm-branches",
+                    "title": "Pulikkal (Red Accent) & Branch 2 (Dark Accent) Side by Side",
+                    "text": "Compare Fee income, Expenses, Net, Collection %, Outstanding dues, Students, and top Alerts. Click 'Open branch' to step inside as full staff. Cancelled payments summary sits right below!"
+                  },
+                  {
+                    "spot": "adm-reset-pw",
+                    "title": "Users, Starting Passwords & Unlock (SCR-ADMIN-USERS · D-121)",
+                    "text": "Add users with 4 roles (Instructors & Vehicle In-charge MUST exist under Staff & salary first!), optional starting password, Active switch (refuses LAST_SUPER_ADMIN), and Reset password on every row except your own!"
+                  },
+                  {
+                    "spot": "adm-audit-row",
+                    "title": "Tamper-Proof Audit Trail (Before → After Diff)",
+                    "text": "Every cancelled payment, refund, discount, deleted student, permission switch, and template edit records WHO did it, WHEN, and exact Old → New values!"
+                  }
+                ]
+              </script>
+              <div class="erp-chrome">
+                <div class="erp-chrome-left">
+                  <span class="erp-dots"><span></span><span></span><span></span></span>
+                  <span class="erp-url-pill">/admin · SCR-ADMIN-OVERVIEW &amp; SCR-ADMIN-USERS</span>
+                </div>
+                <div class="row-wrap" data-spot="adm-switcher">
+                  <label class="text-xs" for="adm-br-sel" style="color: #d1d5db">View:</label>
+                  <select id="adm-br-sel" class="field-select" data-branch-switcher style="min-height: 32px; width: auto; padding: 4px 10px; font-size: 12px">
+                    <option>Owner view (/admin)</option>
+                    <option>Viewing: Pulikkal (/b/pulikkal)</option>
+                    <option>Viewing: Branch 2 (/b/branch2)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="erp-body">
+                <!-- Header + Global Pause All (spot on wrapper div, NOT label!) -->
+                <div class="row-between mb-3">
+                  <div>
+                    <strong style="font-family: var(--font-display); font-size: 22px; text-transform: uppercase" data-branch-view-label>
+                      Owner view (/admin)
+                    </strong>
+                    <div class="text-xs text-muted">Combined Dec 2026: Income ₹2,84,000 · Expenses ₹1,29,500 · Net ₹1,54,500</div>
+                  </div>
+                  <div class="spot-wrap" data-spot="adm-pause-all">
+                    <label
+                      class="card row-wrap"
+                      style="padding: 8px 12px; cursor: pointer; border-color: var(--red-border); background: var(--red-soft)"
+                    >
+                      <input type="checkbox" data-admin-pause-all />
+                      <strong class="text-sm text-danger">Pause all WhatsApp sending</strong>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Two Branch Cards Side by Side (no dangling dots!) -->
+                <div class="grid grid-2 mb-3" data-spot="adm-branches">
+                  <div class="card" style="border-top: 3px solid var(--red)">
+                    <div class="row-between mb-2">
+                      <strong>Pulikkal Branch <span class="text-xs text-muted">(Main · Red)</span></strong>
+                      <span class="badge badge-wa" data-sender-badge>Connected</span>
+                    </div>
+                    <div class="row-wrap text-xs text-muted mb-2">
+                      <span class="badge badge-gray">Income ₹1,62,700</span>
+                      <span class="badge badge-gray">Expenses ₹68,400</span>
+                      <span class="badge badge-green">Net ₹94,300</span>
+                      <span class="badge badge-blue">Collection 74%</span>
+                    </div>
+                    <a class="btn btn-secondary btn-sm" href="./staff-dashboard.html">Open branch →</a>
+                  </div>
+
+                  <div class="card" style="border-top: 3px solid var(--black)">
+                    <div class="row-between mb-2">
+                      <strong>Branch 2 <span class="text-xs text-muted">(PM2 · Dark)</span></strong>
+                      <span class="badge badge-wa" data-sender-badge>Connected</span>
+                    </div>
+                    <div class="row-wrap text-xs text-muted mb-2">
+                      <span class="badge badge-gray">Income ₹1,21,300</span>
+                      <span class="badge badge-gray">Expenses ₹61,100</span>
+                      <span class="badge badge-green">Net ₹60,200</span>
+                      <span class="badge badge-blue">Collection 79%</span>
+                    </div>
+                    <a class="btn btn-secondary btn-sm" href="./staff-dashboard.html">Open branch →</a>
+                  </div>
+                </div>
+
+                <!-- Optional Nightly Reconcile Alert Replica (docs/09:417) -->
+                <div class="callout callout-red mb-3" style="margin-top: 0; padding: 10px 14px">
+                  <div class="row-between">
+                    <div>
+                      <div class="callout-title" style="margin-bottom: 2px">
+                        RECONCILE_MISMATCH (Super Admin Only · 3:00 AM Nightly Check)
+                      </div>
+                      <p class="text-xs">
+                        <em>"The nightly check found a difference in this branch's totals. Open the activity log."</em>
+                        — Shown in red at the top of any branch card only if a mismatch is found.
+                      </p>
+                    </div>
+                    <span class="badge badge-green nowrap">0 Mismatches Today</span>
+                  </div>
+                </div>
+
+                <!-- Users Table with Starting Password Demo (D-121) -->
+                <div class="card mb-3" data-spot="adm-reset-pw">
+                  <div class="row-between mb-2">
+                    <h4 class="card-title" style="margin: 0">Users &amp; Starting Passwords (SCR-ADMIN-USERS · D-121)</h4>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Add user dialog: Gmail, Name, Role (Owner/Staff/Instructor/Vehicle In-charge), Branch, Linked Staff record (must exist under Staff first!), optional Starting password (8–72 chars).')">Add user</button>
+                  </div>
+                  <div class="table-scroll">
+                    <table class="manual-table">
+                      <thead>
+                        <tr>
+                          <th>Name &amp; Gmail</th>
+                          <th>Role</th>
+                          <th>Branch</th>
+                          <th>Password State</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>Arun K</strong><div class="text-xs text-muted">arun.inst@gmail.com</div></td>
+                          <td><span class="badge badge-blue">Instructor</span></td>
+                          <td>Pulikkal</td>
+                          <td>
+                            <span data-admin-pw-state>Set</span>
+                            <span class="badge badge-amber" data-admin-locked-badge>Locked</span>
+                          </td>
+                          <td>
+                            <button type="button" class="btn btn-primary btn-sm nowrap" data-admin-reset-pw>
+                              Reset password
+                            </button>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td><strong>Suresh M</strong><div class="text-xs text-muted">suresh.veh@gmail.com</div></td>
+                          <td><span class="badge badge-amber">Vehicle In-charge</span></td>
+                          <td>Branch 2</td>
+                          <td>Starting password</td>
+                          <td><span class="text-xs text-muted">Must choose own at login</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Owner (You)</strong><div class="text-xs text-muted">owner@gmail.com</div></td>
+                          <td><span class="badge badge-black">Owner</span></td>
+                          <td>All</td>
+                          <td>Set</td>
+                          <td><span class="text-xs text-muted">Use Profile Menu (never Reset own row; blocks LAST_SUPER_ADMIN)</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Expandable Audit Diff Demo -->
+                <div class="card" data-spot="adm-audit-row">
+                  <div class="row-between">
+                    <div>
+                      <strong>Recent Audit Entry:</strong>
+                      <span class="badge badge-red">student.discount</span>
+                      <span class="text-sm">Priya gave ₹500 discount to Rahul Kumar (<span class="nowrap">PLK-00042</span>)</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-audit-toggle>
+                      Inspect Before / After Diff
+                    </button>
+                  </div>
+                  <div class="callout callout-blue hidden mt-2" data-audit-diff style="margin-bottom: 0">
+                    <p class="text-xs tabular">
+                      <strong>Before:</strong> <code>discount_paise: 0</code> · <code>total_fee_paise: 950000 (₹9,500)</code><br />
+                      <strong>After:</strong> <code>discount_paise: 50000 (₹500)</code> · <code>total_fee_paise: 900000 (₹9,000)</code> · <code>reason: "Sibling studying in branch"</code>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- SCR-ADMIN-BRANCHES REPLICA -->
+          <section class="section-block" id="admin-branches">
+            <h2 class="section-title">2. Branches Management (SCR-ADMIN-BRANCHES · /admin/branches)</h2>
+            <p class="section-sub">
+              Rename a branch inline, assign which WhatsApp sender number serves each branch, or
+              switch a branch Active/Inactive (confirm warns: <em>"Staff of this branch will not be
+              able to sign in while it is switched off."</em>). <strong>Add branch</strong> is
+              intentionally hidden for now (<code class="nowrap">D-142</code>) since the school runs
+              two branches.
+            </p>
+            <div class="card">
+              <div class="table-scroll">
+                <table class="manual-table">
+                  <thead>
+                    <tr>
+                      <th>Branch Name (Inline Edit)</th>
+                      <th>Slug / Prefix</th>
+                      <th>DB / Files Bindings</th>
+                      <th>WhatsApp Sender</th>
+                      <th>Active</th>
+                      <th>Open</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Pulikkal</strong></td>
+                      <td><code>pulikkal</code> · <code>PLK</code></td>
+                      <td class="text-xs text-muted">DB_BRANCH_PULIKKAL · FILES_PULIKKAL</td>
+                      <td><span class="badge badge-wa">Pulikkal Main SIM</span></td>
+                      <td><span class="badge badge-green">On</span></td>
+                      <td><a class="btn btn-secondary btn-sm" href="./staff-dashboard.html">Open</a></td>
+                    </tr>
+                    <tr>
+                      <td><strong>Branch 2</strong></td>
+                      <td><code>branch2</code> · <code>PM2</code></td>
+                      <td class="text-xs text-muted">DB_BRANCH_BRANCH2 · FILES_BRANCH2</td>
+                      <td><span class="badge badge-wa">Branch 2 SIM</span></td>
+                      <td><span class="badge badge-green">On</span></td>
+                      <td><a class="btn btn-secondary btn-sm" href="./staff-dashboard.html">Open</a></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- OWNER-ONLY WHATSAPP SENDERS & 5 AUTOMATION SETTINGS CARDS -->
+          <section class="section-block" id="admin-wa-settings">
+            <h2 class="section-title">3. WhatsApp Senders (SCR-ADMIN-WA) &amp; 5 Automation Cards (SCR-WA-SETTINGS)</h2>
+            <div class="grid grid-2">
+              <div class="card">
+                <span class="badge badge-black mb-2">SCR-ADMIN-WA · /admin/whatsapp</span>
+                <h3 class="card-title">WhatsApp Numbers, Link &amp; 8-Field Limits</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li><strong>Add number &amp; Link:</strong> Scan QR or 8-char Pairing Code (checks gateway online first!).</li>
+                  <li><strong>8 Limits Fields:</strong> Messages/hr (1–200, default 30), Messages/day (1–1000, default 150), Direct adds/day (0–200, keep <code>0</code> until tested!), Shortest gap (≥ 3 s), Longest gap, Send from/until (8 AM–9 PM), Auto-pause failures (1–50, default 5).</li>
+                  <li>Shows live rate: <em>"about min(per_hour, floor(3600 ÷ avg gap)) messages/hr"</em> + 5 anti-ban tips.</li>
+                  <li><strong>Log out / Pause / Resume / Delete</strong> (Delete blocks with <code>SENDER_IN_USE</code> while assigned to a branch!) + <strong>"Which branch uses which number"</strong> selector below.</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <span class="badge badge-black mb-2">SCR-WA-SETTINGS · /b/:slug/whatsapp/settings</span>
+                <h3 class="card-title">5 Branch Automation Settings Cards (Owner Only)</h3>
+                <ol class="text-sm mb-3" style="margin-top: 0; padding-left: 18px; color: var(--text-secondary)">
+                  <li><strong>Balance reminders:</strong> On/Off, Days before test (0–30, max 5, default 7, 3, 1), Send time (10:00 AM).</li>
+                  <li><strong>Test reminders (D-107):</strong> On/Off, Send time (6:00 PM) for Learner's &amp; Driving tests tomorrow.</li>
+                  <li><strong>Road Safety Class (D-143):</strong> Default name, hall place, up to 4 reminders (default: 1 day before 6 PM; first notice posts immediately on create).</li>
+                  <li><strong>Welcome message:</strong> On/Off + Practice app link + <em>Restore the default link</em>.</li>
+                  <li><strong>Groups (D-129):</strong> Pattern (must include <code>{gender}</code>) + <strong>Check who joined every day</strong> (<code>auto_check</code> — off by default until real-number test V-21 passes!).</li>
+                </ol>
+                <div class="field-group">
+                  <label class="field-label" for="adm-pat">Try Live Group Name Pattern:</label>
+                  <input id="adm-pat" class="field-input" data-adm-pattern value="{branch} {gender} {month} {year}" />
+                  <span class="field-hint">Live preview: <strong data-adm-pattern-out>Pulikkal Boys Dec 2026</strong></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- AUDIT & NIGHTLY CHECK -->
+          <section class="section-block" id="admin-audit">
+            <h2 class="section-title">4. Central Audit, Branch Audit &amp; Nightly Integrity Check</h2>
+            <div class="grid grid-2">
+              <div class="card">
+                <h3 class="card-title">Central (/admin/audit) vs Branch (/b/:slug/audit) Logs</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  <strong>Both audit pages are Owner-only</strong> — Branch Staff cannot open
+                  <code>/b/:slug/audit</code>! Filter by date range (default last 7 days), Action,
+                  and search. Central audit tracks sign-ins, refusals/lockouts, users, branches, and
+                  WhatsApp senders; Branch audit tracks every student, payment, cancel, refund,
+                  approval, discount, class, and delete with expandable Old → New diffs!
+                </p>
+              </div>
+              <div class="card">
+                <h3 class="card-title">3:00 AM Nightly Self-Check &amp; Owner Push Alerts</h3>
+                <p class="text-sm text-muted" style="margin: 0">
+                  Every night at <strong>03:00 IST</strong>, the server checks every student's cached
+                  paid total &amp; class count against raw rows (<code>RECONCILE_MISMATCH</code> red
+                  banner if anything ever differs). Your Android phone gets instant pushes for
+                  <strong>Approvals, Refunds, Cancelled payments, Deleted students, Password resets,
+                  Locked accounts</strong> + 10 AM unjoined groups + 8:00 PM Daily summary!
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>

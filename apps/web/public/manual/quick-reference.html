@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>18 · Quick Reference, 18 Alerts, Errors &amp; Quiz · Pulikkal Motor ERP Smart Manual</title>
+    <link rel="icon" type="image/webp" href="./assets/logo-64.webp" />
+    <link rel="stylesheet" href="./assets/manual.css" />
+  </head>
+  <body data-page="quick-reference">
+    <div class="manual-shell">
+      <main class="manual-main">
+        <div class="manual-container" data-demo="quick-ref">
+          <section class="page-hero">
+            <div class="hero-kicker-row">
+              <span class="badge badge-solid-red">CHAPTER 18 · CHEAT SHEET &amp; TRAINING QUIZ</span>
+              <span class="badge badge-black">ALL 18 ALERTS · PUSH MATRIX · ERROR DECODER · QUIZ</span>
+            </div>
+            <h1 class="page-title">Quick Reference, 18 Alerts, Error Decoder &amp; Self-Check</h1>
+            <p class="page-lead">
+              Bookmark or print this page for the front desk! Includes role checklists, the 4-role
+              screen access matrix, every single one of the <strong>18 Dashboard Alerts</strong>
+              (<code>BR-DSH-07</code>), exact Android Push receivers (<code>BR-PSH-02</code>),
+              common error codes, and a 6-question interactive self-check quiz.
+            </p>
+            <div class="toc-strip">
+              <a class="toc-pill" href="#checklists">1. Printable Role Checklists</a>
+              <a class="toc-pill" href="#role-matrix">2. 4-Role Access Matrix</a>
+              <a class="toc-pill" href="#alerts-push">3. All 18 Alerts &amp; Android Push Matrix</a>
+              <a class="toc-pill" href="#error-decoder">4. Common Error Codes Decoder</a>
+              <a class="toc-pill" href="#quiz">5. 6-Question Self-Check Quiz</a>
+            </div>
+          </section>
+
+          <!-- ROLE CHECKLISTS -->
+          <section class="section-block" id="checklists">
+            <div class="row-between mb-2">
+              <div>
+                <h2 class="section-title" style="margin-bottom: 2px">1. Daily, Weekly &amp; Month-End Routine Checklists</h2>
+                <p class="section-sub" style="margin-bottom: 0">Filter for your role or press Print to pin beside your desk.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print Checklist</button>
+            </div>
+
+            <div class="seg mb-3">
+              <button type="button" class="seg-btn active" data-qr-role="all">All 4 Roles</button>
+              <button type="button" class="seg-btn" data-qr-role="staff">Branch Staff</button>
+              <button type="button" class="seg-btn" data-qr-role="instructor">Instructor</button>
+              <button type="button" class="seg-btn" data-qr-role="admin">Super Admin</button>
+              <button type="button" class="seg-btn" data-qr-role="vehicle">Vehicle In-charge</button>
+            </div>
+
+            <div class="grid grid-2">
+              <div class="card" data-qr-block="staff" style="border-top: 4px solid var(--red)">
+                <h3 class="card-title">Branch Staff Routine</h3>
+                <p class="text-xs text-muted mb-2"><strong>Every Morning:</strong></p>
+                <ul class="text-sm mb-2" style="margin-top: 0; padding-left: 18px">
+                  <li>Clear <strong>To approve</strong> at top of Dashboard (verify instructor students &amp; fees).</li>
+                  <li>Check Alerts Bell (WhatsApp connected? Failed tests / wrong group?).</li>
+                  <li>Review <strong>Learner's tests</strong> &amp; <strong>Driving tests</strong> for Today/Tomorrow; tap <strong>Remind</strong> for balances due.</li>
+                </ul>
+                <p class="text-xs text-muted mb-2"><strong>Every Week &amp; Month-End:</strong></p>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px">
+                  <li>Open WhatsApp on the school phone once a week so linked devices stay logged in!</li>
+                  <li>In Groups, press <strong>Place waiting students</strong> / <strong>Bring in not joined</strong> / <strong>Check who joined</strong>.</li>
+                  <li>Pay monthly staff salaries &amp; export Reports → Excel for accounting.</li>
+                </ul>
+              </div>
+
+              <div class="card" data-qr-block="instructor" style="border-top: 4px solid var(--info)">
+                <h3 class="card-title">Instructor Routine</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px">
+                  <li>Right after each driving lesson, open <strong>Students</strong> and tap <strong>+1 class</strong> (&lt; 10 seconds!).</li>
+                  <li>Check Tomorrow's Learner's &amp; Driving tests on your Home screen (6:00 PM push reminds you).</li>
+                  <li>Whenever a student pays Cash or scans UPI QR, open their Drawer → <strong>Take payment</strong> → hand cash to office.</li>
+                  <li>When enrolling a new student in the field, tap <strong>Add student</strong> and track under <strong>Waiting for approval</strong>.</li>
+                  <li>Update RTO stage with 1-tap Next Step (use 10 s Undo if tapped by mistake).</li>
+                </ul>
+              </div>
+
+              <div class="card" data-qr-block="admin" style="border-top: 4px solid var(--black)">
+                <h3 class="card-title">Super Admin (Owner) Routine</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px">
+                  <li>Check <strong>Owner Overview</strong> (Pulikkal + Branch 2 net profit, collection gauges, voids count, WhatsApp sender meters).</li>
+                  <li>Watch your 8:00 PM daily push summary &amp; instant pushes (Approvals, Refunds, Voids, Deleted students, Password resets, Locked accounts).</li>
+                  <li>Review <strong>Activity logs</strong> (Central &amp; Branch) weekly for discounts, voids, and changes.</li>
+                  <li>Warm up any new WhatsApp SIM gently (30/day week 1 → 150/day) and keep weekly D1 backups verified.</li>
+                </ul>
+              </div>
+
+              <div class="card" data-qr-block="vehicle" style="border-top: 4px solid var(--warning)">
+                <h3 class="card-title">Vehicle In-charge Routine</h3>
+                <ul class="text-sm" style="margin: 0; padding-left: 18px">
+                  <li>Every evening before heading home, log Start km, End km, Fuel bought (if any), and Other vehicle expenses for every driven vehicle.</li>
+                  <li>If you have not logged today by <strong>6:00 PM IST</strong>, Android sends a reminder push: <em>"No entry for today yet. Open the app."</em></li>
+                  <li>Missed yesterday? Use the <strong>Yesterday</strong> toggle the next morning.</li>
+                  <li>Made a typo? Ask Office Staff to cancel the entry, then enter it again cleanly.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- 4-ROLE x SCREEN ACCESS MATRIX -->
+          <section class="section-block" id="role-matrix">
+            <h2 class="section-title">2. Complete 4-Role × Screen Duties Matrix</h2>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Module / Screen</th>
+                    <th>Super Admin</th>
+                    <th>Branch Staff</th>
+                    <th>Instructor</th>
+                    <th>Vehicle In-charge</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>Owner Overview, Branches, Users, WA Senders, Central Audit</strong></td><td><span class="badge badge-green">Full</span></td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td><strong>Branch Audit Log (<code>/b/:slug/audit</code>) &amp; WA Automation Settings</strong></td><td><span class="badge badge-green">Full</span></td><td>—</td><td>—</td><td>—</td></tr>
+                  <tr><td><strong>WhatsApp Templates (Edit / Copy) &amp; Instructor 5 Switches</strong></td><td><span class="badge badge-green">Edit</span></td><td><span class="badge badge-gray">Read-only</span></td><td>—</td><td>—</td></tr>
+                  <tr><td><strong>Dashboard, Students, Past Students, Import, Payments, Dues, Groups, Road Safety, Money, Paperwork, Staff, WA Log, 15 Reports, Settings</strong></td><td><span class="badge badge-green">Both branches</span></td><td><span class="badge badge-green">Own branch</span></td><td>—</td><td>—</td></tr>
+                  <tr><td><strong>Instructor Home &amp; Current Students (+1/−1, Stage, Fee/Student Requests)</strong></td><td>Via Staff screens</td><td>Via Staff screens</td><td><span class="badge badge-blue">Own branch current</span></td><td>—</td></tr>
+                  <tr><td><strong>Daily Vehicle Log Entry (<code>SCR-VEHICLE-LOG</code>)</strong></td><td>View / Cancel in Money</td><td>View / Cancel in Money</td><td>—</td><td><span class="badge badge-amber">Add &amp; view own</span></td></tr>
+                  <tr><td><strong>Profile Menu (Own Password, User ID, Android Push &amp; Updates, Sign out)</strong></td><td><span class="badge badge-green">Yes</span></td><td><span class="badge badge-green">Yes</span></td><td><span class="badge badge-green">Yes</span></td><td><span class="badge badge-green">Yes</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- ALL 18 EXACT ALERT CODES + ANDROID PUSH MATRIX -->
+          <section class="section-block" id="alerts-push">
+            <h2 class="section-title">3. All 18 Dashboard Alert Codes (BR-DSH-07) &amp; Android Push Rules</h2>
+            <div class="callout callout-green mb-3">
+              <div class="callout-title">🔒 Android Push Privacy &amp; Quiet Hours (D-119 · BR-PSH-03 / 07)</div>
+              <p>
+                Every Android push carries <strong>counts only — NEVER a student's name, phone, or
+                rupee amount</strong> (e.g., <em>"Collection to approve · 2 collections. Open the app."</em>).
+                Nobody is notified about their own action. Quiet hours: <strong>9:00 PM – 7:00 AM IST</strong>
+                (events arrive together at 7:00 AM as <em>"While you were away · {n} updates. Open the app."</em>).
+              </p>
+            </div>
+
+            <div class="table-scroll mb-3">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Exact Alert Code</th>
+                    <th>Shown To</th>
+                    <th>Trigger Condition &amp; How to Clear</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td class="tabular">1</td><td><code>WA_NO_SENDER</code></td><td>ST, SA</td><td>Branch has no WhatsApp number linked → link in WhatsApp or Owner → WhatsApp.</td></tr>
+                  <tr><td class="tabular">2</td><td><code>WA_DISCONNECTED</code></td><td>ST, SA</td><td>Branch WhatsApp number is not <code>connected</code> → press Connect again / check phone internet.</td></tr>
+                  <tr><td class="tabular">3</td><td><code>WA_GATEWAY_OFFLINE</code></td><td>ST, SA</td><td>Gateway has not pulled for &gt; 3 minutes → check VPS or Render service.</td></tr>
+                  <tr><td class="tabular">4</td><td><code>WA_PAUSED</code></td><td>ST, SA</td><td>Sender is paused (manual, 5 failures, or logged out) → Owner fixes &amp; presses Resume.</td></tr>
+                  <tr><td class="tabular">5</td><td><code>WA_FAILED</code></td><td>ST, SA</td><td>Messages with status <code>failed</code> in last 24 h → open WhatsApp Log to Retry / fallback.</td></tr>
+                  <tr><td class="tabular">6</td><td><code>WA_EXPIRED</code></td><td>ST, SA</td><td>Messages expired unsent in last 24 h → send manually (or Copy text for D-143 groups).</td></tr>
+                  <tr><td class="tabular">7</td><td><code>WA_QUEUE_LONG</code></td><td>ST, SA</td><td>More pending messages than the sender's daily cap → drains across next morning 8 AM.</td></tr>
+                  <tr><td class="tabular">8</td><td><code>WA_INVALID_NUMBERS</code></td><td>ST, SA</td><td>Active students flagged <code>wa_invalid = 1</code> → fix WhatsApp number via Edit details.</td></tr>
+                  <tr><td class="tabular">9</td><td><code>TEST_SOON_DUE</code></td><td>ST, SA</td><td>Active students with driving test within 7 days AND unpaid balance → open Dues / Remind.</td></tr>
+                  <tr><td class="tabular">10</td><td><code>STUDENT_NO_GROUP</code></td><td>ST, SA</td><td>Current students in no group (also notes how many need gender set first) → open Groups → Place waiting.</td></tr>
+                  <tr><td class="tabular">11</td><td><code>GROUP_TO_ADD</code></td><td>ST, SA</td><td>Members not yet joined (<code>to_add</code> or <code>link_sent</code>) → open Groups → Bring in / Check who joined.</td></tr>
+                  <tr><td class="tabular">12</td><td><code>GROUP_WRONG_GENDER</code></td><td>ST, SA</td><td>Current students inside a group of the opposite gender → move student or fix gender.</td></tr>
+                  <tr><td class="tabular">13</td><td><code>COLLECTIONS_TO_APPROVE</code></td><td>ST, SA</td><td>Pending instructor fee collections (D-133) → Approve or Reject on Dashboard / Payments.</td></tr>
+                  <tr><td class="tabular">14</td><td><code>STUDENTS_TO_APPROVE</code></td><td>ST, SA</td><td>Pending instructor-added students (D-136) → Approve or Reject on Dashboard "To approve".</td></tr>
+                  <tr><td class="tabular">15</td><td><code>TEST_FAILED</code></td><td>ST, SA</td><td>Current students at <code>test_failed</code> → clears once a new driving test date is set.</td></tr>
+                  <tr><td class="tabular">16</td><td><code>TEST_PASSED</code></td><td>ST, SA</td><td>Current students at <code>test_passed</code> → clears once Licence issued is recorded.</td></tr>
+                  <tr><td class="tabular">17</td><td><code>LICENCE_ISSUED_RECENT</code></td><td>ST, SA</td><td>Licences issued in last 7 business dates (today included) → clears on day 8 automatically.</td></tr>
+                  <tr><td class="tabular">18</td><td><code>RECONCILE_MISMATCH</code></td><td><strong>SA only</strong></td><td>3:00 AM nightly integrity check found a total mismatch → inspect Branch Activity Log!</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 class="card-title">Who Receives Which Android Push Notifications (Exact BR-PSH-02)</h3>
+            <p class="text-xs text-muted mb-2">
+              <em>Note: A Super Admin receives ONLY the rows naming Super Admin, not Branch Staff's own rows.</em>
+            </p>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Instant Events (within 5 min)</th>
+                    <th>Daily Scheduled Pushes (IST)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="badge badge-solid-red">Branch Staff</span></td>
+                    <td>Collection to approve · Student to approve · Test failed / Test passed / Licence issued · WhatsApp disconnected or paused · WhatsApp messages failed (once/day)</td>
+                    <td><strong>09:00</strong> Fees overdue · <strong>10:00</strong> WhatsApp group not joined · <strong>18:00</strong> Driving tests tomorrow</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-blue">Instructor</span></td>
+                    <td>My collection approved · My collection rejected · Student I added was rejected (never includes reason!)</td>
+                    <td><strong>18:00</strong> Test tomorrow (branch's current students)</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-black">Super Admin</span></td>
+                    <td>Collection to approve · Student to approve · Refund recorded · Payment cancelled · Student deleted · Password reset asked · Account locked</td>
+                    <td><strong>10:00</strong> WhatsApp group not joined (per branch) · <strong>20:00</strong> Daily summary of both branches</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-amber">Vehicle In-charge</span></td>
+                    <td>—</td>
+                    <td><strong>18:00</strong> Vehicle log: <em>"No entry for today yet. Open the app."</em></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- COMMON ERROR CODES DECODER -->
+          <section class="section-block" id="error-decoder">
+            <h2 class="section-title">4. Common Error Codes &amp; Instant Fixes Decoder</h2>
+            <div class="table-scroll">
+              <table class="manual-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Why It Appeared</th>
+                    <th>Instant Fix</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>APP_NO_REQUIRED</code></td><td>Trying to set learner's test, LL pass, driving test, or later stage with empty Application Number.</td><td>Office Staff: Student Profile → More → <strong>Edit details</strong> → enter Application Number.</td></tr>
+                  <tr><td><code>AMOUNT_EXCEEDS_BALANCE</code></td><td>Payment (or instructor request) is larger than remaining balance.</td><td>Enter balance or less (or lower discount / reject old collection request).</td></tr>
+                  <tr><td><code>FEE_BELOW_PAID</code></td><td>Discount or fee/agreed-fee edit tries to drop total below amount already paid.</td><td>Record a <strong>Refund</strong> first, then lower the fee or give the discount.</td></tr>
+                  <tr><td><code>VOID_WOULD_GO_NEGATIVE</code></td><td>Cancelling a payment when a later refund would push Paid below ₹0.</td><td>Cancel the refund first, then cancel the payment.</td></tr>
+                  <tr><td><code>CASH_NOT_HANDED_OVER</code> / <code>COLLECTION_PENDING</code></td><td>Trying to Delete student while an instructor holds unhanded cash or has a pending fee request.</td><td>Record the cash hand-over or Approve/Reject the waiting collection first.</td></tr>
+                  <tr><td><code>LINKED_ENTRY</code></td><td>Trying to edit/cancel a Vehicle Log or Paperwork transaction inside Money → Expenses/Income.</td><td>Click the linked badge to cancel it on the Vehicle Log tab or Paperwork Job instead.</td></tr>
+                  <tr><td><code>VEHICLE_LOG_EXISTS</code></td><td>Second entry for the same vehicle on the same date.</td><td>Ask Office Staff to cancel the wrong entry on Money → Vehicle log, then re-enter.</td></tr>
+                  <tr><td><code>GENDER_REQUIRED</code></td><td>Adding an imported student with empty gender into a WhatsApp group.</td><td>Set Male/Female via Edit details first, then add to the group.</td></tr>
+                  <tr><td><code>ATTENDANCE_TOO_EARLY</code> / <code>INVITEE_MARKED</code></td><td>Marking Road Safety attendance before class day, or removing an already-marked student.</td><td>Mark attendance on or after the class day; switch Present/Absent instead of removing.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="lane-divider" />
+
+          <!-- INTERACTIVE SELF-CHECK QUIZ -->
+          <section class="section-block" id="quiz">
+            <h2 class="section-title">5. 6-Question Interactive Self-Check Quiz</h2>
+            <p class="section-sub">Test your knowledge before using the live system — instant feedback on every answer!</p>
+
+            <div class="grid" style="gap: 12px">
+              <div class="card" data-quiz-q>
+                <strong>Q1. An instructor collects ₹2,000 cash from Rahul and presses "Send for approval". Has the WhatsApp receipt been sent yet?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="Under D-133, nothing counts and no WhatsApp goes out until Office Staff or the Owner presses Approve!">Yes, sent immediately</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="The receipt number, balance update, Malayalam WhatsApp + PDF, and cash hand-over all happen together in ONE batch when Staff press Approve!">No — waits until Office Staff approve it</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+
+              <div class="card" data-quiz-q>
+                <strong>Q2. You record a payment at 10:45 PM. When does the student receive their Malayalam WhatsApp receipt?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="Under D-137, money messages (Payment received, Cancelled, Refund) go out at ANY HOUR — only welcomes, reminders, and announcements wait for 8 AM–9 PM!">Right away (any hour, with A5 PDF attached!)</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="Welcomes and reminders wait until 8:00 AM, but money receipts send 24/7 (D-137)!">Next morning at 8:00 AM</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+
+              <div class="card" data-quiz-q>
+                <strong>Q3. Staff accidentally entered ₹5,000 instead of ₹500 on a student payment. What is the right way to fix it?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="Money rows are permanent (Rule 1 in Chapter 01) — you never silently edit a saved receipt amount!">Edit the payment amount to ₹500</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="Cancel keeps the audit trail honest, notifies the student if needed, and then you record the true ₹500 payment cleanly!">Cancel the wrong payment with a reason, then record ₹500</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+
+              <div class="card" data-quiz-q>
+                <strong>Q4. A new batch period is starting next month. How are the Boys and Girls WhatsApp groups added?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="Under D-113, the ERP never auto-creates groups (safer for your SIM). Make both on the school phone, make your linked number Admin, and paste both invite links!">Make both groups on the school phone, make school number Admin, paste links in Groups</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="Auto-creating groups was removed by D-113 to prevent WhatsApp bans — always create on phone and paste links!">Press "Create on WhatsApp" inside the ERP</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+
+              <div class="card" data-quiz-q>
+                <strong>Q5. Why can an Instructor mark "+1 class" for any student in their branch without calling the office first?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="Under D-136, every instructor sees every current active student in their branch (never past students, discounts, or office money), and each +1 tap records who taught that class!">D-136 gives instructors access to all current students in their branch</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="Assigning students to one instructor was removed in D-136 so any instructor can teach immediately!">Only if the office assigned that student to them first</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+
+              <div class="card" data-quiz-q>
+                <strong>Q6. When staff create a Road Safety Class (D-143), where do the Malayalam WhatsApp notices go?</strong>
+                <div class="row-wrap mt-2">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="right" data-why="Under D-143, Road Safety notices post once in each ticked WhatsApp group immediately on create and again on each reminder; individually picked students are on the attendance sheet only and get no WhatsApp message!">To the ticked WhatsApp groups (on create &amp; on each reminder); picked students get no WhatsApp</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quiz-opt="wrong" data-why="D-143 replaced personal Road Safety student messages with group chat posts starting with 'എല്ലാവർക്കും നമസ്കാരം,'!">As separate personal WhatsApp messages to every student's phone</button>
+                </div>
+                <div class="hidden" data-quiz-fb></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script defer src="./assets/manual.js"></script>
+    <script defer src="./assets/demos.js"></script>
+  </body>
+</html>
