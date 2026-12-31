@@ -157,7 +157,9 @@ safetyRoutes.post(
     const id = parsePositiveId(c.req.param('id'));
     const req = parseWithSchema(epSaf06RequestSchema, await readJsonBody(c));
     const result = await addSafetyClassInvitees(
+      c.var.db!,
       c.var.d1!,
+      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,
@@ -222,7 +224,9 @@ safetyRoutes.post(
     const id = parsePositiveId(c.req.param('id'));
     const req = parseWithSchema(epSaf09RequestSchema, await readJsonBody(c));
     const result = await copySafetyClassToNext(
+      c.var.db!,
       c.var.d1!,
+      c.var.branch!,
       c.var.user!,
       c.var.client ?? null,
       c.var.idempotency,

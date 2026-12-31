@@ -97,7 +97,7 @@ export const TEMPLATE_DEFAULTS = {
 
 {branch_name}`,
 
-  safety_class_reminder: `നമസ്കാരം {student_name},
+  safety_class_reminder: `എല്ലാവർക്കും നമസ്കാരം,
 
 {class_name}-ൽ പങ്കെടുക്കേണ്ടത് നിർബന്ധമാണ്.
 
@@ -109,7 +109,7 @@ export const TEMPLATE_DEFAULTS = {
 
 {branch_name}`,
 
-  safety_class_changed: `നമസ്കാരം {student_name},
+  safety_class_changed: `എല്ലാവർക്കും നമസ്കാരം,
 
 {class_name}-ന്റെ സമയത്തിൽ മാറ്റമുണ്ട്.
 
@@ -119,7 +119,7 @@ export const TEMPLATE_DEFAULTS = {
 
 {branch_name}`,
 
-  safety_class_cancelled: `നമസ്കാരം {student_name},
+  safety_class_cancelled: `എല്ലാവർക്കും നമസ്കാരം,
 
 {class_date}-ന് നടത്താനിരുന്ന {class_name} റദ്ദാക്കിയിരിക്കുന്നു. പുതിയ തീയതി പിന്നീട് അറിയിക്കുന്നതാണ്.
 

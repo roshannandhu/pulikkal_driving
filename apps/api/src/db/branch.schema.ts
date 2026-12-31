@@ -251,6 +251,17 @@ export const safetyClassAttendance = sqliteTable('safety_class_attendance', {
   marked_by_name: text('marked_by_name'),
 });
 
+// D-143, BR-SAF-10: the WhatsApp groups a class tells.
+export const safetyClassGroups = sqliteTable(
+  'safety_class_groups',
+  {
+    safety_class_id: integer('safety_class_id').notNull(),
+    group_id: integer('group_id').notNull(),
+    created_at: text('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.safety_class_id, table.group_id] })],
+);
+
 export const expenseCategories = sqliteTable('expense_categories', {
   id: integer('id').primaryKey(),
   name: text('name').notNull(),
@@ -413,6 +424,7 @@ export const BRANCH_TABLES = {
   groupMembers,
   safetyClasses,
   safetyClassAttendance,
+  safetyClassGroups,
   expenseCategories,
   transactions,
   salaryMonths,

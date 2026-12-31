@@ -14,6 +14,7 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM wa_outbox').run();
     await env.DB_BRANCH_BRANCH2.prepare('DELETE FROM wa_outbox').run();
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM safety_class_attendance').run();
+    await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM safety_class_groups').run();
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM safety_classes').run();
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM group_members').run();
     await env.DB_BRANCH_PULIKKAL.prepare('DELETE FROM groups').run();
@@ -201,6 +202,14 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
       env.DB_BRANCH_PULIKKAL.prepare(
         `INSERT INTO safety_class_attendance (safety_class_id, student_id, status) VALUES (50, 1, 'invited')`,
       ),
+      // D-143: the reminder goes to the class's group, linked the day before, and never to the invited student.
+      env.DB_BRANCH_PULIKKAL.prepare(
+        `INSERT INTO groups (id, uid, name, gender, start_date, end_date, wa_status, invite_link, archived, created_at, created_by, created_by_name)
+         VALUES (950, 'g-950', 'Pulikkal Boys Dec 2026', 'male', '2026-12-01', '2026-12-31', 'manual', 'https://chat.whatsapp.com/Link950', 0, '2026-12-01T00:00:00Z', 1, 'Owner')`,
+      ),
+      env.DB_BRANCH_PULIKKAL.prepare(
+        `INSERT INTO safety_class_groups (safety_class_id, group_id, created_at) VALUES (50, 950, '2026-12-19T00:00:00Z')`,
+      ),
     ]);
 
     // Clock = 2026-12-20 18:10 IST = 2026-12-20T12:40:00Z (after fee_reminder 10:00, safety reminder 18:00, AND test_reminder 18:00!)
@@ -234,11 +243,18 @@ describe('Phase 5 Reminders, Announcements & Scheduler Steps 1..5 (T-FEE-15..17,
     ).first<{ c: number }>();
     expect(branch2FeeCount?.c).toBe(0);
 
-    // Step 4: safety_class_reminder queued for #1
+    // Step 4 (D-143): safety_class_reminder queued once for the class's group, and not for invited student #1
     const safetyRows = await env.DB_BRANCH_PULIKKAL.prepare(
-      "SELECT dedupe_key FROM wa_outbox WHERE template_kind = 'safety_class_reminder'",
-    ).all<{ dedupe_key: string }>();
-    expect(safetyRows.results.map((r) => r.dedupe_key)).toEqual(['safety:50:0:0:1']);
+      "SELECT dedupe_key, target_type, target, student_id FROM wa_outbox WHERE template_kind = 'safety_class_reminder'",
+    ).all<{ dedupe_key: string; target_type: string; target: string; student_id: number | null }>();
+    expect(safetyRows.results).toEqual([
+      {
+        dedupe_key: 'safety:50:0:0:g950',
+        target_type: 'group',
+        target: 'https://chat.whatsapp.com/Link950',
+        student_id: null,
+      },
+    ]);
 
     // Step 5 (D-107): learners_test_reminder for #12 (learners_test_date = 2026-12-21) & driving_test_reminder for #5 (test_date = 2026-12-21, stage = test_scheduled), expiring 09:00 IST on 2026-12-21 (`2026-12-21T03:30:00.000Z`).
     const ltest = await env.DB_BRANCH_PULIKKAL.prepare(

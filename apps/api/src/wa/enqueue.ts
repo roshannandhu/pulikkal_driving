@@ -435,3 +435,104 @@ export function prepareEnqueueAddMemberJob(opts: {
 
   return { outboxUid, statement: stmt };
 }
+
+/** In a Road Safety key, stands for the id of a class that is inserted earlier in the same batch. */
+export const CLASS_ID_TOKEN = '§CID§';
+
+export type SafetyGroupMessageKind =
+  | 'safety_class_reminder'
+  | 'safety_class_changed'
+  | 'safety_class_cancelled';
+
+/**
+ * Queues one Road Safety Class message into a WhatsApp group chat (docs/06 BR-WA-47, BR-WA-48, D-143).
+ * No Road Safety message goes to a phone, so the text is rendered with no student values.
+ * `classId` null means the class is created earlier in the caller's batch: SQL then reads its id from
+ * `classUid`, for `related_id` and for `§CID§` in the key. The caller reads the template once and passes it.
+ */
+export function prepareEnqueueSafetyGroupMessage(opts: {
+  d1: D1Database;
+  waSenderId: number | null;
+  kind: SafetyGroupMessageKind;
+  template: { body: string; enabled: number } | null;
+  group: { id: number; target: string };
+  classId: number | null;
+  classUid?: string | null;
+  values: TemplateValueInput;
+  dedupeKey: string;
+  expiresAt: string;
+  actor: { id: number | null; name: string | null };
+  at: string;
+}): EnqueuePrepared {
+  if (opts.waSenderId === null) {
+    return { result: 'no_sender', outboxUid: null, statement: null };
+  }
+  if (!opts.template || opts.template.enabled !== 1) {
+    return { result: 'off', outboxUid: null, statement: null };
+  }
+
+  const outboxUid = uid();
+  const stmt = opts.d1
+    .prepare(
+      `INSERT OR IGNORE INTO wa_outbox (
+        uid, job, template_kind, target_type, target, student_id, body, priority,
+        send_after, expires_at, status, attempts, dedupe_key, related_type, related_id,
+        created_at, created_by, created_by_name
+      ) VALUES (
+        ?1, 'message', ?2, 'group', ?3, NULL, ?4, ?5,
+        ?6, ?7, 'pending', 0,
+        REPLACE(?8, ?12, CAST(COALESCE(?9, (SELECT id FROM safety_classes WHERE uid = ?10)) AS TEXT)),
+        'safety_class',
+        COALESCE(?9, (SELECT id FROM safety_classes WHERE uid = ?10)),
+        ?6, ?11, ?13
+      )`,
+    )
+    .bind(
+      outboxUid, // 1
+      opts.kind, // 2
+      opts.group.target, // 3
+      renderTemplate(opts.template.body, formatTemplateValues(opts.values)), // 4
+      TEMPLATE_POLICY[opts.kind].priority, // 5
+      opts.at, // 6
+      opts.expiresAt, // 7
+      opts.dedupeKey, // 8
+      opts.classId, // 9
+      opts.classUid ?? null, // 10
+      opts.actor.id ?? null, // 11
+      CLASS_ID_TOKEN, // 12
+      opts.actor.name ?? null, // 13
+    );
+
+  return { result: 'queued', outboxUid, statement: stmt };
+}
+
+/**
+ * BR-WA-48 (D-143): when a class is changed, its first messages still waiting take the new details. They are
+ * rewritten in place, in the caller's batch, and never cancelled and queued again: a row the gateway leased in
+ * between would otherwise go out twice.
+ */
+export function prepareRewriteWaitingSafetyFirstMessages(opts: {
+  d1: D1Database;
+  classId: number;
+  template: { body: string; enabled: number } | null;
+  values: TemplateValueInput;
+  expiresAt: string;
+}): D1PreparedStatement | null {
+  if (!opts.template) return null;
+  return opts.d1
+    .prepare(
+      `UPDATE wa_outbox
+          SET body = ?1,
+              expires_at = ?2
+        WHERE status = 'pending'
+          AND related_type = 'safety_class'
+          AND related_id = ?3
+          AND dedupe_key LIKE ?4`,
+    )
+    .bind(
+      renderTemplate(opts.template.body, formatTemplateValues(opts.values)),
+      opts.expiresAt,
+      opts.classId,
+      `safety:${opts.classId}:new:g%`,
+    );
+}

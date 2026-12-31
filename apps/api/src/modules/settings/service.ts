@@ -78,10 +78,8 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
   safety_class: {
     default_name: 'Road Safety Class',
     default_place: '',
-    reminders: [
-      { days_before: 1, time: '18:00' },
-      { days_before: 0, time: '07:00' },
-    ],
+    // D-143: one reminder; with the first message a class tells its groups twice.
+    reminders: [{ days_before: 1, time: '18:00' }],
   },
   welcome: {
     send_on_enrol: true,

@@ -14,6 +14,15 @@ const COMMON_VARIABLES = [
   'branch_phone',
 ] as const;
 
+const SAFETY_CLASS_VARIABLES = [
+  'branch_name',
+  'branch_phone',
+  'class_name',
+  'class_date',
+  'class_time',
+  'class_place',
+] as const;
+
 const TEMPLATE_VARIABLES: Record<TemplateKind, readonly string[]> = {
   welcome: [...COMMON_VARIABLES, 'total_fee', 'total_paid', 'balance', 'mock_test_link'],
   payment_received: [
@@ -50,27 +59,10 @@ const TEMPLATE_VARIABLES: Record<TemplateKind, readonly string[]> = {
   learners_test_reminder: [...COMMON_VARIABLES, 'learners_test_date'],
   driving_test_reminder: [...COMMON_VARIABLES, 'test_date'],
   group_invite: [...COMMON_VARIABLES, 'group_name', 'group_link'],
-  safety_class_reminder: [
-    ...COMMON_VARIABLES,
-    'class_name',
-    'class_date',
-    'class_time',
-    'class_place',
-  ],
-  safety_class_changed: [
-    ...COMMON_VARIABLES,
-    'class_name',
-    'class_date',
-    'class_time',
-    'class_place',
-  ],
-  safety_class_cancelled: [
-    ...COMMON_VARIABLES,
-    'class_name',
-    'class_date',
-    'class_time',
-    'class_place',
-  ],
+  // D-143: the three Road Safety messages are posted in a group, so they have no student.
+  safety_class_reminder: [...SAFETY_CLASS_VARIABLES],
+  safety_class_changed: [...SAFETY_CLASS_VARIABLES],
+  safety_class_cancelled: [...SAFETY_CLASS_VARIABLES],
   extra_classes: [
     ...COMMON_VARIABLES,
     'total_fee',

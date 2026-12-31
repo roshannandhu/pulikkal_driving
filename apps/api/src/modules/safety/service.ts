@@ -23,10 +23,10 @@ import type {
   Reminder,
   SafetyClass,
   SafetyLeftOut,
-  SkipReason,
   StudentRef,
   User,
 } from '@pulikkal/shared/types';
+import type { TemplateValueInput } from '@pulikkal/shared/templates';
 import type { BranchDb } from '../../db/client';
 import type { BranchContext, IdempotencyContext } from '../../env';
 import { AppError } from '../../lib/errors';
@@ -38,10 +38,17 @@ import {
 } from '../../lib/http';
 import { uid } from '../../lib/ids';
 import { now, nowISO, todayBusinessDate } from '../../lib/time';
-import { prepareEnqueue } from '../../wa/enqueue';
+import {
+  CLASS_ID_TOKEN,
+  prepareEnqueueSafetyGroupMessage,
+  prepareRewriteWaitingSafetyFirstMessages,
+} from '../../wa/enqueue';
 import { estimateSendWindow, getAllSenderCounts, type SenderLimitConfig } from '../../wa/limits';
+import { isGroupUsableStatus } from '../groups/placement';
 import { getBranchSettings } from '../settings/service';
 import { validateCalendarDate } from '../students/service';
+
+const IST_OFFSET_MS = 330 * 60_000;
 
 interface SafetyClassRawRow {
   id: number;
@@ -58,6 +65,133 @@ interface SafetyClassRawRow {
   invited_count: number;
   present_count: number;
   absent_count: number;
+  groups_json: string | null;
+}
+
+/** A group row as the Road Safety messages need it. */
+export interface SafetyGroupRow {
+  id: number;
+  name: string;
+  wa_status: string;
+  wa_group_jid: string | null;
+  invite_link: string | null;
+}
+
+function parseGroupsJson(raw: string | null): Array<{ id: number; name: string }> {
+  try {
+    const parsed = raw ? (JSON.parse(raw) as Array<{ id: number; name: string }>) : [];
+    return Array.isArray(parsed) ? parsed.slice().sort((a, b) => a.id - b.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The start of a class as a UTC instant; `class_date` and `start_time` are IST. */
+export function safetyClassStartMs(classDate: string, startTime: string): number {
+  return Date.parse(`${classDate}T${startTime}:00.000Z`) - IST_OFFSET_MS;
+}
+
+/** BR-WA-47: where a group's messages go, or null when it has no WhatsApp link. */
+export function safetyGroupTarget(group: SafetyGroupRow): string | null {
+  const target = group.wa_group_jid ?? group.invite_link;
+  return target && isGroupUsableStatus(group.wa_status, group.invite_link) ? target : null;
+}
+
+/** BR-SAF-10: the groups of `group_ids` that exist and are not archived. Any other id is ignored. */
+async function loadLinkableGroups(d1: D1Database, groupIds: number[] | undefined): Promise<SafetyGroupRow[]> {
+  if (!groupIds || groupIds.length === 0) return [];
+  const res = await d1
+    .prepare(
+      `SELECT id, name, wa_status, wa_group_jid, invite_link
+         FROM groups
+        WHERE archived = 0
+          AND id IN (SELECT value FROM json_each(?1))
+        ORDER BY id`,
+    )
+    .bind(JSON.stringify(groupIds))
+    .all<SafetyGroupRow>();
+  return res.results;
+}
+
+/** The groups linked to a class that are not archived, with the moment each was linked (BR-WA-47). */
+export async function loadSafetyClassGroups(
+  d1: D1Database,
+  classId: number,
+): Promise<Array<SafetyGroupRow & { linked_at: string }>> {
+  const res = await d1
+    .prepare(
+      `SELECT g.id, g.name, g.wa_status, g.wa_group_jid, g.invite_link, scg.created_at AS linked_at
+         FROM safety_class_groups scg
+         INNER JOIN groups g ON g.id = scg.group_id
+        WHERE scg.safety_class_id = ?1
+          AND g.archived = 0
+        ORDER BY g.id`,
+    )
+    .bind(classId)
+    .all<SafetyGroupRow & { linked_at: string }>();
+  return res.results;
+}
+
+function loadSafetyTemplate(d1: D1Database, kind: string) {
+  return d1
+    .prepare('SELECT body, enabled FROM wa_templates WHERE kind = ?1 LIMIT 1')
+    .bind(kind)
+    .first<{ body: string; enabled: number }>();
+}
+
+/** The values of the three Road Safety texts. They are posted in a group, so there is no student (D-143). */
+export function safetyMessageValues(
+  profile: { name: string; phone: string },
+  cls: { name: string; class_date: string; start_time: string; place: string | null },
+): TemplateValueInput {
+  return {
+    branch_name: profile.name,
+    branch_phone: profile.phone,
+    class_name: cls.name,
+    class_date: cls.class_date,
+    class_time: cls.start_time,
+    class_place: cls.place ?? '',
+  };
+}
+
+/**
+ * BR-WA-47 (D-143): the first message, one for each group that has a link, and only while the class has not
+ * started. The key has no change stamp, so a group gets it once for a class. `cls.id` null means the class
+ * is inserted earlier in the caller's batch.
+ */
+function prepareSafetyFirstMessages(opts: {
+  d1: D1Database;
+  waSenderId: number | null;
+  template: { body: string; enabled: number } | null;
+  values: TemplateValueInput;
+  cls: { id: number | null; uid: string; class_date: string; start_time: string };
+  groups: SafetyGroupRow[];
+  actor: User;
+  at: string;
+}): D1PreparedStatement[] {
+  const startMs = safetyClassStartMs(opts.cls.class_date, opts.cls.start_time);
+  if (startMs <= Date.parse(opts.at)) return [];
+  const statements: D1PreparedStatement[] = [];
+  for (const group of opts.groups) {
+    const target = safetyGroupTarget(group);
+    if (!target) continue;
+    const prepared = prepareEnqueueSafetyGroupMessage({
+      d1: opts.d1,
+      waSenderId: opts.waSenderId,
+      kind: 'safety_class_reminder',
+      template: opts.template,
+      group: { id: group.id, target },
+      classId: opts.cls.id,
+      classUid: opts.cls.uid,
+      values: opts.values,
+      dedupeKey: `safety:${opts.cls.id ?? CLASS_ID_TOKEN}:new:g${group.id}`,
+      expiresAt: new Date(startMs).toISOString(),
+      actor: opts.actor,
+      at: opts.at,
+    });
+    if (prepared.statement) statements.push(prepared.statement);
+  }
+  return statements;
 }
 
 interface AttendanceJoinedRow {
@@ -108,6 +242,7 @@ function mapSafetyClassRow(row: SafetyClassRawRow): SafetyClass {
       present: Number(row.present_count ?? 0),
       absent: Number(row.absent_count ?? 0),
     },
+    groups: parseGroupsJson(row.groups_json),
   };
 }
 
@@ -125,6 +260,8 @@ function mapAttendanceRow(row: AttendanceJoinedRow): Attendance {
   };
 }
 
+// D-143, BR-SAF-10: `groups_json` is a subquery, not a join. A second join would multiply the attendance
+// counts. The same subquery is in the list query below.
 async function findSafetyClassJoinedOrThrow(d1: D1Database, id: number): Promise<SafetyClassRawRow> {
   const row = await d1
     .prepare(
@@ -132,7 +269,11 @@ async function findSafetyClassJoinedOrThrow(d1: D1Database, id: number): Promise
          sc.*,
          COALESCE(SUM(CASE WHEN sca.status = 'invited' THEN 1 ELSE 0 END), 0) AS invited_count,
          COALESCE(SUM(CASE WHEN sca.status = 'present' THEN 1 ELSE 0 END), 0) AS present_count,
-         COALESCE(SUM(CASE WHEN sca.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent_count
+         COALESCE(SUM(CASE WHEN sca.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent_count,
+         (SELECT json_group_array(json_object('id', g.id, 'name', g.name))
+            FROM safety_class_groups scg
+            INNER JOIN groups g ON g.id = scg.group_id
+           WHERE scg.safety_class_id = sc.id) AS groups_json
        FROM safety_classes sc
        LEFT JOIN safety_class_attendance sca ON sca.safety_class_id = sc.id
        WHERE sc.id = ?1
@@ -297,7 +438,11 @@ async function collectSafetyCandidates(
   return { toInvite, leftOut };
 }
 
-async function queueSafetyNoticeForInvited(opts: {
+/**
+ * BR-WA-48 (D-143): the changed or cancelled notice, one message in each group of the class that has a link.
+ * Nothing is queued once the class has started: the row would be born expired.
+ */
+async function queueSafetyNoticeForGroups(opts: {
   db: BranchDb;
   centralD1: D1Database;
   d1: D1Database;
@@ -311,85 +456,38 @@ async function queueSafetyNoticeForInvited(opts: {
     place: string | null;
     change_stamp: number;
   };
-  invitedRows: AttendanceJoinedRow[];
   actor: User;
   at: string;
 }): Promise<{ statements: D1PreparedStatement[]; result: Queued }> {
-  const [settings, template] = await Promise.all([
+  const [settings, template, groups] = await Promise.all([
     getBranchSettings(opts.db),
-    opts.d1
-      .prepare('SELECT body, enabled FROM wa_templates WHERE kind = ?1 LIMIT 1')
-      .bind(opts.kind)
-      .first<{ body: string; enabled: number }>(),
+    loadSafetyTemplate(opts.d1, opts.kind),
+    loadSafetyClassGroups(opts.d1, opts.safetyClass.id),
   ]);
 
-  const skipped: Array<{ student: StudentRef; reason: SkipReason }> = [];
   const statements: D1PreparedStatement[] = [];
-  let queued = 0;
-
-  for (const row of opts.invitedRows) {
-    if (row.status !== 'invited') continue;
-    const ref: StudentRef = {
-      id: row.student_id,
-      code: row.student_code,
-      name: row.student_name,
-      whatsapp: row.student_whatsapp,
-    };
-    if (row.student_status === 'archived') {
-      skipped.push({ student: ref, reason: 'archived' });
-      continue;
-    }
-    if (row.wa_invalid === 1) {
-      skipped.push({ student: ref, reason: 'invalid_number' });
-      continue;
-    }
-    if (row.wa_blocked === 1) {
-      skipped.push({ student: ref, reason: 'blocked' });
-      continue;
-    }
-
-    const dedupeKey =
-      opts.kind === 'safety_class_changed'
-        ? `safetychg:${opts.safetyClass.id}:${opts.safetyClass.change_stamp}:${row.student_id}`
-        : `safetycxl:${opts.safetyClass.id}:${row.student_id}`;
-
-    const expiresAt = new Date(
-      Date.parse(`${opts.safetyClass.class_date}T${opts.safetyClass.start_time}:00.000Z`) -
-        330 * 60_000,
-    ).toISOString();
-
-    const prepared = await prepareEnqueue({
-      d1: opts.d1,
-      waSenderId: opts.branch.wa_sender_id,
-      kind: opts.kind,
-      student: {
-        id: row.student_id,
-        uid: row.student_uid,
-        code: row.student_code,
-        name: row.student_name,
-        whatsapp: row.student_whatsapp,
-        wa_blocked: row.wa_blocked,
-        wa_invalid: row.wa_invalid,
-      },
-      values: {
-        branch_name: settings.profile.name,
-        branch_phone: settings.profile.phone,
-        class_name: opts.safetyClass.name,
-        class_date: opts.safetyClass.class_date,
-        class_time: opts.safetyClass.start_time,
-        class_place: opts.safetyClass.place ?? '',
-      },
-      dedupeKey,
-      actor: opts.actor,
-      relatedType: 'safety_class',
-      relatedId: opts.safetyClass.id,
-      expiresAt,
-      at: opts.at,
-      templateOverride: template ?? null,
-    });
-    if (prepared.statement) {
-      queued += 1;
-      statements.push(prepared.statement);
+  const startMs = safetyClassStartMs(opts.safetyClass.class_date, opts.safetyClass.start_time);
+  if (startMs > Date.parse(opts.at)) {
+    for (const group of groups) {
+      const target = safetyGroupTarget(group);
+      if (!target) continue;
+      const prepared = prepareEnqueueSafetyGroupMessage({
+        d1: opts.d1,
+        waSenderId: opts.branch.wa_sender_id,
+        kind: opts.kind,
+        template: template ?? null,
+        group: { id: group.id, target },
+        classId: opts.safetyClass.id,
+        values: safetyMessageValues(settings.profile, opts.safetyClass),
+        dedupeKey:
+          opts.kind === 'safety_class_changed'
+            ? `safetychg:${opts.safetyClass.id}:${opts.safetyClass.change_stamp}:g${group.id}`
+            : `safetycxl:${opts.safetyClass.id}:g${group.id}`,
+        expiresAt: new Date(startMs).toISOString(),
+        actor: opts.actor,
+        at: opts.at,
+      });
+      if (prepared.statement) statements.push(prepared.statement);
     }
   }
 
@@ -397,10 +495,10 @@ async function queueSafetyNoticeForInvited(opts: {
     opts.centralD1,
     opts.d1,
     opts.branch.wa_sender_id,
-    queued,
+    statements.length,
     opts.at,
   );
-  return { statements, result: { queued, skipped, estimate } };
+  return { statements, result: { queued: statements.length, skipped: [], estimate } };
 }
 
 // EP-SAF-01: GET /api/safety-classes
@@ -415,7 +513,11 @@ export async function listBranchSafetyClasses(d1: D1Database, query: EpSaf01Quer
          sc.*,
          COALESCE(SUM(CASE WHEN sca.status = 'invited' THEN 1 ELSE 0 END), 0) AS invited_count,
          COALESCE(SUM(CASE WHEN sca.status = 'present' THEN 1 ELSE 0 END), 0) AS present_count,
-         COALESCE(SUM(CASE WHEN sca.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent_count
+         COALESCE(SUM(CASE WHEN sca.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent_count,
+         (SELECT json_group_array(json_object('id', g.id, 'name', g.name))
+            FROM safety_class_groups scg
+            INNER JOIN groups g ON g.id = scg.group_id
+           WHERE scg.safety_class_id = sc.id) AS groups_json
        FROM safety_classes sc
        LEFT JOIN safety_class_attendance sca ON sca.safety_class_id = sc.id
        WHERE (?1 IS NULL OR sc.status = ?1)
@@ -464,14 +566,42 @@ export async function createBranchSafetyClass(
   const note = req.note?.trim() || null;
   const reminders = req.reminders ?? settings.safety_class.reminders;
 
-  const { toInvite, leftOut } = await collectSafetyCandidates(d1, null, {
-    group_ids: req.group_ids,
-    student_ids: req.student_ids,
-    include_attended: req.include_attended,
-  });
+  const [{ toInvite, leftOut }, classGroups, template] = await Promise.all([
+    collectSafetyCandidates(d1, null, {
+      group_ids: req.group_ids,
+      student_ids: req.student_ids,
+      include_attended: req.include_attended,
+    }),
+    loadLinkableGroups(d1, req.group_ids),
+    loadSafetyTemplate(d1, 'safety_class_reminder'),
+  ]);
 
   const at = nowISO();
   const classUid = uid();
+  // D-143, BR-SAF-10: the ticked groups become the class's groups and each is told at once (BR-WA-47).
+  const firstMessages = prepareSafetyFirstMessages({
+    d1,
+    waSenderId: branch.wa_sender_id,
+    template: template ?? null,
+    values: safetyMessageValues(settings.profile, {
+      name,
+      class_date: req.class_date,
+      start_time: req.start_time,
+      place,
+    }),
+    cls: { id: null, uid: classUid, class_date: req.class_date, start_time: req.start_time },
+    groups: classGroups,
+    actor,
+    at,
+  });
+  const estimate = await computeEstimateForCount(
+    centralD1,
+    d1,
+    branch.wa_sender_id,
+    firstMessages.length,
+    at,
+  );
+
   const batch1: D1PreparedStatement[] = [
     d1
       .prepare(
@@ -500,6 +630,15 @@ export async function createBranchSafetyClass(
         )
         .bind(classUid, inv.id),
     ),
+    ...classGroups.map((group) =>
+      d1
+        .prepare(
+          `INSERT OR IGNORE INTO safety_class_groups (safety_class_id, group_id, created_at)
+           VALUES ((SELECT id FROM safety_classes WHERE uid = ?1), ?2, ?3)`,
+        )
+        .bind(classUid, group.id, at),
+    ),
+    ...firstMessages,
     d1
       .prepare(
         `INSERT INTO audit_log (
@@ -513,8 +652,14 @@ export async function createBranchSafetyClass(
         actor.name,
         actor.role,
         classUid,
-        `Created Road Safety Class "${name}" on ${req.class_date} (${toInvite.length} invited)`,
-        JSON.stringify({ name, class_date: req.class_date, start_time: req.start_time, invited: toInvite.length }),
+        `Created Road Safety Class "${name}" on ${req.class_date} (${toInvite.length} invited, ${classGroups.length} group(s))`,
+        JSON.stringify({
+          name,
+          class_date: req.class_date,
+          start_time: req.start_time,
+          invited: toInvite.length,
+          group_ids: classGroups.map((g) => g.id),
+        }),
         client,
       ),
   ];
@@ -531,10 +676,7 @@ export async function createBranchSafetyClass(
     .first<{ id: number }>();
   if (!createdRow) throw new AppError('INTERNAL');
 
-  const [fullRow, estimate] = await Promise.all([
-    findSafetyClassJoinedOrThrow(d1, createdRow.id),
-    computeEstimateForCount(centralD1, d1, branch.wa_sender_id, toInvite.length, at),
-  ]);
+  const fullRow = await findSafetyClassJoinedOrThrow(d1, createdRow.id);
 
   const responseBody = epSaf02ResponseSchema.parse({
     safety_class: mapSafetyClassRow(fullRow),
@@ -653,6 +795,7 @@ export async function updateBranchSafetyClass(
   ];
 
   if (scheduleOrPlaceChanged) {
+    // Unsent reminders are cancelled. The first message is not: it is rewritten below (BR-WA-48).
     batchStmts.push(
       d1
         .prepare(
@@ -660,16 +803,35 @@ export async function updateBranchSafetyClass(
               SET status = 'cancelled',
                   last_error = 'Road Safety Class updated'
             WHERE status = 'pending'
-              AND dedupe_key LIKE ?1 ESCAPE '\\'`,
+              AND dedupe_key LIKE ?1 ESCAPE '\\'
+              AND dedupe_key NOT LIKE ?2 ESCAPE '\\'`,
         )
-        .bind(`${escapeLike(`safety:${classId}:`)}%`),
+        .bind(`${escapeLike(`safety:${classId}:`)}%`, `${escapeLike(`safety:${classId}:new:`)}%`),
     );
   }
 
+  // BR-WA-48 (D-143): a first message still waiting takes the new details and stays queued.
+  const [settings, reminderTemplate] = await Promise.all([
+    getBranchSettings(db),
+    loadSafetyTemplate(d1, 'safety_class_reminder'),
+  ]);
+  const rewrite = prepareRewriteWaitingSafetyFirstMessages({
+    d1,
+    classId,
+    template: reminderTemplate ?? null,
+    values: safetyMessageValues(settings.profile, {
+      name: nextName,
+      class_date: nextDate,
+      start_time: nextTime,
+      place: nextPlace,
+    }),
+    expiresAt: new Date(safetyClassStartMs(nextDate, nextTime)).toISOString(),
+  });
+  if (rewrite) batchStmts.push(rewrite);
+
   let notified: Queued | null = null;
   if (req.notify) {
-    const attendanceRows = await loadAttendanceJoined(d1, classId);
-    const noticeRes = await queueSafetyNoticeForInvited({
+    const noticeRes = await queueSafetyNoticeForGroups({
       db,
       centralD1,
       d1,
@@ -683,7 +845,6 @@ export async function updateBranchSafetyClass(
         place: nextPlace,
         change_stamp: nextChangeStamp,
       },
-      invitedRows: attendanceRows,
       actor,
       at,
     });
@@ -764,15 +925,13 @@ export async function cancelBranchSafetyClass(
 
   let notified: Queued | null = null;
   if (req.notify) {
-    const attendanceRows = await loadAttendanceJoined(d1, classId);
-    const noticeRes = await queueSafetyNoticeForInvited({
+    const noticeRes = await queueSafetyNoticeForGroups({
       db,
       centralD1,
       d1,
       branch,
       kind: 'safety_class_cancelled',
       safetyClass: existing,
-      invitedRows: attendanceRows,
       actor,
       at,
     });
@@ -811,7 +970,9 @@ export async function cancelBranchSafetyClass(
 
 // EP-SAF-06: POST /api/safety-classes/:id/invitees (Idem)
 export async function addSafetyClassInvitees(
+  db: BranchDb,
   d1: D1Database,
+  branch: BranchContext,
   actor: User,
   client: ClientKind | null,
   idem: IdempotencyContext | undefined,
@@ -823,11 +984,21 @@ export async function addSafetyClassInvitees(
     throw new AppError('CLASS_NOT_EDITABLE');
   }
 
-  const { toInvite, leftOut } = await collectSafetyCandidates(d1, classId, {
-    group_ids: req.group_ids,
-    student_ids: req.student_ids,
-    include_attended: req.include_attended,
-  });
+  const [{ toInvite, leftOut }, requestedGroups, linkedGroups] = await Promise.all([
+    collectSafetyCandidates(d1, classId, {
+      group_ids: req.group_ids,
+      student_ids: req.student_ids,
+      include_attended: req.include_attended,
+    }),
+    loadLinkableGroups(d1, req.group_ids),
+    d1
+      .prepare('SELECT group_id FROM safety_class_groups WHERE safety_class_id = ?1')
+      .bind(classId)
+      .all<{ group_id: number }>(),
+  ]);
+  // D-143, BR-SAF-10: a group ticked here joins the class's groups and is told at once.
+  const alreadyLinked = new Set(linkedGroups.results.map((r) => r.group_id));
+  const newGroups = requestedGroups.filter((g) => !alreadyLinked.has(g.id));
 
   const at = nowISO();
   const batchStmts: D1PreparedStatement[] = toInvite.map((inv) =>
@@ -839,7 +1010,35 @@ export async function addSafetyClassInvitees(
       .bind(classId, inv.id),
   );
 
-  if (toInvite.length > 0) {
+  if (newGroups.length > 0) {
+    const [settings, template] = await Promise.all([
+      getBranchSettings(db),
+      loadSafetyTemplate(d1, 'safety_class_reminder'),
+    ]);
+    batchStmts.push(
+      ...newGroups.map((group) =>
+        d1
+          .prepare(
+            `INSERT OR IGNORE INTO safety_class_groups (safety_class_id, group_id, created_at)
+             VALUES (?1, ?2, ?3)`,
+          )
+          .bind(classId, group.id, at),
+      ),
+      ...prepareSafetyFirstMessages({
+        d1,
+        waSenderId: branch.wa_sender_id,
+        template: template ?? null,
+        values: safetyMessageValues(settings.profile, existing),
+        cls: existing,
+        groups: newGroups,
+        actor,
+        at,
+      }),
+    );
+  }
+
+  // The audit row goes with every change of this call: an invitee, or a group linked with nobody new to invite.
+  if (toInvite.length > 0 || newGroups.length > 0) {
     batchStmts.push(
       d1
         .prepare(
@@ -854,8 +1053,8 @@ export async function addSafetyClassInvitees(
           actor.name,
           actor.role,
           classId,
-          `Added ${toInvite.length} invitee(s) to "${existing.name}"`,
-          JSON.stringify({ invited: toInvite.length }),
+          `Added ${toInvite.length} invitee(s) and ${newGroups.length} group(s) to "${existing.name}"`,
+          JSON.stringify({ invited: toInvite.length, group_ids: newGroups.map((g) => g.id) }),
           client,
         ),
     );
@@ -905,16 +1104,7 @@ export async function removeSafetyClassInvitee(
     d1
       .prepare('DELETE FROM safety_class_attendance WHERE safety_class_id = ?1 AND student_id = ?2')
       .bind(classId, studentId),
-    d1
-      .prepare(
-        `UPDATE wa_outbox
-            SET status = 'cancelled',
-                last_error = 'Removed from Road Safety Class'
-          WHERE status = 'pending'
-            AND student_id = ?1
-            AND dedupe_key LIKE ?2 ESCAPE '\\'`,
-      )
-      .bind(studentId, `${escapeLike(`safety:${classId}:`)}%`),
+    // D-143: no Road Safety message is personal, so there is none to cancel (BR-SAF-09).
     d1
       .prepare(
         `INSERT INTO audit_log (
@@ -1036,7 +1226,9 @@ export async function markSafetyClassAttendance(
 
 // EP-SAF-09: POST /api/safety-classes/:id/copy (Idem)
 export async function copySafetyClassToNext(
+  db: BranchDb,
   d1: D1Database,
+  branch: BranchContext,
   actor: User,
   client: ClientKind | null,
   idem: IdempotencyContext | undefined,
@@ -1054,6 +1246,12 @@ export async function copySafetyClassToNext(
 
   const at = nowISO();
   const newUid = uid();
+  // D-143, BR-SAF-05: the new class takes the source's groups and each is told at once.
+  const [settings, template, sourceGroups] = await Promise.all([
+    getBranchSettings(db),
+    loadSafetyTemplate(d1, 'safety_class_reminder'),
+    loadSafetyClassGroups(d1, sourceId),
+  ]);
   const stmts: D1PreparedStatement[] = [
     d1
       .prepare(
@@ -1083,6 +1281,29 @@ export async function copySafetyClassToNext(
         )
         .bind(newUid, sid),
     ),
+    d1
+      .prepare(
+        `INSERT INTO safety_class_groups (safety_class_id, group_id, created_at)
+         SELECT (SELECT id FROM safety_classes WHERE uid = ?1), scg.group_id, ?2
+           FROM safety_class_groups scg
+          WHERE scg.safety_class_id = ?3`,
+      )
+      .bind(newUid, at, sourceId),
+    ...prepareSafetyFirstMessages({
+      d1,
+      waSenderId: branch.wa_sender_id,
+      template: template ?? null,
+      values: safetyMessageValues(settings.profile, {
+        name: source.name,
+        class_date: req.class_date,
+        start_time: req.start_time,
+        place: source.place,
+      }),
+      cls: { id: null, uid: newUid, class_date: req.class_date, start_time: req.start_time },
+      groups: sourceGroups,
+      actor,
+      at,
+    }),
     d1
       .prepare(
         `INSERT INTO audit_log (

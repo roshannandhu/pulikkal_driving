@@ -551,4 +551,93 @@ describe('Migrations, seeds, triggers, and Drizzle parity (P1-T02, P1-T03)', () 
       .first<{ c: number }>();
     expect(anyDeletingLeft?.c).toBe(0);
   });
+
+  it('T-SAF-17: branch 0011 adds safety_class_groups, turns the three Road Safety texts into group texts, trims only the untouched default reminders and cancels unsent personal Road Safety rows (D-143)', async () => {
+    const db = env.DB_BRANCH_PULIKKAL;
+    const other = env.DB_BRANCH_BRANCH2;
+    const step = (needle: string) =>
+      env.BRANCH_MIGRATIONS.find((m) => m.name.startsWith('0011'))!.queries.find((q) => q.includes(needle))!;
+
+    const table = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'safety_class_groups'")
+      .first<{ name: string }>();
+    expect(table?.name).toBe('safety_class_groups');
+
+    // Put both databases back as file 0010 left them, with one text edited and one setting changed by hand.
+    const oldGreeting = 'നമസ്കാരം {student_name},';
+    const newGreeting = 'എല്ലാവർക്കും നമസ്കാരം,';
+    const editedLine = 'വിളിക്കുക: {branch_phone}';
+    const oldReminders = '[{"days_before":1,"time":"18:00"},{"days_before":0,"time":"07:00"}]';
+    const changedReminders = '[{"days_before":2,"time":"09:00"},{"days_before":0,"time":"07:00"}]';
+    await db.batch([
+      db
+        .prepare("UPDATE wa_templates SET body = replace(body, ?1, ?2) WHERE kind LIKE 'safety_class_%'")
+        .bind(newGreeting, oldGreeting),
+      db
+        .prepare("UPDATE wa_templates SET body = body || char(10) || ?1 WHERE kind = 'safety_class_changed'")
+        .bind(editedLine),
+      db
+        .prepare("UPDATE settings SET value_json = json_set(value_json, '$.reminders', json(?1)) WHERE key = 'safety_class'")
+        .bind(oldReminders),
+      db.prepare(
+        `INSERT INTO wa_outbox (uid, job, template_kind, target_type, target, body, priority, send_after, expires_at, status, dedupe_key, created_at)
+         VALUES ('saf17-pending', 'message', 'safety_class_reminder', 'phone', '919847011201', 'hi', 3, '2026-12-20T04:00:00Z', '2026-12-22T04:00:00Z', 'pending', 'safety:9:0:0:1', '2026-12-20T04:00:00Z'),
+                ('saf17-sent', 'message', 'safety_class_reminder', 'phone', '919847011201', 'hi', 3, '2026-12-20T04:00:00Z', '2026-12-22T04:00:00Z', 'sent', 'safety:9:0:0:2', '2026-12-20T04:00:00Z'),
+                ('saf17-fee', 'message', 'fee_reminder', 'phone', '919847011201', 'hi', 4, '2026-12-20T04:00:00Z', '2026-12-22T04:00:00Z', 'pending', 'fee:1:2026-12-20', '2026-12-20T04:00:00Z')`,
+      ),
+    ]);
+    await other
+      .prepare("UPDATE settings SET value_json = json_set(value_json, '$.reminders', json(?1)) WHERE key = 'safety_class'")
+      .bind(changedReminders)
+      .run();
+    const before = await db
+      .prepare("SELECT body FROM wa_templates WHERE kind = 'safety_class_cancelled'")
+      .first<{ body: string }>();
+    expect(before!.body.startsWith(oldGreeting)).toBe(true);
+
+    // The three row changes of file 0011, run again on that state.
+    for (const needle of ['UPDATE wa_templates', 'UPDATE settings', 'UPDATE wa_outbox']) {
+      await db.prepare(step(needle)).run();
+      await other.prepare(step(needle)).run();
+    }
+
+    const templates = await db
+      .prepare("SELECT kind, body FROM wa_templates WHERE kind LIKE 'safety_class_%'")
+      .all<{ kind: string; body: string }>();
+    expect(templates.results).toHaveLength(3);
+    for (const row of templates.results) {
+      expect(row.body.startsWith(newGreeting), row.kind).toBe(true);
+      expect(row.body).not.toContain('{student_name}');
+    }
+    const byKind = new Map(templates.results.map((r) => [r.kind, r.body.replace(/\r\n/g, '\n')]));
+    expect(byKind.get('safety_class_reminder')).toBe(TEMPLATE_DEFAULTS.safety_class_reminder);
+    // The edited text keeps the line the Super Admin added.
+    expect(byKind.get('safety_class_changed')).toBe(`${TEMPLATE_DEFAULTS.safety_class_changed}\n${editedLine}`);
+
+    const mine = await db
+      .prepare("SELECT value_json FROM settings WHERE key = 'safety_class'")
+      .first<{ value_json: string }>();
+    expect(JSON.parse(mine!.value_json)).toEqual({
+      default_name: 'Road Safety Class',
+      default_place: '',
+      reminders: [{ days_before: 1, time: '18:00' }],
+    });
+    const theirs = await other
+      .prepare("SELECT value_json FROM settings WHERE key = 'safety_class'")
+      .first<{ value_json: string }>();
+    expect(JSON.parse(theirs!.value_json).reminders).toEqual(JSON.parse(changedReminders));
+
+    const rows = await db
+      .prepare("SELECT uid, status, last_error FROM wa_outbox WHERE uid LIKE 'saf17-%' ORDER BY uid")
+      .all<{ uid: string; status: string; last_error: string | null }>();
+    expect(rows.results).toEqual([
+      { uid: 'saf17-fee', status: 'pending', last_error: null },
+      {
+        uid: 'saf17-pending',
+        status: 'cancelled',
+        last_error: 'Road Safety Class messages go to the groups (D-143)',
+      },
+      { uid: 'saf17-sent', status: 'sent', last_error: null },
+    ]);
+  });
 });

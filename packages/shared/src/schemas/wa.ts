@@ -198,6 +198,8 @@ export const outboxItemSchema = z
     created_at: z.string(),
     created_by_name: z.string().nullable(),
     manual_link: z.string().nullable(),
+    // D-143: for a group target, the name of the group whose JID or link is `target`; null otherwise.
+    group_name: z.string().nullable(),
   })
   .strict();
 

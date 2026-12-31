@@ -89,8 +89,21 @@ describe('WhatsApp schemas (P4-T01)', () => {
       created_at: '2026-12-21T00:00:00.000Z',
       created_by_name: null,
       manual_link: 'https://wa.me/919847011202?text=hi',
+      group_name: null,
     };
     expect(outboxItemSchema.safeParse(baseOutbox).success).toBe(true);
+    // D-143: a group message names its group.
+    expect(
+      outboxItemSchema.safeParse({
+        ...baseOutbox,
+        template_kind: 'safety_class_reminder',
+        target_type: 'group',
+        target: 'https://chat.whatsapp.com/AbCdEf',
+        manual_link: null,
+        group_name: 'Pulikkal Boys Dec 2026',
+      }).success,
+    ).toBe(true);
+    expect(outboxItemSchema.safeParse({ ...baseOutbox, group_name: undefined }).success).toBe(false);
     expect(outboxItemSchema.safeParse({ ...baseOutbox, status: 'unknown' }).success).toBe(false);
 
     expect(

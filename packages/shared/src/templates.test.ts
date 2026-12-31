@@ -26,8 +26,8 @@ describe('Template renderer (P4-T02)', () => {
 
     const safetyReminder = renderTemplate(
       TEMPLATE_DEFAULTS.safety_class_reminder,
+      // D-143: a group message, so there is no student.
       formatTemplateValues({
-        student_name: 'Rahul Menon',
         class_name: 'Road Safety Class',
         class_date: '2026-12-22',
         class_time: '09:00',
@@ -38,6 +38,7 @@ describe('Template renderer (P4-T02)', () => {
     expect(safetyReminder).not.toContain('സ്ഥലം');
     expect(safetyReminder).not.toContain('\n\n\n');
     expect(safetyReminder).toContain('9:00 AM');
+    expect(safetyReminder.startsWith('എല്ലാവർക്കും നമസ്കാരം,\n')).toBe(true);
 
     expect(epWa03RequestSchema.safeParse({ body: 'a'.repeat(1001), enabled: true }).success).toBe(
       false,
@@ -73,10 +74,15 @@ describe('Template renderer (P4-T02)', () => {
 
     for (const kind of kinds) {
       expect(findUnknownVariables(kind, TEMPLATE_DEFAULTS[kind])).toEqual([]);
-      expect(variablesFor(kind)).toEqual(
-        expect.arrayContaining(['student_name', 'student_code', 'branch_name', 'branch_phone']),
-      );
+      expect(variablesFor(kind)).toEqual(expect.arrayContaining(['branch_name', 'branch_phone']));
+      // D-143: the three Road Safety messages go to a group, so they have no student.
+      const toGroup = kind.startsWith('safety_class_');
+      expect(variablesFor(kind).includes('student_name')).toBe(!toGroup);
+      expect(variablesFor(kind).includes('student_code')).toBe(!toGroup);
     }
+    expect(findUnknownVariables('safety_class_changed', 'Hi {student_name}')).toEqual([
+      'student_name',
+    ]);
 
     expect(findUnknownVariables('welcome', 'Hi {student_name} {not_a_real_var}')).toEqual([
       'not_a_real_var',

@@ -9,8 +9,17 @@ import { now } from '../lib/time';
 import { openBranchD1ByBinding } from '../middleware/branch';
 import { runBranchPushScan, runCentralPushScan } from '../modules/push/scan';
 import type { PushLogFn } from '../modules/push/send';
+import {
+  loadSafetyClassGroups,
+  safetyGroupTarget,
+  safetyMessageValues,
+} from '../modules/safety/service';
 import { getBranchSettings } from '../modules/settings/service';
-import { prepareEnqueue, prepareEnqueueCheckMembersJob } from './enqueue';
+import {
+  prepareEnqueue,
+  prepareEnqueueCheckMembersJob,
+  prepareEnqueueSafetyGroupMessage,
+} from './enqueue';
 import { istDayHourMin } from './limits';
 
 const IST_OFFSET_MS = 330 * 60_000;
@@ -283,50 +292,26 @@ export async function runScheduledWaHousekeeping(
         }
         if (!latestDue) continue;
 
-        const invitees = await d1
-          .prepare(
-            `SELECT s.id, s.uid, s.code, s.name, s.whatsapp, s.wa_blocked, s.wa_invalid
-             FROM safety_class_attendance sca
-             INNER JOIN students s ON s.id = sca.student_id
-             WHERE sca.safety_class_id = ?1
-               AND sca.status = 'invited'
-               AND s.status = 'active'
-               AND s.wa_blocked = 0
-               AND s.wa_invalid = 0`,
-          )
-          .bind(cls.id)
-          .all<{
-            id: number;
-            uid: string;
-            code: string;
-            name: string;
-            whatsapp: string;
-            wa_blocked: number;
-            wa_invalid: number;
-          }>();
-
+        // D-143: the reminder is posted once in each group of the class, never to a phone.
+        const classGroups = await loadSafetyClassGroups(d1, cls.id);
         const classExpiry = new Date(classStartMs).toISOString();
-        for (const s of invitees.results) {
-          const prep = await prepareEnqueue({
+        for (const group of classGroups) {
+          const target = safetyGroupTarget(group);
+          if (!target) continue;
+          // A reminder already due when the group was linked is not sent to it: the first message covered it.
+          if (latestDue.dueMs <= Date.parse(group.linked_at)) continue;
+          const prep = prepareEnqueueSafetyGroupMessage({
             d1,
             waSenderId: branch.wa_sender_id,
             kind: 'safety_class_reminder',
-            student: s,
-            values: {
-              branch_name: settings.profile.name,
-              branch_phone: settings.profile.phone,
-              class_name: cls.name,
-              class_date: cls.class_date,
-              class_time: cls.start_time,
-              class_place: cls.place ?? '',
-            },
-            dedupeKey: `safety:${cls.id}:${cls.change_stamp}:${latestDue.index}:${s.id}`,
-            actor,
-            relatedType: 'safety_class',
-            relatedId: cls.id,
+            template: safetyTpl,
+            group: { id: group.id, target },
+            classId: cls.id,
+            values: safetyMessageValues(settings.profile, cls),
+            dedupeKey: `safety:${cls.id}:${cls.change_stamp}:${latestDue.index}:g${group.id}`,
             expiresAt: classExpiry,
+            actor,
             at,
-            templateOverride: safetyTpl,
           });
           if (prep.statement) queueStmts.push(prep.statement);
         }

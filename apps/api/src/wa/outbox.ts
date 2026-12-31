@@ -33,8 +33,11 @@ interface JoinedOutboxRow {
   student_code: string | null;
   student_name: string | null;
   student_whatsapp: string | null;
+  group_name: string | null;
 }
 
+// D-143: every query below reads `group_name`: for a group message, the name of the group whose JID or
+// invite link is the target. It is null for a phone, and when no group has that link any more.
 function toManualLink(targetType: string, target: string, body: string): string | null {
   if (targetType !== 'phone') return null;
   const rawDigits = target.replace(/\D/g, '');
@@ -71,6 +74,7 @@ function mapOutboxRow(row: JoinedOutboxRow): OutboxItem {
     created_at: row.created_at,
     created_by_name: row.created_by_name,
     manual_link: toManualLink(row.target_type, row.target, row.body),
+    group_name: row.group_name ?? null,
   });
 }
 
@@ -89,7 +93,10 @@ async function findJoinedOutboxById(d1: D1Database, id: number): Promise<JoinedO
          o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
-         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
+         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp,
+         (SELECT g.name FROM groups g
+           WHERE o.target_type = 'group' AND (g.wa_group_jid = o.target OR g.invite_link = o.target)
+           LIMIT 1) AS group_name
        FROM wa_outbox o
        LEFT JOIN students s ON s.id = o.student_id
        WHERE o.id = ?1`,
@@ -114,7 +121,10 @@ export async function listBranchOutbox(d1: D1Database, query: EpWa06Query) {
          o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
-         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
+         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp,
+         (SELECT g.name FROM groups g
+           WHERE o.target_type = 'group' AND (g.wa_group_jid = o.target OR g.invite_link = o.target)
+           LIMIT 1) AS group_name
        FROM wa_outbox o
        LEFT JOIN students s ON s.id = o.student_id
        WHERE (?1 IS NULL OR o.status = ?1)
@@ -180,7 +190,10 @@ export async function listStudentMessages(
          o.id, o.uid, o.job, o.template_kind, o.target_type, o.target, o.student_id, o.body,
          o.priority, o.status, o.attempts, o.last_error, o.send_after, o.expires_at,
          o.sent_at, o.delivered_at, o.created_at, o.created_by_name,
-         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp
+         s.code AS student_code, s.name AS student_name, s.whatsapp AS student_whatsapp,
+         (SELECT g.name FROM groups g
+           WHERE o.target_type = 'group' AND (g.wa_group_jid = o.target OR g.invite_link = o.target)
+           LIMIT 1) AS group_name
        FROM wa_outbox o
        LEFT JOIN students s ON s.id = o.student_id
        WHERE o.student_id = ?1

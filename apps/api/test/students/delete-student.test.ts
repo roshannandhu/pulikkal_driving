@@ -26,6 +26,7 @@ const BRANCH_TABLES = [
   'group_members',
   'safety_classes',
   'safety_class_attendance',
+  'safety_class_groups',
   'expense_categories',
   'transactions',
   'salary_months',

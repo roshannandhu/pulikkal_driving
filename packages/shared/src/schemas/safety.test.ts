@@ -35,6 +35,7 @@ const safetyClass = {
   status: 'scheduled',
   copied_from_id: null,
   counts: { invited: 5, present: 3, absent: 1 },
+  groups: [{ id: 1, name: 'Pulikkal Boys Dec 2026' }],
 };
 
 const student = { id: 2, code: 'PLK-00002', name: 'Rahul', whatsapp: '919876543210' };

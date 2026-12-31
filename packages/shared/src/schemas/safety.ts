@@ -40,6 +40,8 @@ export const safetyClassSchema = z
     status: safetyClassStatusSchema,
     copied_from_id: positiveIntIdSchema.nullable(),
     counts: safetyClassCountsSchema,
+    // D-143, BR-SAF-10: the WhatsApp groups the class tells.
+    groups: z.array(refSchema),
   })
   .strict();
 
