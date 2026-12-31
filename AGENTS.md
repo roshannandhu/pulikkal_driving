@@ -29,6 +29,7 @@ Web software, Windows `.exe`, native Android app and one backend for a driving s
 - Money is integer paise. Dates chosen by staff are IST business dates `YYYY-MM-DD`.
 - One animation library: `motion`. No GSAP, three.js or WebGL.
 - React Bits Pro is a visual reference only; its source is not used.
+- Since 2027-01-01 the school works on the server named `staging` (D-144). It holds real data: run no test, seed, reset or clean-up against it, and deploy to it only on the owner's word.
 
 ## Document map
 

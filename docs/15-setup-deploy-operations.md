@@ -898,6 +898,13 @@ The first full check against the free limits is task `P8-T06`.
 10. First day: new students and payments go into the system. At closing, the owner compares the dashboard with cash in hand.
 11. After one week: raise WhatsApp limits step by step; check usage against the free limits (`P8-T06`).
 
+**Handover on 2027-01-01 (D-144).** The school started on the test server, `https://pulikkal-erp-staging.pulikkalmotors-458.workers.dev` (the `staging` environment), after its test records were cleared. The setup made during testing stayed: logins, staff, fees, message texts, groups and both WhatsApp numbers. Steps 2, 3, 5, 6 and 8 above were not done: there is no separate live server, no import, and the weekly backup of section 9 does not cover these databases (it names the live databases, and its two secrets are not set). Until the owner asks for the separate live server:
+
+- Treat `staging` as the live system. `--env staging` reaches the school's data.
+- No automated test, seed, reset or clean-up runs against it. The checks under `e2e/desktop` and `e2e/android` make temporary users and students there, so they are not run.
+- Every deploy needs the owner's word.
+- Cloudflare's Time Travel (30 days) is the only way back until a backup is set up for these three databases.
+
 ## 13. Points to verify at build time
 
 | # | Point |
