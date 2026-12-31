@@ -128,7 +128,7 @@ export function SafetyPage() {
           <CardBody>
             <EmptyState
               icon={<CalendarDays className="h-6 w-6" />}
-              message="No Road Safety Class yet. Create one and the invited students are reminded on WhatsApp."
+              message="No Road Safety Class yet. Create one and its WhatsApp groups are told."
               primaryAction={{ label: 'New class', onClick: () => setCreateOpen(true) }}
             />
           </CardBody>

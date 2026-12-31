@@ -31,6 +31,15 @@ describe('SCR-WA-LOG (F10-S10)', () => {
     expect(await screen.findByText('This message is no longer waiting.')).toBeInTheDocument();
   });
 
+  it('shows a message posted in a group by the name of the group in the To column (D-143)', async () => {
+    renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
+    // The expired Road Safety message of the `demo` data set was posted in the Boys group.
+    const names = await screen.findAllByText('Pulikkal Boys Dec 2026');
+    const row = within(names.find((el) => el.closest('tr'))!.closest('tr')!);
+    expect(row.getByText('Road Safety Class reminder')).toBeInTheDocument();
+    expect(row.queryByText('WhatsApp group')).not.toBeInTheDocument();
+  });
+
   it('says when a waiting message goes out: outside the sending hours a welcome shows "Sends at 8:00 AM" (D-137)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

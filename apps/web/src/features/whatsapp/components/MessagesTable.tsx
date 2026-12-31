@@ -189,7 +189,9 @@ export function MessagesTable({
               ) : (
                 <div className="min-w-0 max-w-[170px]">
                   <p className="truncate font-semibold text-text">
-                    {row.target_type === 'group' ? 'WhatsApp group' : row.target}
+                    {row.target_type === 'group'
+                      ? (row.group_name ?? 'WhatsApp group')
+                      : row.target}
                   </p>
                   <p className="tabular truncate text-[12px] text-text-muted">{row.target}</p>
                 </div>

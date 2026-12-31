@@ -24,9 +24,13 @@ export const WA_TEMPLATE_SENT_WHEN: Record<WaTemplateKind, string> = {
   learners_test_reminder: 'The day before the learner\'s test.',
   driving_test_reminder: 'The day before the driving test.',
   group_invite: 'A student is placed in a group.',
-  safety_class_reminder: 'Before a Road Safety Class.',
-  safety_class_changed: 'The class was moved and staff chose to notify.',
-  safety_class_cancelled: 'The class was cancelled and staff chose to notify.',
+  // D-143: the three Road Safety Class messages are posted in the class's groups (docs/06, 5.1).
+  safety_class_reminder:
+    'Posted in the class\'s WhatsApp groups: when a Road Safety Class is created or a group is linked to it, and again at each reminder time.',
+  safety_class_changed:
+    'Posted in the class\'s groups when the class was moved and staff chose to notify.',
+  safety_class_cancelled:
+    'Posted in the class\'s groups when the class was cancelled and staff chose to notify.',
   extra_classes: 'Extra classes are added.',
 };
 

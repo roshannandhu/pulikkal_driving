@@ -258,6 +258,10 @@ test.describe('Phase 5 real API + fake gateway E2E (D-113 · P5-T10..T14, T18, T
         .check();
       await safDialog.getByRole('button', { name: 'Create class' }).click();
       await expect(page).toHaveURL(/\/b\/pulikkal\/safety-classes\/\d+/);
+      // D-143: the class page names the group it tells on WhatsApp.
+      await expect(page.getByText('Tells on WhatsApp:').locator('..')).toContainText(
+        `Pulikkal Boys ${batchWindow.monthName}`,
+      );
 
       const presentBtn = page.getByRole('button', { name: /^Present$/i }).first();
       await expect(presentBtn).toBeVisible();

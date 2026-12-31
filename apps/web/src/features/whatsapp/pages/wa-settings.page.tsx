@@ -484,6 +484,9 @@ export function WaSettingsPage() {
                   </div>
                 ))}
               </div>
+              <p className="text-[12px] text-text-muted">
+                A new class tells its WhatsApp groups at once. Each reminder here tells them again.
+              </p>
               <div className="flex justify-end border-t border-border pt-3">
                 <Button
                   variant="primary"

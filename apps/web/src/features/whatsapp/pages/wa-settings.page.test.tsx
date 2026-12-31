@@ -101,6 +101,15 @@ describe('SCR-WA-SETTINGS (F11-S13)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('the Road Safety Class card says that a new class tells its groups (D-143)', async () => {
+    renderAt('/b/pulikkal/whatsapp/settings', 'owner@test');
+    expect(
+      await screen.findByText(
+        'A new class tells its WhatsApp groups at once. Each reminder here tells them again.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('the Groups card has the switch "Check who joined every day", off at first, with no first-member field, and saves it with the pattern (D-129)', async () => {
     const first = renderAt('/b/pulikkal/whatsapp/settings', 'owner@test');
     const toggle = await screen.findByRole('switch', { name: 'Check who joined every day' });

@@ -17,12 +17,17 @@ test('T-E2E-08: create Road Safety Class with group, mark attendance on date, cr
   await dialog.getByLabel(/Start time/i).fill('10:00');
   await dialog.getByLabel(/Place/i).fill('Main Hall');
 
-  // Select first available group checkbox inside By group tab
-  const groupCheck = dialog.getByRole('checkbox').first();
+  // Tick the seed's Boys group inside the By group tab
+  const groupCheck = dialog.getByRole('checkbox', { name: 'Pulikkal Boys Dec 2026' });
   await groupCheck.click();
 
   await dialog.getByRole('button', { name: 'Create class' }).click();
   await expect(page).toHaveURL(/\/b\/pulikkal\/safety-classes\/\d+/);
+
+  // D-143: the class page names the group it tells on WhatsApp.
+  await expect(page.getByText('Tells on WhatsApp:').locator('..')).toContainText(
+    'Pulikkal Boys Dec 2026',
+  );
 
   // Mark attendance on the class date (2026-12-20). The invitees load after the page opens, so
   // wait for them before counting the rows.

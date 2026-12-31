@@ -1,4 +1,10 @@
-import { ApiError, formatDate, todayIST, type Reminder, type SafetyClass } from '@pulikkal/shared';
+import {
+  ApiError,
+  isGroupUsable,
+  todayIST,
+  type Reminder,
+  type SafetyClass,
+} from '@pulikkal/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
@@ -7,8 +13,6 @@ import { DateField } from '../../../components/ui/DateField';
 import { Dialog } from '../../../components/ui/Dialog';
 import { IconButton } from '../../../components/ui/IconButton';
 import { Input } from '../../../components/ui/Input';
-import { Skeleton } from '../../../components/ui/Skeleton';
-import { Tabs } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
@@ -16,15 +20,15 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useGroups } from '../../groups/api';
 import { useSettings } from '../../settings/api';
 import { formatEstimateLine } from '../../whatsapp/labels';
-import { useCreateSafetyClass, useSafetyCandidates, useUpdateSafetyClass } from '../api';
+import { useCreateSafetyClass, useUpdateSafetyClass } from '../api';
 import { describeReminderSchedule } from '../labels';
+import { InviteePicker } from './InviteePicker';
 
 export interface SafetyClassDialogProps {
   slug: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   existing?: SafetyClass;
-  hasQueuedReminders?: boolean;
   onCreated?: (cls: SafetyClass) => void;
 }
 
@@ -33,7 +37,6 @@ export function SafetyClassDialog({
   open,
   onOpenChange,
   existing,
-  hasQueuedReminders = false,
   onCreated,
 }: SafetyClassDialogProps) {
   const isEdit = Boolean(existing);
@@ -53,27 +56,15 @@ export function SafetyClassDialog({
   const [notify, setNotify] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [inviteTab, setInviteTab] = useState<'groups' | 'students'>('groups');
   const [selectedGroups, setSelectedGroups] = useState<Set<number>>(() => new Set());
   const [selectedStudents, setSelectedStudents] = useState<Set<number>>(() => new Set());
-  const [studentSearch, setStudentSearch] = useState('');
   const [includeAttended, setIncludeAttended] = useState(false);
-
-  const candidatesQuery = useSafetyCandidates(
-    slug,
-    {
-      ...(studentSearch.trim() ? { q: studentSearch.trim() } : {}),
-    },
-    open && !isEdit,
-  );
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setInviteTab('groups');
     setSelectedGroups(new Set());
     setSelectedStudents(new Set());
-    setStudentSearch('');
     setIncludeAttended(false);
     setNotify(true);
 
@@ -101,7 +92,8 @@ export function SafetyClassDialog({
   }, [open, existing?.id]);
 
   const groups = useMemo(() => groupsQuery.data?.items ?? [], [groupsQuery.data?.items]);
-  const candidates = candidatesQuery.data?.items ?? [];
+  // D-143: only a ticked group that has a WhatsApp link is told.
+  const tellsAGroup = groups.some((g) => selectedGroups.has(g.id) && isGroupUsable(g.wa_status));
 
   const estimatedInviteCount = useMemo(() => {
     const ids = new Set<number>(selectedStudents);
@@ -114,9 +106,10 @@ export function SafetyClassDialog({
       : Math.max(ids.size, groupMembersCount + ids.size);
   }, [groups, selectedGroups, selectedStudents]);
 
-  const detailsChanged =
-    isEdit &&
-    existing &&
+  // D-143: a change of date, time or place can be told to the class's groups, when it has one.
+  const canNotify =
+    existing !== undefined &&
+    existing.groups.length > 0 &&
     (classDate !== existing.class_date ||
       startTime !== existing.start_time ||
       (place.trim() || null) !== existing.place);
@@ -171,14 +164,12 @@ export function SafetyClassDialog({
             place: place.trim(),
             note: note.trim(),
             reminders,
-            ...(detailsChanged && hasQueuedReminders ? { notify } : {}),
+            ...(canNotify ? { notify } : {}),
           },
         });
-        if (res.notified && res.notified.queued > 0) {
-          toast.success(`Saved. ${res.notified.queued} students will be told.`);
-        } else {
-          toast.success('Saved.');
-        }
+        toast.success(
+          res.notified && res.notified.queued > 0 ? 'Saved. The groups will be told.' : 'Saved.',
+        );
         onOpenChange(false);
         return;
       }
@@ -205,9 +196,12 @@ export function SafetyClassDialog({
         res.left_out.length > 0
           ? ` ${res.left_out.length} left out because they already attended or are archived.`
           : '';
-      toast.success(
-        `Class created. ${res.invited} students invited.${leftOutText} Each reminder: ${formatEstimateLine(res.estimate)}`,
-      );
+      // D-143: `estimate.count` is the number of group messages queued now.
+      const waText =
+        res.estimate.count > 0
+          ? `The groups are told: ${formatEstimateLine(res.estimate)}`
+          : 'No WhatsApp message was queued.';
+      toast.success(`Class created. ${res.invited} students invited.${leftOutText} ${waText}`);
       onOpenChange(false);
       // On a phone the dialog gives back its history entry as it closes. The navigation to the new
       // class must come after that, or the give-back undoes it.
@@ -308,6 +302,12 @@ export function SafetyClassDialog({
               Add reminder
             </Button>
           </div>
+          {!isEdit && (
+            <p className="text-[13px] text-text-secondary">
+              The groups are told once now, when you create the class. Each reminder tells them
+              again.
+            </p>
+          )}
           {reminders.length === 0 ? (
             <p className="text-[13px] text-text-muted">No reminders added.</p>
           ) : (
@@ -361,9 +361,9 @@ export function SafetyClassDialog({
           )}
         </div>
 
-        {isEdit && detailsChanged && hasQueuedReminders && (
+        {canNotify && (
           <Checkbox
-            label="Tell the invited students about the change on WhatsApp"
+            label="Tell the groups about the change on WhatsApp"
             checked={notify}
             onCheckedChange={setNotify}
           />
@@ -372,91 +372,12 @@ export function SafetyClassDialog({
         {!isEdit && (
           <div className="space-y-3">
             <h3 className="text-[13px] font-bold text-text">Invitees</h3>
-            <Tabs
-              value={inviteTab}
-              onValueChange={(v) => setInviteTab(v as 'groups' | 'students')}
-              items={[
-                {
-                  value: 'groups',
-                  label: 'By group',
-                  content: (
-                    <div className="max-h-[200px] space-y-1 overflow-y-auto rounded-md border border-border p-2">
-                      {groups.length === 0 ? (
-                        <p className="p-2 text-[13px] text-text-muted">No groups available.</p>
-                      ) : (
-                        groups.map((g) => (
-                          <div
-                            key={g.id}
-                            className="flex min-h-[44px] items-center justify-between gap-2 px-2"
-                          >
-                            <Checkbox
-                              label={g.name}
-                              checked={selectedGroups.has(g.id)}
-                              onCheckedChange={(checked) => {
-                                setSelectedGroups((prev) => {
-                                  const next = new Set(prev);
-                                  if (checked) next.add(g.id);
-                                  else next.delete(g.id);
-                                  return next;
-                                });
-                              }}
-                            />
-                            <span className="tabular text-[12px] text-text-muted">
-                              {g.member_count} {g.member_count === 1 ? 'member' : 'members'}
-                            </span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ),
-                },
-                {
-                  value: 'students',
-                  label: 'Pick students',
-                  content: (
-                    <div className="space-y-2">
-                      <Input
-                        label="Search students"
-                        placeholder="Name, code or phone…"
-                        value={studentSearch}
-                        onChange={(e) => setStudentSearch(e.target.value)}
-                      />
-                      <div className="max-h-[200px] space-y-1 overflow-y-auto rounded-md border border-border p-2">
-                        {candidatesQuery.isLoading ? (
-                          <Skeleton shape="text" />
-                        ) : candidates.length === 0 ? (
-                          <p className="p-2 text-[13px] text-text-muted">No students found.</p>
-                        ) : (
-                          candidates.map((c) => (
-                            <div
-                              key={c.id}
-                              className="flex min-h-[44px] items-center justify-between gap-2 px-2"
-                            >
-                              <Checkbox
-                                label={`${c.name} (${c.code})`}
-                                checked={selectedStudents.has(c.id)}
-                                onCheckedChange={(checked) => {
-                                  setSelectedStudents((prev) => {
-                                    const next = new Set(prev);
-                                    if (checked) next.add(c.id);
-                                    else next.delete(c.id);
-                                    return next;
-                                  });
-                                }}
-                              />
-                              {c.attended_on && (
-                                <span className="shrink-0 text-[12px] font-medium text-success-text">
-                                  Attended {formatDate(c.attended_on)}
-                                </span>
-                              )}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  ),
-                },
-              ]}
+            <InviteePicker
+              slug={slug}
+              selectedGroups={selectedGroups}
+              setSelectedGroups={setSelectedGroups}
+              selectedStudents={selectedStudents}
+              setSelectedStudents={setSelectedStudents}
             />
             <Checkbox
               label="Also invite students who have already attended"
@@ -467,6 +388,11 @@ export function SafetyClassDialog({
               {estimatedInviteCount} {estimatedInviteCount === 1 ? 'student' : 'students'} will be
               invited.
             </p>
+            {!tellsAGroup && (
+              <p className="rounded-sm bg-warning-soft px-2.5 py-1.5 text-[13px] font-medium text-warning-text">
+                No group is ticked, so no WhatsApp message will go.
+              </p>
+            )}
           </div>
         )}
       </div>

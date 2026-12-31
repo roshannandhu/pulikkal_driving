@@ -1,4 +1,4 @@
-import { ApiError, formatDate, type Attendance } from '@pulikkal/shared';
+import { ApiError, type Attendance } from '@pulikkal/shared';
 import { CalendarDays, MapPin, MessageSquare, Pencil, Phone, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -10,31 +10,29 @@ import { Checkbox } from '../../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Dialog } from '../../../components/ui/Dialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
-import { Input } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import { Tabs } from '../../../components/ui/Tabs';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { BackButton } from '../../../lib/back-navigation';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { NotFoundPage } from '../../errors/pages/not-found.page';
-import { useGroups } from '../../groups/api';
 import { useMarkWaMessageSent, useWaMessages } from '../../whatsapp/api';
+import { messageTypeLabel } from '../../whatsapp/labels';
 import {
   useAddSafetyInvitees,
   useCancelSafetyClass,
   useRemoveSafetyInvitee,
-  useSafetyCandidates,
   useSafetyClassDetail,
 } from '../api';
 import { AttendanceList } from '../components/AttendanceList';
+import { InviteePicker } from '../components/InviteePicker';
 import { NextClassDialog } from '../components/next-class.dialog';
 import { SafetyClassDialog } from '../components/safety-class.dialog';
 import { describeReminderSchedule, formatTime12h, formatWeekdayDate } from '../labels';
 
 /**
- * SCR-SAFETY-DETAIL part 1 (docs/09 §5, P5-T12): Header, actions, invitees list.
- * Attendance marking, Reminders card and "Reminder did not reach" are added in step F11-S11.
+ * SCR-SAFETY-DETAIL (docs/09 §5, P5-T12; D-143): header with the groups the class tells, actions,
+ * attendance, the Reminders card and "Message did not reach".
  */
 export function SafetyDetailPage() {
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -44,15 +42,16 @@ export function SafetyDetailPage() {
   const isOffline = useIsOffline();
 
   const detailQuery = useSafetyClassDetail(slug, classId);
-  const groupsQuery = useGroups(slug, false);
   const cancelMutation = useCancelSafetyClass(slug);
   const addInviteesMutation = useAddSafetyInvitees(slug);
   const removeInviteeMutation = useRemoveSafetyInvitee(slug);
   const markSentMutation = useMarkWaMessageSent(slug);
-  const expiredQuery = useWaMessages(slug, {
-    status: 'expired',
+  // D-143: every message of the class; the card shows those that failed or expired.
+  // ponytail: one page of 200, the most EP-WA-06 gives. Read more pages if a class ever has more.
+  const messagesQuery = useWaMessages(slug, {
     related_type: 'safety_class',
     related_id: classId ? String(classId) : undefined,
+    limit: '200',
   });
 
   const [editOpen, setEditOpen] = useState(false);
@@ -60,19 +59,11 @@ export function SafetyDetailPage() {
   const [cancelNotify, setCancelNotify] = useState(true);
   const [nextOpen, setNextOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [addTab, setAddTab] = useState<'groups' | 'students'>('groups');
   const [selectedGroups, setSelectedGroups] = useState<Set<number>>(() => new Set());
   const [selectedStudents, setSelectedStudents] = useState<Set<number>>(() => new Set());
-  const [studentSearch, setStudentSearch] = useState('');
   const [includeAttended, setIncludeAttended] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Attendance | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-
-  const candidatesQuery = useSafetyCandidates(
-    slug,
-    { ...(studentSearch.trim() ? { q: studentSearch.trim() } : {}) },
-    addOpen,
-  );
 
   if (classId === null) {
     return <NotFoundPage />;
@@ -107,22 +98,32 @@ export function SafetyDetailPage() {
 
   const attendance = detailQuery.data?.attendance ?? [];
   const remindersSent = detailQuery.data?.reminders_sent ?? [];
-  const hasQueuedReminders = remindersSent.some((r) => r.queued > 0);
   const isCancelled = cls.status === 'cancelled';
   const carryOverCount = attendance.filter((a) => a.status !== 'present').length;
   const statusDesc = SAFETY_STATUS_BADGE[cls.status];
-  const groups = groupsQuery.data?.items ?? [];
-  const candidates = candidatesQuery.data?.items ?? [];
-  const expiredRows = (expiredQuery.data?.pages ?? []).flatMap((p) => p.items);
+  // D-143: the class tells its groups; with no group no WhatsApp message goes.
+  const hasGroups = cls.groups.length > 0;
+  const unreachedRows = (messagesQuery.data?.pages ?? [])
+    .flatMap((p) => p.items)
+    .filter((m) => m.status === 'failed' || m.status === 'expired');
 
-  async function handleMarkReminderSent(outboxId: number) {
+  async function handleMarkSent(outboxId: number) {
     try {
       await markSentMutation.mutateAsync(outboxId);
       toast.success('Marked as sent.');
-      void expiredQuery.refetch();
+      void messagesQuery.refetch();
       void detailQuery.refetch();
     } catch {
-      toast.error('Could not update reminder. Try again.');
+      toast.error('Could not update this message. Try again.');
+    }
+  }
+
+  async function handleCopyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Message text copied.');
+    } catch {
+      toast.error('Could not copy the text.');
     }
   }
 
@@ -132,11 +133,13 @@ export function SafetyDetailPage() {
     try {
       const res = await cancelMutation.mutateAsync({
         id: cls.id,
-        body: { notify: cancelNotify },
+        body: { notify: hasGroups && cancelNotify },
       });
-      const told =
-        res.notified && res.notified.queued > 0 ? ` ${res.notified.queued} students told.` : '';
-      toast.success(`Class cancelled.${told}`);
+      toast.success(
+        res.notified && res.notified.queued > 0
+          ? 'Class cancelled. The groups will be told.'
+          : 'Class cancelled.',
+      );
       setCancelOpen(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'CLASS_NOT_EDITABLE') {
@@ -234,6 +237,21 @@ export function SafetyDetailPage() {
                 </p>
               )}
               {cls.note && <p className="text-[13px] text-text-muted">{cls.note}</p>}
+              {hasGroups ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] text-text-secondary">Tells on WhatsApp:</span>
+                  {cls.groups.map((g) => (
+                    // A group name can be 60 characters: on a phone it is cut with "…" in the card.
+                    <Badge key={g.id} variant="chip" className="max-w-full [&>span]:truncate">
+                      {g.name}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-sm bg-warning-soft px-2.5 py-1.5 text-[13px] font-medium text-warning-text">
+                  No WhatsApp group, so nobody is told on WhatsApp. Tick a group under Add students.
+                </p>
+              )}
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -295,7 +313,12 @@ export function SafetyDetailPage() {
             <CardHeader>
               <CardTitle as="h2">Reminders</CardTitle>
             </CardHeader>
-            <CardBody>
+            <CardBody className="space-y-3">
+              {!hasGroups && (
+                <p className="text-[13px] text-text-secondary">
+                  No group is linked, so no reminder is sent.
+                </p>
+              )}
               {cls.reminders.length === 0 ? (
                 <p className="text-[13px] text-text-muted">No reminders set for this class.</p>
               ) : (
@@ -339,21 +362,39 @@ export function SafetyDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle as="h2">Reminder did not reach</CardTitle>
+              <CardTitle as="h2">Message did not reach</CardTitle>
             </CardHeader>
             <CardBody>
-              {expiredRows.length === 0 ? (
-                <p className="text-[13px] text-text-muted">No expired reminders for this class.</p>
+              {unreachedRows.length === 0 ? (
+                <p className="text-[13px] text-text-muted">
+                  No message failed or expired for this class.
+                </p>
               ) : (
                 <ul className="divide-y divide-border">
-                  {expiredRows.map((msg) => (
+                  {unreachedRows.map((msg) => (
                     <li key={msg.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
                       <div>
-                        <p className="font-semibold text-text">{msg.student?.name ?? msg.target}</p>
-                        <p className="tabular text-[12px] text-text-muted">{msg.target}</p>
+                        <p className="font-semibold text-text">
+                          {msg.target_type === 'group'
+                            ? (msg.group_name ?? 'WhatsApp group')
+                            : (msg.student?.name ?? msg.target)}
+                        </p>
+                        <p className="tabular text-[12px] text-text-muted">
+                          {msg.target_type === 'group'
+                            ? messageTypeLabel(msg.template_kind)
+                            : msg.target}
+                        </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {msg.target_type === 'phone' && (
+                        {msg.target_type === 'group' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleCopyText(msg.body)}
+                          >
+                            Copy text
+                          </Button>
+                        ) : (
                           <a
                             href={`tel:+91${msg.target}`}
                             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm border border-border-strong bg-surface px-3 text-[13px] font-semibold text-text hover:bg-subtle md:min-h-[32px]"
@@ -378,7 +419,7 @@ export function SafetyDetailPage() {
                           variant="ghost"
                           size="sm"
                           disabled={isOffline || markSentMutation.isPending}
-                          onClick={() => void handleMarkReminderSent(msg.id)}
+                          onClick={() => void handleMarkSent(msg.id)}
                         >
                           Mark as sent
                         </Button>
@@ -392,13 +433,7 @@ export function SafetyDetailPage() {
         </div>
       </div>
 
-      <SafetyClassDialog
-        slug={slug}
-        existing={cls}
-        hasQueuedReminders={hasQueuedReminders}
-        open={editOpen}
-        onOpenChange={setEditOpen}
-      />
+      <SafetyClassDialog slug={slug} existing={cls} open={editOpen} onOpenChange={setEditOpen} />
 
       <NextClassDialog
         slug={slug}
@@ -436,13 +471,15 @@ export function SafetyDetailPage() {
       >
         <div className="space-y-4">
           <p className="text-[14px] text-text-secondary">
-            Cancel this class? Reminders not yet sent are stopped.
+            Cancel this class? Messages not yet sent are stopped.
           </p>
-          <Checkbox
-            label="Tell the invited students on WhatsApp"
-            checked={cancelNotify}
-            onCheckedChange={setCancelNotify}
-          />
+          {hasGroups && (
+            <Checkbox
+              label="Tell the groups on WhatsApp"
+              checked={cancelNotify}
+              onCheckedChange={setCancelNotify}
+            />
+          )}
         </div>
       </Dialog>
 
@@ -472,89 +509,12 @@ export function SafetyDetailPage() {
         }
       >
         <div className="space-y-3">
-          <Tabs
-            value={addTab}
-            onValueChange={(v) => setAddTab(v as 'groups' | 'students')}
-            items={[
-              {
-                value: 'groups',
-                label: 'By group',
-                content: (
-                  <div className="max-h-[220px] space-y-1 overflow-y-auto rounded-md border border-border p-2">
-                    {groups.length === 0 ? (
-                      <p className="p-2 text-[13px] text-text-muted">No groups available.</p>
-                    ) : (
-                      groups.map((g) => (
-                        <div
-                          key={g.id}
-                          className="flex min-h-[44px] items-center justify-between px-2"
-                        >
-                          <Checkbox
-                            label={g.name}
-                            checked={selectedGroups.has(g.id)}
-                            onCheckedChange={(checked) => {
-                              setSelectedGroups((prev) => {
-                                const next = new Set(prev);
-                                if (checked) next.add(g.id);
-                                else next.delete(g.id);
-                                return next;
-                              });
-                            }}
-                          />
-                          <span className="tabular text-[12px] text-text-muted">
-                            {g.member_count}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                ),
-              },
-              {
-                value: 'students',
-                label: 'Pick students',
-                content: (
-                  <div className="space-y-2">
-                    <Input
-                      label="Search students"
-                      placeholder="Name, code or phone…"
-                      value={studentSearch}
-                      onChange={(e) => setStudentSearch(e.target.value)}
-                    />
-                    <div className="max-h-[220px] space-y-1 overflow-y-auto rounded-md border border-border p-2">
-                      {candidatesQuery.isLoading ? (
-                        <Skeleton shape="text" />
-                      ) : (
-                        candidates.map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex min-h-[44px] items-center justify-between px-2"
-                          >
-                            <Checkbox
-                              label={`${c.name} (${c.code})`}
-                              checked={selectedStudents.has(c.id)}
-                              onCheckedChange={(checked) => {
-                                setSelectedStudents((prev) => {
-                                  const next = new Set(prev);
-                                  if (checked) next.add(c.id);
-                                  else next.delete(c.id);
-                                  return next;
-                                });
-                              }}
-                            />
-                            {c.attended_on && (
-                              <span className="text-[12px] text-success-text">
-                                Attended {formatDate(c.attended_on)}
-                              </span>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ),
-              },
-            ]}
+          <InviteePicker
+            slug={slug}
+            selectedGroups={selectedGroups}
+            setSelectedGroups={setSelectedGroups}
+            selectedStudents={selectedStudents}
+            setSelectedStudents={setSelectedStudents}
           />
           <Checkbox
             label="Also invite students who have already attended"
@@ -570,11 +530,7 @@ export function SafetyDetailPage() {
           if (!open) setRemoveTarget(null);
         }}
         title={removeTarget ? `Remove ${removeTarget.student.name}?` : 'Remove student?'}
-        consequence={
-          removeTarget
-            ? `Remove ${removeTarget.student.name} from this class? Their reminders are stopped.`
-            : ''
-        }
+        consequence={removeTarget ? `Remove ${removeTarget.student.name} from this class?` : ''}
         confirmLabel="Remove"
         confirmVariant="danger-outline"
         loading={removeInviteeMutation.isPending}
