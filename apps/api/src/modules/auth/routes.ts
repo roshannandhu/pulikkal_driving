@@ -210,86 +210,16 @@ async function completeSignIn(args: {
   }
 
   const role = row.role as Role;
-  let home: string;
-
-  if (req.login_slug === 'admin') {
-    if (role !== 'super_admin') {
-      await writeRefusalAndMaybeResetLock(
-        centralDb,
-        method,
-        row,
-        insertAdminAuditQuery(centralDb, {
-          actorId: row.id,
-          actorName: row.name,
-          action: 'auth.login_refused',
-          entity: 'user',
-          entityId: row.id,
-          summary: `Refused admin login attempt by non-owner ${row.email}`,
-          after: { reason: 'WRONG_LOGIN_PAGE', login_slug: req.login_slug, client: req.client },
-          at: loginAt,
-        }),
-      );
-      throw new AppError('WRONG_LOGIN_PAGE');
-    }
-    home = '/admin';
-  } else if (req.login_slug === 'app') {
-    home = buildHomePath(role, row.branch_slug ?? null);
-  } else {
-    const branchRows = await centralDb
-      .select({ id: branches.id, slug: branches.slug })
+  // D-145: no login page refuses a listed, active person. Everyone lands in their own area; the page
+  // only lets a Super Admin land in the branch whose page they signed in on.
+  let home = buildHomePath(role, row.branch_slug ?? null);
+  if (role === 'super_admin' && req.login_slug !== 'admin' && req.login_slug !== 'app') {
+    const pageBranch = await centralDb
+      .select({ slug: branches.slug })
       .from(branches)
       .where(and(eq(branches.slug, req.login_slug), eq(branches.active, 1)))
       .limit(1);
-    const targetBranch = branchRows[0];
-
-    if (!targetBranch) {
-      if (role !== 'super_admin') {
-        await writeRefusalAndMaybeResetLock(
-          centralDb,
-          method,
-          row,
-          insertAdminAuditQuery(centralDb, {
-            actorId: row.id,
-            actorName: row.name,
-            action: 'auth.login_refused',
-            entity: 'user',
-            entityId: row.id,
-            summary: `Refused branch login attempt on ${req.login_slug} by ${row.email}`,
-            after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
-            at: loginAt,
-          }),
-        );
-        throw new AppError('WRONG_BRANCH');
-      }
-      if (method === 'password' && (row.failed_logins > 0 || row.locked_until !== null)) {
-        await centralDb
-          .update(users)
-          .set({ failed_logins: 0, locked_until: null })
-          .where(eq(users.id, row.id));
-      }
-      throw new AppError('NOT_FOUND', { entity: 'branch' });
-    }
-
-    if (role !== 'super_admin' && row.branch_id !== targetBranch.id) {
-      await writeRefusalAndMaybeResetLock(
-        centralDb,
-        method,
-        row,
-        insertAdminAuditQuery(centralDb, {
-          actorId: row.id,
-          actorName: row.name,
-          action: 'auth.login_refused',
-          entity: 'user',
-          entityId: row.id,
-          summary: `Refused cross-branch login attempt on ${req.login_slug} by ${row.email}`,
-          after: { reason: 'WRONG_BRANCH', login_slug: req.login_slug, client: req.client },
-          at: loginAt,
-        }),
-      );
-      throw new AppError('WRONG_BRANCH');
-    }
-
-    home = `/b/${targetBranch.slug}`;
+    if (pageBranch[0]) home = `/b/${pageBranch[0].slug}`;
   }
 
   const nextPictureUrl =
@@ -776,7 +706,7 @@ authRoutes.post('/api/auth/code/verify', requireRole('EP-AUTH-13'), async (c) =>
       extra: [centralDb.update(loginCodes).set({ used_at: loginAt }).where(eq(loginCodes.id, codeRow.id))],
     });
   } catch (err) {
-    // The login-page rules refused a right code (wrong page or branch): the code stays usable, as for a password.
+    // A right code whose sign-in did not complete (a switched-off account, a failed write) is not used up.
     await c.env.DB_CENTRAL.prepare('UPDATE login_codes SET used_at = NULL WHERE id = ?1').bind(codeRow.id).run();
     throw err;
   }

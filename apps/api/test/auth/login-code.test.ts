@@ -261,29 +261,40 @@ describe('Sign in with an emailed code (D-131, T-AUTH-32 to T-AUTH-37)', () => {
     expect(password.status).toBe(200);
   });
 
-  it('T-AUTH-36 applies the login-page rules of the password sign-in after a right code', async () => {
+  it('T-AUTH-36 signs in on every login page after a right code (D-145) and refuses a switched-off account', async () => {
     const codeFor = async (email: string, offset: number) => {
       setTestClock(at(offset));
       await ask(email);
       return lastCode();
     };
 
-    expect(
-      (await verify('staff.a@test', await codeFor('staff.a@test', 0), { login_slug: 'admin' }))
-        .status,
-    ).toBe(403);
-    // The refusal did not use the code up: the same code works on the right page.
-    expect((await verify('staff.a@test', lastCode())).status).toBe(200);
+    const homeOf = async (res: Response) => ((await res.json()) as { home: string }).home;
+
+    // The owner's page signs a branch user in and places them in their own branch; the code is used up.
+    const onAdmin = await verify('staff.a@test', await codeFor('staff.a@test', 0), {
+      login_slug: 'admin',
+    });
+    expect(onAdmin.status).toBe(200);
+    expect(await homeOf(onAdmin)).toBe('/b/pulikkal');
+    expect((await verify('staff.a@test', lastCode())).status).toBe(401);
+
+    // The other branch's page does the same.
+    const onOtherBranch = await verify('staff.a@test', await codeFor('staff.a@test', 40), {
+      login_slug: 'branch2',
+    });
+    expect(onOtherBranch.status).toBe(200);
+    expect(await homeOf(onOtherBranch)).toBe('/b/pulikkal');
 
     expect(
-      (await verify('staff.a@test', await codeFor('staff.a@test', 40), { login_slug: 'branch2' }))
-        .status,
-    ).toBe(403);
-    expect(
-      (await verify('staff.a@test', lastCode(), { login_slug: 'app', client: 'android' })).status,
+      (
+        await verify('staff.a@test', await codeFor('staff.a@test', 80), {
+          login_slug: 'app',
+          client: 'android',
+        })
+      ).status,
     ).toBe(200);
 
-    const owner = await verify('owner@test', await codeFor('owner@test', 80), {
+    const owner = await verify('owner@test', await codeFor('owner@test', 120), {
       login_slug: 'branch2',
     });
     expect(owner.status).toBe(200);
@@ -298,7 +309,7 @@ describe('Sign in with an emailed code (D-131, T-AUTH-32 to T-AUTH-37)', () => {
     await env.DB_CENTRAL.prepare(
       `INSERT INTO login_codes (user_id, salt, code_hash, created_at, expires_at, tries) VALUES (6, ?, ?, ?, ?, 0)`,
     )
-      .bind(salt, hex, at(80), at(680))
+      .bind(salt, hex, at(120), at(720))
       .run();
     const inactive = await verify('inactive@test', '654321');
     expect(inactive.status).toBe(403);
@@ -307,9 +318,13 @@ describe('Sign in with an emailed code (D-131, T-AUTH-32 to T-AUTH-37)', () => {
     );
     expect(
       await countRows(
-        `SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'auth.login_refused'`,
+        `SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'auth.login_refused' AND after_json LIKE '%USER_INACTIVE%'`,
       ),
-    ).toBeGreaterThanOrEqual(3);
+    ).toBeGreaterThanOrEqual(1);
+    // No page refused anyone.
+    expect(
+      await countRows(`SELECT COUNT(*) AS n FROM admin_audit_log WHERE after_json LIKE '%WRONG_%'`),
+    ).toBe(0);
   });
 
   it('T-AUTH-37 deletes expired codes in the nightly cleanup and keeps live ones', async () => {

@@ -88,7 +88,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 |---|---|
 | Identity | Google ID token verified in the Worker: signature (Google JWKS, cached 1 hour), `iss`, `aud` = web client ID, `exp`, `email_verified` = true |
 | Allow list | `users.email` exact match (lower case) and `active` = 1 |
-| Password sign-in (D-115) | `EP-AUTH-07`: `login` is matched to `users.email` when it holds an `@`, else to `users.username`; then the password is checked; then `active` and the login page rule, as for Google |
+| Password sign-in (D-115) | `EP-AUTH-07`: `login` is matched to `users.email` when it holds an `@`, else to `users.username`; then the password is checked; then `active`, as for Google |
 | Password | 8 to 72 characters. Stored as PBKDF2-SHA-256 through Web Crypto, 100,000 iterations (the Workers limit), 16-byte random salt, as `pbkdf2$100000${salt_b64}${hash_b64}` in `users.password_hash`. Compared in constant time. Never logged, never in a response, never in an audit row |
 | Starting password (D-121) | Set only by the Super Admin, for another person: when adding the user (`EP-ADM-05`, `password`) or by a reset (`EP-ADM-06`, `new_password`). It follows the rule of every password and is hashed in the same way; the Super Admin types it and tells the person, and nothing ever shows it again. Setting one puts `users.must_change_password` to 1. A reset also sets `failed_logins` to 0, clears `locked_until` and revokes every session of that person. `EP-ADM-06` refuses it for the caller's own account (`VALIDATION`) |
 | Forced change (D-121) | While `must_change_password` is 1, `EP-AUTH-04` says so, and the web app and the Android app show "Choose your own password", which cannot be closed, whichever way the person signed in. `EP-AUTH-10` then asks for no current password. A success, or a reset by the emailed link (`EP-AUTH-09`), puts the flag back to 0 |
@@ -97,7 +97,7 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Lockout | 5 wrong passwords in a row lock password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`; `users.failed_logins`, `users.locked_until`). Google sign-in is not locked. A right password or a reset sets the count to 0; a reset by the Super Admin (D-121) also clears the lock at once |
 | Reset token | 32 random bytes; only its SHA-256 hash is stored (`password_resets`); single use; 30 minutes; emailed only to the account's own Gmail; at most 3 emails in an hour for one account |
 | User ID | Optional, unique, lower case, 4 to 20 characters of `a-z 0-9 . _`, so it can never look like an email. Set, changed or removed only by the person, never by the Super Admin (D-121 does not change this) |
-| Login page rule | `02`, section 6.2. Wrong page gives no session |
+| Login page | `02`, section 6.2. No page refuses a listed, active person (D-145); the page only decides where a Super Admin lands. What a person can reach comes from their own role and branch on every request (section 2, `02` section 4.2), never from the page they signed in on |
 | Session token | 32 random bytes; SHA-256 hash stored; plain value only in the cookie or the Android secure store |
 | Cookie | `sid`; `HttpOnly; Secure; SameSite=Lax; Path=/`; no `Domain` attribute |
 | Lifetime | Web and `.exe` 7 days idle, Android 30 days idle |

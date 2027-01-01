@@ -64,7 +64,8 @@ describe('Phase 2 Files (EP-FILE-01, EP-FILE-02 · T-FILE-01, T-FILE-02, T-ISO-0
     });
     expect(upRes.status).toBe(200);
     const uploaded = (await upRes.json()) as { key: string; mime: string; size_bytes: number };
-    expect(uploaded.key).toMatch(/^bill\/2026\/12\/.+\.png$/);
+    // The folder is today's IST year and month; this test sets no clock, so any month must pass.
+    expect(uploaded.key).toMatch(/^bill\/\d{4}\/\d{2}\/.+\.png$/);
     expect(uploaded.mime).toBe('image/png');
     expect(uploaded.size_bytes).toBe(PNG_BYTES.byteLength);
 

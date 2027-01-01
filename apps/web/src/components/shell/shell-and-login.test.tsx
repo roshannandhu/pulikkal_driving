@@ -271,18 +271,14 @@ describe('guards, shell, login, offline and SERVICE_LIMIT', () => {
     expect(await screen.findByText(/Page not found/, {}, { timeout: 10_000 })).toBeInTheDocument();
     unknownBranch.unmount();
 
-    // Error table contains all 7 coded login messages
-    expect(Object.keys(LOGIN_ERROR_TEXT)).toEqual(
-      expect.arrayContaining([
-        'NOT_REGISTERED',
-        'USER_INACTIVE',
-        'WRONG_BRANCH',
-        'WRONG_LOGIN_PAGE',
-        'GOOGLE_TOKEN_INVALID',
-        'RATE_LIMITED',
-        'HANDOFF_INVALID',
-      ]),
-    );
+    // Error table contains the 5 coded login messages, and none that refuses a page (D-145)
+    expect(Object.keys(LOGIN_ERROR_TEXT).sort()).toEqual([
+      'GOOGLE_TOKEN_INVALID',
+      'HANDOFF_INVALID',
+      'NOT_REGISTERED',
+      'RATE_LIMITED',
+      'USER_INACTIVE',
+    ]);
   }, 30_000);
 
   it('shows OfflineBanner when offline and recovers cleanly', async () => {

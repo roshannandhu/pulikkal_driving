@@ -58,6 +58,7 @@ const LazyLocalSignInPanel = isDevOrMock
   : null;
 
 const HANDOFF_SECONDS = 120;
+const SCHOOL_NAME = 'Pulikkal Motor Driving School';
 const GOOGLE_TIMEOUT_MS = 8_000;
 
 interface GoogleAccountsId {
@@ -426,12 +427,11 @@ export function LoginPage({ variant }: LoginPageProps) {
     return <NotFoundPage standalone />;
   }
 
+  // D-145: /admin/login signs in everyone, so its line names the school, as /app/login does.
   const areaLabel =
-    isAppLogin
-      ? 'Pulikkal Motor Driving School'
-      : loginSlug === 'admin'
-        ? 'Owner'
-        : branchQuery.data?.name ?? (branchQuery.isError ? loginSlug : null);
+    isAppLogin || loginSlug === 'admin'
+      ? SCHOOL_NAME
+      : branchQuery.data?.name ?? (branchQuery.isError ? loginSlug : null);
 
   return (
     <div className="flex min-h-screen flex-col bg-surface">
@@ -473,7 +473,7 @@ export function LoginPage({ variant }: LoginPageProps) {
                     {branchQuery.isPending && shouldFetchBranch ? (
                       <Skeleton shape="custom" className="h-4 w-40" />
                     ) : (
-                      <p className="text-[14px] text-text-secondary">{areaLabel ?? 'Owner'}</p>
+                      <p className="text-[14px] text-text-secondary">{areaLabel ?? SCHOOL_NAME}</p>
                     )}
                   </div>
 

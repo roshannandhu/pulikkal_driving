@@ -344,7 +344,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
     await env.DB_CENTRAL.prepare("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE email = 'staff.a@test'").run();
   });
 
-  it('T-AUTH-17 enforces login_slug and inactive rules only after password verification', async () => {
+  it('T-AUTH-17 signs in on every login page (D-145) and refuses a switched-off account only after password verification', async () => {
     const post = (body: Record<string, unknown>) =>
       SELF.fetch('http://example.com/api/auth/password', {
         method: 'POST',
@@ -352,15 +352,17 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
         body: JSON.stringify(body),
       });
 
-    // staff.a on branch2 -> WRONG_BRANCH
+    // staff.a on the other branch's page -> signed in, placed in their own branch
     const r1 = await post({ login: 'staff.a', password: SAMPLE_PASSWORD, login_slug: 'branch2', client: 'web' });
-    expect(r1.status).toBe(403);
-    expect(((await r1.json()) as { error: { code: string } }).error.code).toBe('WRONG_BRANCH');
+    expect(r1.status).toBe(200);
+    expect(r1.headers.get('Set-Cookie') ?? '').toContain('sid=');
+    expect(((await r1.json()) as { home: string }).home).toBe('/b/pulikkal');
 
-    // staff.a on admin -> WRONG_LOGIN_PAGE
+    // staff.a on the owner's page -> signed in, placed in their own branch
     const r2 = await post({ login: 'staff.a', password: SAMPLE_PASSWORD, login_slug: 'admin', client: 'web' });
-    expect(r2.status).toBe(403);
-    expect(((await r2.json()) as { error: { code: string } }).error.code).toBe('WRONG_LOGIN_PAGE');
+    expect(r2.status).toBe(200);
+    expect(r2.headers.get('Set-Cookie') ?? '').toContain('sid=');
+    expect(((await r2.json()) as { home: string }).home).toBe('/b/pulikkal');
 
     // inactive with right password -> USER_INACTIVE
     const r3 = await post({ login: 'inactive', password: SAMPLE_PASSWORD, login_slug: 'pulikkal', client: 'web' });

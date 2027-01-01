@@ -382,7 +382,7 @@ describe('the Vehicle In-charge reaches seven endpoints and nothing else (D-109,
       instructor: null,
     });
     expect((await call('POST', '/api/auth/logout', { as: RAVI })).status).toBe(204);
-    // The owner's sign-in page is not theirs.
+    // The owner's sign-in page signs them in too, and places them in their own branch (D-145).
     const admin = await handle({
       method: 'POST',
       path: '/api/auth/google',
@@ -390,7 +390,8 @@ describe('the Vehicle In-charge reaches seven endpoints and nothing else (D-109,
       headers: {},
       body: { credential: 'vehicle.a@test', login_slug: 'admin', client: 'web' },
     });
-    expect(code(admin)).toBe('WRONG_LOGIN_PAGE');
+    expect(admin.status).toBe(200);
+    expect(admin.body).toMatchObject({ home: '/b/pulikkal', user: { role: 'vehicle_incharge' } });
   });
 
   it('T-ROLE-19 reads only Ravi\'s entries, with no list by vehicle or by driver', async () => {

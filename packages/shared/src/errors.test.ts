@@ -29,7 +29,7 @@ function parseErrorCodesFromDocs(): Map<string, number> {
 describe('errors.ts contract with docs/05 §2', () => {
   it('contains every error code from docs/05 §2 with matching status and non-empty message', () => {
     const docCodes = parseErrorCodesFromDocs();
-    expect(docCodes.size).toBe(62);
+    expect(docCodes.size).toBe(60);
 
     for (const [code, status] of docCodes.entries()) {
       expect(ERRORS).toHaveProperty(code);
@@ -49,10 +49,14 @@ describe('errors.ts contract with docs/05 §2', () => {
     expect(errorMessage('GENDER_REQUIRED')).toContain('gender');
   });
 
-  it('matches required wording for SERVICE_LIMIT and WRONG_BRANCH', () => {
+  it('matches required wording for SERVICE_LIMIT', () => {
     expect(ERRORS.SERVICE_LIMIT.message).toBe(
       "The system has reached today's free usage limit. Contact the owner.",
     );
-    expect(ERRORS.WRONG_BRANCH.message).toBe('This account belongs to another branch.');
+  });
+
+  it('has no code that refuses a person for the login page they used (D-145)', () => {
+    expect(ERRORS).not.toHaveProperty('WRONG_LOGIN_PAGE');
+    expect(ERRORS).not.toHaveProperty('WRONG_BRANCH');
   });
 });

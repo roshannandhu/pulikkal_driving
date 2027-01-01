@@ -202,15 +202,16 @@ A `db.batch()` is one SQLite transaction: if any statement fails, none take effe
 
 ### 6.2 Login pages
 
-| URL | Accepts |
+Every login page signs in every listed, active user (D-145). The page never refuses a person; it only decides where a Super Admin lands.
+
+| URL | Where the person lands |
 |---|---|
-| `/b/pulikkal/login` | Staff, instructors and the Vehicle In-charge of `pulikkal`, and Super Admins |
-| `/b/branch2/login` | Staff, instructors and the Vehicle In-charge of `branch2`, and Super Admins |
-| `/admin/login` | Super Admins only |
+| `/admin/login` | A Super Admin in `/admin`. Everyone else in their own branch. This is the page a device opens when it remembers no other (`09`, section 3), and the page the `.exe` starts on |
+| `/b/pulikkal/login`, `/b/branch2/login` | A Super Admin in the branch of the page. Everyone else in their own branch, also when the page is the other branch's |
 | `/desktop-login` | Opened in the system browser by the `.exe` for the Google button only; shows the same button, then hands off. The password form of the `.exe` is on the login page inside the app's own window (section 6.7, D-117) |
 | `/app/login` (`login_slug` = `app`, Android WebView shell, D-127) | Any listed, active user. The server places them in their own branch (or `/admin` for Super Admin), so the phone shows one unified sign-in screen with native Google Sign-In and password |
 
-A branch user who signs in on another branch's page gets "This account belongs to another branch" and no session.
+The page a person signs in on never decides what they can reach: the role and the branch of every request come from the person's own record (section 4.2). Until D-145 `/admin/login` refused everyone but a Super Admin (`WRONG_LOGIN_PAGE`) and a branch page refused the other branch's people (`WRONG_BRANCH`); a device that remembered the owner's page, and the `.exe`, which has no address bar, then left staff with no page to sign in on.
 
 ### 6.3 Web flow
 
@@ -225,7 +226,7 @@ sequenceDiagram
   B->>A: POST /api/auth/google {credential, login_slug, client:"web"}
   A->>G: fetch signing keys (cached)
   A->>A: verify signature, iss, aud = web client ID, exp, email_verified
-  A->>C: find active user by email; check login_slug rule
+  A->>C: find active user by email; choose home from role and login_slug
   A->>C: insert session (token hash)
   A-->>B: Set-Cookie sid=…; HttpOnly; Secure; SameSite=Lax + {user}
 ```
@@ -279,7 +280,7 @@ The Google flows of sections 6.3 to 6.5 are unchanged. This section adds the two
 **In the `.exe` (D-117).** The password form of the `.exe` is the login page of the live site, shown in the app's own window, and it sends `client: "web"`. The answer sets the `sid` cookie in that window, and the person is in: no system browser, no listener and no hand-off code. Only the Google button of the `.exe` uses the hand-off of section 6.4. `EP-AUTH-07` does not change: it still accepts `client: "desktop"` with a `state`, and the page `/desktop-login` in the system browser keeps its own password form that sends it (`09`, `SCR-LOGIN`). A session made in the app's window has `sessions.client` = `web`; the lifetime is the same (section 6.6).
 
 - A `login` with an `@` is looked up by `users.email`; any other by `users.username`.
-- The login-page rules of section 6.2 apply as they do for Google (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`), after the password has been found right.
+- A switched-off account is refused as it is for Google (`USER_INACTIVE`), after the password has been found right, and the person is placed by section 6.2.
 - An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. The answer gives no hint which.
 - **Lockout.** Each wrong password adds 1 to `users.failed_logins`. The fifth in a row sets `users.locked_until` to 15 minutes ahead. While it is in the future, `EP-AUTH-07` answers `ACCOUNT_LOCKED` for that account without checking the password. A right password and a reset set the count to 0 and clear the lock; a reset is one by the emailed link or one by the Super Admin (D-121). Google sign-in is never locked.
 
@@ -341,7 +342,7 @@ The person types their Gmail address (`EP-AUTH-12`) and is emailed a 6-digit cod
 - Only a listed, active user is sent a code, and `EP-AUTH-12` answers `{ ok: true }` whoever is asked about, so it tells nothing about who is listed. The code goes to `users.email`, never to a typed address.
 - 6 digits from `crypto.getRandomValues`, stored as the SHA-256 of a random salt and the digits (`login_codes`, `03`). It works once and for 10 minutes; the fifth wrong try kills it; a new code kills the older ones of that person.
 - A new code can be asked for 30 seconds after the last, and 5 times an hour for one person; beyond that nothing is sent and the answer is the same. Both endpoints are under the per-address rate limit of `EP-AUTH-07`.
-- A right code runs the same checks and makes the same session as a right password (`USER_INACTIVE`, `WRONG_LOGIN_PAGE`, `WRONG_BRANCH`). It does not change the password, the failed-password count, the lock or `must_change_password`; a wrong code never locks any way of signing in.
+- A right code runs the same check and makes the same session as a right password (`USER_INACTIVE`; the person is placed by section 6.2). It does not change the password, the failed-password count, the lock or `must_change_password`; a wrong code never locks any way of signing in.
 - **Email.** As section 6.7 (the Gmail API, D-132): the email reaches any listed address. The screen never says the code was sent, only "If this address is listed, a code was sent."
 
 ## 7. Data flow for a payment

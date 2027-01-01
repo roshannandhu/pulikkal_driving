@@ -1262,9 +1262,9 @@ describe('Delete student EP-STU-22 (D-120: T-STU-40..45, T-PSH-15, T-MOCK-07)', 
     }
   });
 
-  it('matches T-MOCK-07 shared/error/permission contracts (148 endpoints, 62 errors)', () => {
+  it('matches T-MOCK-07 shared/error/permission contracts (148 endpoints, 60 errors)', () => {
     expect(Object.keys(PERMISSIONS)).toHaveLength(148);
-    expect(Object.keys(ERRORS)).toHaveLength(62);
+    expect(Object.keys(ERRORS)).toHaveLength(60); // 62 before D-145
     expect(PERMISSIONS['EP-STU-22']).toEqual(['super_admin', 'staff']);
     expect(ERRORS.CASH_NOT_HANDED_OVER.status).toBe(409);
   });

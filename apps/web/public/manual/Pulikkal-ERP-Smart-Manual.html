@@ -2684,10 +2684,11 @@ html.reduce-motion *::after {
           <section class="section-block" id="login-replica" data-demo="login-demo">
             <h2 class="section-title">1. Exact Sign-In Screen &amp; Live Demo (SCR-LOGIN)</h2>
             <p class="section-sub">
-              On Android (<code>/app/login</code>), everyone signs in from one page and lands in
-              their own branch automatically. On Web / Windows <code>.exe</code>, the Owner signs in
-              at <code>/admin/login</code> and branch users at <code>/b/pulikkal/login</code> or
-              <code>/b/branch2/login</code>. Try every sign-in method below!
+              Everyone signs in on whichever sign-in page the device shows and lands in their own
+              branch automatically (the Owner lands in the Owner area): <code>/app/login</code> on
+              Android, and <code>/admin/login</code>, <code>/b/pulikkal/login</code> or
+              <code>/b/branch2/login</code> on Web / Windows <code>.exe</code>. No page refuses a
+              registered person. Try every sign-in method below!
             </p>
 
             <div class="erp-frame" data-tour="login">
@@ -2998,16 +2999,6 @@ html.reduce-motion *::after {
                     <td><code>CODE_INVALID</code></td>
                     <td>"That code is wrong or has expired. Ask for a new one."</td>
                     <td>Press <strong>Resend code</strong> (after 30 s) and enter the newest 6 digits.</td>
-                  </tr>
-                  <tr>
-                    <td><code>WRONG_BRANCH</code></td>
-                    <td>"This account belongs to another branch. Use your own branch's login page."</td>
-                    <td>Open your own branch URL (<code>/b/pulikkal/login</code> vs <code>/b/branch2/login</code>).</td>
-                  </tr>
-                  <tr>
-                    <td><code>WRONG_LOGIN_PAGE</code></td>
-                    <td>"This page is for the owner. Use your branch's login page."</td>
-                    <td>Branch staff/instructors must use their branch URL (or unified Android <code>/app/login</code>).</td>
                   </tr>
                   <tr>
                     <td><code>NOT_REGISTERED</code></td>

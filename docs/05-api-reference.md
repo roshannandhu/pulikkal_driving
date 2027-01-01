@@ -43,8 +43,6 @@ All endpoints are under `/api` on `https://<APP_DOMAIN>`. Requests and responses
 | 403 | `BRANCH_FORBIDDEN` | A branch user named another branch |
 | 403 | `NOT_REGISTERED` | Google email is not in `users` |
 | 403 | `USER_INACTIVE` | The user is switched off |
-| 403 | `WRONG_BRANCH` | Signed in on another branch's login page |
-| 403 | `WRONG_LOGIN_PAGE` | A branch user used `/admin/login` |
 | 403 | `CSRF` | Cross-site protection failed |
 | 404 | `NOT_FOUND` | The record does not exist in this branch. `error.entity` names the table |
 | 409 | `CONFIRM_REQUIRED` | A soft rule needs confirmation |
@@ -304,8 +302,8 @@ type AuditEntry = { id: number; at: string; actor_name: string; actor_role: stri
 Sign in. **Roles** public.
 **Body** `{ credential: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }` (`state` required for `desktop`, at least 43 characters).
 **200** web: `{ user: User, home: string }` + `Set-Cookie sid`. android: `{ user, token, home }`. desktop: `{ handoff_code: string }` and no cookie.
-**Errors** `GOOGLE_TOKEN_INVALID` `NOT_REGISTERED` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `RATE_LIMITED`.
-**Notes** `login_slug` `app` is accepted only with `client` `android` and admits any listed, active user (the phone has no branch choice). Verifies signature against Google's keys, `iss`, `aud` = `<GOOGLE_WEB_CLIENT_ID>`, expiry, `email_verified`. `home` is `/admin` for a Super Admin on the admin page, else `/b/<slug>`. Updates `last_login_at`. See `02`, section 6.
+**Errors** `GOOGLE_TOKEN_INVALID` `NOT_REGISTERED` `USER_INACTIVE` `RATE_LIMITED`.
+**Notes** `login_slug` `app` is accepted only with `client` `android`. Every `login_slug` admits any listed, active user (D-145): no page refuses a person, and `login_slug` only decides where a Super Admin lands. `home` is `/b/<own slug>` for a branch user, whatever `login_slug` says; for a Super Admin it is `/b/<slug>` when `login_slug` is the slug of an active branch, else `/admin`. Verifies signature against Google's keys, `iss`, `aud` = `<GOOGLE_WEB_CLIENT_ID>`, expiry, `email_verified`. Updates `last_login_at`. See `02`, section 6.
 
 ### EP-AUTH-02 · `GET /api/auth/desktop/finish?code=&state=`
 Complete the `.exe` hand-off. **Roles** public.
@@ -335,8 +333,8 @@ Login page branding. **Roles** public. **200** `{ slug, name }`. **Errors** `NOT
 Sign in with a password (D-115). **Roles** public.
 **Body** `{ login: string, password: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }`. `login` is the Gmail address or the user ID, trimmed and lower-cased. `login_slug`, `client` and `state` follow the rules of `EP-AUTH-01`.
 **200** the shapes of `EP-AUTH-01`: web `{ user, home }` + `Set-Cookie sid`; android `{ user, token, home }`; desktop `{ handoff_code }` and no cookie.
-**Errors** `BAD_CREDENTIALS` `ACCOUNT_LOCKED` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `RATE_LIMITED`.
-**Notes** An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. Each wrong password adds 1 to `users.failed_logins`; the fifth in a row locks password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`, answered without checking the password). A right password sets the count to 0, and only then are the login-page rules checked, as in `EP-AUTH-01`. Updates `last_login_at`. Audit `auth.password_login`; a refusal writes `auth.login_refused`, and the row of the wrong password that sets the lock carries `{ "locked": true }` in `after_json` (read by the push scan, BR-PSH-02). See `02`, section 6.7. **The `.exe` (D-117):** the password form on the login page inside the `.exe` sends `client: "web"`, so the answer is the web one and the `sid` cookie is set in the app's own window; no hand-off code is involved. `client: "desktop"` with `state` is unchanged and is sent only by the password form of `/desktop-login` in the system browser (`09`, `SCR-LOGIN`).
+**Errors** `BAD_CREDENTIALS` `ACCOUNT_LOCKED` `USER_INACTIVE` `RATE_LIMITED`.
+**Notes** An unknown login, an account with no password and a wrong password all answer `BAD_CREDENTIALS`. Each wrong password adds 1 to `users.failed_logins`; the fifth in a row locks password sign-in for that account for 15 minutes (`ACCOUNT_LOCKED`, answered without checking the password). A right password sets the count to 0, and only then is a switched-off account refused (`USER_INACTIVE`) and the person placed, as in `EP-AUTH-01` (D-145). Updates `last_login_at`. Audit `auth.password_login`; a refusal writes `auth.login_refused`, and the row of the wrong password that sets the lock carries `{ "locked": true }` in `after_json` (read by the push scan, BR-PSH-02). See `02`, section 6.7. **The `.exe` (D-117):** the password form on the login page inside the `.exe` sends `client: "web"`, so the answer is the web one and the `sid` cookie is set in the app's own window; no hand-off code is involved. `client: "desktop"` with `state` is unchanged and is sent only by the password form of `/desktop-login` in the system browser (`09`, `SCR-LOGIN`).
 
 ### EP-AUTH-08 · `POST /api/auth/forgot`
 Ask for a reset link (D-115). **Roles** public.
@@ -363,8 +361,8 @@ Ask for a sign-in code by email (D-131). **Roles** public.
 Sign in with the emailed code (D-131). **Roles** public.
 **Body** `{ email: string, code: string, login_slug: "admin" | "app" | <branch slug>, client: "web" | "desktop" | "android", state?: string }`. `code` is exactly 6 digits (spaces are removed first). `login_slug`, `client` and `state` follow the rules of `EP-AUTH-01`.
 **200** the shapes of `EP-AUTH-01`: web `{ user, home }` + `Set-Cookie sid`; android `{ user, token, home }`; desktop `{ handoff_code }` and no cookie.
-**Errors** `CODE_INVALID` `USER_INACTIVE` `WRONG_BRANCH` `WRONG_LOGIN_PAGE` `VALIDATION` `RATE_LIMITED`.
-**Notes** The newest unused, unexpired code of that address is compared in constant time. A wrong code adds 1 to its `tries`; the fifth kills it. An unknown address, an inactive one, no code, a used, expired or dead code and a wrong code all answer `CODE_INVALID`, so the answer tells nothing. Only after a right code are the login-page rules checked, as for `EP-AUTH-07`. One batch: the code is marked used, `last_login_at` is set, the session (or hand-off) is made and the audit row `auth.code_login` is written; a refusal writes `auth.login_refused`. The password, `failed_logins`, `locked_until` and `must_change_password` are not touched. See `02`, section 6.8.
+**Errors** `CODE_INVALID` `USER_INACTIVE` `VALIDATION` `RATE_LIMITED`.
+**Notes** The newest unused, unexpired code of that address is compared in constant time. A wrong code adds 1 to its `tries`; the fifth kills it. An unknown address, an inactive one, no code, a used, expired or dead code and a wrong code all answer `CODE_INVALID`, so the answer tells nothing. Only after a right code is a switched-off account refused (`USER_INACTIVE`) and the person placed, as for `EP-AUTH-07` (D-145). One batch: the code is marked used, `last_login_at` is set, the session (or hand-off) is made and the audit row `auth.code_login` is written; a refusal writes `auth.login_refused`. The password, `failed_logins`, `locked_until` and `must_change_password` are not touched. See `02`, section 6.8.
 
 ### EP-AUTH-10 · `PUT /api/me/password`
 Set or change one's own password (D-115). **Roles** any signed-in (SA ST IN VI).

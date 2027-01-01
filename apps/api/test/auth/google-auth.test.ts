@@ -239,27 +239,42 @@ describe('Google sign-in & desktop hand-off (P1-T05)', () => {
     expect(afterAudit).toBe(beforeAudit + 2);
   });
 
-  it('T-AUTH-04 enforces login_slug rules for branch staff, owner, and Android app', async () => {
+  it('T-AUTH-04 signs in on every login page and places the person by role (D-145), and keeps the Android app rule', async () => {
     const staffToken = await signGoogleJwt(activeKey, { email: 'staff.a@test' });
     const ownerToken = await signGoogleJwt(activeKey, { email: 'owner@test' });
+    const countAudit = async (action: string) =>
+      (
+        await env.DB_CENTRAL.prepare('SELECT COUNT(*) AS c FROM admin_audit_log WHERE action = ?')
+          .bind(action)
+          .first<{ c: number }>()
+      )?.c ?? 0;
+    const refusedBefore = await countAudit('auth.login_refused');
+    const loginsBefore = await countAudit('auth.login');
 
-    // Staff with login_slug branch2 -> 403 WRONG_BRANCH
+    // Staff on the other branch's page -> signed in, placed in their own branch (no page refuses a person)
     const r1 = await SELF.fetch('http://example.com/api/auth/google', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.4' },
       body: JSON.stringify({ credential: staffToken, login_slug: 'branch2', client: 'web' }),
     });
-    expect(r1.status).toBe(403);
-    expect(((await r1.json()) as { error: { code: string } }).error.code).toBe('WRONG_BRANCH');
+    expect(r1.status).toBe(200);
+    expect(r1.headers.get('Set-Cookie') ?? '').toContain('sid=');
+    expect(((await r1.json()) as { home: string }).home).toBe('/b/pulikkal');
 
-    // Staff with login_slug admin -> 403 WRONG_LOGIN_PAGE
+    // Staff on the owner's page -> signed in, placed in their own branch
     const r2 = await SELF.fetch('http://example.com/api/auth/google', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.4' },
       body: JSON.stringify({ credential: staffToken, login_slug: 'admin', client: 'web' }),
     });
-    expect(r2.status).toBe(403);
-    expect(((await r2.json()) as { error: { code: string } }).error.code).toBe('WRONG_LOGIN_PAGE');
+    expect(r2.status).toBe(200);
+    expect(r2.headers.get('Set-Cookie') ?? '').toContain('sid=');
+    const staffOnAdmin = (await r2.json()) as { home: string; user: { role: string; branch_slug: string } };
+    expect(staffOnAdmin.home).toBe('/b/pulikkal');
+    expect(staffOnAdmin.user).toMatchObject({ role: 'staff', branch_slug: 'pulikkal' });
+
+    expect(await countAudit('auth.login_refused')).toBe(refusedBefore);
+    expect(await countAudit('auth.login')).toBe(loginsBefore + 2);
 
     // Owner with pulikkal -> 200 with home /b/pulikkal
     const r3 = await SELF.fetch('http://example.com/api/auth/google', {
@@ -278,6 +293,15 @@ describe('Google sign-in & desktop hand-off (P1-T05)', () => {
     });
     expect(r4.status).toBe(200);
     expect(((await r4.json()) as { home: string }).home).toBe('/admin');
+
+    // Owner with a slug of no branch -> 200 with home /admin
+    const r4b = await SELF.fetch('http://example.com/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.4' },
+      body: JSON.stringify({ credential: ownerToken, login_slug: 'nobranch', client: 'web' }),
+    });
+    expect(r4b.status).toBe(200);
+    expect(((await r4b.json()) as { home: string }).home).toBe('/admin');
 
     // Staff with login_slug app and client android -> 200 with token and home /b/pulikkal
     const r5 = await SELF.fetch('http://example.com/api/auth/google', {

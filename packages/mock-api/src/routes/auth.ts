@@ -33,6 +33,7 @@ import {
   appendAdminAudit,
   findUserByEmail,
   findUserByLogin,
+  getStore,
   homeForUser,
   setRememberedUserEmail,
   toBranchRef,
@@ -61,21 +62,13 @@ function finishSignIn(
 ) {
   if (!user.active) fail('USER_INACTIVE');
   if (req.client === 'desktop') return { handoff_code: `mock-handoff-${now.getTime()}` };
-  if (req.login_slug === 'admin' && user.role !== 'super_admin') fail('WRONG_LOGIN_PAGE');
-  if (
-    req.login_slug !== 'admin' &&
-    req.login_slug !== 'app' &&
-    user.role !== 'super_admin' &&
-    user.branch_slug !== req.login_slug
-  ) {
-    fail('WRONG_BRANCH');
-  }
 
   user.last_login_at = now.toISOString();
+  // D-145: no login page refuses a person. Everyone lands in their own area; only a Super Admin
+  // lands in the branch whose page they signed in on.
+  const onBranchPage = getStore().central.branches.some((b) => b.active && b.slug === req.login_slug);
   const home =
-    req.login_slug === 'admin' || req.login_slug === 'app'
-      ? homeForUser(user)
-      : `/b/${req.login_slug}`;
+    user.role === 'super_admin' && onBranchPage ? `/b/${req.login_slug}` : homeForUser(user);
 
   appendAdminAudit({
     actor: user,
@@ -176,7 +169,7 @@ export const authRoutes: RouteEntry[] = [
         fail('CODE_INVALID');
       }
       const answer = finishSignIn(user, req, now, 'code');
-      // Used up only when the sign-in itself was allowed (a refusal throws before this line).
+      // Used up only when the sign-in itself was allowed (a switched-off account throws before this line).
       user.login_code_expires = null;
       return answer;
     },

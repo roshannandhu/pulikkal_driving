@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 describe('EP-AUTH-07 password sign-in (D-115)', () => {
-  it('signs in by Gmail and by user ID, with the login-page rules of Google sign-in', async () => {
+  it('signs in by Gmail and by user ID, on every login page (D-145)', async () => {
     const byEmail = await signIn('Staff.A@test', SAMPLE_PASSWORD);
     expect(byEmail.status).toBe(200);
     expect(byEmail.body).toMatchObject({ home: '/b/pulikkal', user: { email: 'staff.a@test' } });
@@ -40,8 +40,12 @@ describe('EP-AUTH-07 password sign-in (D-115)', () => {
     const byId = await signIn('staff.a', SAMPLE_PASSWORD, 'app', 'android');
     expect(byId.body).toMatchObject({ token: 'mock.staff.a@test' });
 
-    expect(code(await signIn('staff.a', SAMPLE_PASSWORD, 'branch2'))).toBe('WRONG_BRANCH');
-    expect(code(await signIn('staff.a', SAMPLE_PASSWORD, 'admin'))).toBe('WRONG_LOGIN_PAGE');
+    // No page refuses a person: a branch user lands in their own branch from any page.
+    expect((await signIn('staff.a', SAMPLE_PASSWORD, 'branch2')).body).toMatchObject({ home: '/b/pulikkal' });
+    expect((await signIn('staff.a', SAMPLE_PASSWORD, 'admin')).body).toMatchObject({ home: '/b/pulikkal' });
+    // A Super Admin lands in the branch of the page, and in /admin from the owner's page.
+    expect((await signIn('owner', SAMPLE_PASSWORD, 'branch2')).body).toMatchObject({ home: '/b/branch2' });
+    expect((await signIn('owner', SAMPLE_PASSWORD, 'admin')).body).toMatchObject({ home: '/admin' });
     expect(code(await signIn('inactive@test', SAMPLE_PASSWORD))).toBe('USER_INACTIVE');
   });
 

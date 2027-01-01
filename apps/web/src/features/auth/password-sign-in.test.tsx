@@ -49,6 +49,24 @@ describe('SCR-LOGIN password form (EP-AUTH-07)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/b/pulikkal'), LONG);
   }, 30_000);
 
+  it('T-AUTH-38 signs a branch user in on /admin/login and sends them to their own branch (D-145)', async () => {
+    const signInSpy = vi.spyOn(api, 'epAuth07');
+    const { router } = renderAt('/admin/login', null);
+    const form = await screen.findByTestId('password-sign-in-form', {}, LONG);
+
+    // The page is everyone's, so its line names the school, not "Owner".
+    expect(screen.getByText('Pulikkal Motor Driving School', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+
+    type('Gmail or user ID', 'staff.a');
+    type('Password', SAMPLE_PASSWORD);
+    fireEvent.click(within(form).getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/b/pulikkal'), LONG);
+    expect(signInSpy.mock.calls[0]?.[0]).toMatchObject({ client: 'web', login_slug: 'admin' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  }, 30_000);
+
   it('shows the BAD_CREDENTIALS message on a wrong password, and asks for both fields', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { router } = renderAt('/b/pulikkal/login', null);

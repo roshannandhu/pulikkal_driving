@@ -278,11 +278,12 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 - **Purpose** Sign in with Google, with a Gmail address or user ID and a password (D-115, D-127), or with a code emailed to the Gmail address (D-131). Four variants share one page component.
 - **Roles** Public.
 - **Data** Branch variant: EP-AUTH-05 for the branch name. Desktop variant with `slug` set to a branch: the same.
-- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name, or "Owner"), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Use the password the office gave you, or sign in with Google." (D-121)
+- **Desktop layout** Two panels. Left 55%: black, M-lane-bg, logo roundel 112 px, "Pulikkal Motor Driving School", "Since 2011". Right 45%: white, heading "Sign in", a line naming the area (the branch name on a branch page, else "Pulikkal Motor Driving School"; D-145), Google's own sign-in button 320 px wide, the help text "Use the Google account the owner registered for you.", and the error area. Under the Google button (D-115): a divider "or"; CMP-Input "Gmail or user ID"; CMP-Input "Password" (type `password`); CMP-Button primary "Sign in", 320 px wide; the link "Forgot password?" to `/forgot-password`; and the help line "First time? Use the password the office gave you, or sign in with Google." (D-121)
 - **Phone layout** One column. Black band 40% of the height with the logo at 112 px; white card below with the same content. The Google button is full width.
 - **Components** CMP-Card, CMP-Button, CMP-Skeleton (branch name), CMP-Input (the two fields of the password form; paste code, `.exe` only).
 - **Variant rules**
-  - Admin: `login_slug` = `"admin"`.
+  - Every variant signs in every listed, active user; no page refuses a person (D-145). The server answers the person's own `home`, and the page goes there.
+  - Admin: `login_slug` = `"admin"`. The area line reads "Pulikkal Motor Driving School".
   - Branch: `login_slug` = the URL slug. EP-AUTH-05 answering `NOT_FOUND` shows SCR-NOT-FOUND.
   - Desktop: reads `port`, `state` and `slug` from the query. If `port` is not a whole number from 1024 to 65535 or `state` is shorter than 43 characters, show only "This page must be opened from the desktop app." Otherwise show the Google button; `login_slug` = `slug` (default `"admin"`).
   - Inside the `.exe` (`window.__TAURI__` exists) the admin and branch variants replace Google's button with a CMP-Button primary "Sign in with Google" that asks the shell to open `/desktop-login` in the system browser, and a link "Enter a code instead" that reveals a CMP-Input and a "Continue" button (`11`).
@@ -316,8 +317,6 @@ Each screen has the same headings. "Actions" lists every control that calls the 
 | `ACCOUNT_LOCKED` | The server's message: "Too many wrong passwords. Wait 15 minutes, or sign in with Google." |
 | `NOT_REGISTERED` | This Google account is not registered. Ask the owner to add your Gmail address. |
 | `USER_INACTIVE` | This account has been switched off. Contact the owner. |
-| `WRONG_BRANCH` | This account belongs to another branch. Use your own branch's login page. |
-| `WRONG_LOGIN_PAGE` | This page is for the owner. Use your branch's login page. |
 | `GOOGLE_TOKEN_INVALID` | Google sign-in failed. Try again. |
 | `RATE_LIMITED` | Too many attempts. Wait a minute and try again. |
 | `?error=HANDOFF_INVALID` | Sign-in from the desktop app did not complete. Try again. |

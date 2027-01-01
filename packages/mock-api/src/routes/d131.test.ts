@@ -62,12 +62,12 @@ describe('EP-AUTH-12 and EP-AUTH-13 (D-131)', () => {
     ).toBe(400);
   });
 
-  it('applies the login-page rules of the password sign-in', async () => {
+  it('signs a branch user in on the owner login page, in their own branch (D-145)', async () => {
     await ask('staff.a@test');
-    const wrongPage = await verify('staff.a@test', '123456', 'admin');
-    expect(wrongPage.status).toBe(403);
-    expect(wrongPage.code).toBe('WRONG_LOGIN_PAGE');
-    // The refusal did not use the code up.
-    expect((await verify('staff.a@test', '123456')).status).toBe(200);
+    const onAdmin = await verify('staff.a@test', '123456', 'admin');
+    expect(onAdmin.status).toBe(200);
+    expect(onAdmin.body.home).toBe('/b/pulikkal');
+    // The sign-in used the code up.
+    expect((await verify('staff.a@test', '123456')).code).toBe('CODE_INVALID');
   });
 });

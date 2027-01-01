@@ -52,14 +52,6 @@ export const ERRORS = {
     status: 403,
     message: 'This account is switched off. Contact the owner.',
   },
-  WRONG_BRANCH: {
-    status: 403,
-    message: 'This account belongs to another branch.',
-  },
-  WRONG_LOGIN_PAGE: {
-    status: 403,
-    message: 'Use your branch sign-in page to enter.',
-  },
   CSRF: {
     status: 403,
     message: 'This request could not be verified. Reload the page and try again.',
