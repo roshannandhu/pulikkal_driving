@@ -1,8 +1,8 @@
-import { ApiError, directAddsLine, formatPhoneDisplay, type Sender } from '@pulikkal/shared';
+import { ApiError, directAddsLine, formatPhoneDisplay, todayIST, type Sender } from '@pulikkal/shared';
 import { Link2, LogOut, Pause, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '../../../components/ui/Badge';
-import { SENDER_STATUS_BADGE } from '../../../components/ui/badge-tones';
+import { SENDER_STATUS_BADGE, type BadgeDescriptor } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -18,8 +18,40 @@ export function formatPausedReason(reason: string | null): string {
   return 'Paused by you';
 }
 
+/** IST "19:41" for today, else "31 Dec, 19:41" (D-146). */
+export function formatSinceIST(iso: string | null, nowMs: number = Date.now()): string {
+  if (!iso) return 'unknown time';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'unknown time';
+  const time = d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Kolkata',
+  });
+  if (todayIST(d) === todayIST(nowMs)) return time;
+  const day = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  return `${day}, ${time}`;
+}
+
+/**
+ * The status badge of a number. While the gateway is offline the stored status is only as new as
+ * its last pull, so the badge says when it was last checked instead (D-146).
+ */
+export function senderStatusBadge(sender: Sender, gatewayOnline: boolean): BadgeDescriptor {
+  if (!gatewayOnline) {
+    return { label: `Not checked since ${formatSinceIST(sender.last_seen_at)}`, tone: 'neutral' };
+  }
+  return (
+    SENDER_STATUS_BADGE[sender.status as keyof typeof SENDER_STATUS_BADGE] ??
+    SENDER_STATUS_BADGE.unlinked
+  );
+}
+
 export interface SenderCardProps {
   sender: Sender;
+  /** False while the WhatsApp server has not pulled recently (EP-ADM-10 `gateway.online`). */
+  gatewayOnline?: boolean;
   onOpenLink: (sender: Sender) => void;
   onOpenLimits: (sender: Sender) => void;
 }
@@ -27,7 +59,7 @@ export interface SenderCardProps {
 /**
  * Sender card for SCR-ADMIN-WA (docs/09 §5).
  */
-export function SenderCard({ sender, onOpenLink, onOpenLimits }: SenderCardProps) {
+export function SenderCard({ sender, gatewayOnline = true, onOpenLink, onOpenLimits }: SenderCardProps) {
   const isOffline = useIsOffline();
   const updateMutation = useUpdateSender();
   const logoutMutation = useLogoutSender();
@@ -43,9 +75,7 @@ export function SenderCard({ sender, onOpenLink, onOpenLimits }: SenderCardProps
     setLabel(sender.label);
   }, [sender.label]);
 
-  const statusBadge =
-    SENDER_STATUS_BADGE[sender.status as keyof typeof SENDER_STATUS_BADGE] ??
-    SENDER_STATUS_BADGE.unlinked;
+  const statusBadge = senderStatusBadge(sender, gatewayOnline);
 
   async function saveLabel() {
     const trimmed = label.trim();
@@ -85,7 +115,8 @@ export function SenderCard({ sender, onOpenLink, onOpenLimits }: SenderCardProps
     try {
       await logoutMutation.mutateAsync(sender.id);
       setLogoutOpen(false);
-      toast.success('Number logged out.');
+      // D-146: the gateway does the log-out; until then the card shows "Logging out…".
+      toast.success('Log-out requested.');
     } catch {
       toast.error('Could not log out this number. Try again.');
     }
@@ -138,6 +169,7 @@ export function SenderCard({ sender, onOpenLink, onOpenLimits }: SenderCardProps
             <Badge tone={statusBadge.tone} dot>
               {statusBadge.label}
             </Badge>
+            {sender.desired === 'logout' && <Badge tone="neutral">Logging out…</Badge>}
             {sender.paused && (
               <Badge tone={SENDER_STATUS_BADGE.paused.tone}>
                 {formatPausedReason(sender.paused_reason)}

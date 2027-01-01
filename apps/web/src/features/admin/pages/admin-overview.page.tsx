@@ -22,7 +22,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useDashboardAnimationKey } from '../../../components/motion/DashboardMotion';
 import { Stagger } from '../../../components/motion/Stagger';
 import { Badge } from '../../../components/ui/Badge';
-import { SENDER_STATUS_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -37,8 +36,8 @@ import { Switch } from '../../../components/ui/Switch';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { getBranchShortName } from '../../../lib/branch-url';
-import { useAdminOverview, usePauseAllSenders } from '../api';
-import { formatPausedReason } from '../components/SenderCard';
+import { useAdminOverview, useAdminSenders, usePauseAllSenders } from '../api';
+import { formatPausedReason, senderStatusBadge } from '../components/SenderCard';
 
 function formatDelta(current: number, previous: number) {
   const delta = percentChange(current, previous);
@@ -80,6 +79,8 @@ export function AdminOverviewPage() {
   const currentMonth = monthOf(todayIST());
   const selectedMonth = searchParams.get('month') ?? currentMonth;
   const overviewQuery = useAdminOverview(selectedMonth);
+  // D-146: read only for the gateway state, so no number shows "Connected" while the server is off.
+  const gatewayOnline = useAdminSenders(60_000).data?.gateway.online ?? true;
   const pauseAllMutation = usePauseAllSenders();
 
   const [pauseAllPending, setPauseAllPending] = useState<boolean | null>(null);
@@ -452,9 +453,7 @@ export function AdminOverviewPage() {
               ) : (
                 <ul className="divide-y divide-border">
                   {senders.map((sender) => {
-                    const statusBadge =
-                      SENDER_STATUS_BADGE[sender.status as keyof typeof SENDER_STATUS_BADGE] ??
-                      SENDER_STATUS_BADGE.unlinked;
+                    const statusBadge = senderStatusBadge(sender, gatewayOnline);
                     return (
                       <li
                         key={sender.id}

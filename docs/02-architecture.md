@@ -393,6 +393,8 @@ One cron trigger, `*/5 * * * *` (the free plan allows five). Each run, for each 
 
 Every step is safe to run twice (unique keys and `INSERT OR IGNORE`; for step 6 the cursor and the daily keys in `system_kv`, BR-PSH-08).
 
+**Keeping the gateway awake (D-146).** Once per run, not per branch: when the variable `GATEWAY_HEALTH_URL` is set, the Worker sends one `GET` to it at the start of the run, with a 60-second time-out, and waits for it only at the end of the run, so a slow wake-up holds back no step. The answer and any error are ignored. On Render this wakes a sleeping free service (`15` section 7A); for a VPS the variable is not set. The central push scan (after the branches) also tells every Super Admin when the gateway has not pulled for 15 minutes (BR-PSH-02).
+
 **One branch never stops the other.** The work of each branch runs inside its own `try/catch`: an error in one branch is logged with the branch's slug, and the run goes on with the next branch and with step 5. The push scan is the last step of a branch and has a `try/catch` of its own, so a failed push never holds back a WhatsApp step (BR-PSH-09).
 
 ## 9. Environments

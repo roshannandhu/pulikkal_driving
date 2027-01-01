@@ -145,6 +145,7 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
       "triggers": { "crons": ["*/5 * * * *"] },
       "vars": {
         "APP_ORIGIN": "https://<staging address>",
+        "GATEWAY_HEALTH_URL": "https://<gateway service>.onrender.com/healthz",
         "GOOGLE_WEB_CLIENT_ID": "<GOOGLE_WEB_CLIENT_ID>",
         "MAIL_FROM": "Pulikkal Motor Driving School <pulikkalmotors@gmail.com>",
         "SESSION_COOKIE_NAME": "sid"
@@ -164,6 +165,8 @@ Staging repeats this with the suffix `-staging`: `pulikkal-central-staging`, `pu
 ```
 
 Variables and bindings are not inherited by an environment, so the `staging` block repeats them. `assets` and `triggers` are repeated too so the file does not depend on inheritance rules.
+
+`GATEWAY_HEALTH_URL` (D-146) is set only where the WhatsApp gateway runs on Render (section 7A): the Worker calls it at every 5-minute run so that the free service does not sleep (`02` section 8). It is not a secret. Leave it out for a gateway on the VPS (section 7), which does not sleep and opens no port.
 
 The binding names are fixed by `03`. `middleware/branch.ts` is the only code that reads the `DB_BRANCH_*` and `FILES_*` bindings (`02`, section 4).
 
@@ -480,7 +483,7 @@ What differs from the VPS:
 
 - Render wipes the service's disk at every restart and deploy. The WhatsApp login keys are therefore mirrored, encrypted, to the central table `gateway_auth_state` (`STATE_STORE=api`), and read back at every start. **A restart needs no rescan.**
 - Render needs a listening port, so the gateway answers `GET /healthz` on the port Render gives it in `PORT`. Nothing else can be asked of it.
-- A free service sleeps when nobody calls it for some minutes. The UptimeRobot monitor calls `/healthz` every 5 minutes so that it does not.
+- A free service sleeps when nobody calls it for some minutes. The UptimeRobot monitor calls `/healthz` every 5 minutes so that it does not, and since D-146 the Worker calls it too at every 5-minute run, from `GATEWAY_HEALTH_URL` (section 4.3). From 2026-12-31 19:41 to 2027-01-01 22:15 IST the service slept although the monitor kept calling (each check got "Bad Gateway"), and Render showed no event; one request from another address woke it. Neither caller is promised to work. The sure way is an instance that never sleeps: a paid Render plan, or the VPS of section 7 (the owner's choice, with its cost). While the service sleeps every Super Admin gets the push "WhatsApp server offline" after 15 minutes (D-146).
 - The sent journal is on the wiped disk. One risk is accepted: a message can go out twice if the process dies in the seconds between a send and its ack (`06`, section 11).
 
 ### 7A.1 Accounts and keys (once)

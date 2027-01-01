@@ -39,9 +39,33 @@ function istDateTimeUtcMs(date: string, hhmm: string): number {
 
 export interface SchedulerRunOptions {
   pushFetch?: typeof fetch;
+  /** The fetch used for the gateway's health address (D-146); tests pass a fake. */
+  gatewayFetch?: typeof fetch;
+  gatewayPingTimeoutMs?: number;
   onBranchPass?: (branchSlug: string) => void | Promise<void>;
   onBranchPushScan?: (branchSlug: string) => void | Promise<void>;
   logError?: PushLogFn;
+}
+
+const GATEWAY_PING_TIMEOUT_MS = 60_000;
+
+/**
+ * D-146: one GET to `GATEWAY_HEALTH_URL` wakes a sleeping free Render gateway (`02` section 8).
+ * The answer and any error are ignored: the next 5-minute run simply tries again.
+ */
+async function pingGateway(env: Env, fetchFn: typeof fetch, timeoutMs: number): Promise<void> {
+  const url = env.GATEWAY_HEALTH_URL?.trim();
+  if (!url) return;
+  try {
+    const res = await fetchFn(url, {
+      method: 'GET',
+      headers: { 'User-Agent': 'PulikkalERP/1.0 (keep-awake)' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel();
+  } catch {
+    // Asleep for longer than the time-out, or unreachable.
+  }
 }
 
 function defaultSchedulerLog(event: string, fields: Record<string, unknown>): void {
@@ -117,6 +141,12 @@ export async function runScheduledWaHousekeeping(
   options: SchedulerRunOptions = {},
 ): Promise<void> {
   const logError = options.logError ?? defaultSchedulerLog;
+  // D-146: started first and awaited last, so a slow wake-up holds back no step.
+  const gatewayPing = pingGateway(
+    env,
+    options.gatewayFetch ?? fetch,
+    options.gatewayPingTimeoutMs ?? GATEWAY_PING_TIMEOUT_MS,
+  );
   const centralDb = createCentralDb(env.DB_CENTRAL);
   const activeBranches = await centralDb.select().from(branches).where(eq(branches.active, 1));
 
@@ -471,4 +501,6 @@ export async function runScheduledWaHousekeeping(
   if (minOfDay >= 180 && minOfDay < 185) {
     await runDailyStepIfDue(env, currentNow);
   }
+
+  await gatewayPing;
 }

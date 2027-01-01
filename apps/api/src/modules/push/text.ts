@@ -9,6 +9,7 @@ export type PushItemKey =
   | 'wa_disconnected'
   | 'wa_paused'
   | 'wa_failed'
+  | 'wa_server_offline'
   | 'collection_to_approve'
   | 'student_to_approve'
   | 'tests_tomorrow_staff'
@@ -73,6 +74,13 @@ export const PUSH_TEXT: Record<PushItemKey, PushTextSpec> = {
     path: '/(staff)/whatsapp',
     title: 'WhatsApp messages failed',
     body: (n) => `${unit(n, 'message', 'messages')}. Open the app.`,
+  },
+  // D-146: to every Super Admin when the gateway has not pulled for 15 minutes.
+  wa_server_offline: {
+    channel: 'system',
+    path: '/(admin)/overview',
+    title: 'WhatsApp server offline',
+    body: () => 'Messages are waiting. Open the app.',
   },
   // D-133: replaces "Cash to receive" and "Payment taken by an instructor" of D-119.
   collection_to_approve: {

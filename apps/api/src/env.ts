@@ -12,6 +12,8 @@ export interface Env {
   GOOGLE_WEB_CLIENT_ID?: string;
   SESSION_COOKIE_NAME: string;
   GATEWAY_SECRET?: string;
+  /** D-146: the Render gateway's health address, called at every 5-minute run; unset for a VPS. */
+  GATEWAY_HEALTH_URL?: string;
   GMAIL_CLIENT_SECRET?: string;
   GMAIL_REFRESH_TOKEN?: string;
   MAIL_FROM?: string;

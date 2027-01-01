@@ -21,20 +21,8 @@ import {
   usePauseAllSenders,
 } from '../api';
 import { LinkSenderDialog } from '../components/link-sender.dialog';
-import { SenderCard } from '../components/SenderCard';
+import { formatSinceIST, SenderCard } from '../components/SenderCard';
 import { SenderLimitsDialog } from '../components/sender-limits.dialog';
-
-function formatClockFromIso(iso: string | null): string {
-  if (!iso) return 'unknown time';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'unknown time';
-  return d.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Kolkata',
-  });
-}
 
 /**
  * SCR-ADMIN-WA (docs/09 §5, P4-T15): Owner console for WhatsApp numbers, linking, limits and branch assignment.
@@ -128,7 +116,7 @@ export function AdminWaPage() {
             <Badge tone={gateway.online ? 'whatsapp' : 'danger'} dot>
               {gateway.online
                 ? 'WhatsApp server online'
-                : `WhatsApp server offline since ${formatClockFromIso(gateway.last_pull_at)}`}
+                : `WhatsApp server offline since ${formatSinceIST(gateway.last_pull_at)}`}
             </Badge>
           )}
         </div>
@@ -188,6 +176,7 @@ export function AdminWaPage() {
             <SenderCard
               key={sender.id}
               sender={sender}
+              gatewayOnline={gatewayOnline}
               onOpenLink={(s) => setLinkTarget(s)}
               onOpenLimits={(s) => setLimitsTarget(s)}
             />

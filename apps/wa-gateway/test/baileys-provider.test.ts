@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ConnectionState, GroupMetadata } from 'baileys';
 import { describe, expect, it, vi } from 'vitest';
-import { BaileysWaProvider, type BaileysSocketLike } from '../src/baileys-provider';
+import { BaileysWaProvider, RESTORING_ERROR, type BaileysSocketLike } from '../src/baileys-provider';
 import { createLogger } from '../src/logger';
 
 type EventMap = {
@@ -318,6 +318,55 @@ describe('BaileysWaProvider (T-GW-06)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('restoring a saved session (T-GW-23, D-146)', () => {
+  it('reports disconnected, never idle, while a saved session opens; a logout meanwhile removes it', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulikkal-baileys-restore-'));
+    const dbFile = path.join(tmpDir, 'sender-1.sqlite');
+    const sockets: MockBaileysSocket[] = [];
+    const makeProvider = () =>
+      new BaileysWaProvider({
+        dataDir: tmpDir,
+        logger: createLogger('silent'),
+        fetchVersion: async () => ({ version: [2, 3000, 1] }),
+        createSocket: () => {
+          const sock = new MockBaileysSocket();
+          sockets.push(sock);
+          return sock;
+        },
+      });
+
+    // A linked number leaves its saved session on disk.
+    const first = makeProvider();
+    first.link(1, { method: 'qr' });
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]!.emit('connection.update', { connection: 'open' });
+    await flushMicrotasks();
+    first.close();
+    expect(fs.existsSync(dbFile)).toBe(true);
+
+    // After a start the saved session is opening: disconnected, never idle, until it opens.
+    const restarted = makeProvider();
+    restarted.restoreSavedSessions([1]);
+    expect(restarted.state(1)).toEqual({ state: 'disconnected', error: RESTORING_ERROR });
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    expect(restarted.state(1)).toEqual({ state: 'disconnected', error: RESTORING_ERROR });
+    sockets[1]!.emit('connection.update', { connection: 'open' });
+    await flushMicrotasks();
+    expect(restarted.state(1)).toEqual({ state: 'connected', phone: '919847000000' });
+    restarted.close();
+
+    // A logout that arrives while the session is still opening removes it and leaves no socket.
+    const again = makeProvider();
+    again.restoreSavedSessions([1]);
+    await vi.waitFor(() => expect(sockets).toHaveLength(3));
+    await again.logout(1);
+    expect(again.state(1)).toEqual({ state: 'idle' });
+    expect(fs.existsSync(dbFile)).toBe(false);
+    expect(sockets[2]!.endCalls).toBeGreaterThan(0);
+    again.close();
   });
 });
 

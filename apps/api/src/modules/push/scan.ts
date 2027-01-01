@@ -12,7 +12,7 @@ import {
   type PushLogFn,
   type QueuedUserPush,
 } from './send';
-import { collectBranchStateChangePushes } from './state';
+import { collectBranchStateChangePushes, collectGatewayStatePushes } from './state';
 
 export interface PushScanBranch {
   id: number;
@@ -94,7 +94,8 @@ export async function runBranchPushScan(
 }
 
 /**
- * Runs the central push scan (central admin events + 20:00 daily summary) once per scheduler run.
+ * Runs the central push scan (central admin events, the 20:00 daily summary and the WhatsApp
+ * server's state, D-146) once per scheduler run.
  */
 export async function runCentralPushScan(
   centralD1: D1Database,
@@ -106,15 +107,17 @@ export async function runCentralPushScan(
   const at = currentNow.toISOString();
   const today = todayIST(currentNow);
 
-  const [eventRes, summaryRes] = await Promise.all([
+  const [eventRes, summaryRes, gatewayRes] = await Promise.all([
     collectCentralEventPushes({ centralD1, at }),
     collectDailySummaryPushes({ centralD1, currentNow, today }),
+    collectGatewayStatePushes({ centralD1, currentNow }),
   ]);
 
-  const queued = [...eventRes.pushes, ...summaryRes.pushes];
+  const queued = [...eventRes.pushes, ...summaryRes.pushes, ...gatewayRes.pushes];
   const kvUpdates = [
     ...(eventRes.nextCursorKv ? [eventRes.nextCursorKv] : []),
     ...summaryRes.kvUpdates,
+    ...gatewayRes.kvUpdates,
   ];
 
   const messages = await expandQueuedPushesToTokens(centralD1, queued);

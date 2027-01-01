@@ -15,6 +15,8 @@ import type { GatewayLogger } from './logger';
 import { ProviderError, type SenderState, type WaProvider } from './provider';
 
 const RECONNECT_BACKOFF_MS = [5_000, 15_000, 45_000, 120_000] as const;
+/** D-146: the error of a saved session that is still opening after a start. */
+export const RESTORING_ERROR = 'Connecting after a restart';
 
 export interface BaileysSocketLike {
   readonly user: { id: string } | undefined;
@@ -235,6 +237,8 @@ export class BaileysWaProvider implements WaProvider {
 
   /**
    * Re-opens sockets for any sender whose SQLite auth store already exists on disk.
+   * While one is opening it reports `disconnected`, never `idle`: `idle` tells the API that no
+   * session is saved, which would end a waiting logout unheard (BR-WA-06, D-146).
    */
   restoreSavedSessions(senderIds: number[]): void {
     for (const senderId of senderIds) {
@@ -242,6 +246,7 @@ export class BaileysWaProvider implements WaProvider {
         const runtime = this.ensureRuntime(senderId);
         if (!runtime.socket && runtime.state.state === 'idle') {
           runtime.manuallyStopped = false;
+          runtime.state = { state: 'disconnected', error: RESTORING_ERROR };
           void this.openSocket(senderId);
         }
       }

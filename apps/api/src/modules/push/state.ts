@@ -1,9 +1,38 @@
 import { getSystemKvMap } from './kv';
-import { findActiveBranchStaffIds } from './receivers';
+import { findActiveBranchStaffIds, findActiveSuperAdminIds } from './receivers';
 import type { QueuedUserPush } from './send';
 import { PUSH_TEXT } from './text';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const GATEWAY_OFFLINE_PUSH_MS = 15 * 60 * 1000;
+
+/**
+ * D-146, BR-PSH-08: every Super Admin is told once when the gateway has not pulled for 15 minutes
+ * (`push.gateway`). Coming back writes `ok` and sends nothing; no pull ever recorded sends nothing.
+ */
+export async function collectGatewayStatePushes(options: {
+  centralD1: D1Database;
+  currentNow: Date;
+}): Promise<{ pushes: QueuedUserPush[]; kvUpdates: Array<{ key: string; value: string }> }> {
+  const { centralD1, currentNow } = options;
+  const stateKey = 'push.gateway';
+  const kv = await getSystemKvMap(centralD1, ['gateway.last_pull_at', stateKey]);
+  const lastPullMs = Date.parse(kv.get('gateway.last_pull_at') ?? '');
+  if (Number.isNaN(lastPullMs)) return { pushes: [], kvUpdates: [] };
+
+  const nextState = currentNow.getTime() - lastPullMs > GATEWAY_OFFLINE_PUSH_MS ? 'offline' : 'ok';
+  if (kv.get(stateKey) === nextState) return { pushes: [], kvUpdates: [] };
+
+  const pushes: QueuedUserPush[] =
+    nextState === 'offline'
+      ? (await findActiveSuperAdminIds(centralD1)).map((userId) => ({
+          userId,
+          spec: PUSH_TEXT.wa_server_offline,
+          count: 1,
+        }))
+      : [];
+  return { pushes, kvUpdates: [{ key: stateKey, value: nextState }] };
+}
 
 export async function collectBranchStateChangePushes(options: {
   centralD1: D1Database;
