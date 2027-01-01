@@ -1,9 +1,16 @@
 import { controls } from '@pulikkal/mock-api';
 import { fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
 describe('SCR-STAFF (F12-S09)', () => {
+  // The sample rows are dated from the clock; these tests read December 2026, so the date is pinned.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T04:30:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   setupMockApp('demo');
 
   it('shows API totals strip, pre-fills Salary amount with pending, clears for Advance, and confirms SALARY_EXCEEDS_PAYABLE', async () => {

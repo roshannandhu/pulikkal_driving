@@ -3,6 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
 describe('SCR-MONEY (F12-S06)', () => {
+  // The sample rows are dated from the clock; these tests read December 2026, so the date is pinned.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T04:30:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   setupMockApp('demo');
 
   it('shows tab from URL, Petrol columns only on Petrol tab, and API totals strip', async () => {
