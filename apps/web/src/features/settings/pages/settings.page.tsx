@@ -290,6 +290,8 @@ export function SettingsPage() {
         fee_learning_paise: 0,
         fee_licence_only_paise: 0,
         extra_class_fee_paise: 0,
+        retest_fee_paise: 0,
+        reissue_fee_paise: 0,
         active: true,
       },
     ]);
@@ -536,7 +538,8 @@ export function SettingsPage() {
           <p className="text-[13px] text-text-muted">
             The three fees are the standard fees of a new student (a discount is given on the student).
             0 means that type is not offered for this class. Extra class fee is for one extra class
-            of a student who takes classes. Rows are never deleted, only switched off.
+            of a student who takes classes. Retest fee and reissue fee are added to a student's fee from
+            the student's page. Rows are never deleted, only switched off.
           </p>
 
           {classesError && (
@@ -594,6 +597,20 @@ export function SettingsPage() {
                       disabled={!canEditClasses}
                       onChange={(p) => updateClassRow(idx, { extra_class_fee_paise: p ?? 0 })}
                     />
+                    <MoneyField
+                      label="Retest fee"
+                      help="A driving test taken again after a failed one"
+                      value={row.retest_fee_paise ?? 0}
+                      disabled={!canEditClasses}
+                      onChange={(p) => updateClassRow(idx, { retest_fee_paise: p ?? 0 })}
+                    />
+                    <MoneyField
+                      label="Reissue fee"
+                      help="A new learner's licence after the old one expired"
+                      value={row.reissue_fee_paise ?? 0}
+                      disabled={!canEditClasses}
+                      onChange={(p) => updateClassRow(idx, { reissue_fee_paise: p ?? 0 })}
+                    />
                     <Switch
                       label="Active"
                       checked={row.active}
@@ -606,10 +623,12 @@ export function SettingsPage() {
             </div>
           ) : (
             <div className="min-w-0 max-w-full overflow-x-auto">
-              <table className="w-full min-w-[860px] table-fixed border-collapse">
+              <table className="w-full min-w-[1100px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[125px]" />
                   <col className="w-[185px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[120px]" />
                   <col className="w-[120px]" />
                   <col className="w-[120px]" />
                   <col className="w-[120px]" />
@@ -624,6 +643,8 @@ export function SettingsPage() {
                     <th className="py-2 pr-2">Learning</th>
                     <th className="py-2 pr-2">Licence Only</th>
                     <th className="py-2 pr-2">Extra class fee</th>
+                    <th className="py-2 pr-2">Retest fee</th>
+                    <th className="py-2 pr-2">Reissue fee</th>
                     <th className="py-2 text-center">Active</th>
                   </tr>
                 </thead>
@@ -692,6 +713,24 @@ export function SettingsPage() {
                             onChange={(p) =>
                               updateClassRow(idx, { extra_class_fee_paise: p ?? 0 })
                             }
+                          />
+                        </td>
+                        <td className="py-3 pr-2 align-top">
+                          <MoneyField
+                            aria-label={`Retest fee row ${idx + 1}`}
+                            wrapperClassName="w-full min-w-0"
+                            value={row.retest_fee_paise ?? 0}
+                            disabled={!canEditClasses}
+                            onChange={(p) => updateClassRow(idx, { retest_fee_paise: p ?? 0 })}
+                          />
+                        </td>
+                        <td className="py-3 pr-2 align-top">
+                          <MoneyField
+                            aria-label={`Reissue fee row ${idx + 1}`}
+                            wrapperClassName="w-full min-w-0"
+                            value={row.reissue_fee_paise ?? 0}
+                            disabled={!canEditClasses}
+                            onChange={(p) => updateClassRow(idx, { reissue_fee_paise: p ?? 0 })}
                           />
                         </td>
                         <td className="py-4 align-top text-center">

@@ -198,3 +198,33 @@ describe('SCR-SETTINGS: vehicles and paperwork kinds (F23-S06, D-110, D-108)', (
     expect(sent![6]).toEqual({ code: 'NOC', label: 'NOC', fee_paise: 70000, active: true });
   });
 });
+
+describe('retest and reissue fees in Settings (T-FEE-41, D-150)', () => {
+  setupMockApp('seed');
+
+  it('shows the two columns and saves them with the licence classes', async () => {
+    renderAt('/b/pulikkal/settings', 'owner@test');
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Retest fee' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Reissue fee' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Retest fee row 1'), { target: { value: '800' } });
+    fireEvent.change(screen.getByLabelText('Reissue fee row 1'), { target: { value: '650' } });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      // The third card is the licence classes (the first test above saves the second).
+      fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[2]!);
+      await waitFor(() => {
+        const put = fetchSpy.mock.calls.find(
+          ([url, init]) => String(url).includes('/api/settings/licence_classes') && init?.method === 'PUT',
+        );
+        expect(put).toBeDefined();
+        const lmv = (JSON.parse(String(put![1]!.body)) as { code: string }[]).find((c) => c.code === 'LMV');
+        expect(lmv).toMatchObject({ retest_fee_paise: 80000, reissue_fee_paise: 65000 });
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

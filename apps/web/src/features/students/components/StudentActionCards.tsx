@@ -70,6 +70,8 @@ export interface StudentActionCardsProps {
   appNoMissing?: boolean;
   /** Staff only: opens Edit details. */
   onAddAppNo?: () => void;
+  /** Staff only (D-150): drawn under the next step, the retest and reissue fee buttons. */
+  licenceExtras?: ReactNode;
 
   moreItems: MoreItem[];
 }
@@ -99,6 +101,7 @@ export function StudentActionCards({
   stepBusy = false,
   appNoMissing = false,
   onAddAppNo,
+  licenceExtras,
   moreItems,
 }: StudentActionCardsProps) {
   const hasLicence = categoryHasLicence(student.category);
@@ -286,6 +289,7 @@ export function StudentActionCards({
                   </div>
                 )
               )}
+              {licenceExtras}
             </CardBody>
           </Card>
         )}

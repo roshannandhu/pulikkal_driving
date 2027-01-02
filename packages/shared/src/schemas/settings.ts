@@ -59,6 +59,9 @@ export const licenceClassItemSchema = z
     fee_learning_paise: z.number().int().min(0).max(100_000_000),
     fee_licence_only_paise: z.number().int().min(0).max(100_000_000),
     extra_class_fee_paise: z.number().int().min(0).max(100_000_000),
+    // D-150: retest and learner's reissue fees; left out on a save, the stored ones are kept.
+    retest_fee_paise: z.number().int().min(0).max(100_000_000).optional(),
+    reissue_fee_paise: z.number().int().min(0).max(100_000_000).optional(),
     active: z.boolean(),
   })
   .strict();

@@ -5,6 +5,7 @@ import {
   settingKeySchema,
   settingValueSchemas,
   settingsResponseSchema,
+  type LicenceClassItem,
   type SettingKey,
 } from '@pulikkal/shared';
 import { enrolOptionsFor, instructorPermissionsOf } from '../derive';
@@ -106,8 +107,17 @@ export const settingsRoutes: RouteEntry[] = [
       }
 
       // D-129: saving `groups` without `auto_check` stores false, so it always reads back.
-      const saved: unknown =
+      let saved: unknown =
         key === 'groups' ? { auto_check: false, ...(valueResult.data as object) } : valueResult.data;
+      // Rule 23 (D-150): a licence class saved without its retest or reissue fee keeps the stored one.
+      if (key === 'licence_classes') {
+        const byCode = new Map(branch!.settings.licence_classes.map((c) => [c.code, c]));
+        saved = (saved as LicenceClassItem[]).map((c) => ({
+          ...c,
+          retest_fee_paise: c.retest_fee_paise ?? byCode.get(c.code)?.retest_fee_paise ?? 0,
+          reissue_fee_paise: c.reissue_fee_paise ?? byCode.get(c.code)?.reissue_fee_paise ?? 0,
+        }));
+      }
       const before = structuredClone(branch!.settings[key]);
       (branch!.settings as Record<string, unknown>)[key] = structuredClone(saved);
 

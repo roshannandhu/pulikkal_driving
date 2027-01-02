@@ -1,6 +1,8 @@
 import {
   ApiError,
   categoryHasLicence,
+  formatDate,
+  formatINR,
   previousStage,
   STAGE_LABELS,
   todayIST,
@@ -14,6 +16,7 @@ import {
   BadgePercent,
   BellOff,
   Calendar,
+  IndianRupee,
   ListChecks,
   Pencil,
   RotateCcw,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
@@ -58,6 +62,12 @@ import {
 import { ChangeStepDialog } from './change-step.dialog';
 import { DeleteStudentDialog } from './delete-student.dialog';
 import { DiscountDialog } from './discount.dialog';
+import {
+  ExtraFeeDialog,
+  extraFeePrice,
+  learnersExpiredOn,
+  type ExtraFeeKind,
+} from './extra-fee.dialog';
 import { LearnersPassedDialog } from './learners-passed.dialog';
 import { LicenceIssuedDialog } from './licence-issued.dialog';
 import { StudentActionCards, type MoreItem } from './StudentActionCards';
@@ -108,6 +118,8 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
   const [restoring, setRestoring] = useState(false);
   const [reduceOpen, setReduceOpen] = useState(false);
   const [extraOpen, setExtraOpen] = useState(false);
+  /** D-150: the retest or reissue fee whose dialog is open. */
+  const [feeKind, setFeeKind] = useState<ExtraFeeKind | null>(null);
   /** The kind whose second class of the day waits for "Continue anyway" (SAME_DAY_CLASS). */
   const [confirmSameDay, setConfirmSameDay] = useState<ClassType | null>(null);
   /** The step whose dialog is open, with the student as they were before it. */
@@ -322,6 +334,34 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
     }
   }
 
+  // ---- Retest and reissue fees (D-150, BR-FEE-20, BR-STU-24) --------------------------------------
+  const licenceClasses = settingsQuery.data?.licence_classes;
+  const classLabel =
+    licenceClasses?.find((c) => c.code === student.licence_class)?.label ?? student.licence_class;
+  const expiredOn = hasLicence ? learnersExpiredOn(student, todayIST()) : null;
+  const feeButton = (kind: ExtraFeeKind, text: string) => {
+    const price = extraFeePrice(licenceClasses, student.licence_class, kind);
+    return (
+      <Button variant="secondary" fullWidth disabled={locked} onClick={() => setFeeKind(kind)}>
+        {price > 0 ? `${text} ${formatINR(price)}` : text}
+      </Button>
+    );
+  };
+  const licenceExtras =
+    hasLicence && (student.stage === 'test_failed' || expiredOn) ? (
+      <div className="space-y-2">
+        {student.stage === 'test_failed' && feeButton('retest', 'Add retest fee')}
+        {expiredOn && (
+          <>
+            <p className="text-[13px] font-medium text-warning-text">
+              Learner's licence expired on {formatDate(expiredOn)}.
+            </p>
+            {feeButton('reissue', 'Add reissue fee')}
+          </>
+        )}
+      </div>
+    ) : null;
+
   const icon = 'h-4 w-4';
   const moreItems: MoreItem[] = [
     {
@@ -359,6 +399,18 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
             icon: <Calendar className={icon} aria-hidden="true" />,
             disabled: locked,
             onSelect: () => setTestDateOpen(true),
+          },
+          {
+            label: 'Add retest fee',
+            icon: <IndianRupee className={icon} aria-hidden="true" />,
+            disabled: locked,
+            onSelect: () => setFeeKind('retest'),
+          },
+          {
+            label: 'Add reissue fee',
+            icon: <IndianRupee className={icon} aria-hidden="true" />,
+            disabled: locked,
+            onSelect: () => setFeeKind('reissue'),
           },
           ...(back
             ? [
@@ -431,6 +483,7 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
         onStep={(step) => void runStep(step)}
         stepBusy={updateMutation.isPending || restoring}
         onAddAppNo={() => setEditOpen(true)}
+        licenceExtras={licenceExtras}
         moreItems={moreItems}
       />
 
@@ -463,6 +516,15 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
         open={discountOpen}
         onOpenChange={setDiscountOpen}
         keys={keys}
+      />
+
+      <ExtraFeeDialog
+        slug={slug}
+        student={student}
+        kind={feeKind}
+        pricePaise={feeKind ? extraFeePrice(licenceClasses, student.licence_class, feeKind) : 0}
+        classLabel={classLabel}
+        onClose={() => setFeeKind(null)}
       />
 
       <ConfirmDialog

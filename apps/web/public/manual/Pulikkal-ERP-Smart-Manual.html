@@ -4399,6 +4399,11 @@ html.reduce-motion *::after {
                     <td>Changing total fee or the road and ground classes requires a 5+ character reason.</td>
                   </tr>
                   <tr>
+                    <td><strong>Add retest fee / Add reissue fee</strong></td>
+                    <td>After a failed driving test, or when the learner's licence has expired (6 months after the learner's test was passed), add the retest or reissue fee. The Licence card shows the button too: beside <strong>Set new test date</strong>, and under <em>"Learner's licence expired on …"</em> (D-150).</td>
+                    <td>The amount starts at the licence class's price in Settings and can be changed; it is saved as a fee change with the reason <em>Retest fee</em> or <em>Learner's reissue fee</em>. No WhatsApp message is sent.</td>
+                  </tr>
+                  <tr>
                     <td><strong>Give discount</strong></td>
                     <td>Reduce fee after enrolment (D-095).</td>
                     <td>Cannot drop fee below amount already paid (<code>FEE_BELOW_PAID</code>); requires reason.</td>
@@ -6739,7 +6744,7 @@ Pulikkal Motor Driving School
                   {
                     "spot": "set-fees",
                     "title": "Card 3: Licence Classes & 4 Standard Fees",
-                    "text": "Fixed Code (2–12 capital letters/digits/_), Label, and 4 fees: Learning+Licence, Learning, Licence Only (0 = not offered), and Extra class fee. At least 1 class must remain active."
+                    "text": "Fixed Code (2–12 capital letters/digits/_), Label, and 6 fees: Learning+Licence, Learning, Licence Only (0 = not offered), Extra class fee, Retest fee and Reissue fee (D-150, added from the student page). At least 1 class must remain active."
                   },
                   {
                     "spot": "set-qr",

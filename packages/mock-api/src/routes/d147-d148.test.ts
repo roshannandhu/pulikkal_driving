@@ -197,3 +197,23 @@ describe('staff records of logins in the mock (T-MOCK-17, rule 22, D-149)', () =
     expect((picked.body as { staff_id: number }).staff_id).toBe(free.id);
   });
 });
+
+describe('retest and reissue prices in the mock (T-MOCK-18, rule 23, D-150)', () => {
+  it('keeps the stored prices when a licence class is saved without them', async () => {
+    type Item = { code: string; retest_fee_paise?: number; reissue_fee_paise?: number } & Record<string, unknown>;
+    const read = async () =>
+      ((await call('GET', '/api/settings')).body as { licence_classes: Item[] }).licence_classes;
+    const classes = await read();
+    const priced = classes.map((c) =>
+      c.code === 'LMV' ? { ...c, retest_fee_paise: 75000, reissue_fee_paise: 65000 } : c,
+    );
+    expect((await call('PUT', '/api/settings/licence_classes', priced)).status).toBe(200);
+
+    const bare = priced.map(({ retest_fee_paise: _r, reissue_fee_paise: _s, ...rest }) => rest);
+    expect((await call('PUT', '/api/settings/licence_classes', bare)).status).toBe(200);
+    expect((await read()).find((c) => c.code === 'LMV')).toMatchObject({
+      retest_fee_paise: 75000,
+      reissue_fee_paise: 65000,
+    });
+  });
+});

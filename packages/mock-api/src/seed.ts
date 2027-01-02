@@ -247,6 +247,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
         fee_learning_paise: 700000,
         fee_licence_only_paise: 350000,
         extra_class_fee_paise: 50000,
+        retest_fee_paise: 70000,
+        reissue_fee_paise: 60000,
         active: true,
       },
       {
@@ -256,6 +258,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
         fee_learning_paise: 400000,
         fee_licence_only_paise: 280000,
         extra_class_fee_paise: 30000,
+        retest_fee_paise: 50000,
+        reissue_fee_paise: 60000,
         active: true,
       },
       {
@@ -265,6 +269,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
         fee_learning_paise: 800000,
         fee_licence_only_paise: 450000,
         extra_class_fee_paise: 50000,
+        retest_fee_paise: 120000,
+        reissue_fee_paise: 60000,
         active: true,
       },
       {
@@ -274,6 +280,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
         fee_learning_paise: 1000000,
         fee_licence_only_paise: 650000,
         extra_class_fee_paise: 80000,
+        retest_fee_paise: 100000,
+        reissue_fee_paise: 60000,
         active: true,
       },
       {
@@ -283,6 +291,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
         fee_learning_paise: 0,
         fee_licence_only_paise: 220000,
         extra_class_fee_paise: 0,
+        retest_fee_paise: 0,
+        reissue_fee_paise: 0,
         active: true,
       },
     ],

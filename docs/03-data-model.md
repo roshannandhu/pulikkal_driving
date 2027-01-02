@@ -260,7 +260,7 @@ Setting keys and their JSON shapes:
 |---|---|---|
 | `profile` | `{"name":"Pulikkal Motor Driving School","short_name":"Pulikkal","address":"","phone":""}` (`short_name` is used in WhatsApp group names) | staff, super_admin |
 | `class_defaults` | `{"road_classes":25,"ground_classes":5,"hours_per_class":4}` (D-147). `branch/0012` writes each branch's value in this shape: road = the stored `total_classes`, except that a stored 30 becomes road 25 (Karadparamba's 30 already held the 5 ground classes, owner 2027-01-02); ground 5; hours as stored. A value still in the old shape, `{"total_classes":25,"hours_per_class":4}`, is read as road = its `total_classes` and ground 5 | staff, super_admin |
-| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073) | staff, super_admin |
+| `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073). `retest_fee_paise` and `reissue_fee_paise` (D-150) are the class's retest fee and learner's reissue fee (BR-FEE-20); 0 means no price is set. Both may be left out when the value is saved: an item then keeps the two prices stored for its code (0 for a new code), and an item stored before D-150 reads them as 0 | staff, super_admin |
 | `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
 | `vehicles` | `[]`: the branch's vehicles, for the vehicle log (BR-VEH-01, D-110). Each item is `{"vehicle_no":"KL10AB1234","label":"Swift","fuel":"petrol","active":true}`; `fuel` is `petrol` or `diesel`. The list is empty until the branch types its vehicles. There is no vehicles table | staff, super_admin |
 | `paperwork_kinds` | `[{"code":"OWNERSHIP","label":"Ownership change","fee_paise":150000,"active":true}, …]` defaults below: the kinds of paperwork job, each with its standard fee (BR-JOB-01, D-108) | staff, super_admin |
@@ -306,7 +306,7 @@ Rules for setting values (checked by the API when a setting is saved):
 | `class_defaults.hours_per_class` | 1 to 12 |
 | `licence_classes[].code` | 2 to 12 capital letters, digits or underscores; unique; never changed once a student uses it |
 | `licence_classes[].label` | 2 to 40 characters |
-| `licence_classes[]` fees, including `extra_class_fee_paise` | 0 to 100,000,000 paise |
+| `licence_classes[]` fees, including `extra_class_fee_paise`, `retest_fee_paise` and `reissue_fee_paise` (D-150) | 0 to 100,000,000 paise |
 | `payment_qr.file_key` | `null`, or a key under `payment_qr/` in the branch's own bucket, uploaded with `EP-FILE-01` (`purpose: payment_qr`) |
 | `vehicles[].vehicle_no` | 4 to 12 capital letters and digits, stored upper case without spaces (as BR-TXN-02); unique; never changed once a vehicle log entry uses it. A vehicle is never removed from the list, only switched off |
 | `vehicles[].label` | 2 to 40 characters |

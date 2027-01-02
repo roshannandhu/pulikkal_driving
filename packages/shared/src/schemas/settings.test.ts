@@ -172,3 +172,24 @@ describe('the test reminder setting (BR-WA-63, D-107)', () => {
     expect(settingsResponseSchema.safeParse({ profile, class_defaults }).success).toBe(true);
   });
 });
+
+describe('retest and reissue fees of a licence class (D-150)', () => {
+  const lmv = {
+    code: 'LMV',
+    label: 'LMV (Car)',
+    fee_learning_licence_paise: 950000,
+    fee_learning_paise: 700000,
+    fee_licence_only_paise: 350000,
+    extra_class_fee_paise: 50000,
+    active: true,
+  };
+  it('takes the two prices, or none of them, and refuses a negative one', async () => {
+    const { licenceClassItemSchema } = await import('./settings');
+    expect(licenceClassItemSchema.safeParse(lmv).success).toBe(true);
+    expect(
+      licenceClassItemSchema.safeParse({ ...lmv, retest_fee_paise: 70000, reissue_fee_paise: 60000 }).success,
+    ).toBe(true);
+    expect(licenceClassItemSchema.safeParse({ ...lmv, retest_fee_paise: -1 }).success).toBe(false);
+    expect(licenceClassItemSchema.safeParse({ ...lmv, reissue_fee_paise: 1.5 }).success).toBe(false);
+  });
+});

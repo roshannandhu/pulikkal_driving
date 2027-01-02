@@ -92,6 +92,11 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
   paperwork_kinds: DEFAULT_PAPERWORK_KINDS,
 };
 
+/** D-150 (docs/03 section 3.1): a licence class stored before D-150 has no retest or reissue fee; it reads 0. */
+function withExtraFees(item: LicenceClassItem): LicenceClassItem {
+  return { ...item, retest_fee_paise: item.retest_fee_paise ?? 0, reissue_fee_paise: item.reissue_fee_paise ?? 0 };
+}
+
 /**
  * D-147 (docs/03 section 3.1): a value stored before D-147, `{ total_classes, hours_per_class }`, reads as
  * road = its total and ground 5 until the branch saves its settings; no migration rewrites it.
@@ -141,9 +146,9 @@ export async function getBranchSettings(db: BranchDb): Promise<BranchSettingsBun
   return {
     profile: (map.get('profile') as ProfileSetting | undefined) ?? DEFAULT_SETTINGS.profile,
     class_defaults: normalizeClassDefaults(map.get('class_defaults')),
-    licence_classes:
-      (map.get('licence_classes') as LicenceClassItem[] | undefined) ??
-      DEFAULT_SETTINGS.licence_classes,
+    licence_classes: (
+      (map.get('licence_classes') as LicenceClassItem[] | undefined) ?? DEFAULT_SETTINGS.licence_classes
+    ).map(withExtraFees),
     fee_reminder:
       (map.get('fee_reminder') as FeeReminderSetting | undefined) ?? DEFAULT_SETTINGS.fee_reminder,
     test_reminder:
@@ -233,10 +238,22 @@ export async function updateBranchSetting(
     throw zodErrorToAppError(parsedResult.error);
   }
   // D-129: saving `groups` without `auto_check` stores false, so the value always reads back whole.
-  const parsedValue: unknown =
+  let parsedValue: unknown =
     key === 'groups'
       ? { auto_check: false, ...(parsedResult.data as GroupsSetting) }
       : parsedResult.data;
+  // D-150: a licence class saved without its retest or reissue fee keeps the stored one (0 for a new code),
+  // so a screen from before D-150 cannot clear them.
+  if (key === 'licence_classes') {
+    const storedRow = await findSettingRow(db, key);
+    const stored = storedRow ? (parseSettingJson(key, storedRow.value_json) as LicenceClassItem[]) : [];
+    const byCode = new Map(stored.map((c) => [c.code, c]));
+    parsedValue = (parsedValue as LicenceClassItem[]).map((c) => ({
+      ...c,
+      retest_fee_paise: c.retest_fee_paise ?? byCode.get(c.code)?.retest_fee_paise ?? 0,
+      reissue_fee_paise: c.reissue_fee_paise ?? byCode.get(c.code)?.reissue_fee_paise ?? 0,
+    }));
+  }
 
   // Guard immutable codes that already have rows referencing them.
   if (key === 'licence_classes') {

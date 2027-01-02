@@ -68,6 +68,9 @@ describe('the three cards and More of the staff profile (D-116)', () => {
       'Give discount',
       'Refund',
       'Change driving test date',
+      // D-150: the two fees of a type with a licence.
+      'Add retest fee',
+      'Add reissue fee',
       'Go back one step',
       'Change step by hand',
       'Do not message',
