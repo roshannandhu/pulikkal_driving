@@ -48,8 +48,9 @@ describe('Phase 2 Settings (EP-SET-01, EP-SET-02 · T-DSH-10)', () => {
       "SELECT action, before_json, after_json FROM audit_log WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1",
     ).first<{ action: string; before_json: string; after_json: string }>();
     expect(audit).not.toBeNull();
+    // branch/0012 wrote the seeded value in the new shape (D-147).
     expect(JSON.parse(audit!.before_json)).toEqual({
-      class_defaults: { total_classes: 25, hours_per_class: 4 },
+      class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
     });
     expect(JSON.parse(audit!.after_json)).toEqual({
       class_defaults: { road_classes: 30, ground_classes: 5, hours_per_class: 3 },

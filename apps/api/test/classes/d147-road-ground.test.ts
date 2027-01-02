@@ -232,6 +232,10 @@ describe('Road and ground classes (D-147: T-CLS-17 to 21)', () => {
   });
 
   it('T-CLS-20 reads an old class_defaults as 25 + 5, saves the new shape, imports road classes, and adds extra classes of each kind', async () => {
+    // branch/0012 writes the new shape; put the old one back to read it as a server of before D-147 left it.
+    await env.DB_BRANCH_PULIKKAL.prepare(
+      `UPDATE settings SET value_json = '{"total_classes":25,"hours_per_class":4}' WHERE key = 'class_defaults'`,
+    ).run();
     const staff = await signInAs('staff.a@test');
     const settings = (await (await send(staff, 'GET', '/api/settings')).json()) as {
       class_defaults: { road_classes: number; ground_classes: number; hours_per_class: number };

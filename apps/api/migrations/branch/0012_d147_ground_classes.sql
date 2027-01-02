@@ -1,7 +1,7 @@
 -- D-147: road classes and ground classes (the H and 8 tracks).
--- Additive only: three columns, the two class triggers replaced, and one row change for students.
--- No table is rebuilt, nothing is dropped, no class_log, payment, audit or settings row is touched.
--- The Worker deployed before D-147 keeps working on this schema (it never names the new columns).
+-- Additive only: three columns, the two class triggers replaced, the ground classes of the students
+-- and the class defaults in the new shape. No table is rebuilt, nothing is dropped, no class_log,
+-- payment or audit row is touched. The Worker deployed before D-147 never names the new columns.
 
 -- 1. The ground part of a student's classes. total_classes and completed_classes keep counting both kinds.
 ALTER TABLE students ADD COLUMN ground_total INTEGER NOT NULL DEFAULT 0
@@ -51,10 +51,34 @@ END;
 -- student keeps their classes as road classes and gets 5 ground classes. The fee and the classes done
 -- do not change. `ground_total = 0` makes a second run change nothing. The past-student condition is
 -- the one of docs/03 section 3.3.
+-- A total of exactly 30 already holds the 5 ground classes (Karadparamba raised its count from 25 to 30
+-- for them on 2027-01-02; the owner chose "30 = 25 road + 5 ground"): it stays, and up to 5 of it become
+-- ground classes, as many as fit beside the classes done, because every class done so far counts as road.
+UPDATE students
+   SET ground_total = MIN(5, total_classes - completed_classes)
+ WHERE category IN ('learning_licence', 'learning')
+   AND ground_total = 0
+   AND total_classes = 30
+   AND completed_classes < total_classes
+   AND NOT (category = 'learning_licence' AND stage = 'licence_issued');
+
 UPDATE students
    SET total_classes = total_classes + 5,
        ground_total  = 5
  WHERE category IN ('learning_licence', 'learning')
    AND ground_total = 0
+   AND total_classes <> 30
    AND NOT (category = 'learning_licence' AND stage = 'licence_issued')
    AND NOT (category = 'learning' AND total_classes > 0 AND completed_classes >= total_classes);
+
+-- 5. The class defaults in the new shape (docs/03 section 3.1): road = the stored total, except that a
+-- stored 30 is 25 road + 5 ground for the same reason; ground 5; hours as stored.
+UPDATE settings
+   SET value_json = json_object(
+         'road_classes', CASE WHEN json_extract(value_json, '$.total_classes') = 30 THEN 25
+                              ELSE json_extract(value_json, '$.total_classes') END,
+         'ground_classes', 5,
+         'hours_per_class', json_extract(value_json, '$.hours_per_class'))
+ WHERE key = 'class_defaults'
+   AND json_extract(value_json, '$.road_classes') IS NULL
+   AND json_extract(value_json, '$.total_classes') IS NOT NULL;
