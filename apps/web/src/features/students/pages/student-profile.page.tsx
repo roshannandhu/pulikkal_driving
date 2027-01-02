@@ -8,6 +8,7 @@ import {
   type Student,
   categoryHasClasses,
   categoryHasLicence,
+  classSplitLine,
   feeBeforeDiscount,
   studentCategoryLabel,
   studentMarkVariant,
@@ -350,6 +351,9 @@ export function StudentProfilePage() {
                     <Badge tone={CLASS_STATUS_BADGE[student.classes.class_status].tone}>
                       {CLASS_STATUS_BADGE[student.classes.class_status].label}
                     </Badge>
+                    <p className="tabular text-[14px] text-text-secondary">
+                      {classSplitLine(student.classes)}
+                    </p>
                     <p className="tabular text-[14px] text-text-secondary">
                       {student.classes.completed_classes * student.classes.hours_per_class} h done ·{' '}
                       {Math.max(

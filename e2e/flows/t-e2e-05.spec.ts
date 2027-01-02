@@ -11,7 +11,7 @@ test('T-E2E-05: instructor taps +1 then -1 with reason on A07; only Balance line
   await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
   // D-136: every current student of the branch; A07 (Vishnu Raj) was never Arun's.
   const a07 = page.getByTestId('my-student-7');
-  await expect(a07.getByRole('button', { name: /\+1 class/i })).toBeVisible();
+  await expect(a07.getByRole('button', { name: /\+1 road/i })).toBeVisible();
 
   // D-073: every ₹ on the page must be inside a "Balance ₹…" line
   const bodyText = await page.locator('#main-content').innerText();
@@ -26,7 +26,7 @@ test('T-E2E-05: instructor taps +1 then -1 with reason on A07; only Balance line
   const countBefore = await a07.locator('[role="progressbar"]').getAttribute('aria-valuenow');
   const beforeNum = Number(countBefore);
 
-  await a07.getByRole('button', { name: /\+1 class/i }).click();
+  await a07.getByRole('button', { name: /\+1 road/i }).click();
   await expect(async () => {
     const after = await a07.locator('[role="progressbar"]').getAttribute('aria-valuenow');
     expect(Number(after)).toBe(beforeNum + 1);

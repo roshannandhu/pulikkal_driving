@@ -78,6 +78,8 @@ export function useCreateUser() {
     mutationFn: (body: AdminCreateUserRequest) => api.epAdm05(body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      // D-149: a login may have added a staff record, so the branches' Staff and salary lists read again.
+      void queryClient.invalidateQueries({ queryKey: ['b'] });
     },
   });
 }
@@ -89,6 +91,7 @@ export function useUpdateUser() {
       api.epAdm06(vars.id, vars.body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+      void queryClient.invalidateQueries({ queryKey: ['b'] });
     },
   });
 }

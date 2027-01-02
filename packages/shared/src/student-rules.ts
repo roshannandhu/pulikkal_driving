@@ -82,6 +82,34 @@ export function offeredCategories(
 }
 
 /**
+ * D-147: the road and ground parts of a student's classes. The totals count both kinds, so
+ * road = total − ground, for the total and for the classes done.
+ */
+export function roadAndGround(progress: {
+  total_classes: number;
+  completed_classes: number;
+  ground_total: number;
+  ground_completed: number;
+}): { road: { total: number; done: number }; ground: { total: number; done: number } } {
+  const groundTotal = Math.max(0, progress.ground_total);
+  const groundDone = Math.max(0, progress.ground_completed);
+  return {
+    road: {
+      total: Math.max(0, progress.total_classes - groundTotal),
+      done: Math.max(0, progress.completed_classes - groundDone),
+    },
+    ground: { total: groundTotal, done: groundDone },
+  };
+}
+
+/** D-147: "Road 12 of 25 · Ground 1 of 5"; the ground part is left out when there are no ground classes. */
+export function classSplitLine(progress: Parameters<typeof roadAndGround>[0]): string {
+  const { road, ground } = roadAndGround(progress);
+  const roadPart = `Road ${road.done} of ${road.total}`;
+  return ground.total > 0 ? `${roadPart} · Ground ${ground.done} of ${ground.total}` : roadPart;
+}
+
+/**
  * Past student (BR-STU-15, D-091), computed and never stored: a type with a licence whose stage is
  * `licence_issued`, or a Learning student who has finished every class.
  */

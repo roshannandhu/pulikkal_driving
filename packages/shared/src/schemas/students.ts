@@ -57,6 +57,9 @@ export const classProgressSchema = z
     total_classes: z.number().int().min(0),
     hours_per_class: z.number().int().min(0),
     completed_classes: z.number().int().min(0),
+    // D-147: the ground part (H and 8 tracks) of the two counts above; road = total − ground.
+    ground_total: z.number().int().min(0),
+    ground_completed: z.number().int().min(0),
     class_status: classStatusSchema,
   })
   .strict();
@@ -328,6 +331,8 @@ export const updateStudentRequestSchema = z
     total_fee_paise: z.number().int().min(0).max(100_000_000).optional(),
     fee_change_reason: z.string().trim().min(5).max(200).optional(),
     total_classes: z.number().int().min(1).max(100).optional(),
+    // D-147: the ground part of the classes; sent with or without total_classes, needs the reason.
+    ground_total: z.number().int().min(0).max(100).optional(),
     classes_change_reason: z.string().trim().min(5).max(200).optional(),
     confirm: z.array(z.string().min(1)).optional(),
   })

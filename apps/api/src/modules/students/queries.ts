@@ -113,6 +113,8 @@ function baseStudentSelect() {
     total_classes: students.total_classes,
     hours_per_class: students.hours_per_class,
     completed_classes: students.completed_classes,
+    ground_total: students.ground_total,
+    ground_completed: students.ground_completed,
     wa_blocked: students.wa_blocked,
     wa_invalid: students.wa_invalid,
     notes: students.notes,

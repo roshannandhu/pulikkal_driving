@@ -16,8 +16,8 @@ describe('SCR-SETTINGS (F08-S18)', () => {
     expect(codeInput).toHaveValue('LMV');
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const totalClassesInput = screen.getByLabelText('Number of classes');
-    fireEvent.change(totalClassesInput, { target: { value: '30' } });
+    const roadClassesInput = screen.getByLabelText('Road classes');
+    fireEvent.change(roadClassesInput, { target: { value: '30' } });
 
     const saveButtons = screen.getAllByRole('button', { name: 'Save' });
     // Second card is class_defaults

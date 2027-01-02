@@ -140,7 +140,8 @@ describe('Phase 2 Students (T-STU-01..10, 13..15, 17, 19..25, 27, 31..35, T-VAL,
     expect(lBody.student.code).toBe('PLK-00017');
     expect(lBody.student.whatsapp).toBe('9847090017');
     expect(lBody.student.money.total_fee_paise).toBe(700000);
-    expect(lBody.student.classes).toMatchObject({ total_classes: 25, hours_per_class: 4 });
+    // D-147: the seed's old class_defaults read as 25 road + 5 ground classes.
+    expect(lBody.student.classes).toMatchObject({ total_classes: 30, ground_total: 5, hours_per_class: 4 });
     expect(lBody.student.dob).toBe('2004-05-14');
     expect(lBody.student.licence_app_no).toBeNull();
 
@@ -449,7 +450,7 @@ describe('Phase 2 Students (T-STU-01..10, 13..15, 17, 19..25, 27, 31..35, T-VAL,
       stage: 'enrolled',
       learners_passed_on: null,
       test_date: null,
-      classes: { total_classes: 25 },
+      classes: { total_classes: 30, ground_total: 5 },
     });
 
     // T-STU-10: Archive & restore

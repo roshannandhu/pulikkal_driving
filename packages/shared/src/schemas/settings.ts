@@ -34,12 +34,18 @@ export const profileSettingSchema = z
   })
   .strict();
 
+// D-147: road classes and ground classes (the H and 8 tracks) for a new student who takes classes.
 export const classDefaultsSettingSchema = z
   .object({
-    total_classes: z.number().int().min(1).max(100),
+    road_classes: z.number().int().min(1).max(100),
+    ground_classes: z.number().int().min(0).max(100),
     hours_per_class: z.number().int().min(1).max(12),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.road_classes + v.ground_classes <= 100, {
+    message: 'Road and ground classes together may not pass 100.',
+    path: ['ground_classes'],
+  });
 
 export const licenceClassItemSchema = z
   .object({

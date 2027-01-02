@@ -26,10 +26,11 @@ describe('Profile ClassesTab (F09-S09)', () => {
     expect(await screen.findByRole('button', { name: '−1' })).toBeDisabled();
   });
 
-  it('disables +1 class at total classes', async () => {
-    // Student 4 (Meera, 25/25): +1 class is disabled
+  it('disables +1 road when the road classes are done, and has no +1 ground without ground classes (D-147)', async () => {
+    // Student 4 (Meera, 25/25, no ground classes): +1 road is disabled, +1 ground is not drawn
     renderAt('/b/pulikkal/students/4?tab=classes', 'staff.a@test');
-    expect(await screen.findByRole('button', { name: '+1 class' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: '+1 road' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '+1 ground' })).not.toBeInTheDocument();
   });
 
   it('hides Classes tab for Licence Only students', async () => {

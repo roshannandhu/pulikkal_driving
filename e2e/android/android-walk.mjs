@@ -572,9 +572,9 @@ async function step40() {
   await sleep(600);
   const banner = Boolean(find(await ui(), 'Archived'));
   const nodes1 = await ui();
-  const enabledButtons = findAll(nodes1, { cls: 'Button' }).filter((n) => n.enabled && ['Take payment', 'Send reminder', '+1 class', 'Add extra classes', 'Add application number'].includes(n.desc)).map((n) => n.desc);
+  const enabledButtons = findAll(nodes1, { cls: 'Button' }).filter((n) => n.enabled && ['Take payment', 'Send reminder', '+1 road', 'Add extra classes', 'Add application number'].includes(n.desc)).map((n) => n.desc);
   step('40-archive', archived && banner ? 'PASS' : 'FAIL', `Archive with a reason: toast ${archived ? '"Archived."' : 'NOT seen'}, banner "Archived" ${banner ? 'shown' : 'NOT shown'}`);
-  const disabledOnly = findAll(nodes1, { cls: 'Button' }).filter((n) => ['Take payment', 'Send reminder', '+1 class', 'Add extra classes', 'Add application number'].includes(n.desc)).map((n) => `${n.desc}${n.enabled ? ' (enabled)' : ' (disabled)'}`);
+  const disabledOnly = findAll(nodes1, { cls: 'Button' }).filter((n) => ['Take payment', 'Send reminder', '+1 road', 'Add extra classes', 'Add application number'].includes(n.desc)).map((n) => `${n.desc}${n.enabled ? ' (enabled)' : ' (disabled)'}`);
   step('40-archived-cards', disabledOnly.length === 0 ? 'PASS' : 'FAIL', `archived student: docs/10 says the cards keep no buttons; the screen still draws: ${disabledOnly.join(', ') || 'none'}; enabled among them: ${enabledButtons.join(', ') || 'none'}`);
   await openMoreSheet();
   const list1 = (await sheetButtons()).filter((x) => x !== 'Close sheet' && x !== 'Close');

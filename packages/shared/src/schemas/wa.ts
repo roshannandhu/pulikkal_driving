@@ -208,6 +208,8 @@ export const waStatusSenderSchema = z
     label: z.string().min(1),
     phone: z.string().nullable(),
     status: senderStatusSchema,
+    // D-148: `logout` while a disconnect waits for the gateway ("Disconnecting…").
+    desired: senderDesiredSchema,
     paused: z.boolean(),
     paused_reason: z.string().nullable(),
     per_hour: z.number().int().min(1).max(200),
@@ -233,6 +235,14 @@ export const epWa01ResponseSchema = z
         expired_24h: z.number().int().min(0),
       })
       .strict(),
+  })
+  .strict();
+
+// EP-WA-15 (D-148): branch staff pause or resume the branch's own number. EP-WA-16 takes no body.
+// Both answer the body of EP-WA-01.
+export const epWa15RequestSchema = z
+  .object({
+    paused: z.boolean(),
   })
   .strict();
 

@@ -26,7 +26,8 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 | Sign in on `/admin/login`; switch branch | yes | no | no | no |
 | See both branches' overview | yes | no | no | no |
 | Manage users, branches | yes | no | no | no |
-| Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log a number out, choose a branch's number | yes | no | no | no |
+| Link WhatsApp numbers, set limits (the direct adds to groups in a day included, BR-WA-52), pause all, log any number out, choose a branch's number | yes | no | no | no |
+| Pause, resume or disconnect the branch's own number (BR-WA-07, D-148) | yes | yes, own branch, not a number another branch also uses | no | no |
 | Link or link again the branch's own number, read its link state (BR-WA-07, D-097) | yes | yes, own branch, while the number is not working | no | no |
 | Switch an instructor's permissions on or off (BR-STU-18, D-093; taking fees and adding students are on by default, D-136) | yes | read only | no | no |
 | Edit WhatsApp templates and automation settings (`fee_reminder`, `test_reminder`, `safety_class`, `welcome`, `groups`) | yes | read and preview | no | no |
@@ -67,6 +68,8 @@ Per-endpoint roles are in `05` (the source for `permissions.ts`). This table is 
 **Current students (D-136).** An instructor reaches every current student of their own branch: `status` = `active` and not a past student (BR-STU-15), of every type. A request for a past or an archived student answers `403 FORBIDDEN`, and a student who waits for approval is no student at all until approved (BR-STU-19). `students.instructor_staff_id` limits nothing. The wider view is the owner's decision: an instructor may read every current student's name, phone numbers and balance, and nothing more than before (the shape of section 3).
 
 **Vehicle In-charge (D-109).** A user of this role belongs to one branch and is linked to an active staff row of that branch (`users.staff_id`), as an instructor is; the staff row need not be an instructor. Only the Super Admin creates one. The role may call nine endpoints: `EP-AUTH-03`, `EP-AUTH-04`, `EP-VEH-01`, `EP-VEH-02` and `EP-VEH-03`, `EP-AUTH-10` and `EP-AUTH-11` for the person's own password and user ID (D-115), and `EP-PUSH-01` and `EP-PUSH-02` for the push token of the person's own phone (D-119). Every other endpoint that needs a session answers `403 FORBIDDEN`, so the role has no student list, no fee, no search, no alerts, no settings and no other money screen. "Own entries" means `vehicle_logs.driver_staff_id` equals the `staff_id` on the user.
+
+**Staff records of logins (D-149).** Every login for a branch, office staff included, is linked to a staff record of that branch, picked or made in "Add user" by the Super Admin (`EP-ADM-05`, `EP-ADM-06`). The link is for the salary list and, for an instructor and the Vehicle In-charge, for the checks above. It widens nothing: what a person may do follows the role alone, and no check reads `users.staff_id` for role `staff`.
 
 **No check by exclusion.** With four roles, code never takes "not an instructor" (or "not a Super Admin") to mean Branch Staff. A check on the server, in the web app or in the Android app names the roles it allows, so that a role added later gets nothing by default (D-109).
 

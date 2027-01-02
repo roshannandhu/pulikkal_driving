@@ -93,15 +93,22 @@ export function computeClassProgress(
   student: Student,
 ): ClassProgress | null {
   if (!categoryHasClasses(student.category) || !student.classes) return null;
+  // D-147: the totals count both kinds; the ground part is summed apart.
   let completed = 0;
+  let groundCompleted = 0;
   for (const entry of branch.classLog) {
-    if (entry.student_id === student.id) completed += entry.delta;
+    if (entry.student_id !== student.id) continue;
+    completed += entry.delta;
+    if (entry.class_type === 'ground') groundCompleted += entry.delta;
   }
   if (completed < 0) completed = 0;
+  if (groundCompleted < 0) groundCompleted = 0;
   return {
     total_classes: student.classes.total_classes,
     hours_per_class: student.classes.hours_per_class,
     completed_classes: completed,
+    ground_total: student.classes.ground_total ?? 0,
+    ground_completed: groundCompleted,
     class_status: computeClassStatus(completed, student.classes.total_classes),
   };
 }
@@ -754,9 +761,11 @@ export function createStudentRecord(
     discount_reason: input.discountPaise > 0 ? input.discountReason : null,
     classes: takesClasses
       ? {
-          total_classes: defaults.total_classes,
+          total_classes: defaults.road_classes + defaults.ground_classes,
           hours_per_class: defaults.hours_per_class,
           completed_classes: 0,
+          ground_total: defaults.ground_classes,
+          ground_completed: 0,
           class_status: 'not_started',
         }
       : null,

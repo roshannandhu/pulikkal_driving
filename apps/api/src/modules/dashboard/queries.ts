@@ -227,6 +227,8 @@ interface DashboardStudentRowRaw {
   total_classes: number;
   hours_per_class: number;
   completed_classes: number;
+  ground_total: number;
+  ground_completed: number;
   wa_blocked: number;
   wa_invalid: number;
   notes: string | null;
@@ -267,7 +269,7 @@ export async function listUpcomingTestsForDashboard(
                 s.learners_test_date, s.learners_passed_on, s.test_date,
                 s.licence_no, s.licence_issued_on, s.instructor_staff_id,
                 s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
-                s.total_classes, s.hours_per_class, s.completed_classes,
+                s.total_classes, s.hours_per_class, s.completed_classes, s.ground_total, s.ground_completed,
                 s.wa_blocked, s.wa_invalid, s.notes, s.status,
                 s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
                 st.name AS instructor_name
@@ -289,7 +291,7 @@ export async function listUpcomingTestsForDashboard(
                 s.learners_test_date, s.learners_passed_on, s.test_date,
                 s.licence_no, s.licence_issued_on, s.instructor_staff_id,
                 s.total_fee_paise, s.discount_paise, s.discount_reason, s.paid_paise,
-                s.total_classes, s.hours_per_class, s.completed_classes,
+                s.total_classes, s.hours_per_class, s.completed_classes, s.ground_total, s.ground_completed,
                 s.wa_blocked, s.wa_invalid, s.notes, s.status,
                 s.archived_at, s.archived_reason, s.created_at, s.created_by_name,
                 st.name AS instructor_name

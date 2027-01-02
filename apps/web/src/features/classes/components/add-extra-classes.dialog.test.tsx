@@ -39,7 +39,7 @@ describe('AddExtraClassesDialog (F14B-S05, D-073)', () => {
     );
     expect(extraCalls).toHaveLength(1);
     const body = JSON.parse(String(extraCalls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).toEqual({ count: 2, fee_per_class_paise: 60000 });
+    expect(body).toEqual({ count: 2, class_type: 'road', fee_per_class_paise: 60000 });
     expect(await screen.findByText(/2 extra classes added\. The fee is now ₹/i)).toBeInTheDocument();
     fetchSpy.mockRestore();
   });

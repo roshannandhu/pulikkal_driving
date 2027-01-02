@@ -28,6 +28,7 @@ import type {
   EpAdm07Query,
   User,
 } from '@pulikkal/shared';
+import { createMockStaff } from './staff';
 import { createEmptyBranchStore, type StoredUser } from '../seed';
 import { appendAdminAudit, setRememberedUserEmail, toBranchRef, toPublicUser } from '../store';
 import { computeBranchAlerts, computeBranchMonthAndNow } from './dashboard';
@@ -35,6 +36,13 @@ import { MockHttpError, type RouteEntry } from './types';
 
 // D-121: what EP-ADM-06 answers when an admin tries to reset their own password there.
 const OWN_PASSWORD_TEXT = 'Use "Password" in your profile menu for your own account.';
+
+// D-149: the designation of a staff record made with a login.
+const NEW_STAFF_DESIGNATION = {
+  staff: 'Office staff',
+  instructor: 'Instructor',
+  vehicle_incharge: 'Vehicle in-charge',
+} as const;
 
 /** D-121: the user list also says whether a password is set and whether it is locked. Never the password. */
 function toAdminUser(user: StoredUser, now: Date): User {
@@ -221,6 +229,20 @@ export const adminRoutes: RouteEntry[] = [
         });
       }
 
+      // Rule 22 (D-149): a branch login's staff record, picked (`staff_id`) or made here (`phone`).
+      const branchStore = branch ? store.branches.get(branch.slug) : undefined;
+      const newStaff =
+        req.role !== 'super_admin' && req.phone !== undefined && branchStore
+          ? createMockStaff(branchStore, user, client, {
+              name: req.name,
+              phone: req.phone,
+              designation: NEW_STAFF_DESIGNATION[req.role],
+              is_instructor: req.role === 'instructor',
+              monthly_salary_paise: req.monthly_salary_paise ?? 0,
+              join_date: todayIST(now),
+            })
+          : undefined;
+
       const created = {
         id: store.central.nextUserId++,
         email: req.email,
@@ -228,9 +250,8 @@ export const adminRoutes: RouteEntry[] = [
         role: req.role,
         branch_id: req.role === 'super_admin' ? null : (branch?.id ?? null),
         branch_slug: req.role === 'super_admin' ? null : (branch?.slug ?? null),
-        // An instructor and a Vehicle In-charge are linked to a staff record (D-109).
-        staff_id:
-          req.role === 'instructor' || req.role === 'vehicle_incharge' ? (req.staff_id ?? null) : null,
+        // Every branch login is linked to a staff record (D-109; office staff too since D-149).
+        staff_id: req.role === 'super_admin' ? null : (newStaff?.id ?? req.staff_id ?? null),
         picture_url: null,
         active: true,
         last_login_at: null,
@@ -362,10 +383,28 @@ export const adminRoutes: RouteEntry[] = [
           revokeSession = true;
         }
       }
-      if (req.staff_id !== undefined && req.staff_id !== target.staff_id) {
+      // Rule 22 (D-149): a new record (`phone`) in the user's branch, or a picked one; linked both ways.
+      const targetStore = target.branch_slug ? store.branches.get(target.branch_slug) : undefined;
+      const nextStaffId =
+        req.phone !== undefined && target.role !== 'super_admin' && targetStore
+          ? createMockStaff(targetStore, user, client, {
+              name: target.name,
+              phone: req.phone,
+              designation: NEW_STAFF_DESIGNATION[target.role],
+              is_instructor: target.role === 'instructor',
+              monthly_salary_paise: req.monthly_salary_paise ?? 0,
+              join_date: todayIST(store.clock()),
+            }).id
+          : req.staff_id;
+      if (nextStaffId !== undefined && nextStaffId !== target.staff_id) {
+        for (const b of store.branches.values()) {
+          for (const s of b.staff) if (s.user_id === target.id) s.user_id = null;
+        }
+        const linked = targetStore?.staff.find((s) => s.id === nextStaffId);
+        if (linked) linked.user_id = target.id;
         before.staff_id = target.staff_id;
-        after.staff_id = req.staff_id;
-        target.staff_id = req.staff_id;
+        after.staff_id = nextStaffId;
+        target.staff_id = nextStaffId;
       }
       if (req.active !== undefined && req.active !== target.active) {
         before.active = target.active;

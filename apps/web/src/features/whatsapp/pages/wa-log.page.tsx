@@ -1,4 +1,5 @@
 import {
+  ApiError,
   directAddsLine,
   formatPhoneDisplay,
   type EpWa06Query,
@@ -11,6 +12,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { SENDER_STATUS_BADGE } from '../../../components/ui/badge-tones';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardBody } from '../../../components/ui/Card';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { DateField } from '../../../components/ui/DateField';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { FilterBar } from '../../../components/ui/FilterBar';
@@ -25,7 +27,7 @@ import { LinkSenderDialog } from '../../admin/components/link-sender.dialog';
 import { formatPausedReason } from '../../admin/components/SenderCard';
 import { useMe } from '../../auth/api';
 import { useSettings } from '../../settings/api';
-import { useWaMessages, useWaStatus } from '../api';
+import { useDisconnectSender, usePauseSending, useWaMessages, useWaStatus } from '../api';
 import { AnnouncementDialog } from '../components/announcement.dialog';
 import { MessagesTable } from '../components/MessagesTable';
 import {
@@ -35,6 +37,13 @@ import {
 } from '../labels';
 
 const FILTER_KEYS = ['status', 'template_kind', 'from', 'to', 'q'] as const;
+
+/** The failure texts of "Pause sending", "Resume sending" and "Disconnect" (D-148). */
+function senderActionFailureText(err: unknown): string {
+  return err instanceof ApiError && err.code === 'FORBIDDEN'
+    ? 'Both branches use this number. Ask the owner to pause or disconnect it.'
+    : 'Could not change sending. Try again.';
+}
 
 /**
  * SCR-WA-LOG (docs/09 §5, P4-T17): Branch WhatsApp status card, message log, and manual sending.
@@ -47,7 +56,30 @@ export function WaLogPage() {
   const [announceOpen, setAnnounceOpen] = useState(false);
   const [announceGroupId, setAnnounceGroupId] = useState<number | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const meQuery = useMe();
+  const pauseMutation = usePauseSending(slug);
+  const disconnectMutation = useDisconnectSender(slug);
+
+  async function handlePause(paused: boolean) {
+    try {
+      await pauseMutation.mutateAsync(paused);
+      toast.success(paused ? 'Sending paused. Messages will wait.' : 'Sending resumed.');
+    } catch (err) {
+      toast.error(senderActionFailureText(err));
+    }
+  }
+
+  async function handleDisconnect() {
+    try {
+      await disconnectMutation.mutateAsync();
+      toast.success('Disconnect requested.');
+    } catch (err) {
+      toast.error(senderActionFailureText(err));
+    } finally {
+      setDisconnectOpen(false);
+    }
+  }
 
   useEffect(() => {
     const param = searchParams.get('announce');
@@ -131,6 +163,9 @@ export function WaLogPage() {
     ? (SENDER_STATUS_BADGE[sender.status as keyof typeof SENDER_STATUS_BADGE] ??
       SENDER_STATUS_BADGE.unlinked)
     : null;
+  // D-148: staff pause, resume and disconnect the branch's own number.
+  const isLinked = sender?.status === 'connected' || sender?.status === 'disconnected';
+  const disconnecting = sender?.desired === 'logout';
 
   const filterControls = (
     <div className="grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end">
@@ -247,6 +282,7 @@ export function WaLogPage() {
                     {senderBadge.label}
                   </Badge>
                 )}
+                {disconnecting && <Badge tone="neutral">Disconnecting…</Badge>}
                 {sender.status === 'logged_out' && (
                   <Button variant="secondary" size="sm" onClick={() => setConnectOpen(true)}>
                     Connect again
@@ -267,10 +303,37 @@ export function WaLogPage() {
                 Sends between {minutesToClockTime(sender.send_from_min)} and{' '}
                 {minutesToClockTime(sender.send_to_min)}
               </p>
-              {!isOwner && (sender.status === 'connected' || sender.status === 'disconnected') && (
-                <p className="text-[12px] text-text-muted">
-                  To change the number, ask the owner to log it out.
-                </p>
+              {(isLinked || sender.paused) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {sender.paused ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={pauseMutation.isPending}
+                      onClick={() => void handlePause(false)}
+                    >
+                      Resume sending
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={pauseMutation.isPending}
+                      onClick={() => void handlePause(true)}
+                    >
+                      Pause sending
+                    </Button>
+                  )}
+                  {isLinked && !disconnecting && (
+                    <Button
+                      variant="danger-outline"
+                      size="sm"
+                      onClick={() => setDisconnectOpen(true)}
+                    >
+                      Disconnect
+                    </Button>
+                  )}
+                </div>
               )}
               <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                 <div className="rounded-sm bg-subtle p-2">
@@ -384,6 +447,17 @@ export function WaLogPage() {
           />
         </>
       )}
+
+      <ConfirmDialog
+        open={disconnectOpen}
+        onOpenChange={setDisconnectOpen}
+        title={`Disconnect ${sender?.label ?? ''}?`}
+        consequence="Messages stop until a number is connected again."
+        confirmLabel="Disconnect"
+        confirmVariant="danger-outline"
+        loading={disconnectMutation.isPending}
+        onConfirm={() => void handleDisconnect()}
+      />
 
       <LinkSenderDialog
         open={connectOpen}

@@ -74,6 +74,9 @@ export const students = sqliteTable('students', {
   total_classes: integer('total_classes').notNull().default(0),
   hours_per_class: integer('hours_per_class').notNull().default(0),
   completed_classes: integer('completed_classes').notNull().default(0),
+  // D-147 (branch/0012): the ground part of the two counts above; ground_completed is a trigger-kept cache.
+  ground_total: integer('ground_total').notNull().default(0),
+  ground_completed: integer('ground_completed').notNull().default(0),
   wa_blocked: integer('wa_blocked').notNull().default(0),
   wa_invalid: integer('wa_invalid').notNull().default(0),
   notes: text('notes'),
@@ -182,6 +185,8 @@ export const classLog = sqliteTable('class_log', {
   uid: text('uid').notNull(),
   student_id: integer('student_id').notNull(),
   kind: text('kind').notNull(),
+  // D-147 (branch/0012): 'road' or 'ground'.
+  class_type: text('class_type').notNull().default('road'),
   delta: integer('delta').notNull(),
   class_date: text('class_date').notNull(),
   instructor_staff_id: integer('instructor_staff_id'),

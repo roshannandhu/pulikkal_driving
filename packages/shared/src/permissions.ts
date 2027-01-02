@@ -181,7 +181,7 @@ export const PERMISSIONS = {
   // Section 15: Reports (1 endpoint, 15 kinds)
   'EP-REP-01': SA_ST,
 
-  // Section 16: WhatsApp (13 endpoints; EP-WA-05 is unused)
+  // Section 16: WhatsApp (15 endpoints; EP-WA-05 is unused; EP-WA-15 and 16 since D-148)
   'EP-WA-01': SA_ST,
   'EP-WA-02': SA_ST,
   'EP-WA-03': SA,
@@ -195,6 +195,8 @@ export const PERMISSIONS = {
   'EP-WA-12': SA_ST,
   'EP-WA-13': SA_ST,
   'EP-WA-14': SA_ST,
+  'EP-WA-15': SA_ST,
+  'EP-WA-16': SA_ST,
 
   // Section 17: Files and audit (3 endpoints)
   'EP-FILE-01': SA_ST,

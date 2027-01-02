@@ -126,6 +126,8 @@ describe('mock class routes (F09-S03)', () => {
         total_classes: 27,
         hours_per_class: 4,
         completed_classes: 25,
+        ground_total: 0,
+        ground_completed: 0,
         class_status: 'almost',
       },
       added_fee_paise: 100000,

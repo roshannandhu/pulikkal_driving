@@ -14,13 +14,15 @@ describe('Students for an instructor (D-136)', () => {
 
     const a07 = within(await screen.findByTestId('my-student-7'));
     expect(a07.getByText('Vishnu Raj')).toBeInTheDocument();
-    expect(a07.getByRole('button', { name: '+1 class for Vishnu Raj' })).toBeInTheDocument();
+    expect(a07.getByRole('button', { name: '+1 road for Vishnu Raj' })).toBeInTheDocument();
     expect(a07.getByRole('progressbar')).toBeInTheDocument();
 
     const a05 = within(screen.getByTestId('my-student-5'));
     expect(a05.getByText('Karthik Pillai')).toBeInTheDocument();
     expect(a05.queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(a05.queryByRole('button', { name: /^(\+1|−1) class/ })).not.toBeInTheDocument();
+    expect(
+      a05.queryByRole('button', { name: /^(\+1 road|\+1 ground|−1 class)/ }),
+    ).not.toBeInTheDocument();
     expect(a05.queryByText(/h done/)).not.toBeInTheDocument();
 
     // A14 has finished (past): never in the list.

@@ -66,6 +66,8 @@ const sampleStudent = {
     total_classes: 25,
     hours_per_class: 4,
     completed_classes: 12,
+    ground_total: 0,
+    ground_completed: 0,
     class_status: 'in_progress' as const,
   },
   past: false,
@@ -98,6 +100,8 @@ const sampleStudentLite = {
     total_classes: 25,
     hours_per_class: 4,
     completed_classes: 12,
+    ground_total: 0,
+    ground_completed: 0,
     class_status: 'in_progress' as const,
   },
   balance_paise: 500000,
@@ -486,7 +490,7 @@ describe('student types, discount and past students (D-090, D-091, D-095)', () =
       id: 2, code: 'PLK-00002', category: 'learning_licence', name: 'Ameer Khan', whatsapp: '9847011002',
       alt_phone: null, gender: 'male', licence_class: 'LMV', stage: 'learners_passed',
       learners_test_date: null, learners_passed_on: '2026-12-14', test_date: null,
-      classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, class_status: 'in_progress' },
+      classes: { total_classes: 25, hours_per_class: 4, completed_classes: 3, ground_total: 0, ground_completed: 0, class_status: 'in_progress' },
       balance_paise: 500000, extra_class_fee_paise: 50000, pending_collection_paise: 0,
     });
     expect(instructorStageResponseSchema.safeParse({ student: lite, past: false }).success).toBe(true);

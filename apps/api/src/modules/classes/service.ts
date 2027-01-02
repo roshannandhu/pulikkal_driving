@@ -2,6 +2,7 @@ import { addDays, isValidCalendarDate } from '@pulikkal/shared/dates';
 import { categoryHasClasses } from '@pulikkal/shared/student-rules';
 import type {
   ClassEntryKind,
+  ClassType,
   ClientKind,
   EpCls02Request,
   EpCls03Request,
@@ -55,12 +56,7 @@ export async function getStudentClassLog(
     assertOfficeRole(actor);
   }
 
-  const progress = computeClassProgress(
-    existing.category as StudentCategory,
-    existing.total_classes,
-    existing.hours_per_class,
-    existing.completed_classes,
-  );
+  const progress = computeClassProgress(existing);
   if (!progress) {
     throw new AppError('NOT_A_LEARNING_STUDENT');
   }
@@ -154,6 +150,18 @@ export async function recordStudentClassAction(
   if (nextCount < 0 || nextCount > existing.total_classes) {
     throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
   }
+  // BR-CLS-03 (D-147): each kind has its own cap; road = total − ground.
+  const classType: ClassType = req.class_type ?? 'road';
+  const kindDone =
+    classType === 'ground'
+      ? existing.ground_completed
+      : existing.completed_classes - existing.ground_completed;
+  const kindTotal =
+    classType === 'ground' ? existing.ground_total : existing.total_classes - existing.ground_total;
+  const kindNext = kindDone + delta;
+  if (kindNext < 0 || kindNext > kindTotal) {
+    throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
+  }
 
   // BR-CLS-02 (D-136): the tapping instructor; for staff the instructor they chose, or none (no default).
   let instructorStaffId: number | null = actor.role === 'instructor' ? actor.staff_id! : null;
@@ -168,13 +176,13 @@ export async function recordStudentClassAction(
   }
 
   if (kind === 'class' && !req.confirm?.includes('SAME_DAY_CLASS')) {
-    const alreadyToday = await hasCompletedClassOnDate(d1, studentId, classDate);
+    const alreadyToday = await hasCompletedClassOnDate(d1, studentId, classDate, classType);
     if (alreadyToday) {
       throw new AppError('CONFIRM_REQUIRED', {
         confirm: [
           {
             code: 'SAME_DAY_CLASS',
-            message: `${existing.name} already has a class on ${classDate}. Mark another?`,
+            message: `${existing.name} already has a ${classType} class on ${classDate}. Mark another?`,
           },
         ],
       });
@@ -192,18 +200,18 @@ export async function recordStudentClassAction(
         : 'class.correct';
   const summary =
     req.action === 'complete'
-      ? `Marked +1 class for ${existing.name} (${nextCount}/${existing.total_classes})`
+      ? `Marked +1 ${classType} class for ${existing.name} (${classType} ${kindNext}/${kindTotal})`
       : req.action === 'reduce'
-        ? `Removed 1 class for ${existing.name} (${nextCount}/${existing.total_classes})`
-        : `Adjusted classes by ${delta > 0 ? `+${delta}` : String(delta)} for ${existing.name} (${nextCount}/${existing.total_classes})`;
+        ? `Removed 1 ${classType} class for ${existing.name} (${classType} ${kindNext}/${kindTotal})`
+        : `Adjusted ${classType} classes by ${delta > 0 ? `+${delta}` : String(delta)} for ${existing.name} (${classType} ${kindNext}/${kindTotal})`;
 
   const statements: D1PreparedStatement[] = [
     d1
       .prepare(
         `INSERT INTO class_log (
           uid, student_id, kind, delta, class_date, instructor_staff_id, note,
-          created_at, created_by, created_by_name
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+          created_at, created_by, created_by_name, class_type
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
       )
       .bind(
         entryUid,
@@ -216,6 +224,7 @@ export async function recordStudentClassAction(
         at,
         actor.id,
         actor.name,
+        classType,
       ),
     d1
       .prepare(
@@ -236,6 +245,7 @@ export async function recordStudentClassAction(
         summary,
         JSON.stringify({
           kind,
+          class_type: classType,
           delta,
           class_date: classDate,
           count_after: nextCount,
@@ -291,12 +301,7 @@ export async function recordStudentClassAction(
   if (!updatedStudent) {
     throw new AppError('INTERNAL');
   }
-  const progress = computeClassProgress(
-    updatedStudent.category as StudentCategory,
-    updatedStudent.total_classes,
-    updatedStudent.hours_per_class,
-    updatedStudent.completed_classes,
-  );
+  const progress = computeClassProgress(updatedStudent);
   if (!progress) {
     throw new AppError('INTERNAL');
   }
@@ -359,6 +364,10 @@ export async function addExtraStudentClasses(
   if (nextTotalClasses > 100) {
     throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
   }
+  // BR-CLS-11 (D-147): extra ground classes raise the ground part of the total too.
+  const classType: ClassType = req.class_type ?? 'road';
+  const addedGround = classType === 'ground' ? req.count : 0;
+  const nextGroundTotal = existing.ground_total + addedGround;
 
   const settings = await getBranchSettings(db);
   const defaultExtraFee = extraClassFeeForCategory(
@@ -401,11 +410,12 @@ export async function addExtraStudentClasses(
       .prepare(
         `UPDATE students
             SET total_classes = total_classes + ?1,
+                ground_total = ground_total + ?5,
                 total_fee_paise = total_fee_paise + ?2,
                 updated_at = ?3
           WHERE id = ?4`,
       )
-      .bind(req.count, addedFeePaise, at, studentId),
+      .bind(req.count, addedFeePaise, at, studentId, addedGround),
     d1
       .prepare(
         `INSERT INTO audit_log (
@@ -419,14 +429,17 @@ export async function addExtraStudentClasses(
         actor.name,
         actor.role,
         studentId,
-        `Added ${req.count} extra class(es) for ${existing.name} (new total ${nextTotalClasses})`,
+        `Added ${req.count} extra ${classType} class(es) for ${existing.name} (new total ${nextTotalClasses})`,
         JSON.stringify({
           total_classes: existing.total_classes,
+          ground_total: existing.ground_total,
           total_fee_paise: existing.total_fee_paise,
         }),
         JSON.stringify({
           total_classes: nextTotalClasses,
+          ground_total: nextGroundTotal,
           total_fee_paise: nextTotalFeePaise,
+          class_type: classType,
           count: req.count,
           fee_per_class_paise: feePerClass,
         }),
@@ -440,12 +453,7 @@ export async function addExtraStudentClasses(
   if (!updatedStudent) {
     throw new AppError('INTERNAL');
   }
-  const progress = computeClassProgress(
-    category,
-    updatedStudent.total_classes,
-    updatedStudent.hours_per_class,
-    updatedStudent.completed_classes,
-  );
+  const progress = computeClassProgress(updatedStudent);
   if (!progress) {
     throw new AppError('INTERNAL');
   }

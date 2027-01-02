@@ -1,30 +1,33 @@
-import { ApiError } from '@pulikkal/shared';
+import { ApiError, roadAndGround, type ClassProgress, type ClassType } from '@pulikkal/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
+import { classTypeOptions } from '../labels';
+
+const OUT_OF_RANGE = 'The count of each kind must stay between 0 and its total (road or ground).';
 
 export interface ClassCorrectionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  completedClasses: number;
-  totalClasses: number;
+  progress: ClassProgress;
   submitting: boolean;
-  onConfirm: (delta: number, reason: string) => Promise<void>;
+  onConfirm: (kind: ClassType, delta: number, reason: string) => Promise<void>;
 }
 
 export function ClassCorrectionDialog({
   open,
   onOpenChange,
-  completedClasses,
-  totalClasses,
+  progress,
   submitting,
   onConfirm,
 }: ClassCorrectionDialogProps) {
   const isOffline = useIsOffline();
+  const [kind, setKind] = useState<ClassType>('road');
   const [deltaText, setDeltaText] = useState('');
   const [reason, setReason] = useState('');
   const [deltaError, setDeltaError] = useState<string | null>(null);
@@ -33,6 +36,7 @@ export function ClassCorrectionDialog({
 
   useEffect(() => {
     if (open) {
+      setKind('road');
       setDeltaText('');
       setReason('');
       setDeltaError(null);
@@ -41,8 +45,10 @@ export function ClassCorrectionDialog({
     }
   }, [open]);
 
+  // D-147: "Now {n}, after {m}" counts the chosen kind.
+  const part = roadAndGround(progress)[kind];
   const parsedDelta = /^-?\d+$/.test(deltaText.trim()) ? Number(deltaText.trim()) : null;
-  const afterCount = parsedDelta !== null ? completedClasses + parsedDelta : completedClasses;
+  const afterCount = parsedDelta !== null ? part.done + parsedDelta : part.done;
 
   async function handleSubmit() {
     setDeltaError(null);
@@ -58,19 +64,19 @@ export function ClassCorrectionDialog({
       setReasonError('Give a reason of at least 5 characters.');
       return;
     }
-    if (afterCount < 0 || afterCount > totalClasses) {
-      setRuleError('The count must stay between 0 and the total classes.');
+    if (afterCount < 0 || afterCount > part.total) {
+      setRuleError(OUT_OF_RANGE);
       return;
     }
 
     try {
-      await onConfirm(parsedDelta, trimmed);
+      await onConfirm(kind, parsedDelta, trimmed);
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) {
         handleApiError(err, {
           ruleMessages: {
-            CLASS_COUNT_OUT_OF_RANGE: 'The count must stay between 0 and the total classes.',
+            CLASS_COUNT_OUT_OF_RANGE: OUT_OF_RANGE,
             STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
           },
           onRuleError: setRuleError,
@@ -107,8 +113,15 @@ export function ClassCorrectionDialog({
       }
     >
       <div className="space-y-4">
+        <SegmentedControl
+          aria-label="Kind of class"
+          value={kind}
+          onChange={(v) => setKind(v as ClassType)}
+          options={classTypeOptions(progress.ground_total > 0)}
+        />
+
         <p className="tabular text-[14px] text-text-secondary">
-          Now <span className="font-semibold text-text">{completedClasses}</span>, after{' '}
+          Now <span className="font-semibold text-text">{part.done}</span>, after{' '}
           <span className="font-semibold text-text">{afterCount}</span>
         </p>
 

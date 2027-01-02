@@ -29,6 +29,8 @@ const newUser = (password?: string) =>
     email: 'new.person@test',
     name: 'New Person',
     role: 'staff',
+    // D-149: every branch login has a staff record; this one is made with the login.
+    phone: '9847055512',
     branch_id: 1,
     ...(password ? { password } : {}),
   });

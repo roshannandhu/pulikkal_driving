@@ -797,7 +797,7 @@ The first full check against the free limits is task `P8-T06`.
 1. Check the phone with that SIM: it has internet and WhatsApp opens.
 2. Admin → WhatsApp: read the sender's status.
 3. `disconnected`: wait 2 minutes; the gateway reconnects by itself. If not, restart it (11.3, step 3; on Render, `node ops/render/deploy.mjs --restart`).
-4. `logged_out`: press **Link**, scan the QR with the phone (BR-WA-02), then un-pause the sender.
+4. `logged_out`: press **Link** (or staff press **Connect WhatsApp** on the branch's WhatsApp page), and scan the QR with the phone (BR-WA-02). Since D-148 the pause for `logged_out` ends by itself when the number is connected again; before D-148 it had to be resumed by hand.
 5. Waiting messages go out by themselves inside the limits. For anything urgent meanwhile, use "Open in WhatsApp" on the message (BR-WA-18).
 
 ### 11.2 Number banned

@@ -1,4 +1,4 @@
-import { ApiError } from '@pulikkal/shared';
+import { ApiError, roadAndGround, type ClassProgress } from '@pulikkal/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
@@ -7,49 +7,65 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 
+const FIELD_TEXT = 'Enter a number from the classes already completed up to 100.';
+
 export interface ChangeTotalClassesDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  completedClasses: number;
-  currentTotal: number;
+  progress: ClassProgress;
   submitting: boolean;
-  onConfirm: (newTotal: number, reason: string) => Promise<void>;
+  onConfirm: (road: number, ground: number, reason: string) => Promise<void>;
 }
 
+/** "Change classes" on the profile's Classes tab (D-147): the road and the ground classes, with a reason. */
 export function ChangeTotalClassesDialog({
   open,
   onOpenChange,
-  completedClasses,
-  currentTotal,
+  progress,
   submitting,
   onConfirm,
 }: ChangeTotalClassesDialogProps) {
   const isOffline = useIsOffline();
-  const [totalText, setTotalText] = useState(String(currentTotal));
+  const { road, ground } = roadAndGround(progress);
+  const [roadText, setRoadText] = useState(String(road.total));
+  const [groundText, setGroundText] = useState(String(ground.total));
   const [reason, setReason] = useState('');
-  const [totalError, setTotalError] = useState<string | null>(null);
+  const [roadError, setRoadError] = useState<string | null>(null);
+  const [groundError, setGroundError] = useState<string | null>(null);
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setTotalText(String(currentTotal));
+      setRoadText(String(road.total));
+      setGroundText(String(ground.total));
       setReason('');
-      setTotalError(null);
+      setRoadError(null);
+      setGroundError(null);
       setReasonError(null);
       setRuleError(null);
     }
-  }, [open, currentTotal]);
+  }, [open, road.total, ground.total]);
 
-  const parsedTotal = /^\d+$/.test(totalText.trim()) ? Number(totalText.trim()) : null;
+  /** A whole number from what is done of that kind up to 100, or null. */
+  function parse(text: string, done: number): number | null {
+    const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : null;
+    return n !== null && n >= done && n <= 100 ? n : null;
+  }
 
   async function handleSubmit() {
-    setTotalError(null);
+    setRoadError(null);
+    setGroundError(null);
     setReasonError(null);
     setRuleError(null);
 
-    if (parsedTotal === null || parsedTotal < completedClasses || parsedTotal > 100) {
-      setTotalError('Enter a number from the classes already completed up to 100.');
+    const nextRoad = parse(roadText, road.done);
+    const nextGround = parse(groundText, ground.done);
+    if (nextRoad === null) setRoadError(FIELD_TEXT);
+    if (nextGround === null) setGroundError(FIELD_TEXT);
+    if (nextRoad === null || nextGround === null) return;
+    if (nextRoad + nextGround > 100) {
+      setGroundError('Road and ground classes together may not pass 100.');
       return;
     }
     const trimmed = reason.trim();
@@ -59,18 +75,20 @@ export function ChangeTotalClassesDialog({
     }
 
     try {
-      await onConfirm(parsedTotal, trimmed);
+      await onConfirm(nextRoad, nextGround, trimmed);
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) {
         handleApiError(err, {
           ruleMessages: {
-            CLASS_COUNT_OUT_OF_RANGE: 'Total classes cannot be lower than the classes already completed, or more than 100.',
+            CLASS_COUNT_OUT_OF_RANGE:
+              'The count of each kind must stay between 0 and its total (road or ground).',
             STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
           },
           onRuleError: setRuleError,
           onFieldErrors: (fields) => {
-            if (fields.total_classes) setTotalError(fields.total_classes);
+            if (fields.total_classes) setRoadError(fields.total_classes);
+            if (fields.ground_total) setGroundError(fields.ground_total);
             if (fields.classes_change_reason) setReasonError(fields.classes_change_reason);
           },
         });
@@ -83,8 +101,12 @@ export function ChangeTotalClassesDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
-      dirty={totalText !== String(currentTotal) || reason.trim().length > 0}
-      title="Change total classes"
+      dirty={
+        roadText !== String(road.total) ||
+        groundText !== String(ground.total) ||
+        reason.trim().length > 0
+      }
+      title="Change classes"
       footer={
         <>
           <Button variant="ghost" disabled={submitting} onClick={() => onOpenChange(false)}>
@@ -111,17 +133,30 @@ export function ChangeTotalClassesDialog({
           </div>
         )}
 
-        <Input
-          label="New total"
-          required
-          type="number"
-          min={completedClasses}
-          max={100}
-          value={totalText}
-          onChange={(e) => setTotalText(e.target.value)}
-          error={totalError ?? undefined}
-          help={`Current total: ${currentTotal}. Completed: ${completedClasses}.`}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Road classes"
+            required
+            type="number"
+            min={road.done}
+            max={100}
+            value={roadText}
+            onChange={(e) => setRoadText(e.target.value)}
+            error={roadError ?? undefined}
+            help={`Completed: ${road.done}.`}
+          />
+          <Input
+            label="Ground classes"
+            required
+            type="number"
+            min={ground.done}
+            max={100}
+            value={groundText}
+            onChange={(e) => setGroundText(e.target.value)}
+            error={groundError ?? undefined}
+            help={`Completed: ${ground.done}.`}
+          />
+        </div>
 
         <Textarea
           label="Reason"

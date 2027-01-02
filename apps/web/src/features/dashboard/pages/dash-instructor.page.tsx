@@ -23,6 +23,7 @@ import { ExtraClassDialog } from '../../classes/components/extra-class.dialog';
 import { MyStudentCard } from '../../classes/components/MyStudentCard';
 import { MyStudentDrawer } from '../../classes/components/MyStudentDrawer';
 import { ReduceClassDialog } from '../../classes/components/reduce-class.dialog';
+import { sameDayClassText } from '../../classes/labels';
 import { useInstructorClassActions } from '../../classes/pages/my-students.page';
 import { useSettings } from '../../settings/api';
 import { useInstructorDashboard } from '../api';
@@ -186,10 +187,10 @@ export function DashInstructorPage() {
                   student={student}
                   lastDirection={actions.directionMap[student.id] ?? null}
                   completedCourse={actions.completedCourseIds.has(student.id)}
-                  isBusy={actions.busyStudentId === student.id}
+                  busyKind={actions.busyKindOf(student.id)}
                   isOffline={actions.isOffline}
                   licenceClasses={settingsQuery.data?.licence_classes}
-                  onPlusOne={(s) => void actions.runPlusOne(s)}
+                  onPlusOne={(s, kind) => void actions.runPlusOne(s, kind)}
                   onReduce={(s) => actions.setReduceStudent(s)}
                   onAddExtraClass={
                     actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
@@ -203,17 +204,16 @@ export function DashInstructorPage() {
         </>
       )}
 
-      {actions.reduceStudent && (
+      {actions.reduceStudent?.classes && (
         <ReduceClassDialog
           open={Boolean(actions.reduceStudent)}
           onOpenChange={(open) => {
             if (!open) actions.setReduceStudent(null);
           }}
           studentName={actions.reduceStudent.name}
-          completedClasses={actions.reduceStudent.classes?.completed_classes ?? 0}
-          totalClasses={actions.reduceStudent.classes?.total_classes ?? 0}
+          progress={actions.reduceStudent.classes}
           submitting={actions.isReducing}
-          onConfirm={(note) => actions.runReduce(actions.reduceStudent!, note)}
+          onConfirm={(kind, note) => actions.runReduce(actions.reduceStudent!, kind, note)}
         />
       )}
 
@@ -225,7 +225,7 @@ export function DashInstructorPage() {
         title="Please confirm"
         consequence={
           actions.confirmSameDay
-            ? `A class is already marked on this date for ${actions.confirmSameDay.student.name}. Add another?`
+            ? sameDayClassText(actions.confirmSameDay.kind, actions.confirmSameDay.student.name)
             : ''
         }
         confirmLabel="Continue anyway"
@@ -233,6 +233,7 @@ export function DashInstructorPage() {
           if (actions.confirmSameDay) {
             void actions.runPlusOne(
               actions.confirmSameDay.student,
+              actions.confirmSameDay.kind,
               ['SAME_DAY_CLASS'],
               actions.confirmSameDay.classDate,
             );
@@ -278,9 +279,9 @@ export function DashInstructorPage() {
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
         keys={actions.keys}
-        onPlusOne={(s) => void actions.runPlusOne(s)}
+        onPlusOne={(s, kind) => void actions.runPlusOne(s, kind)}
         onReduce={(s) => actions.setReduceStudent(s)}
-        isBusy={actions.busyStudentId === drawerStudent?.id}
+        busyKind={actions.busyKindOf(drawerStudent?.id)}
         onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
         onAddExtraClass={
           actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined

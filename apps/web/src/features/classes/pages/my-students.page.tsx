@@ -1,4 +1,4 @@
-import { addDays, ApiError, todayIST, type StudentLite } from '@pulikkal/shared';
+import { addDays, ApiError, todayIST, type ClassType, type StudentLite } from '@pulikkal/shared';
 import { Plus, Search, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -21,6 +21,7 @@ import { ExtraClassDialog } from '../components/extra-class.dialog';
 import { MyStudentCard } from '../components/MyStudentCard';
 import { MyStudentDrawer } from '../components/MyStudentDrawer';
 import { ReduceClassDialog } from '../components/reduce-class.dialog';
+import { classSavedText, PLUS_ONE_FULL_TEXT, reducedText, sameDayClassText } from '../labels';
 
 /**
  * Shared state hook for +1, -1, SAME_DAY_CLASS confirm, and per-student idempotency keys
@@ -32,7 +33,8 @@ export function useInstructorClassActions(slug: string) {
   // The five switches of BR-STU-18 (D-093): a control that is off is not drawn at all.
   const permissions = useInstructorPermissions();
   const [dateChoice, setDateChoice] = useState<'today' | 'yesterday'>('today');
-  const [busyStudentId, setBusyStudentId] = useState<number | null>(null);
+  /** The +1 being saved: whose, and which kind (D-147). */
+  const [busy, setBusy] = useState<{ id: number; kind: ClassType } | null>(null);
   const [directionMap, setDirectionMap] = useState<Record<number, 'up' | 'down'>>({});
   const [completedCourseIds, setCompletedCourseIds] = useState<Set<number>>(() => new Set());
   const [reduceStudent, setReduceStudent] = useState<StudentLite | null>(null);
@@ -41,6 +43,7 @@ export function useInstructorClassActions(slug: string) {
   const [confirmSameDay, setConfirmSameDay] = useState<{
     student: StudentLite;
     classDate: string;
+    kind: ClassType;
   } | null>(null);
 
   const idemKeys = useRef<IdempotencyKeys>(new Map());
@@ -51,14 +54,20 @@ export function useInstructorClassActions(slug: string) {
     return dateChoice === 'yesterday' ? addDays(today, -1) : today;
   }
 
-  async function runPlusOne(student: StudentLite, confirm?: string[], explicitDate?: string) {
+  async function runPlusOne(
+    student: StudentLite,
+    kind: ClassType,
+    confirm?: string[],
+    explicitDate?: string,
+  ) {
     if (isOffline || inFlightRef.current.has(student.id)) return;
     inFlightRef.current.add(student.id);
-    setBusyStudentId(student.id);
+    setBusy({ id: student.id, kind });
     const classDate = explicitDate ?? resolveClassDate();
     try {
       const body = {
         action: 'complete' as const,
+        class_type: kind,
         class_date: classDate,
         ...(confirm ? { confirm } : {}),
       };
@@ -77,22 +86,20 @@ export function useInstructorClassActions(slug: string) {
           return next;
         });
       } else {
-        toast.success(
-          `Class ${res.progress.completed_classes} of ${res.progress.total_classes} saved for ${student.name}.`,
-        );
+        toast.success(classSavedText(kind, res.progress, student.name));
       }
       setConfirmSameDay(null);
     } catch (err) {
       if (err instanceof ApiError) {
         handleApiError(err, {
           ruleMessages: {
-            CLASS_COUNT_OUT_OF_RANGE: 'All classes are already completed for this student.',
+            CLASS_COUNT_OUT_OF_RANGE: PLUS_ONE_FULL_TEXT[kind],
             STUDENT_ARCHIVED: 'This student is archived. Ask the office.',
             FORBIDDEN: 'This student is no longer in the current list. Ask the office.',
           },
           onConfirmRequired: (items) => {
             if (items.some((i) => i.code === 'SAME_DAY_CLASS')) {
-              setConfirmSameDay({ student, classDate });
+              setConfirmSameDay({ student, classDate, kind });
             }
           },
         });
@@ -101,13 +108,13 @@ export function useInstructorClassActions(slug: string) {
       }
     } finally {
       inFlightRef.current.delete(student.id);
-      setBusyStudentId((prev) => (prev === student.id ? null : prev));
+      setBusy((prev) => (prev?.id === student.id ? null : prev));
     }
   }
 
-  async function runReduce(student: StudentLite, note: string) {
+  async function runReduce(student: StudentLite, kind: ClassType, note: string) {
     const classDate = resolveClassDate();
-    const body = { action: 'reduce' as const, note, class_date: classDate };
+    const body = { action: 'reduce' as const, class_type: kind, note, class_date: classDate };
     const res = await sendWithKey(idemKeys.current, 'reduce:' + student.id, body, (key) =>
       markMutation.mutateAsync({
         studentId: student.id,
@@ -116,7 +123,7 @@ export function useInstructorClassActions(slug: string) {
       }),
     );
     setDirectionMap((prev) => ({ ...prev, [student.id]: 'down' }));
-    toast.success(`Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`);
+    toast.success(reducedText(kind, res.progress));
   }
 
   return {
@@ -127,7 +134,9 @@ export function useInstructorClassActions(slug: string) {
     keys: idemKeys.current,
     dateChoice,
     setDateChoice,
-    busyStudentId,
+    /** The kind of the +1 of this student that is being saved, if any. */
+    busyKindOf: (studentId: number | undefined) =>
+      busy && busy.id === studentId ? busy.kind : null,
     directionMap,
     completedCourseIds,
     reduceStudent,
@@ -276,10 +285,10 @@ export function MyStudentsPage() {
               student={student}
               lastDirection={actions.directionMap[student.id] ?? null}
               completedCourse={actions.completedCourseIds.has(student.id)}
-              isBusy={actions.busyStudentId === student.id}
+              busyKind={actions.busyKindOf(student.id)}
               isOffline={actions.isOffline}
               licenceClasses={settingsQuery.data?.licence_classes}
-              onPlusOne={(s) => void actions.runPlusOne(s)}
+              onPlusOne={(s, kind) => void actions.runPlusOne(s, kind)}
               onReduce={(s) => actions.setReduceStudent(s)}
               onAddExtraClass={
                 actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined
@@ -291,17 +300,16 @@ export function MyStudentsPage() {
         </div>
       )}
 
-      {actions.reduceStudent && (
+      {actions.reduceStudent?.classes && (
         <ReduceClassDialog
           open={Boolean(actions.reduceStudent)}
           onOpenChange={(open) => {
             if (!open) actions.setReduceStudent(null);
           }}
           studentName={actions.reduceStudent.name}
-          completedClasses={actions.reduceStudent.classes?.completed_classes ?? 0}
-          totalClasses={actions.reduceStudent.classes?.total_classes ?? 0}
+          progress={actions.reduceStudent.classes}
           submitting={actions.isReducing}
-          onConfirm={(note) => actions.runReduce(actions.reduceStudent!, note)}
+          onConfirm={(kind, note) => actions.runReduce(actions.reduceStudent!, kind, note)}
         />
       )}
 
@@ -313,7 +321,7 @@ export function MyStudentsPage() {
         title="Please confirm"
         consequence={
           actions.confirmSameDay
-            ? `A class is already marked on this date for ${actions.confirmSameDay.student.name}. Add another?`
+            ? sameDayClassText(actions.confirmSameDay.kind, actions.confirmSameDay.student.name)
             : ''
         }
         confirmLabel="Continue anyway"
@@ -321,6 +329,7 @@ export function MyStudentsPage() {
           if (actions.confirmSameDay) {
             void actions.runPlusOne(
               actions.confirmSameDay.student,
+              actions.confirmSameDay.kind,
               ['SAME_DAY_CLASS'],
               actions.confirmSameDay.classDate,
             );
@@ -361,9 +370,9 @@ export function MyStudentsPage() {
         licenceClasses={settingsQuery.data?.licence_classes}
         isOffline={actions.isOffline}
         keys={actions.keys}
-        onPlusOne={(s) => void actions.runPlusOne(s)}
+        onPlusOne={(s, kind) => void actions.runPlusOne(s, kind)}
         onReduce={(s) => actions.setReduceStudent(s)}
-        isBusy={actions.busyStudentId === drawerStudent?.id}
+        busyKind={actions.busyKindOf(drawerStudent?.id)}
         onCollect={actions.canCollect ? (s) => actions.setCollectStudent(s) : undefined}
         onAddExtraClass={
           actions.canAddExtraClasses ? (s) => actions.setExtraClassStudent(s) : undefined

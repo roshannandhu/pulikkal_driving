@@ -4,6 +4,7 @@ import {
   previousStage,
   STAGE_LABELS,
   todayIST,
+  type ClassType,
   type LicenceStep,
   type Student,
   type StudentStage,
@@ -29,6 +30,12 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useMarkClass } from '../../classes/api';
 import { AddExtraClassesDialog } from '../../classes/components/add-extra-classes.dialog';
 import { ReduceClassDialog } from '../../classes/components/reduce-class.dialog';
+import {
+  classSavedText,
+  PLUS_ONE_FULL_TEXT,
+  reducedText,
+  sameDayClassText,
+} from '../../classes/labels';
 import { useRemindStudent } from '../../payments/api';
 import { RefundDialog } from '../../payments/components/refund.dialog';
 import { useSettings } from '../../settings/api';
@@ -101,7 +108,8 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
   const [restoring, setRestoring] = useState(false);
   const [reduceOpen, setReduceOpen] = useState(false);
   const [extraOpen, setExtraOpen] = useState(false);
-  const [confirmSameDay, setConfirmSameDay] = useState(false);
+  /** The kind whose second class of the day waits for "Continue anyway" (SAME_DAY_CLASS). */
+  const [confirmSameDay, setConfirmSameDay] = useState<ClassType | null>(null);
   /** The step whose dialog is open, with the student as they were before it. */
   const [pending, setPending] = useState<{ step: LicenceStep; before: LicenceSnapshot } | null>(
     null,
@@ -207,10 +215,11 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
   // ponytail: +1 and −1 of today with no instructor (D-136); the Classes tab keeps the date and
   // instructor pickers. Fold the two together if a third place needs them.
 
-  async function handlePlusOne(confirm?: string[]) {
+  async function handlePlusOne(kind: ClassType, confirm?: string[]) {
     if (locked || markMutation.isPending) return;
     const body = {
       action: 'complete' as const,
+      class_type: kind,
       class_date: todayIST(),
       ...(confirm ? { confirm } : {}),
     };
@@ -218,35 +227,36 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
       const res = await sendWithKey(keys, 'plusOne:' + student.id, body, (key) =>
         markMutation.mutateAsync({ studentId: student.id, body, idempotencyKey: key }),
       );
-      setConfirmSameDay(false);
+      setConfirmSameDay(null);
       toast.success(
         res.completed_course
           ? `${student.name} has completed all ${res.progress.total_classes} classes.`
-          : `Class ${res.progress.completed_classes} of ${res.progress.total_classes} saved for ${student.name}.`,
+          : classSavedText(kind, res.progress, student.name),
       );
     } catch (err) {
       handleApiError(err, {
         ruleMessages: {
-          CLASS_COUNT_OUT_OF_RANGE: 'All classes are already completed for this student.',
+          CLASS_COUNT_OUT_OF_RANGE: PLUS_ONE_FULL_TEXT[kind],
           STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
         },
         onConfirmRequired: (items) => {
-          if (items.some((i) => i.code === 'SAME_DAY_CLASS')) setConfirmSameDay(true);
+          if (items.some((i) => i.code === 'SAME_DAY_CLASS')) setConfirmSameDay(kind);
         },
       });
     }
   }
 
-  async function handleReduce(note: string) {
+  async function handleReduce(kind: ClassType, note: string) {
     const body = {
       action: 'reduce' as const,
+      class_type: kind,
       note,
       class_date: todayIST(),
     };
     const res = await sendWithKey(keys, 'reduce:' + student.id, body, (key) =>
       markMutation.mutateAsync({ studentId: student.id, body, idempotencyKey: key }),
     );
-    toast.success(`Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`);
+    toast.success(reducedText(kind, res.progress));
   }
 
   // ---- Payment and the rest ------------------------------------------------------------------
@@ -407,8 +417,12 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
         balancePaise={student.money.balance_paise}
         permissions={{ collect_fees: true, add_extra_classes: true }}
         disabled={locked}
-        onPlusOne={() => void handlePlusOne()}
-        plusOneBusy={markMutation.isPending}
+        onPlusOne={(kind) => void handlePlusOne(kind)}
+        busyKind={
+          markMutation.isPending && markMutation.variables?.body.action === 'complete'
+            ? (markMutation.variables.body.class_type ?? 'road')
+            : null
+        }
         onReduce={() => setReduceOpen(true)}
         onAddExtraClasses={() => setExtraOpen(true)}
         onTakePayment={openPayment}
@@ -543,8 +557,7 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
             open={reduceOpen}
             onOpenChange={setReduceOpen}
             studentName={student.name}
-            completedClasses={student.classes.completed_classes}
-            totalClasses={student.classes.total_classes}
+            progress={student.classes}
             submitting={markMutation.isPending}
             onConfirm={handleReduce}
           />
@@ -560,12 +573,16 @@ export function StaffStudentActions({ slug, student, keys }: StaffStudentActions
             keys={keys}
           />
           <ConfirmDialog
-            open={confirmSameDay}
-            onOpenChange={setConfirmSameDay}
+            open={confirmSameDay !== null}
+            onOpenChange={(open) => {
+              if (!open) setConfirmSameDay(null);
+            }}
             title="Please confirm"
-            consequence={`A class is already marked on this date for ${student.name}. Add another?`}
+            consequence={sameDayClassText(confirmSameDay ?? 'road', student.name)}
             confirmLabel="Continue anyway"
-            onConfirm={() => void handlePlusOne(['SAME_DAY_CLASS'])}
+            onConfirm={() => {
+              if (confirmSameDay) void handlePlusOne(confirmSameDay, ['SAME_DAY_CLASS']);
+            }}
           />
         </>
       )}

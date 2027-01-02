@@ -34,7 +34,7 @@ export const STUDENT_FORM_RULE_MESSAGES: Record<string, string> = {
   FEE_BELOW_PAID: 'The fee cannot be lower than the amount already paid. Record a refund first.',
   HAS_CLASSES: 'This student has completed classes, so the type cannot be changed to Licence Only.',
   CLASS_COUNT_OUT_OF_RANGE:
-    'Total classes cannot be lower than the classes already completed, or more than 100.',
+    'Road and ground classes cannot be lower than the classes of that kind already done, and together not more than 100.',
   STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
   APP_NO_REQUIRED:
     "Add the licence application number first. It is needed before the learner's test and the driving test.",

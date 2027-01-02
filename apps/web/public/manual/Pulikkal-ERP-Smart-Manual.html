@@ -4125,7 +4125,7 @@ html.reduce-motion *::after {
           <section class="section-block" id="profile-replica" data-demo="student-profile">
             <h2 class="section-title">1. Exact Student Profile (SCR-STUDENT-PROFILE) — Try Every Button!</h2>
             <p class="section-sub">
-              Click <strong>+1 class</strong> to watch the Progress Ring complete, click the
+              Click <strong>+1 road</strong> (or <strong>+1 ground</strong> for the H and 8 tracks) to watch the Progress Ring complete, click the
               <strong>1-Tap Licence Next Step</strong> (try <strong>Test failed → Set new test date</strong>
               and the <strong>10-second Undo</strong> in the toast!), untick <strong>Has App No.</strong>
               to see the <code>APP_NO_REQUIRED</code> block, and explore all 5 interactive tabs!
@@ -4208,7 +4208,7 @@ html.reduce-motion *::after {
                       </div>
                     </div>
                     <div class="row-wrap">
-                      <button type="button" class="btn btn-primary btn-sm" data-prof-plus>+1 class</button>
+                      <button type="button" class="btn btn-primary btn-sm" data-prof-plus>+1 road</button>
                       <button type="button" class="btn btn-secondary btn-sm" data-prof-minus>−1</button>
                       <button type="button" class="btn btn-secondary btn-sm" data-prof-extra>Add extra classes</button>
                     </div>
@@ -4346,9 +4346,9 @@ html.reduce-motion *::after {
                       </div>
                     </div>
                     <div class="row-wrap">
-                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Add extra classes dialog: pick count & optionally adjust the extra-class fee for this student (instructors use the fixed branch fee).')">Add extra classes</button>
-                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Correction dialog: change count by + or − with a required 5+ char reason!')">Correction</button>
-                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Change total classes: raise/lower between completed count and 100 with reason (fee unchanged).')">Change total classes</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Add extra classes dialog: Road or Ground, pick count & optionally adjust the extra-class fee for this student (instructors use the fixed branch fee).')">Add extra classes</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Correction dialog: Road or Ground, change count by + or − with a required 5+ char reason!')">Correction</button>
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="window.PulikkalManual.toast('Change classes: Road classes and Ground classes, never below what is done, up to 100 together, with a reason (fee unchanged).')">Change classes</button>
                     </div>
                   </div>
 
@@ -4396,7 +4396,7 @@ html.reduce-motion *::after {
                   <tr>
                     <td><strong>Edit details</strong></td>
                     <td>Fix phone number, add Application Number, change type or gender.</td>
-                    <td>Changing total fee or total classes requires a 5+ character reason.</td>
+                    <td>Changing total fee or the road and ground classes requires a 5+ character reason.</td>
                   </tr>
                   <tr>
                     <td><strong>Give discount</strong></td>
@@ -6446,9 +6446,10 @@ Pulikkal Motor Driving School
               <div class="callout-title">🔒 Note for Branch Staff</div>
               <p>
                 While a number is <strong>Connected</strong> or <strong>Disconnected</strong> (temporarily
-                offline), Branch Staff cannot replace it — the card reads:
-                <em>"To change the number, ask the owner to log it out."</em> Limits, Pause, and
-                editing templates stay Owner-only.
+                offline), Branch Staff can <strong>Pause sending</strong>, <strong>Resume sending</strong> and
+                <strong>Disconnect</strong> it from this page (D-148); after a disconnect, "Connect WhatsApp"
+                links a number again. When both branches use one number, only the owner may pause or
+                disconnect it. Limits, Pause all and editing templates stay Owner-only.
               </p>
             </div>
           </section>
@@ -7172,7 +7173,7 @@ Pulikkal Motor Driving School
             <p class="page-lead">
               Built for fast one-hand use on your Android phone right beside the car! Under
               <strong>D-136</strong>, you see <strong>every current student of your branch</strong>
-              (all 3 types — no waiting for assignment), tap <strong>+1 class</strong> in one tap,
+              (all 3 types — no waiting for assignment), tap <strong>+1 road</strong> or <strong>+1 ground</strong> (the H and 8 tracks) in one tap,
               and tap any student card to open their Drawer for Call/WhatsApp, Payment, and Licence steps.
             </p>
             <div class="toc-strip">
@@ -7186,8 +7187,8 @@ Pulikkal Motor Driving School
           <section class="section-block" id="inst-demo" data-demo="instructor-demo">
             <h2 class="section-title">1. Exact Instructor Screen &amp; Student Drawer — Try Everything!</h2>
             <p class="section-sub">
-              Tap <strong>+1 class</strong> to watch Rahul hit <strong>25/25</strong> (ring turns
-              green and <strong>+1 class</strong> swaps into <strong>Add extra classes</strong>!),
+              Tap <strong>+1 road</strong> to watch Rahul hit <strong>25/25</strong> (ring turns
+              green and <strong>+1 road</strong> swaps into <strong>Add extra classes</strong>!),
               tap <strong>−1</strong> (requires a 5+ char reason), open <strong>Rahul's Student Drawer</strong>
               for <strong>Take payment</strong> (capped at balance!) &amp; <strong>Licence Next Step + Undo</strong>,
               or press <strong>+ Add student</strong>!
@@ -7305,7 +7306,7 @@ Pulikkal Motor Driving School
 
                     <div class="row-wrap mb-2">
                       <button type="button" class="btn btn-secondary btn-lg" data-inst-minus style="width: 82px">−1</button>
-                      <button type="button" class="btn btn-primary btn-lg" data-inst-plus style="flex: 1">+1 class</button>
+                      <button type="button" class="btn btn-primary btn-lg" data-inst-plus style="flex: 1">+1 road</button>
                       <button type="button" class="btn btn-primary btn-lg hidden" data-inst-extra style="flex: 1">Add extra classes</button>
                     </div>
 
@@ -7441,11 +7442,11 @@ Pulikkal Motor Driving School
                 <h3 class="card-title text-success">✓ Instructors CAN Do</h3>
                 <ul class="text-sm" style="margin: 0; padding-left: 18px; color: var(--text-secondary)">
                   <li>See every <strong>current active student</strong> in their own branch (all 3 types)</li>
-                  <li>Mark <strong>+1 class</strong> (Today/Yesterday; asks confirm on <code>SAME_DAY_CLASS</code>) and <strong>−1</strong> with a 5+ char reason</li>
+                  <li>Mark <strong>+1 road</strong> or <strong>+1 ground</strong> (Today/Yesterday; a second class of the same kind on one day asks <code>SAME_DAY_CLASS</code>) and <strong>−1</strong> with a 5+ char reason; the card shows "Road 12 of 25 · Ground 1 of 5"</li>
                   <li>Move licence steps forward with 1-tap Next Step + 10 s Undo (<em>Licence issued</em> asks double-confirm and removes student from your list)</li>
                   <li>Send fees collected (Cash / UPI QR) for approval (ON by default; Owner switch)</li>
                   <li>Submit new students for approval (including optional Licence Application Number on the Add student form, <code class="nowrap">D-136</code>)</li>
-                  <li>Add extra classes at the fixed branch fee (when switched ON by Owner)</li>
+                  <li>Add extra road or ground classes at the fixed branch fee (when switched ON by Owner)</li>
                   <li>Call or open personal WhatsApp chat with a current student from their Drawer</li>
                 </ul>
               </div>
@@ -7516,7 +7517,7 @@ Pulikkal Motor Driving School
                   {
                     "spot": "adm-reset-pw",
                     "title": "Users, Starting Passwords & Unlock (SCR-ADMIN-USERS · D-121)",
-                    "text": "Add users with 4 roles (Instructors & Vehicle In-charge MUST exist under Staff & salary first!), optional starting password, Active switch (refuses LAST_SUPER_ADMIN), and Reset password on every row except your own!"
+                    "text": "Add users with 4 roles (a branch login is put on Staff & salary in the same step: "New staff record" with a phone and salary, or pick someone already on the list), optional starting password, Active switch (refuses LAST_SUPER_ADMIN), and Reset password on every row except your own!"
                   },
                   {
                     "spot": "adm-audit-row",
@@ -7610,7 +7611,7 @@ Pulikkal Motor Driving School
                 <div class="card mb-3" data-spot="adm-reset-pw">
                   <div class="row-between mb-2">
                     <h4 class="card-title" style="margin: 0">Users &amp; Starting Passwords (SCR-ADMIN-USERS · D-121)</h4>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Add user dialog: Gmail, Name, Role (Owner/Staff/Instructor/Vehicle In-charge), Branch, Linked Staff record (must exist under Staff first!), optional Starting password (8–72 chars).')">Add user</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="window.PulikkalManual.toast('Add user dialog: Gmail, Name, Role (Owner/Staff/Instructor/Vehicle In-charge), Branch, Staff record (“New staff record” with Phone and Monthly salary adds the person to Staff and salary, or pick someone already there), optional Starting password (8–72 chars).')">Add user</button>
                   </div>
                   <div class="table-scroll">
                     <table class="manual-table">
@@ -8106,7 +8107,7 @@ Pulikkal Motor Driving School
               <div class="card" data-qr-block="instructor" style="border-top: 4px solid var(--info)">
                 <h3 class="card-title">Instructor Routine</h3>
                 <ul class="text-sm" style="margin: 0; padding-left: 18px">
-                  <li>Right after each driving lesson, open <strong>Students</strong> and tap <strong>+1 class</strong> (&lt; 10 seconds!).</li>
+                  <li>Right after each driving lesson, open <strong>Students</strong> and tap <strong>+1 road</strong>, or <strong>+1 ground</strong> after an H or 8 track class (&lt; 10 seconds!).</li>
                   <li>Check Tomorrow's Learner's &amp; Driving tests on your Home screen (6:00 PM push reminds you).</li>
                   <li>Whenever a student pays Cash or scans UPI QR, open their Drawer → <strong>Take payment</strong> → hand cash to office.</li>
                   <li>When enrolling a new student in the field, tap <strong>Add student</strong> and track under <strong>Waiting for approval</strong>.</li>
@@ -8412,7 +8413,7 @@ Pulikkal Motor Driving School
       role: 'staff',
       screens: 'SCR-STUDENT-PROFILE',
       keywords:
-        'student profile overview payments classes messages history +1 class -1 extra classes progress ring licence step bar next step undo 10 seconds application number app_no_required discount refund archive restore delete student code reason',
+        'student profile overview payments classes messages history +1 class +1 road +1 ground road ground h 8 track -1 extra classes progress ring licence step bar next step undo 10 seconds application number app_no_required discount refund archive restore delete student code reason',
     },
     {
       id: 'staff-payments',
@@ -8522,7 +8523,7 @@ Pulikkal Motor Driving School
       role: 'instructor',
       screens: 'SCR-DASH-INSTRUCTOR · SCR-MY-STUDENTS',
       keywords:
-        'instructor home students all current branch students +1 class -1 reason progress ring 25 classes extra classes take payment pending approval cash upi qr add student waiting for approval licence next step undo privacy cannot see',
+        'instructor home students all current branch students +1 class +1 road +1 ground road ground h 8 track -1 reason progress ring 25 classes extra classes take payment pending approval cash upi qr add student waiting for approval licence next step undo privacy cannot see',
     },
     {
       id: 'admin',
@@ -11518,7 +11519,7 @@ Pulikkal Motor Driving School
       render();
       M.toast(
         clsDone >= clsTotal
-          ? `Rahul has completed all ${clsTotal} classes! Ring turns green and "+1 class" becomes "Add extra classes"!`
+          ? `Rahul has completed all ${clsTotal} classes! Ring turns green and "+1 road" becomes "Add extra classes"!`
           : `Class ${clsDone} of ${clsTotal} saved for Rahul.`,
       );
     });

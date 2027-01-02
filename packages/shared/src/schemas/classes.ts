@@ -8,11 +8,14 @@ import { classProgressSchema, messageResultSchema } from './students';
 
 export const classEntryKindSchema = z.enum(['class', 'reduce', 'correction', 'opening']);
 export const classActionSchema = z.enum(['complete', 'reduce', 'correct']);
+/** D-147: road classes and ground classes (the H and 8 tracks). */
+export const classTypeSchema = z.enum(['road', 'ground']);
 
 export const classEntrySchema = z
   .object({
     id: positiveIntIdSchema,
     kind: classEntryKindSchema,
+    class_type: classTypeSchema,
     delta: z.number().int(),
     class_date: isoDateSchema,
     instructor: refSchema.nullable(),
@@ -33,6 +36,8 @@ export const epCls01ResponseSchema = z
 export const epCls02RequestSchema = z
   .object({
     action: classActionSchema,
+    // D-147: left out, the class is a road class.
+    class_type: classTypeSchema.optional(),
     delta: z.number().int().refine((v) => v !== 0, 'Delta must be non-zero').optional(),
     note: z.string().max(500).optional(),
     class_date: isoDateSchema.optional(),
@@ -54,6 +59,8 @@ export const epCls02ResponseSchema = z
 export const epCls03RequestSchema = z
   .object({
     count: z.number().int().min(1).max(20),
+    // D-147: left out, the extra classes are road classes.
+    class_type: classTypeSchema.optional(),
     fee_per_class_paise: z.number().int().min(0).max(100_000_000).optional(),
   })
   .strict();

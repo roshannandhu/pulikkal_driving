@@ -1,5 +1,7 @@
 import {
   ApiError,
+  cleanIndianPhone,
+  isValidIndianPhone,
   newPasswordSchema,
   PASSWORD_MAX,
   type AdminBranch,
@@ -11,6 +13,8 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
+import { MoneyField } from '../../../components/ui/MoneyField';
+import { PhoneField } from '../../../components/ui/PhoneField';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Select } from '../../../components/ui/Select';
 import { toast } from '../../../components/ui/Toast';
@@ -29,8 +33,11 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'vehicle_incharge', label: 'Vehicle In-charge' },
 ];
 
-/** The two roles that are linked to a staff record (docs/09 SCR-ADMIN-USERS, D-109). */
-const hasStaffRecord = (role: Role) => role === 'instructor' || role === 'vehicle_incharge';
+/** Every branch role is linked to a staff record (docs/09 SCR-ADMIN-USERS; D-109, D-149). */
+const hasStaffRecord = (role: Role) => role !== 'super_admin';
+
+/** The select's value for a staff record made with the login (D-149). */
+const NEW_RECORD = 'new';
 
 export interface UserDialogProps {
   open: boolean;
@@ -64,6 +71,9 @@ export function UserDialog({
   const [staffIdStr, setStaffIdStr] = useState('');
   // D-121: a starting password, only when adding. The person chooses their own at first sign-in.
   const [startingPassword, setStartingPassword] = useState('');
+  // D-149: the phone and salary of a staff record made with the login.
+  const [newPhone, setNewPhone] = useState('');
+  const [newSalaryPaise, setNewSalaryPaise] = useState<number | null>(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -81,10 +91,12 @@ export function UserDialog({
       setEmail('');
       setName('');
       setRole('staff');
-      setStaffIdStr('');
+      setStaffIdStr(NEW_RECORD);
     }
     setBranchIdStr('');
     setStartingPassword('');
+    setNewPhone('');
+    setNewSalaryPaise(0);
     setFieldErrors({});
     setFormError(null);
   }, [open, editingUser]);
@@ -103,10 +115,11 @@ export function UserDialog({
   const selectedBranchObj = branches.find((b) => String(b.id) === branchIdStr) ?? null;
   const selectedBranchSlug = selectedBranchObj?.slug ?? '';
 
-  // EP-STF-01 is called only for the two roles with a staff record, once a branch is chosen:
-  // the instructors of the branch for an Instructor, its active staff for a Vehicle In-charge.
+  // EP-STF-01 is called for the branch roles once a branch is chosen: the active instructors of the
+  // branch for an Instructor, its active staff for Branch staff and a Vehicle In-charge (D-149).
   const isVehicleIncharge = role === 'vehicle_incharge';
-  const staffQuery = isVehicleIncharge ? ({ active: '1' } as const) : ({ instructors: '1' } as const);
+  const staffQuery =
+    role === 'instructor' ? ({ instructors: '1', active: '1' } as const) : ({ active: '1' } as const);
   const instructorsQuery = useQuery({
     queryKey: queryKeys.branch(selectedBranchSlug).staffList(staffQuery),
     queryFn: () => api.epStf01(staffQuery, { branch: selectedBranchSlug }),
@@ -125,7 +138,7 @@ export function UserDialog({
   );
 
   // A staff record with no login (its own, when this user is edited).
-  const availableInstructors = (instructorsQuery.data?.items ?? []).filter(
+  const availableRecords = (instructorsQuery.data?.items ?? []).filter(
     (s) =>
       !linkedStaffIdsInSelectedBranch.has(s.id) &&
       (s.user_id === null || s.id === editingUser?.staff_id),
@@ -137,20 +150,12 @@ export function UserDialog({
   ];
 
   const staffOptions = [
-    {
-      value: '',
-      label: instructorsQuery.isLoading
-        ? isVehicleIncharge
-          ? 'Loading staff…'
-          : 'Loading instructors…'
-        : availableInstructors.length === 0
-          ? isVehicleIncharge
-            ? 'No staff without a login'
-            : 'No unlinked instructors'
-          : 'Choose staff record',
-    },
-    ...availableInstructors.map((s) => ({ value: String(s.id), label: s.name })),
+    // A login with no record (an office-staff login from before D-149) shows so until one is chosen.
+    ...(editingUser && editingUser.staff_id === null ? [{ value: '', label: 'Not linked' }] : []),
+    { value: NEW_RECORD, label: 'New staff record' },
+    ...availableRecords.map((s) => ({ value: String(s.id), label: s.name })),
   ];
+  const choseNewRecord = hasStaffRecord(role) && staffIdStr === NEW_RECORD;
 
   const isPending = createMutation.isPending || updateMutation.isPending;
 
@@ -158,8 +163,10 @@ export function UserDialog({
     const nextRole = val as Role;
     if (nextRole === role) return;
     setRole(nextRole);
-    // The two roles with a staff record choose from different lists.
-    setStaffIdStr('');
+    // The roles choose from different lists: back to the login's own record, or a new one (D-149).
+    setStaffIdStr(
+      editingUser ? (editingUser.staff_id !== null ? String(editingUser.staff_id) : '') : NEW_RECORD,
+    );
     if (nextRole === 'super_admin') {
       setBranchIdStr('');
     } else if (!branchIdStr && branches[0]) {
@@ -171,7 +178,7 @@ export function UserDialog({
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedName = name.trim();
     const parsedBranchId = branchIdStr ? Number(branchIdStr) : null;
-    const parsedStaffId = staffIdStr ? Number(staffIdStr) : null;
+    const cleanedPhone = cleanIndianPhone(newPhone);
 
     const errs: Record<string, string> = {};
     if (!editingUser && !EMAIL_RE.test(trimmedEmail)) {
@@ -183,11 +190,14 @@ export function UserDialog({
     if (role !== 'super_admin' && !parsedBranchId) {
       errs.branch_id = 'Choose a branch.';
     }
-    if (role === 'instructor' && !parsedStaffId) {
+    if (role === 'instructor' && !staffIdStr) {
       errs.staff_id = "Choose the instructor's staff record.";
     }
-    if (role === 'vehicle_incharge' && !parsedStaffId) {
+    if (role === 'vehicle_incharge' && !staffIdStr) {
       errs.staff_id = "Choose the person's staff record.";
+    }
+    if (choseNewRecord && !isValidIndianPhone(cleanedPhone)) {
+      errs.phone = 'Enter a valid 10-digit Indian mobile number.';
     }
     if (!editingUser && startingPassword) {
       const parsed = newPasswordSchema.safeParse(startingPassword);
@@ -202,6 +212,15 @@ export function UserDialog({
     setFieldErrors({});
     setFormError(null);
 
+    // D-149: a picked record, or a new one from the phone and the salary (₹0 when empty).
+    const staffChoice = !hasStaffRecord(role)
+      ? { staff_id: null }
+      : choseNewRecord
+        ? { phone: cleanedPhone, monthly_salary_paise: newSalaryPaise ?? 0 }
+        : staffIdStr
+          ? { staff_id: Number(staffIdStr) }
+          : {};
+
     try {
       if (!editingUser) {
         await createMutation.mutateAsync({
@@ -209,7 +228,7 @@ export function UserDialog({
           name: trimmedName,
           role,
           branch_id: role === 'super_admin' ? null : parsedBranchId,
-          staff_id: hasStaffRecord(role) ? parsedStaffId : null,
+          ...staffChoice,
           ...(startingPassword ? { password: startingPassword } : {}),
         });
         toast.success(
@@ -234,7 +253,7 @@ export function UserDialog({
           name: trimmedName,
           role,
           branch_id: role === 'super_admin' ? null : parsedBranchId,
-          staff_id: hasStaffRecord(role) ? parsedStaffId : null,
+          ...staffChoice,
         },
       });
       if (roleChanged || branchChanged) {
@@ -337,7 +356,8 @@ export function UserDialog({
             error={fieldErrors.branch_id}
             onChange={(val) => {
               setBranchIdStr(val);
-              setStaffIdStr('');
+              // A record belongs to one branch: another branch starts from a new one (D-149).
+              setStaffIdStr(NEW_RECORD);
             }}
           />
         )}
@@ -350,12 +370,30 @@ export function UserDialog({
             options={staffOptions}
             error={fieldErrors.staff_id}
             help={
-              isVehicleIncharge
-                ? 'The person must first be added under Staff and salary in that branch.'
-                : 'The instructor must first be added under Staff and salary in that branch.'
+              choseNewRecord
+                ? `${name.trim() || 'The person'} is added to Staff and salary in this branch. Change the designation, joining date or salary there.`
+                : undefined
             }
             onChange={(val) => setStaffIdStr(val)}
           />
+        )}
+
+        {choseNewRecord && (
+          <>
+            <PhoneField
+              label="Phone"
+              required
+              value={newPhone}
+              onChange={setNewPhone}
+              error={fieldErrors.phone}
+            />
+            <MoneyField
+              label="Monthly salary"
+              value={newSalaryPaise}
+              onChange={setNewSalaryPaise}
+              error={fieldErrors.monthly_salary_paise}
+            />
+          </>
         )}
 
         {isVehicleIncharge && (

@@ -13,6 +13,7 @@ import {
   formatINR,
   isCategoryOffered,
   isValidIndianPhone,
+  roadAndGround,
   STUDENT_CATEGORIES,
   standardFeePaise,
   studentCategoryLabel,
@@ -80,7 +81,9 @@ interface StudentFormValues {
   // Edit-only fields
   total_fee_paise: number | null;
   fee_change_reason: string;
-  total_classes: string;
+  // D-147: the form sends total_classes = road + ground and ground_total = ground.
+  road_classes: string;
+  ground_classes: string;
   classes_change_reason: string;
   stage: StudentStage;
   licence_no: string;
@@ -112,7 +115,7 @@ export interface StudentFormDialogProps {
 
 const REASON_MESSAGE = 'Give a reason of at least 5 characters.';
 
-function emptyValues(totalClasses: number, today: string): StudentFormValues {
+function emptyValues(today: string): StudentFormValues {
   return {
     name: '',
     whatsapp: '',
@@ -131,7 +134,8 @@ function emptyValues(totalClasses: number, today: string): StudentFormValues {
     first_reference: '',
     total_fee_paise: null,
     fee_change_reason: '',
-    total_classes: String(totalClasses),
+    road_classes: '',
+    ground_classes: '',
     classes_change_reason: '',
     stage: 'enrolled',
     licence_no: '',
@@ -198,7 +202,7 @@ export function StudentFormDialog({
     setValue,
     setError,
     formState: { errors, isDirty, isSubmitting },
-  } = useForm<StudentFormValues>({ defaultValues: emptyValues(25, today) });
+  } = useForm<StudentFormValues>({ defaultValues: emptyValues(today) });
 
   const existingStudent =
     mode === 'edit' && studentQuery.data && isStaffStudent(studentQuery.data.student)
@@ -207,7 +211,9 @@ export function StudentFormDialog({
 
   const settings = settingsQuery.data;
   const activeClasses = (settings?.licence_classes ?? []).filter((c) => c.active);
-  const classDefaults = settings?.class_defaults ?? { total_classes: 25, hours_per_class: 4 };
+  const classDefaults = settings?.class_defaults;
+  // D-147: the road and ground parts of an edited student's classes.
+  const existingKinds = existingStudent?.classes ? roadAndGround(existingStudent.classes) : null;
   // A type with classes is offered for a licence class only where its fee is above 0 (BR-STU-02).
   const classOptions = activeClasses.filter((c) =>
     category ? isCategoryOffered(c, category) : true,
@@ -224,13 +230,13 @@ export function StudentFormDialog({
     submittingRef.current = false;
     if (mode === 'create') {
       setCategory(DEFAULT_STUDENT_CATEGORY);
-      reset(emptyValues(classDefaults.total_classes, today));
+      reset(emptyValues(today));
     }
     if (mode === 'approve' && pending) {
       const form = pending.form;
       setCategory(form.category);
       reset({
-        ...emptyValues(classDefaults.total_classes, today),
+        ...emptyValues(today),
         name: form.name,
         whatsapp: form.whatsapp,
         gender: form.gender,
@@ -250,8 +256,9 @@ export function StudentFormDialog({
   useEffect(() => {
     if (!open || mode !== 'edit' || !existingStudent) return;
     setCategory(existingStudent.category);
+    const kinds = existingStudent.classes ? roadAndGround(existingStudent.classes) : null;
     reset({
-      ...emptyValues(classDefaults.total_classes, today),
+      ...emptyValues(today),
       name: existingStudent.name,
       whatsapp: existingStudent.whatsapp,
       gender: existingStudent.gender ?? '',
@@ -263,18 +270,20 @@ export function StudentFormDialog({
       licence_app_no: existingStudent.licence_app_no ?? '',
       address: existingStudent.address ?? '',
       notes: existingStudent.notes ?? '',
-      total_classes: String(existingStudent.classes?.total_classes ?? classDefaults.total_classes),
+      road_classes: kinds ? String(kinds.road.total) : '',
+      ground_classes: kinds ? String(kinds.ground.total) : '',
       stage: existingStudent.stage,
       licence_no: existingStudent.licence_no ?? '',
       licence_issued_on: existingStudent.licence_issued_on ?? '',
     });
-  }, [open, mode, existingStudent, reset, classDefaults.total_classes, today]);
+  }, [open, mode, existingStudent, reset, today]);
 
   const watchedClass = watch('licence_class');
   const watchedTotalFee = watch('total_fee_paise');
   const watchedDiscount = watch('discount_paise');
   const watchedFirstAmount = watch('first_amount_paise');
-  const watchedTotalClasses = watch('total_classes');
+  const watchedRoadClasses = watch('road_classes');
+  const watchedGroundClasses = watch('ground_classes');
   const watchedStage = watch('stage');
 
   // The standard fee of the chosen class for the chosen type (BR-STU-05); the fee is not typed.
@@ -300,11 +309,11 @@ export function StudentFormDialog({
 
   const classesChangedInEdit =
     mode === 'edit' &&
-    existingStudent !== null &&
+    existingKinds !== null &&
     category !== null &&
     categoryHasClasses(category) &&
-    existingStudent.classes !== null &&
-    Number(watchedTotalClasses) !== existingStudent.classes.total_classes;
+    (Number(watchedRoadClasses) !== existingKinds.road.total ||
+      Number(watchedGroundClasses) !== existingKinds.ground.total);
 
   function handleSelectCategory(next: StudentCategory) {
     setCategory(next);
@@ -553,14 +562,22 @@ export function StudentFormDialog({
       setError('fee_change_reason', { message: REASON_MESSAGE });
       hasClientError = true;
     }
-    if (classesChangedInEdit) {
-      const n = Number(values.total_classes);
-      if (!Number.isInteger(n) || n < 1 || n > 100) {
-        setError('total_classes', {
+    if (classesChangedInEdit && existingKinds) {
+      // Neither kind below what is done of it; both together from 1 to 100 (BR-CLS-06, D-147).
+      const road = Number(values.road_classes);
+      const ground = Number(values.ground_classes);
+      const roadOk = Number.isInteger(road) && road >= existingKinds.road.done;
+      const groundOk = Number.isInteger(ground) && ground >= existingKinds.ground.done;
+      const sumOk = road + ground >= 1 && road + ground <= 100;
+      if (!roadOk) {
+        setError('road_classes', { message: STUDENT_FORM_RULE_MESSAGES.CLASS_COUNT_OUT_OF_RANGE });
+      }
+      if (!groundOk || (roadOk && !sumOk)) {
+        setError('ground_classes', {
           message: STUDENT_FORM_RULE_MESSAGES.CLASS_COUNT_OUT_OF_RANGE,
         });
-        hasClientError = true;
       }
+      if (!roadOk || !groundOk || !sumOk) hasClientError = true;
       if (values.classes_change_reason.trim().length < 5) {
         setError('classes_change_reason', { message: REASON_MESSAGE });
         hasClientError = true;
@@ -615,7 +632,8 @@ export function StudentFormDialog({
       patch.fee_change_reason = values.fee_change_reason.trim();
     }
     if (classesChangedInEdit) {
-      patch.total_classes = Number(values.total_classes);
+      patch.total_classes = Number(values.road_classes) + Number(values.ground_classes);
+      patch.ground_total = Number(values.ground_classes);
       patch.classes_change_reason = values.classes_change_reason.trim();
     }
 
@@ -650,8 +668,13 @@ export function StudentFormDialog({
       handleApiError(err, {
         ruleMessages: STUDENT_FORM_RULE_MESSAGES,
         onFieldErrors: (fields) => {
+          // D-147: the two class fields are sent as total_classes and ground_total.
+          const onScreen: Record<string, keyof StudentFormValues> = {
+            total_classes: 'road_classes',
+            ground_total: 'ground_classes',
+          };
           for (const [k, msg] of Object.entries(fields)) {
-            setError(k as keyof StudentFormValues, { message: msg });
+            setError(onScreen[k] ?? (k as keyof StudentFormValues), { message: msg });
           }
         },
         onRuleError: (msg, code) => {
@@ -756,8 +779,9 @@ export function StudentFormDialog({
                 value={category}
                 onChange={handleSelectCategory}
                 offered={typeOffered}
-                classCount={classDefaults.total_classes}
-                hours={classDefaults.hours_per_class}
+                roadClasses={classDefaults?.road_classes}
+                groundClasses={classDefaults?.ground_classes}
+                hours={classDefaults?.hours_per_class}
               />
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-subtle px-3 py-2">
@@ -983,21 +1007,37 @@ export function StudentFormDialog({
                 </p>
               )}
 
-              {mode === 'edit' && takesClasses && existingStudent?.classes && (
-                <Controller
-                  name="total_classes"
-                  control={control}
-                  render={({ field }) => (
-                    <Input
-                      {...field}
-                      type="number"
-                      min={1}
-                      max={100}
-                      label="Total classes"
-                      error={errors.total_classes?.message}
-                    />
-                  )}
-                />
+              {mode === 'edit' && takesClasses && existingKinds && (
+                <>
+                  <Controller
+                    name="road_classes"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        min={existingKinds.road.done}
+                        max={100}
+                        label="Road classes"
+                        error={errors.road_classes?.message}
+                      />
+                    )}
+                  />
+                  <Controller
+                    name="ground_classes"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        min={existingKinds.ground.done}
+                        max={100}
+                        label="Ground classes"
+                        error={errors.ground_classes?.message}
+                      />
+                    )}
+                  />
+                </>
               )}
 
               {classesChangedInEdit && (

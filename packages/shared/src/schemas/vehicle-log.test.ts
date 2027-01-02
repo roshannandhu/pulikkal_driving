@@ -74,7 +74,7 @@ describe('settings.vehicles (BR-VEH-01, T-VEH-01)', () => {
   it('is carried by the settings answer for the office and left out for an instructor', () => {
     const base = {
       profile: { name: 'Pulikkal Motor Driving School', short_name: 'Pulikkal', address: '', phone: '' },
-      class_defaults: { total_classes: 25, hours_per_class: 4 },
+      class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
     };
     expect(settingsResponseSchema.safeParse(base).success).toBe(true);
     expect(settingsResponseSchema.safeParse({ ...base, vehicles: [swift], paperwork_kinds: [] }).success).toBe(true);

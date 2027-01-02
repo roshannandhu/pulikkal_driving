@@ -127,10 +127,10 @@ describe('F08-S04 seed data, EP-SET-01, EP-STF-01', () => {
       path: '/api/settings/class_defaults',
       query: {},
       headers: { Authorization: 'Bearer mock.staff.a@test', 'X-Branch': 'pulikkal' },
-      body: { total_classes: 30, hours_per_class: 3 },
+      body: { road_classes: 30, ground_classes: 5, hours_per_class: 3 },
     });
     expect(staffSaveDefaults.status).toBe(200);
-    expect((staffSaveDefaults.body as { total_classes: number }).total_classes).toBe(30);
+    expect((staffSaveDefaults.body as { road_classes: number }).road_classes).toBe(30);
 
     const staffSaveReminder = await handle({
       method: 'PUT',

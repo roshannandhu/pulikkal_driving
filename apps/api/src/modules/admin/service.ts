@@ -19,8 +19,9 @@ import { insertAdminAuditQuery } from '../../lib/audit';
 import { AppError } from '../../lib/errors';
 import { hashPassword } from '../../lib/password';
 import { revokeAllUserSessionsQuery } from '../../lib/session';
-import { nowISO } from '../../lib/time';
+import { nowISO, todayBusinessDate } from '../../lib/time';
 import { hasWorkerBindings, openBranchDbByBinding } from '../../middleware/branch';
+import { createStaff } from '../staff/service';
 import {
   countActiveSuperAdmins,
   findBranchById,
@@ -234,24 +235,55 @@ export async function getAdminUsers(env: Env, query: AdminUsersQuery) {
   return { items: rows.map(toPublicUser) };
 }
 
-/** The roles whose user is linked to a staff record of the branch (docs/03 section 2, D-109). */
-function isStaffLinkedRole(role: Role): role is 'instructor' | 'vehicle_incharge' {
-  return role === 'instructor' || role === 'vehicle_incharge';
+type StaffLinkedRole = 'staff' | 'instructor' | 'vehicle_incharge';
+
+/** The roles whose user is linked to a staff record of the branch (docs/03 section 2, D-109; office staff since D-149). */
+function isStaffLinkedRole(role: Role): role is StaffLinkedRole {
+  return role !== 'super_admin';
+}
+
+const NEW_STAFF_DESIGNATION: Record<StaffLinkedRole, string> = {
+  staff: 'Office staff',
+  instructor: 'Instructor',
+  vehicle_incharge: 'Vehicle in-charge',
+};
+
+/**
+ * D-149 (docs/05 EP-ADM-05): the staff record made with a login, exactly as EP-STF-02 makes one, with its
+ * `staff.create` audit row. It is written before the login, which then points at it.
+ */
+async function makeStaffRecordForLogin(
+  branchDb: NonNullable<ReturnType<typeof openBranchDbByBinding>>,
+  actor: User,
+  role: StaffLinkedRole,
+  name: string,
+  phone: string,
+  monthlySalaryPaise: number | undefined,
+): Promise<number> {
+  const made = await createStaff(branchDb, actor, null, {
+    name,
+    phone,
+    designation: NEW_STAFF_DESIGNATION[role],
+    is_instructor: role === 'instructor',
+    monthly_salary_paise: monthlySalaryPaise ?? 0,
+    join_date: todayBusinessDate(),
+  });
+  return made.id;
 }
 
 /**
  * The `staff_id` rules of EP-ADM-05 (docs/05 section 5). An instructor's staff record is an active
- * instructor; a Vehicle In-charge's is any active staff record of the branch with no login, and a
- * missing or wrong one is always VALIDATION (D-109). `ownUserId` is the user being changed, whose
- * own link does not count as "has a login".
+ * instructor; a Vehicle In-charge's or an office-staff login's (D-149) is any active staff record of the
+ * branch with no login, and a missing or wrong one is always VALIDATION (D-109). `ownUserId` is the user
+ * being changed, whose own link does not count as "has a login".
  */
 function checkLinkedStaffRow(
-  role: 'instructor' | 'vehicle_incharge',
+  role: StaffLinkedRole,
   staffRow: { is_instructor: number; active: number; user_id: number | null } | undefined,
   ownUserId: number | null,
 ): void {
   const hasOtherLogin = staffRow != null && staffRow.user_id !== null && staffRow.user_id !== ownUserId;
-  if (role === 'vehicle_incharge') {
+  if (role !== 'instructor') {
     if (!staffRow || staffRow.active !== 1 || hasOtherLogin) {
       throw new AppError('VALIDATION', {
         fields: { staff_id: 'Choose an active staff record of this branch that has no login.' },
@@ -297,7 +329,7 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
 
   let targetBranchDb: ReturnType<typeof openBranchDbByBinding> = null;
   if (isStaffLinkedRole(req.role)) {
-    if (!req.staff_id) {
+    if (!req.staff_id && req.phone === undefined) {
       throw new AppError('VALIDATION', {
         fields: { staff_id: 'Choose the staff record for this role' },
       });
@@ -306,7 +338,9 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
     if (!targetBranchDb) {
       throw new AppError('UNKNOWN_BINDING');
     }
-
+  }
+  // D-149: a picked record is checked here; a new one (`phone`) is made below, after every other check.
+  if (isStaffLinkedRole(req.role) && req.phone === undefined && req.staff_id && targetBranchDb) {
     const staffRows = await targetBranchDb
       .select({
         id: staff.id,
@@ -322,9 +356,13 @@ export async function createAdminUser(env: Env, actor: User, req: AdminCreateUse
   }
 
   const branchId = req.role === 'super_admin' ? null : targetBranch!.id;
-  const staffId = isStaffLinkedRole(req.role) ? req.staff_id! : null;
   // D-121: an optional starting password. Only its hash is kept; the person chooses their own next.
   const passwordHash = req.password === undefined ? null : await hashPassword(req.password);
+  const staffId = !isStaffLinkedRole(req.role)
+    ? null
+    : req.phone !== undefined
+      ? await makeStaffRecordForLogin(targetBranchDb!, actor, req.role, req.name, req.phone, req.monthly_salary_paise)
+      : req.staff_id!;
   const at = nowISO();
 
   const [insertedRows] = await db.batch([
@@ -441,7 +479,9 @@ export async function updateAdminUser(
     const carriesOver =
       sameBranch && (nextRole !== 'vehicle_incharge' || existing.role === 'vehicle_incharge');
     nextStaffId = req.staff_id !== undefined ? req.staff_id : carriesOver ? existing.staff_id : null;
-    if (!nextStaffId) {
+    // D-149: an office-staff login from before D-149 may stay without a record while its role and branch stay.
+    const mayStayUnlinked = nextRole === 'staff' && existing.role === 'staff' && sameBranch;
+    if (!nextStaffId && req.phone === undefined && !mayStayUnlinked) {
       throw new AppError('VALIDATION', {
         fields: { staff_id: 'Choose the staff record for this role' },
       });
@@ -458,7 +498,7 @@ export async function updateAdminUser(
       nextRole !== existing.role ||
       nextStaffId !== existing.staff_id ||
       nextBranchId !== existing.branch_id;
-    if (linkChanged) {
+    if (linkChanged && nextStaffId && req.phone === undefined) {
       const staffRows = await nextBranchDb
         .select({
           id: staff.id,
@@ -486,6 +526,17 @@ export async function updateAdminUser(
     Object.entries(req).every(([key, value]) => key === 'new_password' || value === undefined);
 
   const nextName = req.name ?? existing.name;
+  // D-149: a new staff record for the login, made after every check and before the user row points at it.
+  if (req.phone !== undefined && isStaffLinkedRole(nextRole) && nextBranchDb) {
+    nextStaffId = await makeStaffRecordForLogin(
+      nextBranchDb,
+      actor,
+      nextRole,
+      nextName,
+      req.phone,
+      req.monthly_salary_paise,
+    );
+  }
   const before: Record<string, unknown> = {};
   const after: Record<string, unknown> = {};
 

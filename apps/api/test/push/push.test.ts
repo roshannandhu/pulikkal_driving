@@ -1531,7 +1531,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(cCursor?.value).toBe(String(maxCentral?.m));
   });
 
-  it('T-PSH-14: strict push schemas & 148 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
+  it('T-PSH-14: strict push schemas & 150 endpoint IDs in PERMISSIONS including all 4 roles on EP-PUSH-01/02', () => {
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(10) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(200) }).success).toBe(true);
     expect(pushTokenRequestSchema.safeParse({ token: 't'.repeat(9) }).success).toBe(false);
@@ -1542,7 +1542,7 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
     expect(pushTokenDeleteRequestSchema.safeParse({ token: 't'.repeat(10), extra: 1 }).success).toBe(false);
 
     const allIds = Object.keys(PERMISSIONS) as EndpointId[];
-    expect(allIds).toHaveLength(148);
+    expect(allIds).toHaveLength(150);
     expect(PERMISSIONS['EP-PUSH-01']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
     expect(PERMISSIONS['EP-PUSH-02']).toEqual(['super_admin', 'staff', 'instructor', 'vehicle_incharge']);
   });
@@ -1588,7 +1588,8 @@ describe('Push notifications & D-119 (T-PSH-01..14, T-MOCK-06 parity)', () => {
         await SELF.fetch('http://example.com/api/admin/users/8', {
           method: 'PATCH',
           headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ branch_id: 2 }),
+          // D-149: a move brings a staff record of the new branch.
+          body: JSON.stringify({ branch_id: 2, phone: '9847055545' }),
         })
       ).status,
     ).toBe(200);

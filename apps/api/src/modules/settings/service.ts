@@ -71,7 +71,8 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
     address: '',
     phone: '',
   },
-  class_defaults: { total_classes: 25, hours_per_class: 4 },
+  // D-147: 25 road classes and 5 ground classes (H and 8 tracks).
+  class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
   licence_classes: [],
   fee_reminder: { enabled: true, days_before: [7, 3, 1], send_time: '10:00' },
   test_reminder: { enabled: true, send_time: '18:00' },
@@ -90,6 +91,28 @@ const DEFAULT_SETTINGS: BranchSettingsBundle = {
   vehicles: [],
   paperwork_kinds: DEFAULT_PAPERWORK_KINDS,
 };
+
+/**
+ * D-147 (docs/03 section 3.1): a value stored before D-147, `{ total_classes, hours_per_class }`, reads as
+ * road = its total and ground 5 until the branch saves its settings; no migration rewrites it.
+ */
+export function normalizeClassDefaults(raw: unknown): ClassDefaultsSetting {
+  const v = raw as
+    | { road_classes?: number; ground_classes?: number; total_classes?: number; hours_per_class?: number }
+    | undefined;
+  if (!v || typeof v.hours_per_class !== 'number') return DEFAULT_SETTINGS.class_defaults;
+  if (typeof v.road_classes === 'number') {
+    return {
+      road_classes: v.road_classes,
+      ground_classes: typeof v.ground_classes === 'number' ? v.ground_classes : 0,
+      hours_per_class: v.hours_per_class,
+    };
+  }
+  if (typeof v.total_classes === 'number') {
+    return { road_classes: v.total_classes, ground_classes: 5, hours_per_class: v.hours_per_class };
+  }
+  return DEFAULT_SETTINGS.class_defaults;
+}
 
 function parseSettingJson(key: SettingsKey, valueJson: string): unknown {
   try {
@@ -117,9 +140,7 @@ export async function getBranchSettings(db: BranchDb): Promise<BranchSettingsBun
 
   return {
     profile: (map.get('profile') as ProfileSetting | undefined) ?? DEFAULT_SETTINGS.profile,
-    class_defaults:
-      (map.get('class_defaults') as ClassDefaultsSetting | undefined) ??
-      DEFAULT_SETTINGS.class_defaults,
+    class_defaults: normalizeClassDefaults(map.get('class_defaults')),
     licence_classes:
       (map.get('licence_classes') as LicenceClassItem[] | undefined) ??
       DEFAULT_SETTINGS.licence_classes,

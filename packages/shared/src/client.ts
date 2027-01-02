@@ -354,6 +354,7 @@ import type {
   EpGrp10Request,
   EpGrp10Response,
   EpWa13Request,
+  EpWa15Request,
   InstructorStageRequest,
   InstructorStageResponse,
   LinkState,
@@ -1769,6 +1770,25 @@ export function createApiClient(options: ApiClientOptions) {
         method: 'GET',
         path: '/api/wa/link',
         schema: linkStateSchema,
+        requestOptions,
+      });
+    },
+
+    // D-148: branch staff pause or resume, and disconnect, the branch's own number.
+    epWa15(body: EpWa15Request, requestOptions?: RequestOptions): Promise<EpWa01Response> {
+      return request({
+        method: 'POST',
+        path: '/api/wa/pause',
+        body,
+        schema: epWa01ResponseSchema,
+        requestOptions,
+      });
+    },
+    epWa16(requestOptions?: RequestOptions): Promise<EpWa01Response> {
+      return request({
+        method: 'POST',
+        path: '/api/wa/logout',
+        schema: epWa01ResponseSchema,
         requestOptions,
       });
     },

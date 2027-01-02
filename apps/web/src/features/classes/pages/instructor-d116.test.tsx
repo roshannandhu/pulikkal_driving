@@ -57,7 +57,7 @@ describe('the three cards and More of the instructor drawer (D-116)', () => {
 
     const classes = within(drawer.getByTestId('card-classes'));
     expect(classes.getByText('12 of 25')).toBeInTheDocument();
-    expect(classes.getByRole('button', { name: '+1 class' })).toBeEnabled();
+    expect(classes.getByRole('button', { name: '+1 road' })).toBeEnabled();
     expect(classes.getByRole('button', { name: '−1 class' })).toBeEnabled();
     expect(classes.getByRole('button', { name: 'Add extra classes' })).toBeInTheDocument();
 
@@ -84,12 +84,12 @@ describe('the three cards and More of the instructor drawer (D-116)', () => {
     ]);
   }, 30_000);
 
-  it('+1 class and −1 work from the card', async () => {
+  it('+1 road and −1 work from the card', async () => {
     const drawer = await openDrawer('Rahul Menon');
-    fireEvent.click(drawer.getByRole('button', { name: '+1 class' }));
+    fireEvent.click(drawer.getByRole('button', { name: '+1 road' }));
     expect(await drawer.findByText('13 of 25')).toBeInTheDocument();
     fireEvent.click(drawer.getByRole('button', { name: '−1 class' }));
-    expect(await screen.findByText(/Reduce one class for/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Reduce one road class for/i)).toBeInTheDocument();
   }, 30_000);
 
   it('a Learning student has no Licence card and no More', async () => {
@@ -106,7 +106,7 @@ describe('the three cards and More of the instructor drawer (D-116)', () => {
     expect(payment.getByText(/^Balance ₹/)).toBeInTheDocument();
     expect(payment.queryByRole('button')).not.toBeInTheDocument();
     const classes = within(drawer.getByTestId('card-classes'));
-    expect(classes.getByRole('button', { name: '+1 class' })).toBeInTheDocument();
+    expect(classes.getByRole('button', { name: '+1 road' })).toBeInTheDocument();
     expect(classes.queryByRole('button', { name: 'Add extra classes' })).not.toBeInTheDocument();
   }, 30_000);
 });
@@ -223,7 +223,7 @@ describe('the next licence step for an instructor (D-116, EP-STU-18)', () => {
     expect(within(licenceToast).getByRole('button', { name: 'Dismiss', hidden: true })).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        screen.queryByRole('button', { name: /\+1 class for Ananya Krishnan/ }),
+        screen.queryByRole('button', { name: /\+1 road for Ananya Krishnan/ }),
       ).not.toBeInTheDocument(),
     );
   }, 60_000);

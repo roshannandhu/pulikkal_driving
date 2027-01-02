@@ -105,18 +105,18 @@ describe('Vehicle In-charge users (T-ROLE-20)', () => {
     expect(rename.status).toBe(200);
     expect(await rename.json()).toMatchObject({ name: 'Suresh', role: 'vehicle_incharge', staff_id: 2 });
 
-    // Changed to Branch Staff: the staff record is free again.
+    // Changed to Branch Staff in the same branch: the login keeps its staff record (D-149).
     const demote = await SELF.fetch(`http://example.com/api/admin/users/${created.id}`, {
       method: 'PATCH',
       headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ role: 'staff' }),
     });
     expect(demote.status).toBe(200);
-    expect(await demote.json()).toMatchObject({ role: 'staff', staff_id: null });
-    const freed = await env.DB_BRANCH_PULIKKAL.prepare('SELECT user_id FROM staff WHERE id = 2').first<{
+    expect(await demote.json()).toMatchObject({ role: 'staff', staff_id: 2 });
+    const kept = await env.DB_BRANCH_PULIKKAL.prepare('SELECT user_id FROM staff WHERE id = 2').first<{
       user_id: number | null;
     }>();
-    expect(freed?.user_id).toBeNull();
+    expect(kept?.user_id).toBe(created.id);
 
     // Direct SQL: users.role names the role and needs its staff link; audit_log.actor_role names it.
     await expect(

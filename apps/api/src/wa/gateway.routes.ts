@@ -111,6 +111,11 @@ gatewayRoutes.post('/api/gateway/pull', gatewayAuthMiddleware, async (c) => {
 
     if (report.state === 'connected') {
       nextDesired = existing.desired === 'logout' ? 'logout' : 'idle';
+      // BR-WA-05 (D-148): the number is linked again, so a pause for logged_out has lost its cause.
+      if (existing.paused === 1 && existing.paused_reason === 'logged_out') {
+        nextPaused = 0;
+        nextPausedReason = null;
+      }
       nextQr = null;
       nextCode = null;
       nextLinkExpires = null;

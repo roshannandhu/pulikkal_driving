@@ -12,7 +12,7 @@ describe('SCR-MY-STUDENTS (F09-S06, F09-S07)', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
     const plusBtn = await screen.findByRole('button', {
-      name: /\+1 class for Rahul Menon/i,
+      name: /\+1 road for Rahul Menon/i,
     });
     expect(screen.getByText('12')).toBeInTheDocument();
 
@@ -47,7 +47,7 @@ describe('SCR-MY-STUDENTS (F09-S06, F09-S07)', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
     const plusBtn = await screen.findByRole('button', {
-      name: /\+1 class for Rahul Menon/i,
+      name: /\+1 road for Rahul Menon/i,
     });
 
     // SAME_DAY_CLASS soft confirm
@@ -56,7 +56,7 @@ describe('SCR-MY-STUDENTS (F09-S06, F09-S07)', () => {
     });
     fireEvent.click(plusBtn);
     expect(
-      await screen.findByText(/A class is already marked on this date for Rahul Menon/i),
+      await screen.findByText(/A road class is already marked on this date for Rahul Menon/i),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue anyway' }));
     await waitFor(() => {
@@ -70,7 +70,7 @@ describe('SCR-MY-STUDENTS (F09-S06, F09-S07)', () => {
       name: /−1 class for Rahul Menon/i,
     });
     fireEvent.click(reduceBtn);
-    expect(await screen.findByText(/Reduce one class for/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Reduce one road class for/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reduce' }));
     expect(await screen.findByText('Give a reason of at least 5 characters.')).toBeInTheDocument();
 

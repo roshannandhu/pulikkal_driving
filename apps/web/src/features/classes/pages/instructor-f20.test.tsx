@@ -184,7 +184,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     expect(await screen.findByText('Progress saved for Rahul Menon.')).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        screen.queryByRole('button', { name: /\+1 class for Rahul Menon/ }),
+        screen.queryByRole('button', { name: /\+1 road for Rahul Menon/ }),
       ).not.toBeInTheDocument(),
     );
   }, 30_000);
@@ -194,7 +194,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
 
     renderAt('/b/pulikkal/my-students', 'instructor.a@test');
     expect(
-      await screen.findByRole('button', { name: /\+1 class for Rahul Menon/ }),
+      await screen.findByRole('button', { name: /\+1 road for Rahul Menon/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add student' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add extra classes for/ })).not.toBeInTheDocument();
@@ -207,7 +207,7 @@ describe('SCR-MY-STUDENTS for an instructor (F20, D-092 to D-094)', () => {
     expect(drawer.queryByRole('button', { name: 'Add extra classes' })).not.toBeInTheDocument();
     // The licence step needs no switch (Rahul Menon has passed the learner's test).
     expect(drawer.getByRole('button', { name: 'Set driving test date' })).toBeInTheDocument();
-    expect(drawer.getByRole('button', { name: '+1 class' })).toBeInTheDocument();
+    expect(drawer.getByRole('button', { name: '+1 road' })).toBeInTheDocument();
   }, 30_000);
 
   it('offers only the types whose switch is on', async () => {

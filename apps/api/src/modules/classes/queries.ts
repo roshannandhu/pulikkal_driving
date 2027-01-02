@@ -1,4 +1,4 @@
-import type { ClassEntry, ClassEntryKind } from '@pulikkal/shared/types';
+import type { ClassEntry, ClassEntryKind, ClassType } from '@pulikkal/shared/types';
 import { eq } from 'drizzle-orm';
 import { staff } from '../../db/branch.schema';
 import type { BranchDb } from '../../db/client';
@@ -7,6 +7,7 @@ interface RawClassLogJoined {
   id: number;
   uid: string;
   kind: string;
+  class_type: string;
   delta: number;
   class_date: string;
   instructor_staff_id: number | null;
@@ -21,6 +22,7 @@ export function mapClassEntryRow(row: RawClassLogJoined): ClassEntry {
   return {
     id: row.id,
     kind: row.kind as ClassEntryKind,
+    class_type: row.class_type === 'ground' ? 'ground' : 'road',
     delta: row.delta,
     class_date: row.class_date,
     instructor:
@@ -40,7 +42,7 @@ export async function listStudentClassEntries(
 ): Promise<ClassEntry[]> {
   const res = await d1
     .prepare(
-      `SELECT c.id, c.uid, c.kind, c.delta, c.class_date,
+      `SELECT c.id, c.uid, c.kind, c.class_type, c.delta, c.class_date,
               c.instructor_staff_id, s.name AS instructor_name,
               c.note, c.created_at, c.created_by_name,
               SUM(c.delta) OVER (ORDER BY c.id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS count_after
@@ -61,7 +63,7 @@ export async function findClassEntryByUid(
 ): Promise<ClassEntry | null> {
   const row = await d1
     .prepare(
-      `SELECT c.id, c.uid, c.kind, c.delta, c.class_date,
+      `SELECT c.id, c.uid, c.kind, c.class_type, c.delta, c.class_date,
               c.instructor_staff_id, s.name AS instructor_name,
               c.note, c.created_at, c.created_by_name,
               (SELECT SUM(c2.delta) FROM class_log c2 WHERE c2.student_id = c.student_id AND c2.id <= c.id) AS count_after
@@ -76,19 +78,21 @@ export async function findClassEntryByUid(
   return row ? mapClassEntryRow(row) : null;
 }
 
+/** BR-CLS-07 (D-147): a second class of the same kind on one day; a road and a ground class do not ask. */
 export async function hasCompletedClassOnDate(
   d1: D1Database,
   studentId: number,
   classDate: string,
+  classType: ClassType,
 ): Promise<boolean> {
   const row = await d1
     .prepare(
       `SELECT 1 AS found
          FROM class_log
-        WHERE student_id = ?1 AND class_date = ?2 AND kind = 'class'
+        WHERE student_id = ?1 AND class_date = ?2 AND kind = 'class' AND class_type = ?3
         LIMIT 1`,
     )
-    .bind(studentId, classDate)
+    .bind(studentId, classDate, classType)
     .first<{ found: number }>();
   return row?.found === 1;
 }

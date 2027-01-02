@@ -14,7 +14,7 @@ describe('typed API client for fees by instructors, extra classes and the UPI QR
   it('EP-CLS-03 posts the extra classes with its key and parses the answer', async () => {
     const mockFetch = vi.fn(async () =>
       jsonResponse({
-        progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, class_status: 'in_progress' },
+        progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, ground_total: 0, ground_completed: 0, class_status: 'in_progress' },
         added_fee_paise: 100000,
         balance_paise: 650000,
         message: 'queued',
@@ -289,7 +289,7 @@ describe('typed API client (P0-T08)', () => {
             address: '',
             phone: '',
           },
-          class_defaults: { total_classes: 25, hours_per_class: 4 },
+          class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
         });
       }
       if (url.startsWith('/api/search')) {
@@ -336,7 +336,7 @@ describe('typed API client (P0-T08)', () => {
       const url = String(input);
       if (url.endsWith('/classes')) {
         return jsonResponse({
-          progress: { total_classes: 25, hours_per_class: 4, completed_classes: 13, class_status: 'in_progress' },
+          progress: { total_classes: 25, hours_per_class: 4, completed_classes: 13, ground_total: 0, ground_completed: 0, class_status: 'in_progress' },
           items: [],
         });
       }
@@ -969,7 +969,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     money: { total_fee_paise: 900000, paid_paise: 500000, balance_paise: 400000, payment_status: 'partial' },
     discount_paise: 100000,
     discount_reason: 'Family',
-    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 12, class_status: 'in_progress' },
+    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 12, ground_total: 0, ground_completed: 0, class_status: 'in_progress' },
     past: false,
     wa_blocked: false,
     wa_invalid: false,
@@ -995,7 +995,7 @@ describe('typed API client for stage F20 (D-090 to D-097)', () => {
     learners_test_date: null,
     learners_passed_on: '2026-08-02',
     test_date: null,
-    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, class_status: 'completed' },
+    classes: { total_classes: 25, hours_per_class: 4, completed_classes: 25, ground_total: 0, ground_completed: 0, class_status: 'completed' },
     balance_paise: 0,
     extra_class_fee_paise: 50000,
     pending_collection_paise: 0,

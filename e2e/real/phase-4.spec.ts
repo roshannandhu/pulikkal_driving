@@ -121,7 +121,7 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
       // Switch to staff.a -> update class count -> create student with initial payment (T-E2E-02 in full + T-E2E-14)
       await signInLocal(page, '/b/pulikkal/login', 'staff.a@test', /\/b\/pulikkal\/?$/);
       await goInApp(page, '/b/pulikkal/settings');
-      await page.getByLabel('Number of classes').fill('28');
+      await page.getByLabel('Road classes').fill('28');
       await page
         .getByRole('heading', { name: 'Classes for new students who take classes' })
         .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')
@@ -181,7 +181,7 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
 
       // Restore class defaults & template cleanly for subsequent runs.
       await goInApp(page, '/b/pulikkal/settings');
-      await page.getByLabel('Number of classes').fill('25');
+      await page.getByLabel('Road classes').fill('25');
       await page
         .getByRole('heading', { name: 'Classes for new students who take classes' })
         .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')
@@ -222,7 +222,7 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
       );
       expect(unexpectedErrors).toEqual([]);
     } finally {
-      // Restore default Number of classes (25) and Sender 1 per_hour (30) even on failure so subsequent projects stay isolated.
+      // Restore default Road classes (25) and Sender 1 per_hour (30) even on failure so subsequent projects stay isolated.
       await page
         .evaluate(async () => {
           const signIn = async (email: string) =>
@@ -237,7 +237,7 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
           });
           if (curRes.ok) {
             const cur = (await curRes.json()) as {
-              class_defaults?: { total_classes?: number; hours_per_class?: number };
+              class_defaults?: { road_classes?: number; ground_classes?: number; hours_per_class?: number };
             };
             await fetch('/api/settings/class_defaults', {
               method: 'PUT',
@@ -247,7 +247,8 @@ test.describe('Phase 4 real API + fake gateway E2E (P4-T15..T17, T23)', () => {
                 'X-Branch': 'pulikkal',
               },
               body: JSON.stringify({
-                total_classes: 25,
+                road_classes: 25,
+                ground_classes: cur.class_defaults?.ground_classes ?? 5,
                 hours_per_class: cur.class_defaults?.hours_per_class ?? 4,
               }),
             }).catch(() => undefined);

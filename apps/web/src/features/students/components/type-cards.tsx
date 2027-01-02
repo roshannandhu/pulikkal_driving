@@ -13,8 +13,9 @@ export interface TypeCardsProps {
   offered: (category: StudentCategory) => boolean;
   /** Show only these types (the instructor's "Add student" lists the types the owner switched on). */
   only?: StudentCategory[];
-  /** The classes and hours of the chosen licence class; the subtitle is shorter when unknown. */
-  classCount?: number;
+  /** The branch's class defaults (D-147); the subtitle is shorter when unknown. */
+  roadClasses?: number;
+  groundClasses?: number;
   hours?: number;
 }
 
@@ -22,14 +23,23 @@ export interface TypeCardsProps {
  * The three types as radio cards, Learning + Licence first (D-090, docs/09 SCR-STUDENT-FORM). Native
  * radio inputs give the group and the arrow keys; a type no active class offers is disabled.
  */
-export function TypeCards({ value, onChange, offered, only, classCount, hours }: TypeCardsProps) {
+export function TypeCards({
+  value,
+  onChange,
+  offered,
+  only,
+  roadClasses,
+  groundClasses,
+  hours,
+}: TypeCardsProps) {
   const subtitle = (category: StudentCategory): string => {
     if (category === 'licence_only') return 'Test and licence only, no classes';
+    // "25 road + 5 ground classes × 4 hours"; the ground part is left out when it is 0.
     const classes =
-      classCount !== undefined && hours !== undefined
-        ? `${classCount} classes × ${hours} hours`
+      roadClasses !== undefined && groundClasses !== undefined && hours !== undefined
+        ? `${roadClasses} road${groundClasses > 0 ? ` + ${groundClasses} ground` : ''} classes × ${hours} hours`
         : 'Classes';
-    return category === 'learning_licence' ? `${classes} and the licence` : classes;
+    return category === 'learning_licence' ? `${classes}, and the licence` : classes;
   };
   return (
     <fieldset className="space-y-2">

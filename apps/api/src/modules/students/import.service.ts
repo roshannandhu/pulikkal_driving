@@ -304,7 +304,7 @@ export async function validateBulkStudents(
       today,
       defaultLicenceClass,
       licenceClasses: settings.licence_classes,
-      defaultTotalClasses: settings.class_defaults.total_classes,
+      defaultTotalClasses: settings.class_defaults.road_classes,
       instructorMap,
     });
 
@@ -359,7 +359,9 @@ export async function commitBulkStudents(
   const today = todayBusinessDate();
   const takesClasses = categoryHasClasses(req.category);
   const takesLicence = categoryHasLicence(req.category);
-  const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
+  // BR-STU-05, BR-IMP-07 (D-147): road + ground classes from the branch defaults; the opening row is road.
+  const groundTotal = takesClasses ? settings.class_defaults.ground_classes : 0;
+  const totalClasses = takesClasses ? settings.class_defaults.road_classes + groundTotal : 0;
   const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
 
   const skipped: { row_no: number; reason: string }[] = [];
@@ -382,7 +384,7 @@ export async function commitBulkStudents(
       today,
       defaultLicenceClass,
       licenceClasses: settings.licence_classes,
-      defaultTotalClasses: settings.class_defaults.total_classes,
+      defaultTotalClasses: settings.class_defaults.road_classes,
       instructorMap,
     });
     if (!parsed.ok) {
@@ -445,7 +447,7 @@ export async function commitBulkStudents(
             licence_class, licence_app_no, stage, enrol_date, learners_passed_on, test_date,
             instructor_staff_id, total_fee_paise, discount_paise, discount_reason,
             total_classes, hours_per_class, notes, import_uid, import_row,
-            created_at, created_by, created_by_name
+            created_at, created_by, created_by_name, ground_total
           )
           SELECT
             ?1,
@@ -454,7 +456,7 @@ export async function commitBulkStudents(
             ?11, ?12, ?13, ?14, ?15, ?16,
             ?17, ?18, 0, NULL,
             ?19, ?20, ?21, ?22, ?23,
-            ?24, ?25, ?26`,
+            ?24, ?25, ?26, ?27`,
         )
         .bind(
           item.studentUid,
@@ -483,6 +485,7 @@ export async function commitBulkStudents(
           at,
           actor.id,
           actor.name,
+          groundTotal,
         ),
     );
     studentOffset -= 1;

@@ -190,9 +190,7 @@ export function AdminUsersPage() {
       hideBelow: '2xl',
       cell: (row) => (
         <span className="tabular text-[13px] text-text-secondary">
-          {(row.role === 'instructor' || row.role === 'vehicle_incharge') && row.staff_id !== null
-            ? `#${row.staff_id}`
-            : '—'}
+          {row.role !== 'super_admin' && row.staff_id !== null ? `#${row.staff_id}` : '—'}
         </span>
       ),
     },

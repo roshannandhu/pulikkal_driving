@@ -70,6 +70,30 @@ export const adminUsersListResponseSchema = z
   })
   .strict();
 
+// D-149: the phone and salary of a staff record made with a login, as EP-STF-02 takes them.
+const newStaffPhoneSchema = z.string().trim().min(10).max(20);
+const newStaffSalarySchema = z.number().int().min(0).max(100_000_000);
+
+/**
+ * D-149 (docs/05 EP-ADM-05, EP-ADM-06): a branch login's staff record is a picked one (`staff_id`) or a new
+ * one (`phone`, with an optional salary), never both. `required`: one of them must be sent (adding a login).
+ */
+function checkStaffRecordChoice(
+  data: { staff_id?: number | null; phone?: string; monthly_salary_paise?: number },
+  ctx: z.RefinementCtx,
+  required: boolean,
+): void {
+  if (data.staff_id != null && data.phone !== undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['staff_id'], message: 'Choose a staff record or a new one, not both' });
+  }
+  if (data.monthly_salary_paise !== undefined && data.phone === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['phone'], message: 'Enter the phone of the new staff record' });
+  }
+  if (required && data.staff_id == null && data.phone === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['staff_id'], message: 'Choose the staff record for this role' });
+  }
+}
+
 export const adminCreateUserRequestSchema = z
   .object({
     email: emailSchema.transform((v) => v.toLowerCase()),
@@ -77,11 +101,15 @@ export const adminCreateUserRequestSchema = z
     role: roleSchema,
     branch_id: positiveIntIdSchema.nullable().optional(),
     staff_id: positiveIntIdSchema.nullable().optional(),
+    // D-149: or a new staff record made in the same step, from the name, this phone and salary.
+    phone: newStaffPhoneSchema.optional(),
+    monthly_salary_paise: newStaffSalarySchema.optional(),
     // D-121: a starting password. The person is asked to choose their own at first sign-in.
     password: newPasswordSchema.optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
+    checkStaffRecordChoice(data, ctx, data.role !== 'super_admin');
     if (data.role !== 'super_admin' && !data.branch_id) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -96,21 +124,6 @@ export const adminCreateUserRequestSchema = z
         message: 'Owner accounts are not tied to a single branch',
       });
     }
-    if (data.role === 'instructor' && !data.staff_id) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['staff_id'],
-        message: 'Choose the staff record for this instructor',
-      });
-    }
-    // D-109: a Vehicle In-charge is linked to a staff record too (one with no login).
-    if (data.role === 'vehicle_incharge' && !data.staff_id) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['staff_id'],
-        message: 'Choose the staff record for this Vehicle In-charge',
-      });
-    }
   });
 
 export const adminUpdateUserRequestSchema = z
@@ -119,11 +132,15 @@ export const adminUpdateUserRequestSchema = z
     role: roleSchema.optional(),
     branch_id: positiveIntIdSchema.nullable().optional(),
     staff_id: positiveIntIdSchema.nullable().optional(),
+    // D-149: a new staff record in the user's branch, linked in place of the old one.
+    phone: newStaffPhoneSchema.optional(),
+    monthly_salary_paise: newStaffSalarySchema.optional(),
     active: z.boolean().optional(),
     // D-121: a new starting password for another person. It also clears a lock and signs them out.
     new_password: newPasswordSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => checkStaffRecordChoice(data, ctx, false));
 
 export const adminAuditQuerySchema = z
   .object({

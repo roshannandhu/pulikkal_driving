@@ -32,10 +32,10 @@ describe('settings schemas (P2-T01)', () => {
       }).success,
     ).toBe(false);
 
-    expect(classDefaultsSettingSchema.safeParse({ total_classes: 25, hours_per_class: 4 }).success).toBe(
+    expect(classDefaultsSettingSchema.safeParse({ road_classes: 25, ground_classes: 5, hours_per_class: 4 }).success).toBe(
       true,
     );
-    expect(classDefaultsSettingSchema.safeParse({ total_classes: 0, hours_per_class: 4 }).success).toBe(
+    expect(classDefaultsSettingSchema.safeParse({ road_classes: 90, ground_classes: 20, hours_per_class: 4 }).success).toBe(
       false,
     );
   });
@@ -101,7 +101,7 @@ describe('settings schemas (P2-T01)', () => {
           address: '',
           phone: '',
         },
-        class_defaults: { total_classes: 25, hours_per_class: 4 },
+        class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
       }).success,
     ).toBe(true);
   });
@@ -125,7 +125,7 @@ describe('the branch UPI QR and the extra class fee (BR-FEE-16, D-073)', () => {
     expect(
       settingsResponseSchema.safeParse({
         profile: { name: 'Pulikkal Motor Driving School', short_name: 'Pulikkal', address: '', phone: '' },
-        class_defaults: { total_classes: 25, hours_per_class: 4 },
+        class_defaults: { road_classes: 25, ground_classes: 5, hours_per_class: 4 },
         payment_qr: { file_key: null },
       }).success,
     ).toBe(true);
@@ -161,7 +161,7 @@ describe('the test reminder setting (BR-WA-63, D-107)', () => {
 
   it('may be in the settings answer, and is left out for an instructor', () => {
     const profile = { name: 'Pulikkal Motor Driving School', short_name: 'Pulikkal', address: '', phone: '' };
-    const class_defaults = { total_classes: 25, hours_per_class: 4 };
+    const class_defaults = { road_classes: 25, ground_classes: 5, hours_per_class: 4 };
     expect(
       settingsResponseSchema.safeParse({
         profile,

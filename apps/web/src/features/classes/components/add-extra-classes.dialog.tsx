@@ -2,6 +2,7 @@ import {
   ApiError,
   extraClassesSummary,
   formatINR,
+  type ClassType,
   type Student,
 } from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
@@ -9,12 +10,14 @@ import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
 import { MoneyField } from '../../../components/ui/MoneyField';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { useAddExtraClasses } from '../api';
+import { classTypeOptions } from '../labels';
 
 export interface AddExtraClassesDialogProps {
   open: boolean;
@@ -40,6 +43,7 @@ export function AddExtraClassesDialog({
   const addMutation = useAddExtraClasses(slug);
   const inFlightRef = useRef(false);
 
+  const [kind, setKind] = useState<ClassType>('road');
   const [countRaw, setCountRaw] = useState('1');
   const [feePaise, setFeePaise] = useState<number | null>(defaultFeePaise);
   const [countError, setCountError] = useState<string | undefined>(undefined);
@@ -48,6 +52,7 @@ export function AddExtraClassesDialog({
 
   useEffect(() => {
     if (open) {
+      setKind('road');
       setCountRaw('1');
       setFeePaise(defaultFeePaise);
       setCountError(undefined);
@@ -89,7 +94,7 @@ export function AddExtraClassesDialog({
 
     inFlightRef.current = true;
     try {
-      const body = { count: parsedCount, fee_per_class_paise: feePaise };
+      const body = { count: parsedCount, class_type: kind, fee_per_class_paise: feePaise };
       const res = await sendWithKey(keys, 'addExtraClasses:' + student.id, body, (key) =>
         addMutation.mutateAsync({
           studentId: student.id,
@@ -154,6 +159,14 @@ export function AddExtraClassesDialog({
       }
     >
       <div className="space-y-4">
+        {/* D-147: ground classes can be added to a student who has none yet. */}
+        <SegmentedControl
+          aria-label="Kind of class"
+          value={kind}
+          onChange={(v) => setKind(v as ClassType)}
+          options={classTypeOptions(true)}
+        />
+
         {ruleError && (
           <div
             role="alert"

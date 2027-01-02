@@ -189,7 +189,7 @@ test.describe('Phase 3 real API checks (P3-T09..T15, T21, T22, T24)', () => {
     // +1 and reload persistence check then -1 on dedicated fresh student
     const classRing = page.getByLabel(`Class progress for ${classStuName}`);
     const beforeVal = Number(await classRing.getAttribute('aria-valuenow'));
-    await page.getByRole('button', { name: `+1 class for ${classStuName}` }).click();
+    await page.getByRole('button', { name: `+1 road for ${classStuName}` }).click();
     await expect(async () => {
       expect(Number(await classRing.getAttribute('aria-valuenow'))).toBe(beforeVal + 1);
     }).toPass();

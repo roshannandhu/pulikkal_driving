@@ -58,7 +58,7 @@
       role: 'staff',
       screens: 'SCR-STUDENT-PROFILE',
       keywords:
-        'student profile overview payments classes messages history +1 class -1 extra classes progress ring licence step bar next step undo 10 seconds application number app_no_required discount refund archive restore delete student code reason',
+        'student profile overview payments classes messages history +1 class +1 road +1 ground road ground h 8 track -1 extra classes progress ring licence step bar next step undo 10 seconds application number app_no_required discount refund archive restore delete student code reason',
     },
     {
       id: 'staff-payments',
@@ -168,7 +168,7 @@
       role: 'instructor',
       screens: 'SCR-DASH-INSTRUCTOR · SCR-MY-STUDENTS',
       keywords:
-        'instructor home students all current branch students +1 class -1 reason progress ring 25 classes extra classes take payment pending approval cash upi qr add student waiting for approval licence next step undo privacy cannot see',
+        'instructor home students all current branch students +1 class +1 road +1 ground road ground h 8 track -1 reason progress ring 25 classes extra classes take payment pending approval cash upi qr add student waiting for approval licence next step undo privacy cannot see',
     },
     {
       id: 'admin',

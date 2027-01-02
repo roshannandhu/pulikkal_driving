@@ -24,7 +24,7 @@ test('T-E2E-36: Arun sees every current student and adds two; staff reject one a
   await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
   const a07 = page.getByTestId('my-student-7');
   await expect(a07).toContainText('Vishnu Raj');
-  await expect(a07.getByRole('button', { name: '+1 class for Vishnu Raj' })).toBeVisible();
+  await expect(a07.getByRole('button', { name: '+1 road for Vishnu Raj' })).toBeVisible();
   const a05 = page.getByTestId('my-student-5');
   await expect(a05).toContainText('Karthik Pillai');
   await expect(a05.locator('[role="progressbar"]')).toHaveCount(0);

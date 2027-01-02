@@ -1,47 +1,51 @@
-import { ApiError } from '@pulikkal/shared';
+import { ApiError, roadAndGround, type ClassProgress, type ClassType } from '@pulikkal/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
+import { classTypeOptions } from '../labels';
 
 export interface ReduceClassDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   studentName: string;
-  completedClasses: number;
-  totalClasses: number;
+  progress: ClassProgress;
   submitting: boolean;
-  onConfirm: (reason: string) => Promise<void>;
+  onConfirm: (kind: ClassType, reason: string) => Promise<void>;
 }
 
 /**
  * Reduce 1 class dialog shared by SCR-MY-STUDENTS, SCR-DASH-INSTRUCTOR, and Profile Classes tab.
+ * D-147: it starts with Road / Ground, and its counts are those of the chosen kind.
  */
 export function ReduceClassDialog({
   open,
   onOpenChange,
   studentName,
-  completedClasses,
-  totalClasses,
+  progress,
   submitting,
   onConfirm,
 }: ReduceClassDialogProps) {
   const isOffline = useIsOffline();
+  const [kind, setKind] = useState<ClassType>('road');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
+      setKind('road');
       setReason('');
       setError(null);
       setRuleError(null);
     }
   }, [open]);
 
-  const afterCount = Math.max(0, completedClasses - 1);
+  const part = roadAndGround(progress)[kind];
+  const afterCount = Math.max(0, part.done - 1);
 
   async function handleSubmit() {
     setError(null);
@@ -51,8 +55,13 @@ export function ReduceClassDialog({
       setError('Give a reason of at least 5 characters.');
       return;
     }
+    // D-147: the chosen kind may have none done although the other has.
+    if (part.done <= 0) {
+      setRuleError('The count is already 0.');
+      return;
+    }
     try {
-      await onConfirm(trimmed);
+      await onConfirm(kind, trimmed);
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -95,14 +104,22 @@ export function ReduceClassDialog({
       }
     >
       <div className="space-y-4">
+        <SegmentedControl
+          aria-label="Kind of class"
+          value={kind}
+          onChange={(v) => setKind(v as ClassType)}
+          options={classTypeOptions(progress.ground_total > 0)}
+        />
+
         <p className="text-[14px] text-text-secondary">
-          Reduce one class for <span className="font-semibold text-text">{studentName}</span>. Now{' '}
+          Reduce one {kind} class for <span className="font-semibold text-text">{studentName}</span>
+          . Now{' '}
           <span className="tabular font-semibold text-text">
-            {completedClasses} of {totalClasses}
+            {part.done} of {part.total}
           </span>
           , after{' '}
           <span className="tabular font-semibold text-text">
-            {afterCount} of {totalClasses}
+            {afterCount} of {part.total}
           </span>
           .
         </p>

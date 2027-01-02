@@ -16,7 +16,7 @@ const passwordCell = (row: HTMLElement) => within(row).getAllByRole('cell')[3]!;
 describe('SCR-ADMIN-USERS (F13-S02)', () => {
   setupMockApp('demo');
 
-  it('hides Branch for Owner, shows Staff record only for Instructor, and sends X-Branch for chosen branch', async () => {
+  it('hides Branch for Owner, shows Staff record for every branch role (D-149), and sends X-Branch for chosen branch', async () => {
     renderAt('/admin/users', 'owner@test');
     expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
 
@@ -24,9 +24,9 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     const dialog = await screen.findByRole('dialog');
     const inDialog = within(dialog);
 
-    // Default role is Branch staff: Branch visible, Staff record hidden
+    // Default role is Branch staff: Branch and Staff record visible (D-149)
     expect(inDialog.getByLabelText(/Branch/i)).toBeInTheDocument();
-    expect(inDialog.queryByLabelText(/Staff record/i)).not.toBeInTheDocument();
+    expect(inDialog.getByLabelText(/Staff record/i)).toBeInTheDocument();
 
     // Owner hides Branch and Staff record
     fireEvent.click(inDialog.getByRole('radio', { name: 'Owner' }));
@@ -95,6 +95,7 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
       within(screen.getByLabelText(/Role/i)).getByRole('option', { name: 'Vehicle In-charge' }),
     ).toBeInTheDocument();
 
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
     const inDialog = within(await screen.findByRole('dialog'));
     expect(inDialog.getAllByRole('radio').map((r) => r.textContent)).toEqual([
@@ -104,11 +105,13 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
       'Vehicle In-charge',
     ]);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     fireEvent.click(inDialog.getByRole('radio', { name: 'Vehicle In-charge' }));
     const staffSelect = await inDialog.findByLabelText(/Staff record/i);
+    // D-149: "New staff record" is chosen at first, with its hint.
     expect(
-      inDialog.getByText('The person must first be added under Staff and salary in that branch.'),
+      inDialog.getByText(
+        'The person is added to Staff and salary in this branch. Change the designation, joining date or salary there.',
+      ),
     ).toBeInTheDocument();
     expect(inDialog.getByText('A Vehicle In-charge sees only the vehicle log.')).toBeInTheDocument();
 
@@ -125,7 +128,8 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     fireEvent.change(inDialog.getByLabelText(/Gmail address/i), { target: { value: 'suresh@test' } });
     fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'Suresh' } });
     fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
-    expect(await inDialog.findByText("Choose the person's staff record.")).toBeInTheDocument();
+    // With "New staff record" the phone is needed.
+    expect(await inDialog.findByText('Enter a valid 10-digit Indian mobile number.')).toBeInTheDocument();
 
     fireEvent.change(staffSelect, {
       target: { value: (within(staffSelect).getByRole('option', { name: 'Suresh' }) as HTMLOptionElement).value },
@@ -182,6 +186,7 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
       target: { value: 'new.person@test' },
     });
     fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'New Person' } });
+    fireEvent.change(inDialog.getByLabelText(/^Phone/), { target: { value: '9847055521' } });
     // Too short: the shared rule's own message, and nothing is sent.
     fireEvent.change(inDialog.getByLabelText('Starting password'), { target: { value: 'short' } });
     fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
@@ -224,6 +229,7 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
       target: { value: 'other.person@test' },
     });
     fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'Other Person' } });
+    fireEvent.change(inDialog.getByLabelText(/^Phone/), { target: { value: '9847055522' } });
     fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText('Other Person can now sign in with other.person@test.'),
@@ -336,5 +342,70 @@ describe('SCR-ADMIN-USERS (F13-S02)', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/b/pulikkal');
     });
+  });
+});
+
+describe('SCR-ADMIN-USERS staff records (T-ROLE-29, D-149)', () => {
+  setupMockApp('demo');
+
+  it('makes a staff record with the login, and leaves an old office-staff login unlinked on a rename', async () => {
+    renderAt('/admin/users', 'owner@test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add user' }));
+    const inDialog = within(await screen.findByRole('dialog'));
+
+    for (const role of ['Branch staff', 'Instructor', 'Vehicle In-charge']) {
+      fireEvent.click(inDialog.getByRole('radio', { name: role }));
+      const select = (await inDialog.findByLabelText(/Staff record/i)) as HTMLSelectElement;
+      expect(select.selectedOptions[0]?.textContent).toBe('New staff record');
+      expect(inDialog.getByLabelText(/^Phone/)).toBeInTheDocument();
+      expect(inDialog.getByLabelText(/Monthly salary/)).toBeInTheDocument();
+    }
+
+    fireEvent.click(inDialog.getByRole('radio', { name: 'Branch staff' }));
+    fireEvent.change(inDialog.getByLabelText(/Gmail address/i), { target: { value: 'anjali@test' } });
+    fireEvent.change(inDialog.getByLabelText(/^Name/i), { target: { value: 'Anjali' } });
+    expect(
+      inDialog.getByText('Anjali is added to Staff and salary in this branch. Change the designation, joining date or salary there.'),
+    ).toBeInTheDocument();
+    fireEvent.change(inDialog.getByLabelText(/^Phone/), { target: { value: '9847055501' } });
+    fireEvent.change(inDialog.getByLabelText(/Monthly salary/), { target: { value: '15000' } });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      fireEvent.click(inDialog.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Anjali can now sign in with anjali@test.')).toBeInTheDocument();
+      const post = fetchSpy.mock.calls.find(
+        ([u, init]) => String(u).includes('/api/admin/users') && init?.method === 'POST',
+      );
+      const body = JSON.parse(String(post?.[1]?.body)) as Record<string, unknown>;
+      expect(body).toMatchObject({ role: 'staff', phone: '9847055501', monthly_salary_paise: 1500000 });
+      expect(body).not.toHaveProperty('staff_id');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    const staff = await api.epStf01({ active: '1' }, { branch: 'pulikkal' });
+    expect(staff.items.find((s) => s.name === 'Anjali')).toMatchObject({ designation: 'Office staff' });
+
+    // Priya (staff.a@test) has no staff record in the mock: "Not linked", and a rename sends no staff field.
+    const priya = await rowOf('staff.a@test');
+    fireEvent.click(within(priya).getByRole('button', { name: /Edit/ }));
+    const editDialog = within(await screen.findByRole('dialog'));
+    const select = (await editDialog.findByLabelText(/Staff record/i)) as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe('Not linked');
+    fireEvent.change(editDialog.getByLabelText(/^Name/i), { target: { value: 'Priya K' } });
+    const patchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      fireEvent.click(editDialog.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Saved.')).toBeInTheDocument();
+      const patch = patchSpy.mock.calls.find(
+        ([u, init]) => String(u).includes('/api/admin/users/') && init?.method === 'PATCH',
+      );
+      const body = JSON.parse(String(patch?.[1]?.body)) as Record<string, unknown>;
+      expect(body).toMatchObject({ name: 'Priya K' });
+      expect(body).not.toHaveProperty('staff_id');
+      expect(body).not.toHaveProperty('phone');
+    } finally {
+      patchSpy.mockRestore();
+    }
   });
 });

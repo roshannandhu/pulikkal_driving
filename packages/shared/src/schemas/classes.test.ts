@@ -11,6 +11,7 @@ import {
 const sampleEntry = {
   id: 1,
   kind: 'class' as const,
+  class_type: 'road' as const,
   delta: 1,
   class_date: '2026-12-20',
   instructor: { id: 2, name: 'Arun' },
@@ -24,6 +25,8 @@ const sampleProgress = {
   total_classes: 25,
   hours_per_class: 4,
   completed_classes: 13,
+  ground_total: 0,
+  ground_completed: 0,
   class_status: 'in_progress' as const,
 };
 
@@ -67,6 +70,8 @@ describe('EP-CLS-03 extra classes (BR-CLS-11, D-073)', () => {
           total_classes: 27,
           hours_per_class: 4,
           completed_classes: 25,
+          ground_total: 0,
+          ground_completed: 0,
           class_status: 'in_progress',
         },
         added_fee_paise: 100000,
@@ -78,7 +83,7 @@ describe('EP-CLS-03 extra classes (BR-CLS-11, D-073)', () => {
 
   it('takes an optional total fee for staff and the Super Admin, never negative or fractional (D-087)', () => {
     const answer = {
-      progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, class_status: 'in_progress' },
+      progress: { total_classes: 27, hours_per_class: 4, completed_classes: 25, ground_total: 0, ground_completed: 0, class_status: 'in_progress' },
       added_fee_paise: 100000,
       balance_paise: 650000,
       message: 'queued',

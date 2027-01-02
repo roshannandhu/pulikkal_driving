@@ -24,7 +24,8 @@ test('T-E2E-14: owner edits a template and sees the preview; staff changes the c
   // Staff changes the number of classes for new students who take classes.
   await switchUser(page, 'staff.a@test');
   await goInApp(page, '/b/pulikkal/settings');
-  await page.getByLabel('Number of classes').fill('30');
+  // D-147: road classes; the 5 ground classes of the defaults stay, so 35 in all.
+  await page.getByLabel('Road classes').fill('30');
   // The card's own Save: the nearest box around its heading that holds a Save button.
   await page
     .getByRole('heading', { name: 'Classes for new students who take classes' })
@@ -45,7 +46,7 @@ test('T-E2E-14: owner edits a template and sees the preview; staff changes the c
   await page.getByLabel(/Date of birth/).fill('2004-05-14');
   await page.getByRole('button', { name: 'Save student' }).click();
   await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
-  await expect(page.getByText(/\b0\s*\/\s*30\b/).first()).toBeVisible();
+  await expect(page.getByText(/\b0\s*\/\s*35\b/).first()).toBeVisible();
 
   expect(errors).toEqual([]);
 });

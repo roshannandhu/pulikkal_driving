@@ -455,6 +455,7 @@ export async function getBranchWaStatus(
       label: s.label,
       phone: s.phone,
       status: s.status,
+      desired: s.desired,
       paused: s.paused === 1,
       paused_reason: s.paused_reason,
       per_hour: s.per_hour,
@@ -477,6 +478,54 @@ export async function getBranchWaStatus(
       expired_24h: Number(queueRow?.expired_24h ?? 0),
     },
   });
+}
+
+/**
+ * D-148 (BR-WA-07): the sender this branch uses, for EP-WA-15 and EP-WA-16. `WA_NO_SENDER` when the branch
+ * has none. Branch staff are refused when another active branch uses the same sender, so one branch never
+ * stops the other's messages; the Super Admin may act on it here as on the owner's page.
+ */
+async function branchOwnSenderId(env: Env, actor: User, branch: BranchContext): Promise<number> {
+  const senderId = branch.wa_sender_id;
+  if (senderId === null) {
+    throw new AppError('WA_NO_SENDER');
+  }
+  if (actor.role !== 'super_admin') {
+    const shared = await env.DB_CENTRAL.prepare(
+      'SELECT 1 AS found FROM branches WHERE wa_sender_id = ?1 AND id <> ?2 AND active = 1 LIMIT 1',
+    )
+      .bind(senderId, branch.id)
+      .first<{ found: number }>();
+    if (shared?.found === 1) {
+      throw new AppError('FORBIDDEN');
+    }
+  }
+  return senderId;
+}
+
+/** EP-WA-15 (D-148): pause or resume the branch's own sender, as EP-ADM-13 with only `paused`. */
+export async function setBranchSenderPaused(
+  env: Env,
+  actor: User,
+  branch: BranchContext,
+  branchD1: D1Database,
+  paused: boolean,
+) {
+  const senderId = await branchOwnSenderId(env, actor, branch);
+  await updateSenderForAdmin(env, actor, senderId, { paused });
+  return getBranchWaStatus(env, branch, branchD1);
+}
+
+/** EP-WA-16 (D-148): ask the gateway to log the branch's own sender out, as EP-ADM-15. */
+export async function requestBranchSenderLogout(
+  env: Env,
+  actor: User,
+  branch: BranchContext,
+  branchD1: D1Database,
+) {
+  const senderId = await branchOwnSenderId(env, actor, branch);
+  await requestSenderLogoutForAdmin(env, actor, senderId);
+  return getBranchWaStatus(env, branch, branchD1);
 }
 
 export async function getBranchWaEstimate(

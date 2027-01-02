@@ -1,4 +1,11 @@
-import { ApiError, todayIST, type Student } from '@pulikkal/shared';
+import {
+  ApiError,
+  classSplitLine,
+  roadAndGround,
+  todayIST,
+  type ClassType,
+  type Student,
+} from '@pulikkal/shared';
 import { CalendarCheck } from 'lucide-react';
 import { useState } from 'react';
 import { ClassTick } from '../../../components/motion/ClassTick';
@@ -19,6 +26,13 @@ import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { useSettings } from '../../settings/api';
 import { useStaff, useUpdateStudent } from '../../students/api';
 import { useClassLog, useMarkClass } from '../api';
+import {
+  CLASS_TYPE_LABELS,
+  classSavedText,
+  PLUS_ONE_FULL_TEXT,
+  reducedText,
+  sameDayClassText,
+} from '../labels';
 import { AddExtraClassesDialog } from './add-extra-classes.dialog';
 import { ChangeTotalClassesDialog } from './change-total.dialog';
 import { ClassCorrectionDialog } from './class-correction.dialog';
@@ -48,7 +62,8 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
   const [extraOpen, setExtraOpen] = useState(false);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [totalOpen, setTotalOpen] = useState(false);
-  const [confirmSameDay, setConfirmSameDay] = useState(false);
+  /** The kind whose second class of the day waits for "Continue anyway" (SAME_DAY_CLASS). */
+  const [confirmSameDay, setConfirmSameDay] = useState<ClassType | null>(null);
 
   const classLogQuery = useClassLog(slug, student.id);
   const instructorsQuery = useStaff(slug, { instructors: '1' });
@@ -68,6 +83,12 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
   const classesLeft = Math.max(0, total_classes - completed_classes);
   const isComplete = completed_classes >= total_classes && total_classes > 0;
   const statusBadge = CLASS_STATUS_BADGE[class_status];
+  // D-147: each +1 button stops at its own kind's total.
+  const { road, ground } = roadAndGround(progress);
+  const busyKind =
+    markMutation.isPending && markMutation.variables?.body.action === 'complete'
+      ? (markMutation.variables.body.class_type ?? 'road')
+      : null;
 
   const instructorOptions = [
     { value: '', label: 'No instructor' },
@@ -77,11 +98,12 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
     })),
   ];
 
-  async function handlePlusOne(confirm?: string[]) {
+  async function handlePlusOne(kind: ClassType, confirm?: string[]) {
     if (isOffline || isArchived || markMutation.isPending) return;
     try {
       const body = {
         action: 'complete' as const,
+        class_type: kind,
         class_date: classDate,
         ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
         ...(confirm ? { confirm } : {}),
@@ -97,21 +119,19 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
       if (res.completed_course) {
         setCompletedCourse(true);
       } else {
-        toast.success(
-          `Class ${res.progress.completed_classes} of ${res.progress.total_classes} saved for ${student.name}.`,
-        );
+        toast.success(classSavedText(kind, res.progress, student.name));
       }
-      setConfirmSameDay(false);
+      setConfirmSameDay(null);
     } catch (err) {
       if (err instanceof ApiError) {
         handleApiError(err, {
           ruleMessages: {
-            CLASS_COUNT_OUT_OF_RANGE: 'All classes are already completed for this student.',
+            CLASS_COUNT_OUT_OF_RANGE: PLUS_ONE_FULL_TEXT[kind],
             STUDENT_ARCHIVED: 'This student is archived. Restore the student first.',
           },
           onConfirmRequired: (items) => {
             if (items.some((i) => i.code === 'SAME_DAY_CLASS')) {
-              setConfirmSameDay(true);
+              setConfirmSameDay(kind);
             }
           },
         });
@@ -119,9 +139,10 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
     }
   }
 
-  async function handleReduce(note: string) {
+  async function handleReduce(kind: ClassType, note: string) {
     const body = {
       action: 'reduce' as const,
+      class_type: kind,
       note,
       class_date: classDate,
       ...(instructorId ? { instructor_staff_id: Number(instructorId) } : {}),
@@ -135,12 +156,13 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
     );
     setLastDirection('down');
     setCompletedCourse(false);
-    toast.success(`Reduced to ${res.progress.completed_classes} of ${res.progress.total_classes}.`);
+    toast.success(reducedText(kind, res.progress));
   }
 
-  async function handleCorrect(delta: number, note: string) {
+  async function handleCorrect(kind: ClassType, delta: number, note: string) {
     const body = {
       action: 'correct' as const,
+      class_type: kind,
       delta,
       note,
       class_date: classDate,
@@ -155,18 +177,18 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
     );
     setLastDirection(delta > 0 ? 'up' : 'down');
     setCompletedCourse(res.completed_course);
-    toast.success(
-      `Class count corrected to ${res.progress.completed_classes} of ${res.progress.total_classes}.`,
-    );
+    const part = roadAndGround(res.progress)[kind];
+    toast.success(`${CLASS_TYPE_LABELS[kind]} classes corrected to ${part.done} of ${part.total}.`);
   }
 
-  async function handleChangeTotal(newTotal: number, reason: string) {
+  async function handleChangeClasses(nextRoad: number, nextGround: number, reason: string) {
     await updateStudentMutation.mutateAsync({
-      total_classes: newTotal,
+      total_classes: nextRoad + nextGround,
+      ground_total: nextGround,
       classes_change_reason: reason,
     });
     void classLogQuery.refetch();
-    toast.success(`Total classes is now ${newTotal}.`);
+    toast.success(`Classes are now ${nextRoad} road and ${nextGround} ground.`);
   }
 
   return (
@@ -190,6 +212,9 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
             }}
             label={`Class progress for ${student.name}`}
           />
+          <p className="tabular -mt-3 text-center text-[13px] text-text-secondary">
+            {classSplitLine(progress)}
+          </p>
 
           <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <DateField
@@ -209,7 +234,8 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
             />
           </div>
 
-          <div className="flex w-full items-center gap-2">
+          {/* "+1 ground" takes a line of its own when the three do not fit. */}
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="lg"
@@ -222,13 +248,29 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
             <Button
               variant="primary"
               size="lg"
-              loading={markMutation.isPending}
-              disabled={isArchived || isOffline || isComplete}
-              onClick={() => void handlePlusOne()}
+              loading={busyKind === 'road'}
+              disabled={
+                isArchived || isOffline || markMutation.isPending || road.done >= road.total
+              }
+              onClick={() => void handlePlusOne('road')}
               className="min-h-[48px] flex-1"
             >
-              +1 class
+              +1 road
             </Button>
+            {ground.total > 0 && (
+              <Button
+                variant="secondary"
+                size="lg"
+                loading={busyKind === 'ground'}
+                disabled={
+                  isArchived || isOffline || markMutation.isPending || ground.done >= ground.total
+                }
+                onClick={() => void handlePlusOne('ground')}
+                className="min-h-[48px] flex-1"
+              >
+                +1 ground
+              </Button>
+            )}
           </div>
 
           <div className="flex w-full flex-wrap gap-2 border-t border-border pt-4">
@@ -254,7 +296,7 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
               disabled={isArchived || isOffline}
               onClick={() => setTotalOpen(true)}
             >
-              Change total classes
+              Change classes
             </Button>
           </div>
         </CardBody>
@@ -278,7 +320,7 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
           ) : (
             <EmptyState
               icon={<CalendarCheck className="h-6 w-6" />}
-              message="No classes marked yet. Press +1 class after the first class."
+              message="No classes marked yet. Press +1 road or +1 ground after the first class."
             />
           )}
         </CardBody>
@@ -288,8 +330,7 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
         open={reduceOpen}
         onOpenChange={setReduceOpen}
         studentName={student.name}
-        completedClasses={completed_classes}
-        totalClasses={total_classes}
+        progress={progress}
         submitting={markMutation.isPending}
         onConfirm={handleReduce}
       />
@@ -306,8 +347,7 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
       <ClassCorrectionDialog
         open={correctionOpen}
         onOpenChange={setCorrectionOpen}
-        completedClasses={completed_classes}
-        totalClasses={total_classes}
+        progress={progress}
         submitting={markMutation.isPending}
         onConfirm={handleCorrect}
       />
@@ -315,19 +355,22 @@ export function ClassesTab({ slug, student, keys }: ClassesTabProps) {
       <ChangeTotalClassesDialog
         open={totalOpen}
         onOpenChange={setTotalOpen}
-        completedClasses={completed_classes}
-        currentTotal={total_classes}
+        progress={progress}
         submitting={updateStudentMutation.isPending}
-        onConfirm={handleChangeTotal}
+        onConfirm={handleChangeClasses}
       />
 
       <ConfirmDialog
-        open={confirmSameDay}
-        onOpenChange={setConfirmSameDay}
+        open={confirmSameDay !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSameDay(null);
+        }}
         title="Please confirm"
-        consequence={`A class is already marked on this date for ${student.name}. Add another?`}
+        consequence={sameDayClassText(confirmSameDay ?? 'road', student.name)}
         confirmLabel="Continue anyway"
-        onConfirm={() => void handlePlusOne(['SAME_DAY_CLASS'])}
+        onConfirm={() => {
+          if (confirmSameDay) void handlePlusOne(confirmSameDay, ['SAME_DAY_CLASS']);
+        }}
       />
     </div>
   );

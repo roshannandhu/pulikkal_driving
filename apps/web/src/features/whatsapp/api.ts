@@ -36,6 +36,24 @@ export function useBranchLink(
   });
 }
 
+/** EP-WA-15 (D-148): staff pause or resume their branch's number; the card updates from the answer. */
+export function usePauseSending(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) => api.epWa15({ paused }),
+    onSuccess: (status) => queryClient.setQueryData(queryKeys.branch(slug).waStatus, status),
+  });
+}
+
+/** EP-WA-16 (D-148): staff ask the gateway to log their branch's number out. */
+export function useDisconnectSender(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.epWa16(),
+    onSuccess: (status) => queryClient.setQueryData(queryKeys.branch(slug).waStatus, status),
+  });
+}
+
 /** EP-WA-13 (D-097): branch staff start linking their own branch's number. */
 export function useStartBranchLink(slug: string) {
   const queryClient = useQueryClient();

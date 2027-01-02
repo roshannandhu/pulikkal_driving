@@ -1833,7 +1833,7 @@
       render();
       M.toast(
         clsDone >= clsTotal
-          ? `Rahul has completed all ${clsTotal} classes! Ring turns green and "+1 class" becomes "Add extra classes"!`
+          ? `Rahul has completed all ${clsTotal} classes! Ring turns green and "+1 road" becomes "Add extra classes"!`
           : `Class ${clsDone} of ${clsTotal} saved for Rahul.`,
       );
     });

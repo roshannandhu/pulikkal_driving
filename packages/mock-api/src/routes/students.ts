@@ -606,9 +606,11 @@ export const studentRoutes: RouteEntry[] = [
           if (!categoryHasClasses(from)) {
             const defs = branch!.settings.class_defaults;
             student.classes = {
-              total_classes: defs.total_classes,
+              total_classes: defs.road_classes + defs.ground_classes,
               hours_per_class: defs.hours_per_class,
               completed_classes: 0,
+              ground_total: defs.ground_classes,
+              ground_completed: 0,
               class_status: 'not_started',
             };
           }
@@ -634,13 +636,19 @@ export const studentRoutes: RouteEntry[] = [
           payment_status: computePaymentStatus(req.total_fee_paise, student.money.paid_paise),
         };
       }
-      if (req.total_classes !== undefined && student.classes) {
+      if ((req.total_classes !== undefined || req.ground_total !== undefined) && student.classes) {
+        // Rule 20 (D-147): total_classes counts both kinds; ground_total is the ground part.
+        const nextTotal = req.total_classes ?? student.classes.total_classes;
+        const nextGround = req.ground_total ?? student.classes.ground_total ?? 0;
         before.total_classes = student.classes.total_classes;
-        after.total_classes = req.total_classes;
+        before.ground_total = student.classes.ground_total ?? 0;
+        after.total_classes = nextTotal;
+        after.ground_total = nextGround;
         student.classes = {
           ...student.classes,
-          total_classes: req.total_classes,
-          class_status: computeClassStatus(student.classes.completed_classes, req.total_classes),
+          total_classes: nextTotal,
+          ground_total: nextGround,
+          class_status: computeClassStatus(student.classes.completed_classes, nextTotal),
         };
       }
 
@@ -1043,7 +1051,9 @@ export const studentRoutes: RouteEntry[] = [
           req.opening && takesClasses && row.classes_done
             ? Math.max(0, Number(row.classes_done) || 0)
             : 0;
-        const totalClasses = takesClasses ? branch!.settings.class_defaults.total_classes : null;
+        const defs = branch!.settings.class_defaults;
+        const groundTotal = takesClasses ? defs.ground_classes : 0;
+        const totalClasses = takesClasses ? defs.road_classes + groundTotal : null;
         const hoursPerClass = takesClasses ? branch!.settings.class_defaults.hours_per_class : null;
 
         const student: Student = {
@@ -1080,7 +1090,9 @@ export const studentRoutes: RouteEntry[] = [
               ? {
                   total_classes: totalClasses,
                   hours_per_class: hoursPerClass,
-                  completed_classes: Math.min(classesDone, totalClasses),
+                  completed_classes: Math.min(classesDone, totalClasses - groundTotal),
+                  ground_total: groundTotal,
+                  ground_completed: 0,
                   class_status: computeClassStatus(Math.min(classesDone, totalClasses), totalClasses),
                 }
               : null,
@@ -1118,11 +1130,13 @@ export const studentRoutes: RouteEntry[] = [
           });
         }
         if (totalClasses !== null && classesDone > 0) {
-          const capped = Math.min(classesDone, totalClasses);
+          // BR-IMP-07 (D-147): the classes done before are road classes.
+          const capped = Math.min(classesDone, totalClasses - groundTotal);
           branch!.classLog.push({
             id: branch!.nextClassEntryId++,
             student_id: student.id,
             kind: 'opening',
+            class_type: 'road',
             delta: capped,
             class_date: student.enrol_date,
             instructor: null,

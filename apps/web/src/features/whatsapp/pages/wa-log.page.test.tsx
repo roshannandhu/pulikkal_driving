@@ -1,6 +1,7 @@
 import { controls } from '@pulikkal/mock-api';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../../lib/api';
 import { renderAt, setupMockApp } from '../../../test-utils';
 
 describe('SCR-WA-LOG (F10-S10)', () => {
@@ -74,15 +75,15 @@ describe('SCR-WA-LOG (F10-S10)', () => {
     expect(screen.queryByRole('button', { name: 'Link a number' })).not.toBeInTheDocument();
   });
 
-  it('shows no Connect button while the number is connected, and tells staff who changes it', async () => {
+  it('shows no Connect button while the number is connected, to staff and the owner alike (D-148)', async () => {
     const { unmount } = renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
-    expect(await screen.findByText(/To change the number, ask the owner to log it out/i)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Connect WhatsApp' })).not.toBeInTheDocument();
     unmount();
 
     renderAt('/b/pulikkal/whatsapp', 'owner@test');
-    expect(await screen.findByText(/Sends between/i)).toBeInTheDocument();
-    expect(screen.queryByText(/To change the number, ask the owner/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect WhatsApp' })).not.toBeInTheDocument();
   });
 
   it('staff start linking the branch number with EP-WA-13 and read it with EP-WA-14', async () => {
@@ -106,5 +107,66 @@ describe('SCR-WA-LOG (F10-S10)', () => {
       ).toBe(true);
     });
     expect(screen.getByText(/Open WhatsApp on the school phone/i)).toBeInTheDocument();
+  });
+});
+
+describe('SCR-WA-LOG: staff pause, resume and disconnect the branch number (T-WA-47, D-148)', () => {
+  setupMockApp('demo');
+
+  it('pauses and resumes a connected number, then disconnects it after the confirm', async () => {
+    renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // Connected and not paused: "Pause sending" and "Disconnect".
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause sending' }));
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(await screen.findByText('Sending paused. Messages will wait.')).toBeInTheDocument();
+    const pauseCall = fetchSpy.mock.calls.find(([u]) => String(u).endsWith('/api/wa/pause'));
+    expect(JSON.parse(String(pauseCall![1]?.body))).toEqual({ paused: true });
+
+    // Paused: "Resume sending" in place of "Pause sending".
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume sending' }));
+    expect(screen.queryByRole('button', { name: 'Pause sending' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Sending resumed.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Pause sending' })).toBeInTheDocument();
+
+    // The live server keeps the number connected with `desired` `logout` until the WhatsApp server has
+    // logged it out; the mock, which has no WhatsApp server, unlinks it at once. The answer is shaped here.
+    const real = api.epWa16.bind(api);
+    vi.spyOn(api, 'epWa16').mockImplementation(async () => {
+      const res = await real();
+      return {
+        ...res,
+        sender: res.sender && { ...res.sender, status: 'connected', desired: 'logout' },
+      };
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(
+      await screen.findByRole('alertdialog', { name: 'Disconnect Test number?' }),
+    );
+    expect(
+      dialog.getByText('Messages stop until a number is connected again.'),
+    ).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByText('Disconnect requested.')).toBeInTheDocument();
+    expect(await screen.findByText('Disconnecting…')).toBeInTheDocument();
+    // Neither the card's button nor the closing confirm's is left.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('says who may act on a number both branches use when the answer is FORBIDDEN', async () => {
+    renderAt('/b/pulikkal/whatsapp', 'staff.a@test');
+    const pause = await screen.findByRole('button', { name: 'Pause sending' });
+    controls.set({ failNext: { on: 'save', code: 'FORBIDDEN' } });
+    fireEvent.click(pause);
+    expect(
+      await screen.findByText(
+        'Both branches use this number. Ask the owner to pause or disconnect it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause sending' })).toBeInTheDocument();
   });
 });

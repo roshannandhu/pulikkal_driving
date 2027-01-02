@@ -302,7 +302,9 @@ export async function createBranchStudent(
 
   const at = nowISO();
   const studentUid = uid();
-  const totalClasses = takesClasses ? settings.class_defaults.total_classes : 0;
+  // BR-STU-05 (D-147): road + ground classes from the branch defaults; the ground part is kept apart.
+  const groundTotal = takesClasses ? settings.class_defaults.ground_classes : 0;
+  const totalClasses = takesClasses ? settings.class_defaults.road_classes + groundTotal : 0;
   const hoursPerClass = takesClasses ? settings.class_defaults.hours_per_class : 0;
   const paymentUid = req.initial_payment ? uid() : null;
   const licenceAppNo = req.licence_app_no?.trim() ? req.licence_app_no.trim() : null;
@@ -318,7 +320,7 @@ export async function createBranchStudent(
           licence_class, licence_app_no, stage, enrol_date, instructor_staff_id,
           total_fee_paise, discount_paise, discount_reason,
           total_classes, hours_per_class, notes,
-          created_at, created_by, created_by_name
+          created_at, created_by, created_by_name, ground_total
         )
         SELECT
           ?1,
@@ -327,7 +329,7 @@ export async function createBranchStudent(
           ?10, ?11, 'enrolled', ?12, ?13,
           ?14, ?15, ?16,
           ?17, ?18, ?19,
-          ?20, ?21, ?22`,
+          ?20, ?21, ?22, ?23`,
       )
       .bind(
         studentUid,
@@ -352,6 +354,7 @@ export async function createBranchStudent(
         at,
         actor.id,
         actor.name,
+        groundTotal,
       ),
   ];
 
@@ -813,6 +816,7 @@ export async function updateBranchStudent(
 
   let nextCategory = existing.category as StudentCategory;
   let nextTotalClasses = existing.total_classes;
+  let nextGroundTotal = existing.ground_total;
   let nextHoursPerClass = existing.hours_per_class;
   let nextStage = existing.stage as StudentStage;
   let nextLearnersTestDate = existing.learners_test_date;
@@ -826,9 +830,12 @@ export async function updateBranchStudent(
         throw new AppError('HAS_CLASSES');
       }
       nextTotalClasses = 0;
+      nextGroundTotal = 0;
       nextHoursPerClass = 0;
     } else if (!categoryHasClasses(fromCategory) && categoryHasClasses(req.category)) {
-      nextTotalClasses = settings.class_defaults.total_classes;
+      // BR-STU-09 (D-147): the branch defaults, as for a new student.
+      nextGroundTotal = settings.class_defaults.ground_classes;
+      nextTotalClasses = settings.class_defaults.road_classes + nextGroundTotal;
       nextHoursPerClass = settings.class_defaults.hours_per_class;
     }
 
@@ -926,7 +933,8 @@ export async function updateBranchStudent(
     }
   }
 
-  if (req.total_classes !== undefined) {
+  // BR-CLS-06 (D-147): total_classes counts both kinds; ground_total is the ground part.
+  if (req.total_classes !== undefined || req.ground_total !== undefined) {
     if (!categoryHasClasses(nextCategory)) {
       throw new AppError('NOT_A_LEARNING_STUDENT');
     }
@@ -935,14 +943,26 @@ export async function updateBranchStudent(
         fields: { classes_change_reason: 'Enter a reason of at least 5 characters.' },
       });
     }
-    if (req.total_classes < existing.completed_classes) {
+    const wantTotal = req.total_classes ?? nextTotalClasses;
+    const wantGround = req.ground_total ?? nextGroundTotal;
+    const groundDone = existing.ground_completed;
+    const roadDone = existing.completed_classes - existing.ground_completed;
+    if (
+      wantTotal < existing.completed_classes ||
+      wantGround > wantTotal ||
+      wantGround < groundDone ||
+      wantTotal - wantGround < roadDone
+    ) {
       throw new AppError('CLASS_COUNT_OUT_OF_RANGE');
     }
-    if (req.total_classes !== nextTotalClasses) {
+    if (wantTotal !== nextTotalClasses || wantGround !== nextGroundTotal) {
       before.total_classes = existing.total_classes;
-      after.total_classes = req.total_classes;
+      before.ground_total = existing.ground_total;
+      after.total_classes = wantTotal;
+      after.ground_total = wantGround;
       after.classes_change_reason = req.classes_change_reason;
-      nextTotalClasses = req.total_classes;
+      nextTotalClasses = wantTotal;
+      nextGroundTotal = wantGround;
     }
   }
 
@@ -952,7 +972,7 @@ export async function updateBranchStudent(
       ? 'student.category_change'
       : req.total_fee_paise !== undefined && req.total_fee_paise !== existing.total_fee_paise
         ? 'student.fee_change'
-        : req.total_classes !== undefined && req.total_classes !== existing.total_classes
+        : nextTotalClasses !== existing.total_classes || nextGroundTotal !== existing.ground_total
           ? 'student.classes_total_change'
           : req.stage !== undefined && req.stage !== existing.stage
             ? 'student.stage'
@@ -974,6 +994,7 @@ export async function updateBranchStudent(
         licence_issued_on: nextLicenceIssuedOn,
         category: nextCategory,
         total_classes: nextTotalClasses,
+        ground_total: nextGroundTotal,
         hours_per_class: nextHoursPerClass,
         stage: nextStage,
         learners_test_date: nextLearnersTestDate,

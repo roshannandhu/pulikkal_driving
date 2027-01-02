@@ -7,6 +7,7 @@ import {
   type StudentStage,
   type StudentsQuery,
   categoryHasLicence,
+  classSplitLine,
   STUDENT_CATEGORIES,
   studentCategoryLabel,
   studentMarkVariant,
@@ -316,6 +317,10 @@ export function StudentsPage() {
             />
             <span className="tabular text-[11px] font-semibold text-text">
               {row.classes.completed_classes}/{row.classes.total_classes}
+            </span>
+            {/* D-147: may wrap, so the column stays narrow. */}
+            <span className="tabular max-w-[104px] text-center text-[11px] leading-[1.3] text-text-secondary">
+              {classSplitLine(row.classes)}
             </span>
           </div>
         ) : (

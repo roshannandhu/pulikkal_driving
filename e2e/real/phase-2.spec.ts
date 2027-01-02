@@ -242,9 +242,9 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () =>
     await goInApp(page, `/b/pulikkal/students?q=${encodeURIComponent(`XLSX One ${widthSuffix}`)}`);
     await expect(page.getByText(`XLSX One ${widthSuffix}`).first()).toBeVisible();
 
-    // 3. T-E2E-14 (staff part): change class_defaults to 30, create student -> 0 / 30, restore 25
+    // 3. T-E2E-14 (staff part): change road classes to 30 (with 5 ground, D-147), create student -> 0 / 35, restore 25
     await goInApp(page, '/b/pulikkal/settings');
-    await page.getByLabel('Number of classes').fill('30');
+    await page.getByLabel('Road classes').fill('30');
     await page
       .getByRole('heading', { name: 'Classes for new students who take classes' })
       .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')
@@ -262,11 +262,11 @@ test.describe('Phase 2 real API checks (P2-T09..T13, T17, T18, T20, T24)', () =>
     await dismissToasts(page);
     await sDialog.getByRole('button', { name: 'Save student' }).click();
     await expect(page).toHaveURL(/\/b\/pulikkal\/students\/\d+/);
-    await expect(page.getByText(/\b0\s*\/\s*30\b/).first()).toBeVisible();
+    await expect(page.getByText(/\b0\s*\/\s*35\b/).first()).toBeVisible();
 
     // Restore class_defaults back to 25
     await goInApp(page, '/b/pulikkal/settings');
-    await page.getByLabel('Number of classes').fill('25');
+    await page.getByLabel('Road classes').fill('25');
     await page
       .getByRole('heading', { name: 'Classes for new students who take classes' })
       .locator('xpath=ancestor::div[.//button[normalize-space()="Save"]][1]')

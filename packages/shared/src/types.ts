@@ -104,6 +104,7 @@ import type {
   classActionSchema,
   classEntryKindSchema,
   classEntrySchema,
+  classTypeSchema,
   epCls01ResponseSchema,
   epCls02RequestSchema,
   epCls02ResponseSchema,
@@ -299,6 +300,7 @@ export type EpPay15Response = z.infer<typeof epPay15ResponseSchema>;
 
 export type ClassEntryKind = z.infer<typeof classEntryKindSchema>;
 export type ClassAction = z.infer<typeof classActionSchema>;
+export type ClassType = z.infer<typeof classTypeSchema>;
 export type ClassEntry = z.infer<typeof classEntrySchema>;
 export type EpCls01Response = z.infer<typeof epCls01ResponseSchema>;
 export type EpCls02Request = z.infer<typeof epCls02RequestSchema>;
@@ -435,6 +437,7 @@ import type {
   waStatusSenderSchema,
   waTemplateSchema,
   epWa13RequestSchema,
+  epWa15RequestSchema,
   linkStateSchema,
 } from './schemas/wa';
 import type {
@@ -716,6 +719,7 @@ export type InstructorPermissions = z.infer<typeof instructorPermissionsSchema>;
 export type EpGrp09Request = z.infer<typeof epGrp09RequestSchema>;
 export type EpGrp09Response = z.infer<typeof epGrp09ResponseSchema>;
 export type EpWa13Request = z.infer<typeof epWa13RequestSchema>;
+export type EpWa15Request = z.infer<typeof epWa15RequestSchema>;
 export type LinkState = z.infer<typeof linkStateSchema>;
 
 // Stage F21 (D-103)

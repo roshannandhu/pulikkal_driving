@@ -235,7 +235,8 @@ function makeDefaultSettings(branchName: string, shortName: string): BranchSetti
       phone: '',
     },
     class_defaults: {
-      total_classes: 25,
+      road_classes: 25,
+      ground_classes: 5,
       hours_per_class: 4,
     },
     licence_classes: [
@@ -702,6 +703,9 @@ function buildBranchStudents(
             total_classes: row.total_classes,
             hours_per_class: 4,
             completed_classes: row.completed_classes,
+            // D-147: the seed students keep their classes as road classes.
+            ground_total: 0,
+            ground_completed: 0,
             class_status: computeClassStatus(row.completed_classes, row.total_classes),
           }
         : null;
@@ -1564,6 +1568,7 @@ export function buildSeedData(
           id: nextClassEntryId++,
           student_id: s.id,
           kind: 'class',
+          class_type: 'road',
           delta: 1,
           class_date: classDate,
           instructor: s.instructor ? { ...s.instructor } : null,

@@ -7,6 +7,7 @@ import {
   STAGE_LABELS,
   studentMarkVariant,
   type ClassEntry,
+  type ClassType,
   type InstructorStageRequest,
   type LicenceClassItem,
   type LicenceStep,
@@ -33,6 +34,7 @@ import {
   type LicenceSnapshot,
 } from '../../students/lib/licence-step-actions';
 import { useClassLog, useSetProgress } from '../api';
+import { CLASS_TYPE_LABELS } from '../labels';
 import { ProgressDialog } from './progress.dialog';
 
 export interface MyStudentDrawerProps {
@@ -41,10 +43,10 @@ export interface MyStudentDrawerProps {
   onOpenChange: (open: boolean) => void;
   licenceClasses?: LicenceClassItem[];
   isOffline?: boolean;
-  onPlusOne: (student: StudentLite) => void;
+  onPlusOne: (student: StudentLite, kind: ClassType) => void;
   onReduce: (student: StudentLite) => void;
-  /** A +1 of this student is being saved. */
-  isBusy?: boolean;
+  /** The kind of the +1 of this student that is being saved, if any (D-147). */
+  busyKind?: ClassType | null;
   /** Passed only while the instructor's `collect_fees` switch is on (D-093). */
   onCollect?: (student: StudentLite) => void;
   /** Passed only while `add_extra_classes` is on. */
@@ -75,6 +77,7 @@ export function toClassTimelineItems(entries: ClassEntry[]): TimelineItem[] {
           ? 'warning'
           : 'neutral';
     const parts = [
+      CLASS_TYPE_LABELS[entry.class_type],
       formatDate(entry.class_date),
       entry.instructor ? `Instructor: ${entry.instructor.name}` : null,
       `Count after: ${entry.count_after}`,
@@ -104,7 +107,7 @@ export function MyStudentDrawer({
   isOffline = false,
   onPlusOne,
   onReduce,
-  isBusy = false,
+  busyKind = null,
   onCollect,
   onAddExtraClass,
   keys,
@@ -216,8 +219,8 @@ export function MyStudentDrawer({
               add_extra_classes: Boolean(onAddExtraClass),
             }}
             disabled={isOffline}
-            onPlusOne={() => onPlusOne(student)}
-            plusOneBusy={isBusy}
+            onPlusOne={(kind) => onPlusOne(student, kind)}
+            busyKind={busyKind}
             onReduce={() => onReduce(student)}
             onAddExtraClasses={() => onAddExtraClass?.(student)}
             onTakePayment={() => onCollect?.(student)}

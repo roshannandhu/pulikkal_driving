@@ -32,17 +32,17 @@ describe('Phase 2 Settings (EP-SET-01, EP-SET-02 · T-DSH-10)', () => {
     const badRes = await SELF.fetch('http://example.com/api/settings/class_defaults', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ total_classes: 0, hours_per_class: 4 }),
+      body: JSON.stringify({ road_classes: 0, ground_classes: 5, hours_per_class: 4 }),
     });
     expect(badRes.status).toBe(400);
 
     const putRes = await SELF.fetch('http://example.com/api/settings/class_defaults', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ total_classes: 30, hours_per_class: 3 }),
+      body: JSON.stringify({ road_classes: 30, ground_classes: 5, hours_per_class: 3 }),
     });
     expect(putRes.status).toBe(200);
-    expect(await putRes.json()).toEqual({ total_classes: 30, hours_per_class: 3 });
+    expect(await putRes.json()).toEqual({ road_classes: 30, ground_classes: 5, hours_per_class: 3 });
 
     const audit = await env.DB_BRANCH_PULIKKAL.prepare(
       "SELECT action, before_json, after_json FROM audit_log WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1",
@@ -52,14 +52,14 @@ describe('Phase 2 Settings (EP-SET-01, EP-SET-02 · T-DSH-10)', () => {
       class_defaults: { total_classes: 25, hours_per_class: 4 },
     });
     expect(JSON.parse(audit!.after_json)).toEqual({
-      class_defaults: { total_classes: 30, hours_per_class: 3 },
+      class_defaults: { road_classes: 30, ground_classes: 5, hours_per_class: 3 },
     });
 
     // Restore defaults for other tests
     await SELF.fetch('http://example.com/api/settings/class_defaults', {
       method: 'PUT',
       headers: authHeaders(staff, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ total_classes: 25, hours_per_class: 4 }),
+      body: JSON.stringify({ road_classes: 25, ground_classes: 5, hours_per_class: 4 }),
     });
   });
 

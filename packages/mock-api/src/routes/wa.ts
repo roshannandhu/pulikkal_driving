@@ -30,8 +30,10 @@ import {
   type StudentRef,
   type WaTemplateKind,
   epWa13RequestSchema,
+  epWa15RequestSchema,
   linkStateSchema,
   type EpWa13Request,
+  type EpWa15Request,
   type LinkState,
   type Sender,
 } from '@pulikkal/shared';
@@ -125,6 +127,7 @@ export const waRoutes: RouteEntry[] = [
               label: resolved.label,
               phone: resolved.phone,
               status: resolved.status,
+              desired: resolved.desired,
               paused: resolved.paused,
               paused_reason: resolved.paused_reason,
               per_hour: resolved.per_hour,
@@ -671,4 +674,95 @@ export const waRoutes: RouteEntry[] = [
       return sender ? toLinkState(resolveSenderView(sender, store)) : { ...NO_LINK_STATE };
     },
   },
+  {
+    // Rule 21 (D-148): pause or resume the branch's own sender, as EP-ADM-13 with only `paused`.
+    ep: 'EP-WA-15',
+    method: 'POST',
+    path: '/api/wa/pause',
+    branchScoped: true,
+    request: epWa15RequestSchema,
+    response: epWa01ResponseSchema,
+    run(ctx) {
+      const { body, user, client } = ctx;
+      const sender = branchOwnSender(ctx);
+      if ((body as EpWa15Request).paused) {
+        sender.paused = true;
+        sender.paused_reason = 'manual';
+      } else {
+        sender.paused = false;
+        sender.paused_reason = null;
+        sender.consecutive_failures = 0;
+      }
+      appendAdminAudit({
+        actor: user,
+        action: 'sender.pause',
+        entity: 'wa_senders',
+        entity_id: sender.id,
+        summary: `${user?.name ?? 'Staff'} ${sender.paused ? 'paused' : 'resumed'} ${sender.label}`,
+        client,
+      });
+      return waStatusOf(ctx);
+    },
+  },
+  {
+    // Rule 21 (D-148): the mock has no gateway, so the sender is unlinked at once, as its EP-ADM-15 does.
+    ep: 'EP-WA-16',
+    method: 'POST',
+    path: '/api/wa/logout',
+    branchScoped: true,
+    response: epWa01ResponseSchema,
+    run(ctx) {
+      const { user, client } = ctx;
+      const sender = branchOwnSender(ctx);
+      sender.status = 'unlinked';
+      sender.desired = 'idle';
+      sender.phone = null;
+      sender.qr_payload = null;
+      sender.pairing_code = null;
+      sender.link_expires_at = null;
+      sender.link_started_at = null;
+      appendAdminAudit({
+        actor: user,
+        action: 'sender.logout',
+        entity: 'wa_senders',
+        entity_id: sender.id,
+        summary: `${user?.name ?? 'Staff'} disconnected ${sender.label}`,
+        client,
+      });
+      return waStatusOf(ctx);
+    },
+  },
 ];
+
+type WaRouteContext = Parameters<RouteEntry['run']>[0];
+
+function waStatusOf(ctx: WaRouteContext) {
+  return waRoutes.find((r) => r.ep === 'EP-WA-01')!.run(ctx);
+}
+
+/** BR-WA-07 (D-148): the branch's own sender; staff may not act on one another active branch shares. */
+function branchOwnSender({ branch, store, user }: WaRouteContext) {
+  const centralBranch = store.central.branches.find((b) => b.slug === branch!.slug);
+  const sender =
+    centralBranch?.wa_sender_id != null
+      ? store.central.senders.find((x) => x.id === centralBranch.wa_sender_id)
+      : undefined;
+  if (!centralBranch || !sender) {
+    throw new MockHttpError({
+      status: errorStatus('WA_NO_SENDER'),
+      code: 'WA_NO_SENDER',
+      message: errorMessage('WA_NO_SENDER'),
+    });
+  }
+  const shared = store.central.branches.some(
+    (b) => b.slug !== centralBranch.slug && b.active && b.wa_sender_id === sender.id,
+  );
+  if (shared && user?.role !== 'super_admin') {
+    throw new MockHttpError({
+      status: errorStatus('FORBIDDEN'),
+      code: 'FORBIDDEN',
+      message: errorMessage('FORBIDDEN'),
+    });
+  }
+  return sender;
+}

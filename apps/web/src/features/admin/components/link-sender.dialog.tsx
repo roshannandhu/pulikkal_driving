@@ -14,10 +14,10 @@ import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 import { useBranchLink, useStartBranchLink } from '../../whatsapp/api';
 import { useAdminSender, useLinkSender } from '../api';
 
-/** The text of a failed start: a number that is already connected needs the owner (D-097). */
+/** The text of a failed start: a number that is already connected is disconnected first (D-097, D-148). */
 function startFailureText(err: unknown): string {
   return err instanceof ApiError && err.code === 'WRONG_STATUS'
-    ? 'A number is already connected. To change it, ask the owner to log it out.'
+    ? 'A number is already connected. To change it, disconnect it first.'
     : 'Could not start linking. Try again.';
 }
 

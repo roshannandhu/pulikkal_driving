@@ -432,6 +432,8 @@ interface RawDueJoinedRow {
   total_classes: number;
   hours_per_class: number;
   completed_classes: number;
+  ground_total: number;
+  ground_completed: number;
   wa_invalid: number;
   wa_blocked: number;
   status: string;
@@ -501,7 +503,7 @@ export async function listDuesWithTotals(
               s.instructor_staff_id, st.name AS instructor_name,
               s.licence_no, s.licence_issued_on,
               s.total_fee_paise, s.paid_paise,
-              s.total_classes, s.hours_per_class, s.completed_classes,
+              s.total_classes, s.hours_per_class, s.completed_classes, s.ground_total, s.ground_completed,
               s.wa_invalid, s.wa_blocked, s.status, s.enrol_date,
               (SELECT MAX(date(o.created_at, '+330 minutes'))
                  FROM wa_outbox o
@@ -557,7 +559,7 @@ export async function listDuesWithTotals(
   const items = (hasMore ? rows.slice(0, limit) : rows).map((r) => {
     const category = r.category as StudentCategory;
     const stage = r.stage as StudentStage;
-    const classes = computeClassProgress(category, r.total_classes, r.hours_per_class, r.completed_classes);
+    const classes = computeClassProgress(r);
     const past = computePastFlag({
       category,
       stage,

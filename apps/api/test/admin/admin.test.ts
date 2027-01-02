@@ -101,6 +101,7 @@ describe('Central admin endpoints (P1-T13)', () => {
         name: 'Duplicate',
         role: 'staff',
         branch_id: 1,
+        phone: '9847055599',
       }),
     });
     expect(dupRes.status).toBe(409);
@@ -120,6 +121,8 @@ describe('Central admin endpoints (P1-T13)', () => {
         name: 'Revoke Target',
         role: 'staff',
         branch_id: 1,
+        // D-149: every branch login has a staff record; this one is made with the login.
+        phone: '9847055598',
       }),
     });
     expect(createRes.status).toBe(200);
@@ -147,7 +150,8 @@ describe('Central admin endpoints (P1-T13)', () => {
     const moveBranch = await SELF.fetch(`http://example.com/api/admin/users/${target.id}`, {
       method: 'PATCH',
       headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ branch_id: 2 }),
+      // D-149: a branch move brings a staff record of the new branch.
+      body: JSON.stringify({ branch_id: 2, phone: '9847055597' }),
     });
     expect(moveBranch.status).toBe(200);
     expect((await SELF.fetch('http://example.com/api/me', { headers: authHeaders(sess) })).status).toBe(401);

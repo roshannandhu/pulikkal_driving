@@ -39,6 +39,14 @@ import { PaymentQr } from '../components/PaymentQr';
 const ALLOWED_QR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_QR_BYTES = 5 * 1024 * 1024;
 
+/** Validation texts of the class defaults (docs/09 SCR-SETTINGS, D-147), by the field at fault. */
+const DEFAULTS_FIELD_ERRORS: Record<string, string> = {
+  road_classes: 'Enter a number from 1 to 100.',
+  ground_classes:
+    'Enter a number from 0 to 100. Road and ground classes together may not pass 100.',
+  hours_per_class: 'Enter a number from 1 to 12.',
+};
+
 /** Validation texts of the two list editors (docs/09 SCR-SETTINGS), by the field at fault. */
 const LIST_FIELD_ERRORS: Record<string, string> = {
   vehicle_no: 'Use 4 to 12 letters and digits. Each number once.',
@@ -111,7 +119,8 @@ export function SettingsPage() {
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
 
   const [defaults, setDefaults] = useState<ClassDefaultsSetting>({
-    total_classes: 25,
+    road_classes: 25,
+    ground_classes: 5,
     hours_per_class: 4,
   });
   const [defaultsDirty, setDefaultsDirty] = useState(false);
@@ -184,7 +193,7 @@ export function SettingsPage() {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
         const k = String(issue.path[0] ?? '_');
-        if (!next[k]) next[k] = issue.message;
+        if (!next[k]) next[k] = DEFAULTS_FIELD_ERRORS[k] ?? issue.message;
       }
       setDefaultsErrors(next);
       return;
@@ -445,19 +454,33 @@ export function SettingsPage() {
           <CardTitle as="h2">Classes for new students who take classes</CardTitle>
         </CardHeader>
         <CardBody className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Input
               type="number"
               min={1}
               max={100}
-              label="Number of classes"
-              value={String(defaults.total_classes)}
+              label="Road classes"
+              value={String(defaults.road_classes)}
               disabled={!canEditDefaults}
               onChange={(e) => {
-                setDefaults((d) => ({ ...d, total_classes: Number(e.target.value) }));
+                setDefaults((d) => ({ ...d, road_classes: Number(e.target.value) }));
                 setDefaultsDirty(true);
               }}
-              error={defaultsErrors.total_classes}
+              error={defaultsErrors.road_classes}
+            />
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              label="Ground classes"
+              help="H and 8 tracks"
+              value={String(defaults.ground_classes)}
+              disabled={!canEditDefaults}
+              onChange={(e) => {
+                setDefaults((d) => ({ ...d, ground_classes: Number(e.target.value) }));
+                setDefaultsDirty(true);
+              }}
+              error={defaultsErrors.ground_classes}
             />
             <Input
               type="number"
@@ -474,7 +497,7 @@ export function SettingsPage() {
             />
           </div>
           <p className="text-[13px] text-text-muted">
-            Applies to students enrolled from now on. Existing students keep their own total.
+            Applies to students enrolled from now on. Existing students keep their own classes.
           </p>
           {canEditDefaults && (
             <div className="flex justify-end">

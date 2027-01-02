@@ -100,7 +100,7 @@ describe('T-ISO-06 and S5 custom lint rules', () => {
     expect(result.messages.some((m) => m.ruleId === 'pulikkal/no-secret-literals')).toBe(true);
   });
 
-  it('guards deleting column (D-120) and student cache columns (paid_paise, completed_classes) in apps/api/src', () => {
+  it('guards deleting column (D-120) and student cache columns (paid_paise, completed_classes, ground_completed) in apps/api/src', () => {
     const apiSrcRoot = path.resolve(process.cwd(), 'apps/api/src');
     const sourceFiles: string[] = [];
     const walk = (dir: string) => {
@@ -125,7 +125,7 @@ describe('T-ISO-06 and S5 custom lint rules', () => {
         deletingFiles.push(rel);
       }
       if (
-        /\bUPDATE\s+students\s+SET\b[^;]*\b(?:paid_paise|completed_classes)\s*=|\.update\s*\(\s*students\s*\)\s*\.set\s*\(\s*\{[^}]*\b(?:paid_paise|completed_classes)\s*:/i.test(
+        /\bUPDATE\s+students\s+SET\b[^;]*\b(?:paid_paise|completed_classes|ground_completed)\s*=|\.update\s*\(\s*students\s*\)\s*\.set\s*\(\s*\{[^}]*\b(?:paid_paise|completed_classes|ground_completed)\s*:/i.test(
           content,
         )
       ) {

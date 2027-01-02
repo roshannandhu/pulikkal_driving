@@ -1,14 +1,23 @@
-import { ApiError, extraClassesSummary, formatINR, type StudentLite } from '@pulikkal/shared';
+import {
+  ApiError,
+  extraClassesSummary,
+  formatINR,
+  roadAndGround,
+  type ClassType,
+  type StudentLite,
+} from '@pulikkal/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Input } from '../../../components/ui/Input';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { toast } from '../../../components/ui/Toast';
 import { useIsOffline } from '../../../lib/app-status';
 import { handleApiError } from '../../../lib/error-handler';
 import { type IdempotencyKeys, sendWithKey } from '../../../lib/idempotency';
 import { PAYMENT_SAVED_MESSAGE_TEXT } from '../../payments/labels';
 import { useAddExtraClasses } from '../api';
+import { classTypeOptions } from '../labels';
 
 export interface ExtraClassDialogProps {
   open: boolean;
@@ -33,12 +42,14 @@ export function ExtraClassDialog({
   const addMutation = useAddExtraClasses(slug);
   const inFlightRef = useRef(false);
 
+  const [kind, setKind] = useState<ClassType>('road');
   const [countRaw, setCountRaw] = useState('1');
   const [fieldError, setFieldError] = useState<string | undefined>(undefined);
   const [ruleError, setRuleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
+      setKind('road');
       setCountRaw('1');
       setFieldError(undefined);
       setRuleError(null);
@@ -47,12 +58,13 @@ export function ExtraClassDialog({
 
   const parsedCount = /^\d+$/.test(countRaw.trim()) ? Number(countRaw.trim()) : null;
   const validCount = parsedCount !== null && parsedCount >= 1 && parsedCount <= 20;
+  // D-147: "new total 26 road classes" counts the chosen kind.
   const summary = validCount
     ? extraClassesSummary({
         count: parsedCount,
         feePerClassPaise: student.extra_class_fee_paise,
         balancePaise: student.balance_paise,
-        totalClasses: student.classes?.total_classes ?? 0,
+        totalClasses: student.classes ? roadAndGround(student.classes)[kind].total : 0,
       })
     : null;
 
@@ -68,7 +80,7 @@ export function ExtraClassDialog({
 
     inFlightRef.current = true;
     try {
-      const body = { count: parsedCount };
+      const body = { count: parsedCount, class_type: kind };
       const res = await sendWithKey(keys, 'extraClasses:' + student.id, body, (key) =>
         addMutation.mutateAsync({
           studentId: student.id,
@@ -127,6 +139,13 @@ export function ExtraClassDialog({
       }
     >
       <div className="space-y-4">
+        <SegmentedControl
+          aria-label="Kind of class"
+          value={kind}
+          onChange={(v) => setKind(v as ClassType)}
+          options={classTypeOptions(true)}
+        />
+
         {ruleError && (
           <div
             role="alert"
@@ -154,7 +173,7 @@ export function ExtraClassDialog({
           <p className="tabular text-[13px] text-text-secondary">
             {formatINR(student.extra_class_fee_paise)} per class ·{' '}
             {formatINR(summary.addedFeePaise)} will be added to the fee · new total{' '}
-            {summary.newTotalClasses} classes
+            {summary.newTotalClasses} {kind} classes
           </p>
         )}
       </div>

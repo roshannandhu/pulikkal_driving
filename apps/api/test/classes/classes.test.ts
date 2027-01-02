@@ -245,6 +245,10 @@ describe('Phase 3 Classes (EP-CLS-01..03, EP-STU-04 total_classes Â· T-CLS-01.
     const staffCookie = await signInAs('staff.a@test');
 
     // Dedicated fresh 0/25 learning student for confirm, idempotency, labels and history checks
+    // T-CLS-09 counts the labels out of 25, so this student gets 25 road and no ground classes (D-147).
+    await env.DB_BRANCH_PULIKKAL.prepare("UPDATE settings SET value_json = ?1 WHERE key = 'class_defaults'")
+      .bind(JSON.stringify({ road_classes: 25, ground_classes: 0, hours_per_class: 4 }))
+      .run();
     const rFresh = await SELF.fetch('http://localhost/api/students', {
       method: 'POST',
       headers: authHeaders(staffCookie, { 'Content-Type': 'application/json', 'Idempotency-Key': 'cls-fresh-3' }),

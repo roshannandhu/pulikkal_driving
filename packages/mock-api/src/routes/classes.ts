@@ -42,6 +42,7 @@ function toPublicEntry(row: StoredClassEntry): ClassEntry {
   return {
     id: row.id,
     kind: row.kind,
+    class_type: row.class_type ?? 'road',
     delta: row.delta,
     class_date: row.class_date,
     instructor: row.instructor ? { ...row.instructor } : null,
@@ -170,10 +171,12 @@ export const classRoutes: RouteEntry[] = [
           ? { id: user.staff_id ?? 0, name: user.name }
           : null;
 
+      // Rule 20 (D-147): the entry names its kind; the caps of each kind are the screens' (rule 1).
       const row: StoredClassEntry = {
         id: branch!.nextClassEntryId++,
         student_id: student.id,
         kind,
+        class_type: req.class_type ?? 'road',
         delta,
         class_date: classDate,
         instructor: instructor ? { ...instructor } : null,
@@ -262,8 +265,11 @@ export const classRoutes: RouteEntry[] = [
       const addedFeePaise = req.count * feePerClass;
 
       const prevTotalClasses = student.classes.total_classes;
+      const prevGroundTotal = student.classes.ground_total ?? 0;
       const prevTotalFee = student.money.total_fee_paise;
       student.classes.total_classes = prevTotalClasses + req.count;
+      // Rule 20 (D-147): extra ground classes raise the ground part of the total too.
+      if (req.class_type === 'ground') student.classes.ground_total = prevGroundTotal + req.count;
       student.money.total_fee_paise = prevTotalFee + addedFeePaise;
 
       const progress = computeClassProgress(branch!, student)!;

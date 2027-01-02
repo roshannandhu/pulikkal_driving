@@ -36,6 +36,8 @@ interface ClassMismatchRow {
   code: string;
   completed_classes: number;
   ledger_classes: number;
+  ground_completed: number;
+  ledger_ground: number;
 }
 
 /**
@@ -73,9 +75,9 @@ export async function runCentralDailyCleanup(
 }
 
 /**
- * Cleans `idempotency_keys` older than 48 hours and checks the two cached columns
- * against their immutable ledgers (`docs/03 §6`, `BR-DSH-06`, `BR-WA-61`).
- * Never modifies `students.paid_paise` or `students.completed_classes`.
+ * Cleans `idempotency_keys` older than 48 hours and checks the cached columns against their
+ * immutable ledgers (`docs/03 §6`, `BR-DSH-06`, `BR-WA-61`): paid, classes, and ground classes (D-147).
+ * Never modifies `students.paid_paise`, `students.completed_classes` or `students.ground_completed`.
  */
 export async function runBranchDailyReconcile(
   d1: D1Database,
@@ -108,15 +110,19 @@ export async function runBranchDailyReconcile(
         `SELECT s.id,
                 s.code,
                 s.completed_classes,
-                COALESCE(c.total_classes, 0) AS ledger_classes
+                COALESCE(c.total_classes, 0) AS ledger_classes,
+                s.ground_completed,
+                COALESCE(c.ground_classes, 0) AS ledger_ground
            FROM students s
            LEFT JOIN (
              SELECT student_id,
-                    SUM(delta) AS total_classes
+                    SUM(delta) AS total_classes,
+                    SUM(CASE WHEN class_type = 'ground' THEN delta ELSE 0 END) AS ground_classes
                FROM class_log
               GROUP BY student_id
            ) c ON c.student_id = s.id
-          WHERE s.completed_classes <> COALESCE(c.total_classes, 0)`,
+          WHERE s.completed_classes <> COALESCE(c.total_classes, 0)
+             OR s.ground_completed <> COALESCE(c.ground_classes, 0)`,
       )
       .all<ClassMismatchRow>(),
     d1.prepare('DELETE FROM idempotency_keys WHERE created_at < ?1').bind(cutoffKeysAt).run(),
@@ -157,9 +163,18 @@ export async function runBranchDailyReconcile(
         entity: 'student',
         entity_id: row.id,
         student_id: row.id,
-        summary: `Classes cache mismatch for ${row.code}: cached ${row.completed_classes}, ledger ${row.ledger_classes}`,
-        before_json: JSON.stringify({ completed_classes: row.completed_classes }),
-        after_json: JSON.stringify({ completed_classes: row.ledger_classes }),
+        summary:
+          row.completed_classes !== row.ledger_classes
+            ? `Classes cache mismatch for ${row.code}: cached ${row.completed_classes}, ledger ${row.ledger_classes}`
+            : `Ground classes cache mismatch for ${row.code}: cached ${row.ground_completed}, ledger ${row.ledger_ground}`,
+        before_json: JSON.stringify({
+          completed_classes: row.completed_classes,
+          ground_completed: row.ground_completed,
+        }),
+        after_json: JSON.stringify({
+          completed_classes: row.ledger_classes,
+          ground_completed: row.ledger_ground,
+        }),
         client: null,
       }),
     );

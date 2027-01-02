@@ -288,6 +288,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
         name: 'No Password User',
         role: 'staff',
         branch_id: 1,
+        phone: '9847055541', // D-149: the login's staff record is made with it
       }),
     });
     expect(createRes.status).toBe(200);
@@ -838,6 +839,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
         name: 'First PW',
         role: 'staff',
         branch_id: 1,
+        phone: '9847055542', // D-149
       }),
     });
     expect(createRes.status).toBe(200);
@@ -1120,7 +1122,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
       await SELF.fetch('http://example.com/api/admin/users', {
         method: 'POST',
         headers: authHeaders(owner, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ email: 'leakcheck@test', name: 'Leak Check', role: 'staff', branch_id: 1 }),
+        body: JSON.stringify({ email: 'leakcheck@test', name: 'Leak Check', role: 'staff', branch_id: 1, phone: '9847055543' }),
       })
     ).text();
     const createdId = (JSON.parse(createUserText) as { id: number }).id;
@@ -1268,6 +1270,7 @@ describe('Password sign-in, user ID, and password reset (Stage B12, D-115)', () 
       name,
       role: 'staff',
       branch_id: 1,
+      phone: '9847055544', // D-149
       ...(password === undefined ? {} : { password }),
     });
 

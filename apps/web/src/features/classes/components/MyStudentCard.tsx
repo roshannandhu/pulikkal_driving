@@ -1,8 +1,11 @@
 import {
   categoryHasLicence,
+  classSplitLine,
   formatDate,
   formatINR,
+  roadAndGround,
   studentMarkVariant,
+  type ClassType,
   type LicenceClassItem,
   type StudentLite,
 } from '@pulikkal/shared';
@@ -20,10 +23,11 @@ export interface MyStudentCardProps {
   lastDirection?: 'up' | 'down' | null;
   completedCourse?: boolean;
   alreadyComplete?: boolean;
-  isBusy?: boolean;
+  /** The kind of the +1 of this student that is being saved, if any (D-147). */
+  busyKind?: ClassType | null;
   isOffline?: boolean;
   licenceClasses?: LicenceClassItem[];
-  onPlusOne: (student: StudentLite) => void;
+  onPlusOne: (student: StudentLite, kind: ClassType) => void;
   onReduce: (student: StudentLite) => void;
   onOpenDrawer: (student: StudentLite) => void;
   onAddExtraClass?: (student: StudentLite) => void;
@@ -40,7 +44,7 @@ export function MyStudentCard({
   lastDirection = null,
   completedCourse = false,
   alreadyComplete,
-  isBusy = false,
+  busyKind = null,
   isOffline = false,
   licenceClasses,
   onPlusOne,
@@ -60,6 +64,8 @@ export function MyStudentCard({
   const isComplete = completed_classes >= total_classes && total_classes > 0;
   const resolvedAlreadyComplete = alreadyComplete ?? (isComplete && !completedCourse);
   const stageBadge = STAGE_BADGE[student.stage];
+  const isBusy = busyKind !== null;
+  const kinds = classes ? roadAndGround(classes) : null;
 
   return (
     <Card className="overflow-hidden" data-testid={`my-student-${student.id}`}>
@@ -119,9 +125,12 @@ export function MyStudentCard({
             )}
 
             {classes && (
-              <p className="tabular text-[13px] text-text-secondary">
-                {hoursDone} h done · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left
-              </p>
+              <>
+                <p className="tabular text-[13px] text-text-secondary">{classSplitLine(classes)}</p>
+                <p className="tabular text-[13px] text-text-secondary">
+                  {hoursDone} h done · {classesLeft} {classesLeft === 1 ? 'class' : 'classes'} left
+                </p>
+              </>
             )}
 
             {student.test_date && (
@@ -139,8 +148,9 @@ export function MyStudentCard({
           </div>
         </div>
 
-        {classes && (
-          <div className="flex items-center gap-2 pt-1">
+        {kinds && (
+          // "+1 ground" takes a line of its own when the three do not fit (360 px).
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <Button
               variant="secondary"
               size="lg"
@@ -163,17 +173,32 @@ export function MyStudentCard({
                 Add extra classes
               </Button>
             ) : (
-              <Button
-                variant="primary"
-                size="lg"
-                loading={isBusy}
-                disabled={isOffline || isComplete}
-                onClick={() => onPlusOne(student)}
-                className="min-h-[48px] flex-1"
-                aria-label={`+1 class for ${student.name}`}
-              >
-                +1 class
-              </Button>
+              <>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  loading={busyKind === 'road'}
+                  disabled={isBusy || isOffline || kinds.road.done >= kinds.road.total}
+                  onClick={() => onPlusOne(student, 'road')}
+                  className="min-h-[48px] flex-1"
+                  aria-label={`+1 road for ${student.name}`}
+                >
+                  +1 road
+                </Button>
+                {kinds.ground.total > 0 && (
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    loading={busyKind === 'ground'}
+                    disabled={isBusy || isOffline || kinds.ground.done >= kinds.ground.total}
+                    onClick={() => onPlusOne(student, 'ground')}
+                    className="min-h-[48px] flex-1"
+                    aria-label={`+1 ground for ${student.name}`}
+                  >
+                    +1 ground
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}

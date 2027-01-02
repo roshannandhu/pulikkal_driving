@@ -20,7 +20,9 @@ describe('ExtraClassDialog (F14B-S03, D-073)', () => {
     fireEvent.change(countInput, { target: { value: '2' } });
 
     expect(
-      await screen.findByText('₹500 per class · ₹1,000 will be added to the fee · new total 27 classes'),
+      await screen.findByText(
+        '₹500 per class · ₹1,000 will be added to the fee · new total 27 road classes',
+      ),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add classes' }));

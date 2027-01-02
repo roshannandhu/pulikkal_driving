@@ -53,6 +53,8 @@ export interface StudentJoinedRow {
   total_classes: number;
   hours_per_class: number;
   completed_classes: number;
+  ground_total: number;
+  ground_completed: number;
   wa_blocked: number;
   wa_invalid: number;
   notes: string | null;
@@ -99,20 +101,27 @@ export function computeStudentMoney(totalFeePaise: number, paidPaise: number): S
   };
 }
 
-export function computeClassProgress(
-  category: StudentCategory,
-  totalClasses: number,
-  hoursPerClass: number,
-  completedClasses: number,
-): ClassProgress | null {
-  if (category === 'licence_only') {
+/** The class figures of a student row; D-147 adds the ground part of the two counts. */
+export interface ClassFiguresRow {
+  category: string;
+  total_classes: number;
+  hours_per_class: number;
+  completed_classes: number;
+  ground_total: number;
+  ground_completed: number;
+}
+
+export function computeClassProgress(row: ClassFiguresRow): ClassProgress | null {
+  if ((row.category as StudentCategory) === 'licence_only') {
     return null;
   }
   return {
-    total_classes: totalClasses,
-    hours_per_class: hoursPerClass,
-    completed_classes: completedClasses,
-    class_status: computeClassStatus(completedClasses, totalClasses),
+    total_classes: row.total_classes,
+    hours_per_class: row.hours_per_class,
+    completed_classes: row.completed_classes,
+    ground_total: row.ground_total,
+    ground_completed: row.ground_completed,
+    class_status: computeClassStatus(row.completed_classes, row.total_classes),
   };
 }
 
@@ -178,12 +187,7 @@ export function toStudentGroup(row: StudentJoinedRow): StudentGroup | null {
 export function toStudent(row: StudentJoinedRow): Student {
   const category = row.category as StudentCategory;
   const stage = row.stage as StudentStage;
-  const classes = computeClassProgress(
-    category,
-    row.total_classes,
-    row.hours_per_class,
-    row.completed_classes,
-  );
+  const classes = computeClassProgress(row);
   const safety: StudentSafety = {
     state: row.safety_state,
     date: row.safety_date,
@@ -246,12 +250,7 @@ export function toStudentRow(row: StudentJoinedRow): StudentRow {
     licence_no: row.licence_no,
     licence_issued_on: row.licence_issued_on,
     money: computeStudentMoney(row.total_fee_paise, row.paid_paise),
-    classes: computeClassProgress(
-      category,
-      row.total_classes,
-      row.hours_per_class,
-      row.completed_classes,
-    ),
+    classes: computeClassProgress(row),
     past: computePastFlag(row),
     wa_invalid: row.wa_invalid === 1,
     wa_blocked: row.wa_blocked === 1,
@@ -267,12 +266,7 @@ export function toStudentListRow(row: StudentJoinedRow): StudentListRow {
 
 export function toStudentLite(row: StudentJoinedRow, extraClassFeePaise: number): StudentLite {
   // Null for a Licence Only student (D-136: instructors see those students too).
-  const classes = computeClassProgress(
-    row.category as StudentCategory,
-    row.total_classes,
-    row.hours_per_class,
-    row.completed_classes,
-  );
+  const classes = computeClassProgress(row);
   return {
     id: row.id,
     code: row.code,

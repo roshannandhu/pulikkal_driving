@@ -10,6 +10,7 @@ import {
   epWa11RequestSchema,
   epWa12QuerySchema,
   epWa13RequestSchema,
+  epWa15RequestSchema,
 } from '@pulikkal/shared/schemas/wa';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
@@ -35,8 +36,10 @@ import {
   getSenderForAdmin,
   listSendersForAdmin,
   pauseAllSendersForAdmin,
+  requestBranchSenderLogout,
   requestSenderLinkForAdmin,
   requestSenderLogoutForAdmin,
+  setBranchSenderPaused,
   startBranchLink,
   updateSenderForAdmin,
 } from './senders';
@@ -284,5 +287,20 @@ waRoutes.post('/api/wa/link', sessionMiddleware, branchMiddleware, requireRole('
 registerRouteMetadata('EP-WA-14', 'GET', '/api/wa/link', true);
 waRoutes.get('/api/wa/link', sessionMiddleware, branchMiddleware, requireRole('EP-WA-14'), async (c) => {
   const result = await getBranchLinkState(c.env, c.var.branch!);
+  return c.json(result, 200);
+});
+
+// EP-WA-15: POST /api/wa/pause (D-148)
+registerRouteMetadata('EP-WA-15', 'POST', '/api/wa/pause', true);
+waRoutes.post('/api/wa/pause', sessionMiddleware, branchMiddleware, requireRole('EP-WA-15'), async (c) => {
+  const req = parseWithSchema(epWa15RequestSchema, await readJsonBody(c));
+  const result = await setBranchSenderPaused(c.env, c.var.user!, c.var.branch!, c.var.d1!, req.paused);
+  return c.json(result, 200);
+});
+
+// EP-WA-16: POST /api/wa/logout (D-148)
+registerRouteMetadata('EP-WA-16', 'POST', '/api/wa/logout', true);
+waRoutes.post('/api/wa/logout', sessionMiddleware, branchMiddleware, requireRole('EP-WA-16'), async (c) => {
+  const result = await requestBranchSenderLogout(c.env, c.var.user!, c.var.branch!, c.var.d1!);
   return c.json(result, 200);
 });

@@ -80,7 +80,7 @@ CREATE TABLE users (
   name          TEXT    NOT NULL,
   role          TEXT    NOT NULL CHECK (role IN ('super_admin','staff','instructor','vehicle_incharge')),   -- vehicle_incharge: D-109
   branch_id     INTEGER REFERENCES branches(id),
-  staff_id      INTEGER,                                 -- staff.id in that branch's database; required for instructors and for the Vehicle In-charge
+  staff_id      INTEGER,                                 -- staff.id in that branch's database; required for instructors and for the Vehicle In-charge; set for every branch login added since D-149, office staff too
   active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   picture_url   TEXT,
   last_login_at TEXT,
@@ -259,7 +259,7 @@ Setting keys and their JSON shapes:
 | Key | Shape (default) | Edited by |
 |---|---|---|
 | `profile` | `{"name":"Pulikkal Motor Driving School","short_name":"Pulikkal","address":"","phone":""}` (`short_name` is used in WhatsApp group names) | staff, super_admin |
-| `class_defaults` | `{"total_classes":25,"hours_per_class":4}` | staff, super_admin |
+| `class_defaults` | `{"road_classes":25,"ground_classes":5,"hours_per_class":4}` (D-147). A value stored before D-147, `{"total_classes":25,"hours_per_class":4}`, is read as road = its `total_classes` and ground 5 until the branch saves its settings; no migration rewrites it | staff, super_admin |
 | `licence_classes` | `[{"code":"LMV","label":"LMV (Car)","fee_learning_licence_paise":950000,"fee_learning_paise":700000,"fee_licence_only_paise":350000,"extra_class_fee_paise":50000,"active":true}, …]` defaults below. One fee for each student type (D-090); a type with classes is offered for a class only when its fee is above 0. `extra_class_fee_paise` is the fee for one extra class of a student whose type has classes (BR-CLS-11, D-073) | staff, super_admin |
 | `payment_qr` | `{"file_key":null}`: the branch's UPI QR picture (BR-FEE-16, D-073) | staff, super_admin |
 | `vehicles` | `[]`: the branch's vehicles, for the vehicle log (BR-VEH-01, D-110). Each item is `{"vehicle_no":"KL10AB1234","label":"Swift","fuel":"petrol","active":true}`; `fuel` is `petrol` or `diesel`. The list is empty until the branch types its vehicles. There is no vehicles table | staff, super_admin |
@@ -301,7 +301,8 @@ Rules for setting values (checked by the API when a setting is saved):
 | `profile.short_name` | 2 to 20 characters |
 | `profile.phone` | 6 to 15 digits; spaces and a leading `+` allowed (it may be a landline) |
 | `profile.address` | Up to 200 characters |
-| `class_defaults.total_classes` | 1 to 100 |
+| `class_defaults.road_classes` | 1 to 100 (D-147) |
+| `class_defaults.ground_classes` | 0 to 100, and road + ground at most 100 (D-147) |
 | `class_defaults.hours_per_class` | 1 to 12 |
 | `licence_classes[].code` | 2 to 12 capital letters, digits or underscores; unique; never changed once a student uses it |
 | `licence_classes[].label` | 2 to 40 characters |
@@ -387,6 +388,11 @@ CREATE TABLE students (
   total_classes       INTEGER NOT NULL DEFAULT 0 CHECK (total_classes >= 0),       -- 0 for licence_only
   hours_per_class     INTEGER NOT NULL DEFAULT 0 CHECK (hours_per_class >= 0),
   completed_classes   INTEGER NOT NULL DEFAULT 0 CHECK (completed_classes >= 0),   -- CACHE, maintained by triggers
+  ground_total        INTEGER NOT NULL DEFAULT 0                                   -- D-147: the ground part of total_classes
+                      CHECK (ground_total BETWEEN 0 AND total_classes),
+  ground_completed    INTEGER NOT NULL DEFAULT 0                                   -- D-147: CACHE, the ground part of completed_classes
+                      CHECK ((ground_completed BETWEEN 0 AND ground_total)
+                         AND ((completed_classes - ground_completed) BETWEEN 0 AND (total_classes - ground_total))),
   wa_blocked          INTEGER NOT NULL DEFAULT 0 CHECK (wa_blocked IN (0,1)),      -- "Do not message"
   wa_invalid          INTEGER NOT NULL DEFAULT 0 CHECK (wa_invalid IN (0,1)),      -- gateway: number not on WhatsApp
   notes               TEXT,
@@ -428,6 +434,8 @@ CREATE TABLE bulk_imports (
   created_by_name TEXT    NOT NULL
 );
 ```
+
+**Road and ground classes (D-147).** `total_classes` and `completed_classes` count all classes of both kinds. `ground_total` and `ground_completed` hold the ground part (H and 8 tracks); road classes are `total_classes − ground_total`, of which `completed_classes − ground_completed` are done. The two columns were added by `branch/0012` with `ALTER TABLE … ADD COLUMN`; their own checks hold the rules between the columns: ground total at most the total, ground done at most the ground total, road done at most the road total. Licence Only has no ground classes because its total is 0.
 
 A past student (BR-STU-15, D-091) is not a stored state. The condition is written once in the student queries: `(category IN ('learning_licence','licence_only') AND stage = 'licence_issued') OR (category = 'learning' AND total_classes > 0 AND completed_classes = total_classes)`. The default student list, every instructor query and the student counts add `NOT (…)`; the Past students list adds the condition itself.
 
@@ -702,6 +710,7 @@ CREATE TABLE class_log (
   uid                 TEXT    NOT NULL UNIQUE,
   student_id          INTEGER NOT NULL REFERENCES students(id),
   kind                TEXT    NOT NULL CHECK (kind IN ('class','reduce','correction','opening')),
+  class_type          TEXT    NOT NULL DEFAULT 'road' CHECK (class_type IN ('road','ground')),  -- D-147, added by branch/0012
   delta               INTEGER NOT NULL CHECK (delta <> 0),
   class_date          TEXT    NOT NULL,
   instructor_staff_id INTEGER REFERENCES staff(id),     -- who taught; NULL for corrections and opening figures
@@ -716,6 +725,7 @@ CREATE TABLE class_log (
 CREATE INDEX class_log_student ON class_log(student_id, id);
 CREATE INDEX class_log_date    ON class_log(class_date, instructor_staff_id);
 
+-- D-147: both triggers as replaced by branch/0012 (each kind has its own cap and the ground cache).
 CREATE TRIGGER class_log_guard_insert BEFORE INSERT ON class_log
 BEGIN
   SELECT RAISE(ABORT, 'NOT_A_LEARNING_STUDENT')
@@ -725,12 +735,25 @@ BEGIN
   SELECT RAISE(ABORT, 'CLASS_COUNT_OUT_OF_RANGE')
    WHERE (SELECT completed_classes + NEW.delta < 0 OR completed_classes + NEW.delta > total_classes
             FROM students WHERE id = NEW.student_id);
+  SELECT RAISE(ABORT, 'CLASS_COUNT_OUT_OF_RANGE')
+   WHERE NEW.class_type = 'ground'
+     AND (SELECT ground_completed + NEW.delta < 0 OR ground_completed + NEW.delta > ground_total
+            FROM students WHERE id = NEW.student_id);
+  SELECT RAISE(ABORT, 'CLASS_COUNT_OUT_OF_RANGE')
+   WHERE NEW.class_type = 'road'
+     AND (SELECT (completed_classes - ground_completed) + NEW.delta < 0
+              OR (completed_classes - ground_completed) + NEW.delta > total_classes - ground_total
+            FROM students WHERE id = NEW.student_id);
 END;
 
 CREATE TRIGGER class_log_after_insert AFTER INSERT ON class_log
 BEGIN
-  UPDATE students SET completed_classes = completed_classes + NEW.delta WHERE id = NEW.student_id;
+  UPDATE students
+     SET completed_classes = completed_classes + NEW.delta,
+         ground_completed  = ground_completed + CASE WHEN NEW.class_type = 'ground' THEN NEW.delta ELSE 0 END
+   WHERE id = NEW.student_id;
 END;
+
 
 CREATE TRIGGER class_log_no_update BEFORE UPDATE ON class_log
 BEGIN SELECT RAISE(ABORT, 'CLASS_LOG_IMMUTABLE'); END;
@@ -1155,8 +1178,9 @@ The same technique is used for the student code (`§CODE§`) in the welcome mess
 |---|---|
 | `students.paid_paise` | `SUM(amount_paise)` of that student's non-voided `payments` of kind `payment` minus the same for kind `refund` |
 | `students.completed_classes` | `SUM(delta)` of that student's `class_log` |
+| `students.ground_completed` (D-147) | `SUM(delta)` of that student's `class_log` rows with `class_type` = `ground` |
 
-Only the triggers in 3.4 and 3.5 write these two columns. Application code never does, and a test fails if any `UPDATE students` statement in `apps/api` names them.
+Only the triggers in 3.4 and 3.5 write these three columns. Application code never does, and a test fails if any `UPDATE students` statement in `apps/api` names them.
 
 The nightly job (02, section 8, step 5) runs:
 
@@ -1169,7 +1193,7 @@ SELECT s.id, s.code, s.paid_paise, COALESCE(p.paid, 0) AS ledger_paid
  WHERE s.paid_paise <> COALESCE(p.paid, 0);
 ```
 
-and the matching query for classes. Any row returned is written to `audit_log` with action `reconcile.mismatch` and raises a red alert on the Super Admin overview. The job never corrects the value by itself.
+and the matching queries for classes and for ground classes (D-147). Any row returned is written to `audit_log` with action `reconcile.mismatch` and raises a red alert on the Super Admin overview. The job never corrects the value by itself.
 
 **After a student is deleted (D-120) the check stays valid.** The student row and its `payments` and `class_log` rows go in one batch (3.3), so no cache is left without its ledger and no ledger row without its student; both queries start from `students` and so never see the deleted student. `cash_handovers.amount_paise` is not a cache and is not checked: after a delete it may be more than its remaining items add up to (3.4).
 
@@ -1181,7 +1205,7 @@ and the matching query for classes. Any row returned is written to `audit_log` w
 4. Drizzle schema files (`db/central.schema.ts`, `db/branch.schema.ts`) mirror the SQL by hand. A test applies all migrations to an empty local database and runs `SELECT … LIMIT 0` through every Drizzle table to catch a mismatch.
 5. Triggers and partial indexes are written in SQL files; Drizzle does not generate them.
 6. Dropping or renaming a column or table needs a decision in `16` first.
-7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9), `branch/0010_d136_pending_students.sql` (D-136: the `pending_students` table, its index and its two triggers of 3.3, then `UPDATE staff SET can_collect_fees = 1, can_add_learning_licence = 1, can_add_learning = 1, can_add_licence_only = 1 WHERE is_instructor = 1` (3.2); no `students` row changes and no column is dropped: `students.instructor_staff_id` and its index stay), `branch/0011_d143_safety_groups.sql` (D-143: the `safety_class_groups` table of 3.7; then three row changes and no other: the first line of the three `safety_class_…` rows of `wa_templates` becomes the group greeting of `06` section 6, by `replace()` so that the rest of an edited text is kept; `settings.safety_class.reminders` becomes the one-reminder default of 3.1 only where it still equals the old two-reminder default; and `wa_outbox` rows of the three kinds that are still `pending` to a phone are set `cancelled`, so no personal Road Safety message leaves after the change. No table is rebuilt, and no column or table is dropped).
+7. First files: `central/0001_init.sql`, `central/0002_seed.sql`, `branch/0001_init.sql`, `branch/0002_triggers.sql`, `branch/0003_seed.sql`. Later central files: `central/0003_password_signin.sql` (D-115, and `users.must_change_password` of D-121; section 2), `central/0004_push_tokens.sql` (D-119), `central/0005_gateway_auth_state.sql` (D-128). Later branch files: `branch/0004_learners_test_and_settings.sql` (D-105 to D-107), `branch/0005_vehicle_log_and_jobs.sql` (D-108, D-110), `branch/0006_d113_groups_at_enrolment.sql` (D-113), `branch/0007_d120_delete_student.sql` (D-120: `ALTER TABLE students ADD COLUMN deleting`, then `DROP TRIGGER` and `CREATE TRIGGER` for `payments_no_delete`, `cash_handover_items_no_delete` and `class_log_no_delete` as written in 3.4 and 3.5; no table is rebuilt and no row changes), `branch/0008_pending_collections.sql` (D-133: the table, its two indexes and its two triggers of 3.4; no row changes), `branch/0009_wa_outbox_attachment.sql` (D-134: the two `wa_outbox` columns of 3.9), `branch/0010_d136_pending_students.sql` (D-136: the `pending_students` table, its index and its two triggers of 3.3, then `UPDATE staff SET can_collect_fees = 1, can_add_learning_licence = 1, can_add_learning = 1, can_add_licence_only = 1 WHERE is_instructor = 1` (3.2); no `students` row changes and no column is dropped: `students.instructor_staff_id` and its index stay), `branch/0011_d143_safety_groups.sql` (D-143: the `safety_class_groups` table of 3.7; then three row changes and no other: the first line of the three `safety_class_…` rows of `wa_templates` becomes the group greeting of `06` section 6, by `replace()` so that the rest of an edited text is kept; `settings.safety_class.reminders` becomes the one-reminder default of 3.1 only where it still equals the old two-reminder default; and `wa_outbox` rows of the three kinds that are still `pending` to a phone are set `cancelled`, so no personal Road Safety message leaves after the change. No table is rebuilt, and no column or table is dropped), `branch/0012_d147_ground_classes.sql` (D-147: `ALTER TABLE students ADD COLUMN ground_total` and `ground_completed`, `ALTER TABLE class_log ADD COLUMN class_type`, then `DROP TRIGGER` and `CREATE TRIGGER` for `class_log_guard_insert` and `class_log_after_insert` as written in 3.5; one row change and no other: every student whose type has classes, who has `ground_total` 0 and who is not a past student gets `ground_total` = 5 and `total_classes` + 5. `completed_classes`, every `class_log` row and the settings rows are untouched (an old `class_defaults` is read as in 3.1); no table is rebuilt and nothing is dropped. The Worker deployed before D-147 keeps working on it, so the minute between the migration and the new Worker, or a rollback of the Worker, breaks nothing).
 
 **Stage F23 (D-112).** One exception to rule 3. The fourth role (D-109) changes two CHECKs: `users.role` in `central/0001_init.sql` and `audit_log.actor_role` in `branch/0001_init.sql`, and with them the staff-link CHECK of `users`. SQLite cannot change a CHECK with `ALTER TABLE`, and no database exists outside developers' machines yet, so these two files are edited in place and the local databases are made again. The tables, columns, triggers and seed rows of D-108 and D-110 (3.1, 3.8, 3.11, 3.12, section 4) are written by their own database task (`14`, `P6-T18`); while it is still true that no database exists outside developers' machines, that task may fold them into the first files in the same way, as `P1-T03` did. After the first staging deploy rule 3 holds without exception.
 

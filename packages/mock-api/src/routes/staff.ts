@@ -141,45 +141,7 @@ export const staffRoutes: RouteEntry[] = [
     request: createStaffRequestSchema,
     response: staffSchema,
     run({ body, branch, user, client }) {
-      const req = body as CreateStaffRequest;
-      const phone = cleanIndianPhone(req.phone);
-      if (!isValidIndianPhone(phone)) {
-        throw new MockHttpError({
-          status: errorStatus('VALIDATION'),
-          code: 'VALIDATION',
-          message: errorMessage('VALIDATION'),
-          fields: { phone: 'Enter a valid 10-digit Indian mobile number.' },
-        });
-      }
-
-      const staff: Staff = {
-        id: branch!.nextStaffId++,
-        name: req.name,
-        phone,
-        designation: req.designation,
-        is_instructor: req.is_instructor,
-        monthly_salary_paise: req.monthly_salary_paise,
-        join_date: req.join_date ?? null,
-        address: req.address ?? null,
-        notes: req.notes ?? null,
-        user_id: null,
-        active: true,
-        // BR-STU-18 (D-136, D-139): stored on for every new row; they count once it is an instructor.
-        permissions: INSTRUCTOR_DEFAULT_PERMISSIONS(),
-      };
-      branch!.staff.push(staff);
-
-      appendBranchActivity(branch!, {
-        actor: user,
-        action: 'staff.create',
-        entity: 'staff',
-        entity_id: staff.id,
-        summary: `Added staff member ${staff.name}`,
-        after: { name: staff.name, designation: staff.designation },
-        client,
-      });
-
-      return staffView(staff);
+      return staffView(createMockStaff(branch!, user, client, body as CreateStaffRequest));
     },
   },
   {
@@ -492,3 +454,53 @@ export const staffRoutes: RouteEntry[] = [
     },
   },
 ];
+
+/**
+ * EP-STF-02, and a staff record made with a login (rule 22, D-149): a new row with the switches every new
+ * row gets (BR-STU-18) and its activity row.
+ */
+export function createMockStaff(
+  branch: BranchStore,
+  user: Parameters<typeof appendBranchActivity>[1]['actor'],
+  client: Parameters<typeof appendBranchActivity>[1]['client'],
+  req: CreateStaffRequest,
+): Staff {
+  const phone = cleanIndianPhone(req.phone);
+  if (!isValidIndianPhone(phone)) {
+    throw new MockHttpError({
+      status: errorStatus('VALIDATION'),
+      code: 'VALIDATION',
+      message: errorMessage('VALIDATION'),
+      fields: { phone: 'Enter a valid 10-digit Indian mobile number.' },
+    });
+  }
+
+  const staff: Staff = {
+    id: branch.nextStaffId++,
+    name: req.name,
+    phone,
+    designation: req.designation,
+    is_instructor: req.is_instructor,
+    monthly_salary_paise: req.monthly_salary_paise,
+    join_date: req.join_date ?? null,
+    address: req.address ?? null,
+    notes: req.notes ?? null,
+    user_id: null,
+    active: true,
+    // BR-STU-18 (D-136, D-139): stored on for every new row; they count once it is an instructor.
+    permissions: INSTRUCTOR_DEFAULT_PERMISSIONS(),
+  };
+  branch.staff.push(staff);
+
+  appendBranchActivity(branch, {
+    actor: user,
+    action: 'staff.create',
+    entity: 'staff',
+    entity_id: staff.id,
+    summary: `Added staff member ${staff.name}`,
+    after: { name: staff.name, designation: staff.designation },
+    client,
+  });
+
+  return staff;
+}

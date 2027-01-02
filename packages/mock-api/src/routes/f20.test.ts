@@ -216,7 +216,8 @@ describe('student types and the standard fee (BR-STU-02, BR-STU-05, D-090, D-095
     expect(ll.money.total_fee_paise).toBe(950000);
     expect(l.money.total_fee_paise).toBe(700000);
     expect(lo.money.total_fee_paise).toBe(350000);
-    expect(ll.classes).toMatchObject({ total_classes: 25, hours_per_class: 4 });
+    // D-147: the branch defaults, 25 road + 5 ground classes.
+    expect(ll.classes).toMatchObject({ total_classes: 30, ground_total: 5, hours_per_class: 4 });
     expect(l.classes).not.toBeNull();
     expect(lo.classes).toBeNull();
     // BR-STU-05 (D-136): no student is given an instructor, and the form has no field for one.
@@ -315,7 +316,7 @@ describe('student types and the standard fee (BR-STU-02, BR-STU-05, D-090, D-095
 
     // A05 (Licence Only) gains the default classes when it moves to Learning + Licence.
     const a05 = (await patch(5, 'learning_licence')).body as Answer;
-    expect(a05.student.classes).toMatchObject({ total_classes: 25, completed_classes: 0 });
+    expect(a05.student.classes).toMatchObject({ total_classes: 30, ground_total: 5, completed_classes: 0 });
     expect(a05.student.learners_passed_on).toBe('2026-11-12');
 
     // A01 (0 classes) loses them and the instructor when it becomes Licence Only.

@@ -7,6 +7,7 @@ import {
   canConfirmStudentDelete,
   categoryHasClasses,
   categoryHasLicence,
+  classSplitLine,
   isCategoryOffered,
   isPastStudent,
   needsAppNo,
@@ -17,6 +18,7 @@ import {
   studentMarkVariant,
   testDayBucket,
   testDayBucketLabel,
+  roadAndGround,
   upcomingTests,
 } from './student-rules';
 
@@ -242,6 +244,17 @@ describe('studentDeleteText (D-120)', () => {
   it('leaves the classes out for Licence Only', () => {
     expect(studentDeleteText({ ...rahul, category: 'licence_only', classes: null })).toBe(
       'This deletes Rahul (PLK-00042) for good: ₹2,500 paid, messages and group place. It cannot be undone, and totals and reports for past months will change.',
+    );
+  });
+});
+
+describe('road and ground classes (D-147)', () => {
+  it('splits the totals into road and ground, and leaves the ground part out when there is none', () => {
+    const progress = { total_classes: 30, completed_classes: 13, ground_total: 5, ground_completed: 1 };
+    expect(roadAndGround(progress)).toEqual({ road: { total: 25, done: 12 }, ground: { total: 5, done: 1 } });
+    expect(classSplitLine(progress)).toBe('Road 12 of 25 · Ground 1 of 5');
+    expect(classSplitLine({ total_classes: 25, completed_classes: 12, ground_total: 0, ground_completed: 0 })).toBe(
+      'Road 12 of 25',
     );
   });
 });

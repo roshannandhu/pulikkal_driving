@@ -1,10 +1,14 @@
 import {
   categoryHasClasses,
   categoryHasLicence,
+  classSplitLine,
   formatINR,
   LICENCE_BAR,
   licenceBarIndex,
   nextLicenceSteps,
+  roadAndGround,
+  type ClassProgress,
+  type ClassType,
   type LicenceStep,
   type StudentCategory,
   type StudentStage,
@@ -38,7 +42,7 @@ export interface StudentActionCardsProps {
     licence_app_no?: string | null;
     licence_issued_on?: string | null;
   };
-  classes: { completed_classes: number; total_classes: number; hours_per_class: number } | null;
+  classes: ClassProgress | null;
   balancePaise: number;
   /** Instructor only (D-133): what this student's requests that wait for approval add up to. */
   pendingCollectionPaise?: number;
@@ -48,8 +52,10 @@ export interface StudentActionCardsProps {
   disabled?: boolean;
   headingAs?: 'h2' | 'h3';
 
-  onPlusOne: () => void;
-  plusOneBusy?: boolean;
+  /** D-147: "+1 road" and "+1 ground" each send their kind. */
+  onPlusOne: (kind: ClassType) => void;
+  /** The kind of the +1 that is being saved, if any. */
+  busyKind?: ClassType | null;
   onReduce: () => void;
   onAddExtraClasses: () => void;
 
@@ -83,7 +89,7 @@ export function StudentActionCards({
   disabled = false,
   headingAs = 'h2',
   onPlusOne,
-  plusOneBusy = false,
+  busyKind = null,
   onReduce,
   onAddExtraClasses,
   onTakePayment,
@@ -114,6 +120,8 @@ export function StudentActionCards({
     classes.total_classes > 0 &&
     classes.completed_classes >= classes.total_classes;
   const classesLeft = classes ? Math.max(0, classes.total_classes - classes.completed_classes) : 0;
+  const kinds = classes ? roadAndGround(classes) : null;
+  const plusOneBusy = busyKind !== null;
   // An instructor takes money only while something is left to ask for: the balance minus what
   // already waits for approval (EP-PAY-09, D-133).
   const canTakePayment =
@@ -122,7 +130,7 @@ export function StudentActionCards({
   return (
     <div className="@container space-y-3">
       <div className="grid grid-cols-1 gap-3 @[720px]:grid-flow-col @[720px]:auto-cols-fr">
-        {categoryHasClasses(student.category) && classes && (
+        {categoryHasClasses(student.category) && classes && kinds && (
           <Card data-testid="card-classes">
             <CardHeader>
               <CardTitle as={headingAs}>Classes</CardTitle>
@@ -132,6 +140,7 @@ export function StudentActionCards({
                 <p className="tabular text-[22px] font-bold leading-[1.2] text-text">
                   {classes.completed_classes} of {classes.total_classes}
                 </p>
+                <p className="tabular text-[13px] text-text-secondary">{classSplitLine(classes)}</p>
                 <p className="tabular text-[13px] text-text-secondary">
                   {classes.completed_classes * classes.hours_per_class} h done · {classesLeft}{' '}
                   {classesLeft === 1 ? 'class' : 'classes'} left
@@ -142,15 +151,28 @@ export function StudentActionCards({
                   Add extra classes
                 </Button>
               ) : (
-                <Button
-                  variant="primary"
-                  fullWidth
-                  loading={plusOneBusy}
-                  disabled={disabled || courseDone}
-                  onClick={onPlusOne}
-                >
-                  +1 class
-                </Button>
+                <>
+                  <Button
+                    variant="primary"
+                    fullWidth
+                    loading={busyKind === 'road'}
+                    disabled={disabled || plusOneBusy || kinds.road.done >= kinds.road.total}
+                    onClick={() => onPlusOne('road')}
+                  >
+                    +1 road
+                  </Button>
+                  {kinds.ground.total > 0 && (
+                    <Button
+                      variant="secondary"
+                      fullWidth
+                      loading={busyKind === 'ground'}
+                      disabled={disabled || plusOneBusy || kinds.ground.done >= kinds.ground.total}
+                      onClick={() => onPlusOne('ground')}
+                    >
+                      +1 ground
+                    </Button>
+                  )}
+                </>
               )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
